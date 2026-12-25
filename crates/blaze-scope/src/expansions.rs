@@ -24,7 +24,7 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::sync_shim::Lock;
+use parking_lot::Mutex;
 use blaze_expand::{Call, CallKey, Expansion, MacroDefinition, SourceIndexes};
 use blaze_expand::kept::{KeptError, KeptSet, SetEntry, SetSource, write_set};
 use blaze_id::ContentId;
@@ -111,7 +111,7 @@ pub struct KeptExpansions<'k, 'a> {
     earlier: Option<KeptSet<'k>>,
     // A damaged lazy entry invalidates the whole pending set. Resolve the call
     // afresh, but surface the first error at record() before publishing anything.
-    now: Lock<Result<GuardedVec<'a, (CallKey, Now<'a>)>, KeptError>>,
+    now: Mutex<Result<GuardedVec<'a, (CallKey, Now<'a>)>, KeptError>>,
     found: AtomicUsize,
     made: AtomicUsize,
     moved: AtomicUsize,
@@ -126,7 +126,7 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
         KeptExpansions {
             expander: None,
             earlier: None,
-            now: Lock::new("names.kept_expansions.now", Ok(GuardedVec::new_in(alloc))),
+            now: Mutex::new(Ok(GuardedVec::new_in(alloc))),
             found: AtomicUsize::new(0),
             made: AtomicUsize::new(0),
             moved: AtomicUsize::new(0),
@@ -322,13 +322,13 @@ fn a_missing_expander_refuses_the_whole_pending_set() {
 
 #[cfg(all(feature = "records", feature = "parallel"))]
 pub mod verification {
-    use super::{ContentId, Lock};
+    use super::{ContentId, Mutex};
     use blaze_hash::shared::InsertCapped;
-    use blaze_lock::ReadLock;
+    use parking_lot::RwLock;
     use blaze_own::{Arc, SharedAlloc, String};
 
     type Heap = SharedAlloc<'static>;
-    type Proofs = blaze_lock::SharedMap<ContentId, Lock<Option<String<Heap>>>, Heap>;
+    type Proofs = blaze_hash::SharedMap<ContentId, Mutex<Option<String<Heap>>>, Heap>;
 
     // Consecutive builds can overlap indefinitely. Bound both metadata (including
     // unsuccessful checks) and retained text (at most 64 MiB across all shards).
@@ -338,8 +338,8 @@ pub mod verification {
     // Items readers are created independently of the head importer and can ask for
     // text before the first import. Overlapping requests can share exact byte proofs.
     // The last request detaches the table, even if a reader is finishing a lookup.
-    static ACTIVE: ReadLock<Option<(usize, Arc<Proofs, Heap>)>> =
-        ReadLock::new("scope.active expansion proofs", None);
+    static ACTIVE: RwLock<Option<(usize, Arc<Proofs, Heap>)>> =
+        RwLock::new(None);
 
     /// Keep expansion proofs available across the request's independent stretches.
     #[must_use]
@@ -351,7 +351,7 @@ pub mod verification {
         pub fn new(alloc: Heap) -> Self {
             let mut active = ACTIVE.write();
             let entry = active.get_or_insert_with(|| {
-                let proofs = Proofs::new_in("scope.verified expansion texts", alloc);
+                let proofs = Proofs::new_in(alloc);
                 (0, Arc::new_in(proofs, alloc))
             });
             entry.0 += 1;
@@ -386,7 +386,7 @@ pub mod verification {
         let current = ACTIVE.read().as_ref().map(|(_, proofs)| Arc::clone(proofs));
         let Some(proofs) = current else { return hash() };
         let entries = proofs.pin();
-        let slot = match entries.insert_if_under_cap(saw, Lock::new("scope.expansion proof", None), MAX_PROOFS) {
+        let slot = match entries.insert_if_under_cap(saw, Mutex::new(None), MAX_PROOFS) {
             Ok(slot) => slot,
             Err(InsertCapped::Occupied(entry)) => entry.current,
             Err(InsertCapped::Full(_)) => return hash(),

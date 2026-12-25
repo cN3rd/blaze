@@ -936,16 +936,11 @@ pub(crate) fn warm_toolchain(
             } else {
                 blaze_proc_macro::clang_shelf::ShelfMode::Online
             };
-            let tls = blaze_proc_macro::clang_shelf::TlsCertPlaces {
-                cert_file: crate::env_var(env, "SSL_CERT_FILE")?,
-                cert_dir: crate::env_var(env, "SSL_CERT_DIR")?,
-            };
             let clang_outcome = blaze_proc_macro::clang_shelf::ensure_clang_shelf(
                 blaze_proc_macro::clang_shelf::EnsureClangShelfOpts {
                     home: home_str,
                     host: crate::graph::TRIPLE,
                     mode: shelf_mode,
-                    tls,
                     heap,
                 },
                 None,
@@ -970,7 +965,7 @@ pub(crate) fn warm_toolchain(
         None => blaze_own::text::format(&request, core::format_args!("{}/{rel_ws}", blaze_paths::ROOT)),
     };
     let located = crate::run_package::Located { root: ws_dir, at: work::held_str(abs_at.as_str(), &request), member: "", manifest: None };
-    edge_at(cx, fs, env, net, host, out, err, phases, heap, &flags, None, Some(located), &request, |edge, phases| {
+    edge_at(cx, fs, env, host, out, err, phases, heap, &flags, None, Some(located), &request, |edge, phases| {
         let Edge { cx, root, opts, mut shown, err, frame, lazy_sdk, unsafe_policy, .. } = edge;
         configure_warm_toolchain_shown(&mut shown);
         let mut check_opts = opts();
@@ -1123,7 +1118,7 @@ fn serve_target(
     teardown: crate::store::StoreTeardown,
     codes: Option<&mut ErrorCodes>,
 ) -> Result<Status, CliError> {
-    edge(cx, fs, env, net, host, out, err, phases, heap, flags, why, request, |edge, phases| {
+    edge(cx, fs, env, host, out, err, phases, heap, flags, why, request, |edge, phases| {
         let Edge { cx, root, opts, mut shown, err, caps, view, shown_root, frame, lazy_sdk, member, unsafe_policy, .. } = edge;
         let Some(why_mode) = why else {
             let check_scope = if !check_packages.is_empty() {
@@ -1277,7 +1272,6 @@ pub(crate) struct LazySdk<'f> {
     darwin_sysroot_env: Option<&'f str>,
     home: Option<&'f str>,
     shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
-    tls: blaze_proc_macro::clang_shelf::TlsCertPlaces<'f>,
     async_sdk: crate::sdk::AsyncSdk,
     frame: &'f Frame,
     heap: &'static blaze_own::Heap,
@@ -1344,7 +1338,6 @@ impl<'f> LazySdk<'f> {
                     self.darwin_sysroot_env,
                     self.home,
                     self.shelf_mode,
-                    self.tls,
                     self.heap,
                     wall_ns,
                     self.frame,
@@ -1446,11 +1439,6 @@ pub(crate) struct Edge<'f> {
     /// The member's folder the command was given, relative to the root (run_package.rs
     /// `Located::member`).
     pub(crate) member: &'f str,
-    /// True when this checkout came from a remote specifier (`github:owner/repo[@rev]`,
-    /// `https://github.com/owner/repo[@rev]`, or `crate:<name>[@version]`). Isolation is enforced
-    /// by the fail-closed OS/capability sandbox (`blaze-cap` / Seatbelt / Landlock / seccomp) +
-    /// SFI, so `unsafe_policy` defaults to [`crate::names::UnsafePolicy::Allow`] globally.
-    pub(crate) is_remote: bool,
     /// Policy governing `unsafe`, FFI/ABI escapes, and `asm!` across Stages 1, 2, and 3.
     pub(crate) unsafe_policy: crate::names::UnsafePolicy,
 }
@@ -1506,7 +1494,6 @@ fn edge<R>(
     cx: &Cx,
     fs: &bstd::fs::Fs,
     env: Option<&bstd::env::Env>,
-    net: Option<&bstd::net::Net>,
     host: &bstd::host::Host,
     out: &Out,
     err: &Out,
@@ -1517,7 +1504,7 @@ fn edge<R>(
     frame: &Frame,
     then: impl for<'f> FnOnce(Edge<'f>, &mut Phases) -> Result<R, CliError>,
 ) -> Result<R, CliError> {
-    edge_at(cx, fs, env, net, host, out, err, phases, heap, flags, why, None, frame, then)
+    edge_at(cx, fs, env, host, out, err, phases, heap, flags, why, None, frame, then)
 }
 
 #[expect(clippy::too_many_arguments, reason = "the command's edge: each argument one handle of it")]
@@ -1525,7 +1512,6 @@ fn edge_at<'l, R>(
     cx: &Cx,
     fs: &bstd::fs::Fs,
     env: Option<&bstd::env::Env>,
-    net: Option<&bstd::net::Net>,
     host: &bstd::host::Host,
     out: &Out,
     err: &Out,
@@ -1569,16 +1555,16 @@ fn edge_at<'l, R>(
     );
     // A single-file `.rs` script (`blaze run script.rs`, `blaze check script.rs`, `blaze test script.rs`),
     // or a directory/workspace checkout walking up to its workspace root (run_package.rs `locate`, R3).
-    let (located, is_remote) = match located_override {
-        Some(located) => (located, false),
+    let located = match located_override {
+        Some(located) => located,
         None => match flags.dir {
             Some(raw) if why.is_none() && crate::single_file::is_script_arg(raw) => {
-                (crate::single_file::prepare(cx, fs, home_root, raw, frame)?, false)
+                crate::single_file::prepare(cx, fs, home_root, raw, frame)?
             }
             Some(_) | None => {
                 // `why`'s first word is its target, never a checkout: it stands where blaze was started.
                 let checkout = crate::checkout::checkout(if why.is_some() { None } else { flags.dir }, frame)?;
-                (crate::run_package::locate(cx, fs, &checkout, frame)?, false)
+                crate::run_package::locate(cx, fs, &checkout, frame)?
             }
         },
     };
@@ -1650,8 +1636,6 @@ fn edge_at<'l, R>(
         nix_cflags_compile: var("NIX_CFLAGS_COMPILE")?,
         nix_ldflags: var("NIX_LDFLAGS")?,
     };
-    let cert_file = var("SSL_CERT_FILE")?;
-    let cert_dir = var("SSL_CERT_DIR")?;
     let shelf_mode = if flags.offline || cx.is_simulated() {
         blaze_proc_macro::clang_shelf::ShelfMode::Offline
     } else {
@@ -1666,7 +1650,6 @@ fn edge_at<'l, R>(
         darwin_sysroot_env,
         home: user_home_dir,
         shelf_mode,
-        tls: blaze_proc_macro::clang_shelf::TlsCertPlaces { cert_file, cert_dir },
         async_sdk,
         frame,
         heap,
@@ -1684,8 +1667,6 @@ fn edge_at<'l, R>(
     let place = Place {
         checkout: served.root_text().unwrap_or(checkout_at),
         served,
-        cert_file,
-        cert_dir,
         rustflags,
         home: user_home_dir,
         blaze_home: blaze_home_dir,
@@ -1765,7 +1746,7 @@ fn edge_at<'l, R>(
     };
     let edge = Edge {
         cx,
-        root: &root, opts: &opts, shown, err, caps, view, shown_root: shown_root.as_str(), frame, place, lazy_sdk, tools, workers, producers: &producers, member, is_remote, unsafe_policy,
+        root: &root, opts: &opts, shown, err, caps, view, shown_root: shown_root.as_str(), frame, place, lazy_sdk, tools, workers, producers: &producers, member, unsafe_policy,
     };
     then(edge, phases)
 }
@@ -1867,8 +1848,6 @@ pub(crate) struct Standing<'r, 'm> {
     pub(crate) impl_shelf: &'r dyn blaze_ladder::front2::buckets::ShelfSource,
     /// Runtime compilation target (`--target <TRIPLE>`), defaulting to [`TargetTriple::host`].
     pub(crate) target: crate::graph::TargetTriple,
-    /// True when the checkout came from a remote GitHub repo (`remote_checkout.rs`).
-    pub(crate) is_remote: bool,
     /// Only export defers workspace dependency bodies to the walk. Runnable
     /// binaries need RunIds rows for the full scoped workspace closure.
     pub(crate) lazy_dep_bodies: bool,
@@ -3550,7 +3529,7 @@ pub(crate) fn apply_cert_dep_probe_snapshot(
 
 /// Prefix for CAS GC roots pinning a `--jit` binary's checked answer: `jit.<16-hex(cert)>`.
 fn jit_cert_root_prefix<'f>(cert: blaze_ids::ContentId, frame: &'f Frame) -> bstd::mem::String<&'f Frame> {
-    blaze_own::text::format(frame, core::format_args!("jit.{}", blaze_hex::Hex(&cert.0[..8])))
+    blaze_own::text::format(frame, core::format_args!("jit.{}", const_hex::display(&cert.0[..8])))
 }
 
 /// Copies a named CAS root record (`src_name`) under a new root name (`dst_name`) with
@@ -3735,8 +3714,6 @@ pub(crate) fn open_pinned_standing<R>(
         nix_cflags_compile: var("NIX_CFLAGS_COMPILE")?,
         nix_ldflags: var("NIX_LDFLAGS")?,
     };
-    let cert_file = var("SSL_CERT_FILE")?;
-    let cert_dir = var("SSL_CERT_DIR")?;
     let shelf_mode = if cx.is_simulated() {
         blaze_proc_macro::clang_shelf::ShelfMode::Offline
     } else {
@@ -3753,7 +3730,6 @@ pub(crate) fn open_pinned_standing<R>(
         darwin_sysroot_env,
         home: user_home,
         shelf_mode,
-        tls: blaze_proc_macro::clang_shelf::TlsCertPlaces { cert_file, cert_dir },
         async_sdk,
         frame,
         heap,
@@ -3768,8 +3744,6 @@ pub(crate) fn open_pinned_standing<R>(
     let place = Place {
         checkout: served.root_text().unwrap_or(checkout_abs),
         served,
-        cert_file,
-        cert_dir,
         rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
         home: user_home,
         blaze_home,
@@ -3892,10 +3866,6 @@ pub(crate) fn open_pinned_standing<R>(
             words: frame,
             fs: fs.clone(),
             shelf_mode: place.shelf_mode,
-            tls: blaze_proc_macro::clang_shelf::TlsCertPlaces {
-                cert_file: place.cert_file,
-                cert_dir: place.cert_dir,
-            },
         },
         member: "",
         scope,
@@ -3908,7 +3878,6 @@ pub(crate) fn open_pinned_standing<R>(
         probes: &command_probes,
         impl_shelf: &impl_shelf,
         target: place.target,
-        is_remote: false,
         lazy_dep_bodies: false,
         defer_target_bodies: false,
         eager_target_bodies_skipped: 0,
@@ -4095,9 +4064,9 @@ impl<'a> SelectionProbe<'a> {
         }
         let Ok(text) = core::str::from_utf8(bytes.as_slice())
             .map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }) else { return false };
-        matches!(blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, |doc| {
-            doc.root().get("workspace").and_then(|w| w.get("default-members")).is_none()
-        }).map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }), Ok(true))
+        matches!(toml::from_str::<toml::Value>(text)
+            .map(|doc| doc.get("workspace").and_then(|w| w.get("default-members")).is_none())
+            .map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }), Ok(true))
     }
 }
 
@@ -4827,8 +4796,8 @@ fn check_and_open<R>(
     then: impl for<'r, 'm, 'f> FnOnce(CiContext<'r, 'm, 'f>, &mut Phases, &mut bstd::rng::Rng) -> Result<R, CliError>,
 ) -> Result<R, CliError> {
     let request = request_frame()?;
-    edge(cx, fs, env, net, host, out, err, phases, heap, flags, None, &request, |edge, phases| {
-        let Edge { cx, root, opts, mut shown, err, caps, shown_root, frame, place, lazy_sdk, workers, producers, member, is_remote, unsafe_policy, .. } = edge;
+    edge(cx, fs, env, host, out, err, phases, heap, flags, None, &request, |edge, phases| {
+        let Edge { cx, root, opts, mut shown, err, caps, shown_root, frame, place, lazy_sdk, workers, producers, member, unsafe_policy, .. } = edge;
         let mut fixes_applied: u32 = 0;
         let mut files_fixed: u32 = 0;
         // One store open shared across pre-check warm selection, `check_live`, and `Standing`
@@ -5189,10 +5158,6 @@ fn check_and_open<R>(
                             words: frame,
                             fs: fs.clone(),
                             shelf_mode: place.shelf_mode,
-                            tls: blaze_proc_macro::clang_shelf::TlsCertPlaces {
-                                cert_file: place.cert_file,
-                                cert_dir: place.cert_dir,
-                            },
                         },
                         member,
                         scope: if checked.used_whole_root && matches!(check_scope, CheckScope::Export { .. }) { CheckScope::Whole } else { check_scope },
@@ -5205,7 +5170,6 @@ fn check_and_open<R>(
                         probes: &command_probes,
                         impl_shelf: impl_shelf_dyn,
                         target: place.target,
-                        is_remote,
                         lazy_dep_bodies: defer_export,
                         defer_target_bodies: defer_export,
                         eager_target_bodies_skipped: checked.eager_target_bodies_skipped,
@@ -5309,8 +5273,6 @@ pub(crate) struct Place<'f> {
     pub(crate) checkout: &'f str,
     /// The checkout's absolute root, resolved once at the edge (`Served::at_edge`).
     pub(crate) served: crate::engine_script_reads::Served<'f>,
-    pub(crate) cert_file: Option<&'f str>,
-    pub(crate) cert_dir: Option<&'f str>,
     /// The rustflags variables (fetch.rs `FetchEnv::rustflags`).
     pub(crate) rustflags: blaze_manifest::rustflags::RustflagsEnv<'f>,
     /// `HOME`: the store and the sources are beneath it.
@@ -5347,8 +5309,6 @@ impl<'f> Place<'f> {
             clock,
             checkout: self.checkout,
             served: self.served,
-            cert_file: self.cert_file,
-            cert_dir: self.cert_dir,
             rustflags: self.rustflags,
             home: self.home,
             blaze_home: self.blaze_home,
@@ -5519,7 +5479,7 @@ pub(crate) struct EarlyEntry {
     pub(crate) builder: blaze_ladder::code_records::Builder,
     pub(crate) symbol: Option<[u8; 32]>,
     pub(crate) bytes: Option<EarlyCode>,
-    pub(crate) calls: blaze_core::lock::Lock<EarlyCalls>,
+    pub(crate) calls: parking_lot::Mutex<EarlyCalls>,
 }
 
 /// What one [`check`] did: its exit status, and the engine's counts.
@@ -5699,7 +5659,7 @@ fn missing_stored_record(error: &CliError) -> Option<crate::engine_answer::Unrea
             .then_some(crate::engine_answer::Unreadable::Pages(*page));
     }
     if let EngineCheckError::StartNoAnswer { why: Some(why) } = error {
-        return why.is_hole().then_some(*why);
+        return why.is_hole().then(|| why.clone());
     }
     // A vanished prior row can be retried. A held fact naming a missing
     // child violates the current format's publication invariant (rule 3).
@@ -8753,7 +8713,7 @@ fn checking<'f, 's: 'f>(
     // die with its call (rule 54; [`Drive`]).
     let mut name_results = NameResults::new(alloc);
     let checked_edges = body_plan.filter(|plan| !plan.roots.is_empty()).map(|_| {
-        crate::engine_bodies::CheckedEdges::new_in("engine.bodies entry calls", heap.shared())
+        crate::engine_bodies::CheckedEdges::new_in(heap.shared())
     });
     trace.chosen = Some(chosen);
     let rq = frame.alloc(Drive {
@@ -19066,8 +19026,6 @@ mod r4_tests {
             place: Place {
                 checkout,
                 served: crate::engine_script_reads::Served::Simulated,
-                cert_file: None,
-                cert_dir: None,
                 rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
                 home: Some("/h"),
                 blaze_home: None,
@@ -20648,17 +20606,9 @@ mod scope_index_tests {
             assert!(flags.offline, "blaze {sub} --offline must set flags.offline");
         }
         // `warm-toolchain` parses via `blaze_app` spec too (used by help/completions/shell_assets).
-        let erased = blaze_own::Erased::new(&frame);
-        let parsed = bstd::cli::parse_in(
-            &blaze_cli_spec::blaze_app::BLAZE_APP,
-            &["warm-toolchain", "--offline"],
-            erased.handle(),
-        )
+        let parsed = blaze_cli_spec::clap_app::parse(&["warm-toolchain", "--offline"])
         .expect("warm-toolchain --offline parses cleanly");
-        match parsed {
-            bstd::cli::ParseOutcome::Matched(m) => assert!(m.flag("offline"), "warm-toolchain --offline must match flag"),
-            other => panic!("expected Matched, got {other:?}"),
-        }
+        assert!(parsed.flag("offline"), "warm-toolchain --offline must match flag");
     }
 
     #[test]
@@ -20704,7 +20654,7 @@ mod scope_index_tests {
         }
 
         let archive = b"warm-toolchain-test-archive";
-        let sha_of = |b: &[u8]| std::format!("{}", blaze_hex::Hex(&<sha2::Sha256 as sha2::Digest>::digest(b)));
+        let sha_of = |b: &[u8]| std::format!("{}", const_hex::display(&<sha2::Sha256 as sha2::Digest>::digest(b)));
         let table = std::format!(
             r#"{{
   "version": "23.1.4",
@@ -20905,19 +20855,9 @@ mod scope_index_tests {
         }
 
         // CLI spec (`BLAZE_APP`) also accepts `warm-toolchain --target <triple>`.
-        let erased = blaze_own::Erased::new(&frame);
-        let parsed = bstd::cli::parse_in(
-            &blaze_cli_spec::blaze_app::BLAZE_APP,
-            &["warm-toolchain", "--target", "x86_64-unknown-linux-gnu"],
-            erased.handle(),
-        )
+        let parsed = blaze_cli_spec::clap_app::parse(&["warm-toolchain", "--target", "x86_64-unknown-linux-gnu"])
         .expect("BLAZE_APP must parse warm-toolchain --target");
-        match parsed {
-            bstd::cli::ParseOutcome::Matched(m) => {
-                assert_eq!(m.opt("target"), Some("x86_64-unknown-linux-gnu"));
-            }
-            other => panic!("expected Matched, got {other:?}"),
-        }
+        assert_eq!(parsed.opt("target"), Some("x86_64-unknown-linux-gnu"));
     }
 
     /// Regression test for `os_str_bytes@7.2.1`, `serde_derive_internals@0.30.0`, and `rustix@1.1.6`:

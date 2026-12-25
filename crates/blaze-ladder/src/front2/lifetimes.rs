@@ -69,7 +69,7 @@
 //! Every walk is a work list with a bound; nothing recurses.
 
 use crate::guarded::OwnedVec;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{TextAt, ZirBodyView, form as lf, head};
@@ -302,7 +302,7 @@ impl Lives {
             fns: super::rows::Rows::new_in(alloc),
             adts: super::rows::Rows::new_in(alloc),
             containers: super::rows::Rows::new_in(alloc),
-            counts: Covariant::new(Map::new(), alloc),
+            counts: Covariant::new(Map::empty(), alloc),
             alloc,
         }
     }
@@ -314,7 +314,7 @@ impl Lives {
         containers.clear();
         counts.clear();
         if counts.capacity() > 256 {
-            { let alloc = *alloc; counts.shrink_to(64, alloc); }
+            { counts.shrink_to(64); }
         }
     }
 }
@@ -499,7 +499,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let (text, _) = item_text(self.names, self.locals, lib)?;
         let n = with_lowered(self.names, lib, text, |v| declared_lifetimes(v))
             .map_err(|_| LifeRefusal::Text)??;
-        { let alloc = self.alloc; self.counts.insert(lib, n, alloc); }
+        { self.counts.insert(lib, n); }
         Ok(n)
     }
 

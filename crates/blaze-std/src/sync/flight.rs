@@ -34,11 +34,12 @@ use blaze_own::{Arc, Vec};
 use crate::{
     Plant, Stopped,
     cx::Cx,
-    sync::{Lock, Signal, wait_ready},
+    sync::{Lock, Condvar, wait_ready},
 };
 
 /// A table of keys computed once each, by their first asker. See the module's doc.
 pub struct Flight<K, V, E, A: AllocatorClone> {
+    name: &'static str,
     table: Lock<Table<K, Arc<Attempt<V, E>, A>, A>>,
     alloc: A,
 }
@@ -59,7 +60,7 @@ pub enum FlightError<E> {
 /// One computation's outcome, which its waiters hold.
 struct Attempt<V, E> {
     outcome: Lock<Option<Result<V, FlightError<E>>>>,
-    done: Signal,
+    done: Condvar,
 }
 
 /// The table: a sans-IO core, its every step a function of it and its arguments. `H` is what
@@ -160,12 +161,12 @@ impl<K: Eq + Clone, V: Clone, E: Clone, A: AllocatorClone> Flight<K, V, E, A> {
     pub(crate) fn planted(name: &'static str, capacity: NonZeroUsize, alloc: A, plant: Plant) -> Flight<K, V, E, A> {
         // clone: allocators that are clones of one another free each other's blocks.
         let table = Table::with_capacity_in(capacity, alloc.clone(), plant);
-        Flight { table: Lock::new(name, table), alloc }
+        Flight { name, table: Lock::new(table), alloc }
     }
 
     /// The table's name.
     pub fn name(&self) -> &'static str {
-        self.table.name()
+        self.name
     }
 
     /// The value of `key`: kept, computed now by `compute` (this asker is the first), or waited
@@ -175,7 +176,7 @@ impl<K: Eq + Clone, V: Clone, E: Clone, A: AllocatorClone> Flight<K, V, E, A> {
         let mut table = self.table.lock(cx).map_err(FlightError::Stopped)?;
         let asked = table.ask(&key, || {
             // clone: allocators that are clones of one another free each other's blocks.
-            let attempt = Attempt { outcome: Lock::new(flight, None), done: Signal::new(flight) };
+            let attempt = Attempt { outcome: Lock::new(None), done: Condvar::new() };
             Arc::new_in(attempt, self.alloc.clone())
         });
         drop(table);
@@ -249,7 +250,7 @@ impl<E: fmt::Debug + fmt::Display> core::error::Error for FlightError<E> {}
 
 impl<K, V, E, A: AllocatorClone> fmt::Debug for Flight<K, V, E, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Flight").field("name", &self.table.name()).finish()
+        f.debug_struct("Flight").field("name", &self.name).finish()
     }
 }
 

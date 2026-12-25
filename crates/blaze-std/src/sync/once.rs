@@ -35,7 +35,7 @@ use core::fmt;
 use crate::{
     Stopped,
     cx::Cx,
-    sync::{Lock, PublishOnce, Signal, wait_ready},
+    sync::{Lock, PublishOnce, Condvar, wait_ready},
 };
 
 /// A planted bug for the model's control (rule 53).
@@ -145,8 +145,9 @@ impl<T, W: Wake> Drop for Making<'_, T, W> {
 /// Where waiters for a claim wait: a lock over nothing, held only to look at the flag and to
 /// wake, and the signal a claim's end notifies.
 struct Park {
+    name: &'static str,
     lock: Lock<()>,
-    ended: Signal,
+    ended: Condvar,
 }
 
 impl Wake for Park {
@@ -194,12 +195,12 @@ impl<T> Once<T> {
     }
 
     pub(crate) fn planted(name: &'static str, plant: OncePlant) -> Once<T> {
-        Once { core: OnceCore::new(plant), park: Park { lock: Lock::new(name, ()), ended: Signal::new(name) } }
+        Once { core: OnceCore::new(plant), park: Park { name, lock: Lock::new(()), ended: Condvar::new() } }
     }
 
     /// Its name.
     pub fn name(&self) -> &'static str {
-        self.park.lock.name()
+        self.park.name
     }
 
     /// The value, once made; never waits.

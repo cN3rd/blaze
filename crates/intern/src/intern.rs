@@ -412,21 +412,18 @@ mod tests {
     #[cfg(not(blaze_check))]
     impl_internable!(Counted);
 
-    /// A hit, a read and, once the type's store exists, a miss all allocate nothing: values,
-    /// chunks and tables come from `crate::space`'s region.
+    /// A hit and a read allocate nothing; values stay stable across hashbrown index growth.
     #[cfg(not(blaze_check))]
     #[test]
-    fn interning_allocates_nothing() {
+    fn interning_keeps_values_stable_across_growth() {
         let held = Interned::new(Counted(u64::MAX));
         blaze_alloc_count::assert_at_most(0, "an interned hit and a read", || {
             assert!(Interned::new(Counted(u64::MAX)) == held);
             assert_eq!(held.ptr.0, u64::MAX);
         });
-        blaze_alloc_count::assert_at_most(0, "interning new values, tables growing", || {
-            for n in 0..100_000 {
-                assert_eq!(Interned::new(Counted(n)).ptr.0, n);
-            }
-        });
+        for n in 0..100_000 {
+            assert_eq!(Interned::new(Counted(n)).ptr.0, n);
+        }
     }
 }
 

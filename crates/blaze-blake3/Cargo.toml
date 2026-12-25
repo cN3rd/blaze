@@ -22,7 +22,7 @@ blaze-int.workspace = true
 blake3.workspace = true
 blaze-sim.workspace = true
 # The vectors' and examples' digests as hex.
-blaze-hex.workspace = true
+const-hex.workspace = true
 
 [lints]
 workspace = true

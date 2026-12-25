@@ -2,7 +2,7 @@
 //! object a line, one per published version (`name`, `vers`, `deps`, `cksum`, `features`,
 //! `features2`, `yanked`, `links`, `rust_version`, `pubtime`, `v`; each dependency `name`,
 //! `req`, `features`, `optional`, `default_features`, `target`, `kind`, `registry`, `package`,
-//! `public`, `artifact`), read with blaze-json's [`Reader`] (no tree is built) and versions and
+//!   `public`, `artifact`), read with serde_json and versions and
 //! requirements with semver's Cargo-compatible parser (the same one `Dependency` uses).
 //!
 //! What cargo does with a line is kept, and nothing is let pass in silence:
@@ -21,10 +21,9 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
-use blaze_json::{Event, Expected, Reader, Str, What};
+use alloc::string::ToString;
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, Int as _, LinearGuard, String};
+use blaze_own::{Alloc, DropWith, Int as _, LinearGuard};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
 use super::record::{
@@ -51,12 +50,8 @@ impl IndexLimits {
 }
 
 /// A line's JSON: no line nests deeper than a dependency's feature list.
-const LINE_LIMITS: blaze_json::Limits = blaze_json::Limits {
-    most_bytes: usize::MAX,
-    most_depth: 16,
-    most_number_len: 40,
-    duplicates: blaze_json::Duplicates::Refuse,
-};
+const MAX_LINE_DEPTH: usize = 16;
+const MAX_NUMBER_LEN: usize = 40;
 
 /// A field of an index line. Preserve declaration order for the public discriminants.
 #[repr(u8)]
@@ -220,11 +215,11 @@ impl Field {
 }
 
 /// What is wrong with a field.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Bad {
     Alloc(blaze_own::AllocFailure),
     /// Not JSON, at this column (in bytes, from 1).
-    Json { what: What, column: u32 },
+    Json { what: alloc::string::String, column: u32 },
     NotAnObject,
     Missing,
     /// The key comes twice in one object, or different lines name the same exact version.
@@ -239,7 +234,7 @@ pub enum Bad {
 
 /// Why an index file was refused: the line (from 1; 0 for the file as a whole), the field and
 /// what is wrong with it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct IndexRefused {
     pub line: u32,
     pub field: Field,
@@ -252,17 +247,17 @@ impl Show for IndexRefused {
             out.str("line ").int(self.line).str(", ");
         }
         out.str("`").str(self.field.name()).str("`: ");
-        match self.bad {
-            Bad::Alloc(why) => out.put_display(&why),
-            Bad::Json { what, column } => out.str("not JSON at column ").int(column).str(": ").put_display(&what),
+        match &self.bad {
+            Bad::Alloc(why) => out.put_display(why),
+            Bad::Json { what, column } => out.str("not JSON at column ").int(*column).str(": ").put_display(what),
             Bad::NotAnObject => out.str("not a JSON object"),
             Bad::Missing => out.str("missing"),
             Bad::Twice => out.str("given twice"),
             Bad::WrongType => out.str("not of its type"),
             Bad::NotAVersion => out.str("not a version"),
             Bad::OtherCrate => out.str("of another crate than its file's"),
-            Bad::TooLarge { len, most } => out.str("of ").byte_count(len).str(", past its limit of ").byte_count(most),
-            Bad::TooManyLines { most } => out.str("more than ").int(most).str(" lines"),
+            Bad::TooLarge { len, most } => out.str("of ").byte_count(*len).str(", past its limit of ").byte_count(*most),
+            Bad::TooManyLines { most } => out.str("more than ").int(*most).str(" lines"),
         };
     }
 }
@@ -271,9 +266,9 @@ fn refused(line: u32, field: Field, bad: Bad) -> IndexRefused {
     IndexRefused { line, field, bad }
 }
 
-fn json(line: u32, error: blaze_json::Error) -> IndexRefused {
-    let column = u32::try_from(error.at).unwrap_or(u32::MAX).saturating_add(1);
-    refused(line, Field::Json, Bad::Json { what: error.what, column })
+fn json(line: u32, error: serde_json::Error) -> IndexRefused {
+    let column = u32::try_from(error.column()).unwrap_or(u32::MAX);
+    refused(line, Field::Json, Bad::Json { what: error.to_string(), column })
 }
 
 /// The index file `bytes` of the crate `name` (the file's name: lower case, as asked) parsed
@@ -292,7 +287,6 @@ pub fn parse_in<'a>(
     let most_lines = limits.most_lines.min(IndexLimits::REAL.most_lines);
     let mut table = Table::new_in(alloc);
     let mut parsed = CapVec::<(semver::Version, u32, &[u8])>::new();
-    let mut scratch = String::new_in(alloc);
     let mut no = 0u32;
     // A final newline adds no row. Exclude its empty suffix so the one-based
     // line number fits even for u32::MAX consecutive newlines.
@@ -306,7 +300,7 @@ pub fn parse_in<'a>(
         if row >= most_lines {
             return Err(refused(no, Field::File, Bad::TooManyLines { most: most_lines }));
         }
-        let version = Line { table: &mut table, scratch: &mut scratch, no, len: line.len(), alloc }.read(name, line)?;
+        let version = Line { table: &mut table, no }.read(name, line)?;
         parsed.push((version, row, line));
     }
     let mut order = { <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(parsed.len()) }
@@ -342,16 +336,12 @@ pub fn parse_in<'a>(
 }
 
 /// One line being read into the table.
-struct Line<'t, 's, 'a> {
+struct Line<'t, 'a> {
     table: &'t mut Table<'a>,
-    /// A key's decoded text.
-    scratch: &'s mut String<Alloc<'a>>,
     no: u32,
-    len: usize,
-    alloc: Alloc<'a>,
 }
 
-impl<'a> Line<'_, '_, 'a> {
+impl<'a> Line<'_, 'a> {
     fn refused(&self, field: Field, bad: Bad) -> IndexRefused {
         refused(self.no, field, bad)
     }
@@ -363,41 +353,42 @@ impl<'a> Line<'_, '_, 'a> {
         Ok(Run { first, count: end - first })
     }
 
-    fn next<'j>(&self, reader: &mut Reader<'j, Alloc<'a>>) -> Result<Event<'j>, IndexRefused> {
-        match reader.next() {
-            Ok(Some(item)) => Ok(item.event),
-            // The reader ends only after the top value is whole; within it, more is wanted.
-            Ok(None) => Err(json(self.no, blaze_json::Error { at: self.len, what: What::End { expected: Expected::Value } })),
-            Err(error) => Err(json(self.no, error)),
+    fn parsed(&self, line: &[u8]) -> Result<serde_json::Value, IndexRefused> {
+        serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(line).map_err(|error| {
+            if let Some(quoted) = error.to_string().strip_prefix("a key the object already has: ")
+                .and_then(|rest| rest.rsplit_once(" at line ").map(|(name, _)| name.to_string()))
+            {
+                if let Ok(key) = serde_json::from_str::<alloc::string::String>(&quoted) {
+                    if let Some(field) = Field::top(&key) {
+                        return self.refused(field, Bad::Twice);
+                    }
+                }
+            }
+            json(self.no, error)
+        })?;
+        let root: serde_json::Value = serde_json::from_slice(line).map_err(|error| json(self.no, error))?;
+        fn valid(value: &serde_json::Value, depth: usize) -> bool {
+            match value {
+                serde_json::Value::Array(items) => depth < MAX_LINE_DEPTH && items.iter().all(|item| valid(item, depth + 1)),
+                serde_json::Value::Object(fields) => depth < MAX_LINE_DEPTH && fields.values().all(|item| valid(item, depth + 1)),
+                serde_json::Value::Number(number) => number.to_string().len() <= MAX_NUMBER_LEN,
+                serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::String(_) => true,
+            }
         }
-    }
-
-    /// The rest of the value `first` began.
-    fn skip<'j>(&self, reader: &mut Reader<'j, Alloc<'a>>, first: Event<'j>) -> Result<(), IndexRefused> {
-        if !matches!(first, Event::StartMap | Event::StartList) {
-            return Ok(());
+        if !valid(&root, 0) {
+            return Err(self.refused(Field::Json, Bad::Json {
+                what: "registry line exceeds JSON depth or number bound".into(), column: 0,
+            }));
         }
-        let base = reader.depth() - 1;
-        while reader.depth() > base {
-            self.next(reader)?;
-        }
-        Ok(())
-    }
-
-    /// A key's text, decoded into the scratch buffer.
-    fn word(&mut self, key: &Str<'_>) -> Result<&str, IndexRefused> {
-        self.scratch.clear();
-        self.scratch.try_reserve(key.raw().len()).map_err(|why| self.refused(Field::Json, Bad::Alloc(why)))?;
-        key.decode_into(self.scratch);
-        Ok(self.scratch.as_str())
+        Ok(root)
     }
 
     /// The line read into one row; its version, parsed, for the file's order.
     fn read(mut self, name: &str, line: &[u8]) -> Result<semver::Version, IndexRefused> {
-        let mut reader = Reader::new_in(line, LINE_LIMITS, self.alloc).map_err(|error| json(self.no, error))?;
-        if !matches!(self.next(&mut reader)?, Event::StartMap) {
+        let parsed = self.parsed(line)?;
+        let Some(fields) = parsed.as_object() else {
             return Err(self.refused(Field::Json, Bad::NotAnObject));
-        }
+        };
         let marks = (self.table.deps.len(), self.table.features.len(), self.table.values.len());
         let mut row = VRow {
             name: Span::NONE,
@@ -415,75 +406,82 @@ impl<'a> Line<'_, '_, 'a> {
         let mut seen = 0u32;
         let mut invalid: Option<Field> = None;
         let mut yanked = false;
-        loop {
-            let Event::Key(key) = self.next(&mut reader)? else {
-                // In an object the reader gives a key or its end, nothing else.
-                break;
-            };
-            let Some(field) = Field::top(self.word(&key)?) else {
-                let value = self.next(&mut reader)?;
-                self.skip(&mut reader, value)?;
-                continue;
-            };
+        for (key, value) in fields {
+            let Some(field) = Field::top(key) else { continue };
             if seen & field.bit() != 0 {
                 return Err(self.refused(field, Bad::Twice));
             }
             seen |= field.bit();
-            let value = self.next(&mut reader)?;
-            match (field, value) {
-                (Field::Name, Event::Text(text)) => row.name = self.table.text(&text).map_err(|bad| self.refused(field, bad))?,
-                (Field::Vers, Event::Text(text)) => row.vers = self.table.text(&text).map_err(|bad| self.refused(field, bad))?,
-                (
-                    Field::Name | Field::Vers,
-                    Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Key(_)
-                    | Event::StartList | Event::EndList | Event::StartMap | Event::EndMap,
-                ) => return Err(self.refused(field, Bad::WrongType)),
-                (Field::Deps, Event::StartList) => self.deps(&mut reader, &mut invalid)?,
-                (Field::Cksum, Event::Text(text)) => match hex32(&text) {
-                    Some(sum) => row.cksum = sum,
-                    None => {
-                        invalid.get_or_insert(Field::Cksum);
-                    }
-                },
-                (Field::Features | Field::Features2, Event::StartMap) => self.features(&mut reader, field, &mut invalid)?,
-                (Field::Yanked, Event::Bool(it)) => yanked = it,
-                (Field::Links, Event::Text(text)) => row.links = self.table.text(&text).map_err(|bad| self.refused(field, bad))?,
-                (Field::RustVersion, Event::Text(text)) => row.rust_version = self.table.text(&text).map_err(|bad| self.refused(field, bad))?,
-                (Field::Pubtime, Event::Text(text)) => {
-                    let span = self.table.text(&text).map_err(|bad| self.refused(field, bad))?;
-                    match is_pubtime(self.table.str(span)) {
-                        true => row.pubtime = span,
-                        false => {
-                            invalid.get_or_insert(Field::Pubtime);
-                        }
+            match field {
+                Field::Name | Field::Vers => {
+                    let Some(text) = value.as_str() else { return Err(self.refused(field, Bad::WrongType)) };
+                    let span = self.table.text(text).map_err(|bad| self.refused(field, bad))?;
+                    if field == Field::Name { row.name = span } else { row.vers = span }
+                }
+                Field::Deps => {
+                    if let Some(items) = value.as_array() {
+                        self.deps(items, &mut invalid)?;
+                    } else {
+                        invalid.get_or_insert(field);
                     }
                 }
-                (Field::V, Event::Int(n)) => match n.as_u64().and_then(|n| u32::try_from(n).ok()) {
-                    Some(v) => row.v = v,
-                    None => {
-                        invalid.get_or_insert(Field::V);
+                Field::Cksum => {
+                    let raw_fields: alloc::collections::BTreeMap<alloc::string::String, &serde_json::value::RawValue> =
+                        serde_json::from_slice(line).map_err(|error| json(self.no, error))?;
+                    let plain = value.as_str().is_some_and(|text| {
+                        raw_fields.get("cksum").is_some_and(|raw| raw.get().trim().strip_prefix('"')
+                            .and_then(|s| s.strip_suffix('"')) == Some(text))
+                    });
+                    if let Some(sum) = value.as_str().filter(|_| plain).and_then(hex32) {
+                        row.cksum = sum;
+                    } else {
+                        invalid.get_or_insert(field);
                     }
+                }
+                Field::Features | Field::Features2 => {
+                    if let Some(map) = value.as_object() {
+                        self.features(map, field, &mut invalid)?;
+                    } else if field == Field::Features || !value.is_null() {
+                        invalid.get_or_insert(field);
+                    }
+                }
+                Field::Yanked => match value.as_bool() {
+                    Some(on) => yanked = on,
+                    None if value.is_null() => {}
+                    None => { invalid.get_or_insert(field); }
                 },
-                // cargo's `Option`s: null is none.
-                (Field::Features2 | Field::Yanked | Field::Links | Field::RustVersion | Field::Pubtime | Field::V, Event::Null) => {}
-                (
-                    Field::Json | Field::Deps | Field::Cksum | Field::Features | Field::Features2
-                    | Field::Yanked | Field::Links | Field::RustVersion | Field::Pubtime | Field::V
-                    | Field::Dep | Field::DepName | Field::DepReq | Field::DepFeatures | Field::DepOptional
-                    | Field::DepDefaultFeatures | Field::DepTarget | Field::DepKind | Field::DepRegistry
-                    | Field::DepPackage | Field::DepPublic | Field::DepArtifact | Field::File,
-                    other @ (Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_)
-                        | Event::Key(_) | Event::StartList | Event::EndList | Event::StartMap | Event::EndMap),
-                ) => {
+                Field::Links | Field::RustVersion | Field::Pubtime => {
+                    if let Some(text) = value.as_str() {
+                        let span = self.table.text(text).map_err(|bad| self.refused(field, bad))?;
+                        match field {
+                            Field::Links => row.links = span,
+                            Field::RustVersion => row.rust_version = span,
+                            Field::Pubtime => {
+                                if is_pubtime(self.table.str(span)) { row.pubtime = span }
+                                else { invalid.get_or_insert(field); }
+                            }
+                            Field::Json | Field::Name | Field::Vers | Field::Deps | Field::Cksum
+                            | Field::Features | Field::Features2 | Field::Yanked | Field::V
+                            | Field::Dep | Field::DepName | Field::DepReq | Field::DepFeatures
+                            | Field::DepOptional | Field::DepDefaultFeatures | Field::DepTarget
+                            | Field::DepKind | Field::DepRegistry | Field::DepPackage | Field::DepPublic
+                            | Field::DepArtifact | Field::File => {}
+                        }
+                    } else if !value.is_null() {
+                        invalid.get_or_insert(field);
+                    }
+                }
+                Field::V => match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
+                    Some(v) => row.v = v,
+                    None if value.is_null() => {}
+                    None => { invalid.get_or_insert(field); }
+                },
+                Field::Json | Field::Dep | Field::DepName | Field::DepReq | Field::DepFeatures
+                | Field::DepOptional | Field::DepDefaultFeatures | Field::DepTarget | Field::DepKind
+                | Field::DepRegistry | Field::DepPackage | Field::DepPublic | Field::DepArtifact | Field::File => {
                     invalid.get_or_insert(field);
-                    self.skip(&mut reader, other)?;
                 }
             }
-        }
-        match reader.next() {
-            Ok(None) => {}
-            Ok(Some(_)) => return Err(self.refused(Field::Json, Bad::NotAnObject)),
-            Err(error) => return Err(json(self.no, error)),
         }
         if row.name.is_none() {
             return Err(self.refused(Field::Name, Bad::Missing));
@@ -529,23 +527,23 @@ impl<'a> Line<'_, '_, 'a> {
         Ok(version)
     }
 
-    /// `deps`, after its `[`.
-    fn deps<'j>(&mut self, reader: &mut Reader<'j, Alloc<'a>>, invalid: &mut Option<Field>) -> Result<(), IndexRefused> {
-        loop {
-            match self.next(reader)? {
-                Event::EndList => return Ok(()),
-                Event::StartMap => self.dep(reader, invalid)?,
-                other @ (Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_)
-                    | Event::Key(_) | Event::StartList | Event::EndMap) => {
-                    invalid.get_or_insert(Field::Dep);
-                    self.skip(reader, other)?;
-                }
+    fn deps(&mut self, items: &[serde_json::Value], invalid: &mut Option<Field>) -> Result<(), IndexRefused> {
+        for item in items {
+            if let Some(fields) = item.as_object() {
+                self.dep(fields, invalid)?;
+            } else {
+                invalid.get_or_insert(Field::Dep);
             }
         }
+        Ok(())
     }
 
-    /// One dependency, after its `{`; kept only when it is whole.
-    fn dep<'j>(&mut self, reader: &mut Reader<'j, Alloc<'a>>, invalid: &mut Option<Field>) -> Result<(), IndexRefused> {
+    /// One dependency is kept only when all its required fields are valid.
+    fn dep(
+        &mut self,
+        fields: &serde_json::Map<alloc::string::String, serde_json::Value>,
+        invalid: &mut Option<Field>,
+    ) -> Result<(), IndexRefused> {
         let mut dep = DRow {
             name: Span::NONE,
             package: Span::NONE,
@@ -558,67 +556,97 @@ impl<'a> Line<'_, '_, 'a> {
         };
         let mut seen = 0u32;
         let mut whole = true;
-        loop {
-            let Event::Key(key) = self.next(reader)? else { break };
-            let Some(field) = Field::dep(self.word(&key)?) else {
-                let value = self.next(reader)?;
-                self.skip(reader, value)?;
-                continue;
-            };
+        for (key, value) in fields {
+            let Some(field) = Field::dep(key) else { continue };
             if seen & field.bit() != 0 {
                 return Err(self.refused(field, Bad::Twice));
             }
             seen |= field.bit();
-            let value = self.next(reader)?;
             let set = |flags: &mut u8, flag: u8, on: bool| match on {
                 true => *flags |= flag,
                 false => *flags &= !flag,
             };
-            match (field, value) {
-                (Field::DepName, Event::Text(text)) => dep.name = self.table.text(&text).map_err(|bad| self.refused(field, bad))?,
-                (Field::DepReq, Event::Text(text)) => {
-                    dep.req = self.table.text(&text).map_err(|bad| self.refused(field, bad))?;
-                    let req = self.table.str(dep.req);
-                    if semver::VersionReq::parse(req).is_err() {
-                        invalid.get_or_insert(Field::DepReq);
+            match field {
+                Field::DepName | Field::DepReq | Field::DepTarget | Field::DepRegistry | Field::DepPackage => {
+                    if let Some(text) = value.as_str() {
+                        let span = self.table.text(text).map_err(|bad| self.refused(field, bad))?;
+                        match field {
+                            Field::DepName => dep.name = span,
+                            Field::DepReq => {
+                                dep.req = span;
+                                if semver::VersionReq::parse(self.table.str(span)).is_err() {
+                                    invalid.get_or_insert(field);
+                                    whole = false;
+                                }
+                            }
+                            Field::DepTarget => dep.target = span,
+                            Field::DepRegistry => dep.registry = span,
+                            Field::DepPackage => dep.package = span,
+                            Field::Json | Field::Name | Field::Vers | Field::Deps | Field::Cksum
+                            | Field::Features | Field::Features2 | Field::Yanked | Field::Links
+                            | Field::RustVersion | Field::Pubtime | Field::V | Field::Dep
+                            | Field::DepFeatures | Field::DepOptional | Field::DepDefaultFeatures
+                            | Field::DepKind | Field::DepPublic | Field::DepArtifact | Field::File => {}
+                        }
+                    } else if !(value.is_null() && matches!(field, Field::DepTarget | Field::DepRegistry | Field::DepPackage)) {
+                        invalid.get_or_insert(field);
                         whole = false;
                     }
                 }
-                (Field::DepFeatures, Event::StartList) => {
-                    let (values, valid) = self.feature_values(reader, field, invalid)?;
-                    dep.features = values;
-                    whole &= valid;
-                }
-                (Field::DepOptional, Event::Bool(on)) => set(&mut dep.flags, FLAG_OPTIONAL, on),
-                (Field::DepDefaultFeatures, Event::Bool(on)) => set(&mut dep.flags, FLAG_DEFAULT_FEATURES, on),
-                (Field::DepPublic, Event::Bool(on)) => set(&mut dep.flags, FLAG_PUBLIC, on),
-                (Field::DepTarget, Event::Text(text)) => dep.target = self.table.text(&text).map_err(|bad| self.refused(field, bad))?,
-                (Field::DepRegistry, Event::Text(text)) => dep.registry = self.table.text(&text).map_err(|bad| self.refused(field, bad))?,
-                (Field::DepPackage, Event::Text(text)) => dep.package = self.table.text(&text).map_err(|bad| self.refused(field, bad))?,
-                (Field::DepKind, Event::Text(text)) => {
-                    dep.kind = match self.word(&text)? {
-                        "dev" => DepKind::Development,
-                        "build" => DepKind::Build,
-                        _ => DepKind::Normal,
+                Field::DepFeatures => {
+                    if let Some(items) = value.as_array() {
+                        let (values, valid) = self.feature_values(items, field, invalid)?;
+                        dep.features = values;
+                        whole &= valid;
+                    } else {
+                        invalid.get_or_insert(field);
+                        whole = false;
                     }
                 }
-                (Field::DepArtifact, Event::StartList) => {
-                    dep.flags |= FLAG_ARTIFACT;
-                    self.skip(reader, Event::StartList)?;
+                Field::DepOptional | Field::DepDefaultFeatures | Field::DepPublic => {
+                    if let Some(on) = value.as_bool() {
+                        let flag = match field {
+                            Field::DepOptional => FLAG_OPTIONAL,
+                            Field::DepDefaultFeatures => FLAG_DEFAULT_FEATURES,
+                            Field::DepPublic => FLAG_PUBLIC,
+                            Field::Json | Field::Name | Field::Vers | Field::Deps | Field::Cksum
+                            | Field::Features | Field::Features2 | Field::Yanked | Field::Links
+                            | Field::RustVersion | Field::Pubtime | Field::V | Field::Dep
+                            | Field::DepName | Field::DepReq | Field::DepFeatures | Field::DepTarget
+                            | Field::DepKind | Field::DepRegistry | Field::DepPackage
+                            | Field::DepArtifact | Field::File => 0,
+                        };
+                        set(&mut dep.flags, flag, on);
+                    } else if !(field == Field::DepPublic && value.is_null()) {
+                        invalid.get_or_insert(field);
+                        whole = false;
+                    }
                 }
-                (Field::DepTarget | Field::DepRegistry | Field::DepPackage | Field::DepKind | Field::DepPublic | Field::DepArtifact, Event::Null) => {}
-                (
-                    Field::Json | Field::Name | Field::Vers | Field::Deps | Field::Cksum | Field::Features | Field::Features2
-                    | Field::Yanked | Field::Links | Field::RustVersion | Field::Pubtime | Field::V
-                    | Field::Dep | Field::DepName | Field::DepReq | Field::DepFeatures | Field::DepOptional
-                    | Field::DepDefaultFeatures | Field::DepTarget | Field::DepKind | Field::DepRegistry
-                    | Field::DepPackage | Field::DepPublic | Field::DepArtifact | Field::File,
-                    other @ (Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_)
-                        | Event::Key(_) | Event::StartList | Event::EndList | Event::StartMap | Event::EndMap),
-                ) => {
+                Field::DepKind => {
+                    if let Some(kind) = value.as_str() {
+                        dep.kind = match kind {
+                            "dev" => DepKind::Development,
+                            "build" => DepKind::Build,
+                            _ => DepKind::Normal,
+                        };
+                    } else if !value.is_null() {
+                        invalid.get_or_insert(field);
+                        whole = false;
+                    }
+                }
+                Field::DepArtifact => {
+                    if value.as_array().is_some() {
+                        dep.flags |= FLAG_ARTIFACT;
+                    } else if !value.is_null() {
+                        invalid.get_or_insert(field);
+                        whole = false;
+                    }
+                }
+                Field::Json | Field::Name | Field::Vers | Field::Deps | Field::Cksum
+                | Field::Features | Field::Features2 | Field::Yanked | Field::Links
+                | Field::RustVersion | Field::Pubtime | Field::V | Field::Dep | Field::File => {
                     invalid.get_or_insert(field);
                     whole = false;
-                    self.skip(reader, other)?;
                 }
             }
         }
@@ -636,57 +664,52 @@ impl<'a> Line<'_, '_, 'a> {
         Ok(())
     }
 
-    fn feature_values<'j>(
+    fn feature_values(
         &mut self,
-        reader: &mut Reader<'j, Alloc<'a>>,
+        items: &[serde_json::Value],
         field: Field,
         invalid: &mut Option<Field>,
     ) -> Result<(Run, bool), IndexRefused> {
         let first = self.table.values.len();
         let mut valid = true;
-        loop {
-            match self.next(reader)? {
-                Event::EndList => break,
-                // Only dependency lists omit empty features written by older registries.
-                Event::Text(text) if field == Field::DepFeatures && text.raw().is_empty() => {}
-                Event::Text(text) => {
-                    let span = self.table.text(&text).map_err(|bad| self.refused(field, bad))?;
+        for item in items {
+            match item.as_str() {
+                Some("") if field == Field::DepFeatures => {}
+                Some(text) => {
+                    let span = self.table.text(text).map_err(|bad| self.refused(field, bad))?;
                     self.table.values.push(span);
                 }
-                other @ (Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Key(_)
-                    | Event::StartList | Event::StartMap | Event::EndMap) => {
+                None => {
                     invalid.get_or_insert(field);
                     valid = false;
-                    self.skip(reader, other)?;
                 }
             }
         }
         Ok((self.run(field, first, self.table.values.len())?, valid))
     }
 
-    /// `features` or `features2`, after its `{`.
-    fn features<'j>(&mut self, reader: &mut Reader<'j, Alloc<'a>>, field: Field, invalid: &mut Option<Field>) -> Result<(), IndexRefused> {
-        loop {
-            let Event::Key(key) = self.next(reader)? else { return Ok(()) };
-            let name = self.table.text(&key).map_err(|bad| self.refused(field, bad))?;
-            match self.next(reader)? {
-                Event::StartList => {
-                    let (values, _) = self.feature_values(reader, field, invalid)?;
-                    self.table.features.push(FRow { name, values });
-                }
-                other @ (Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_)
-                    | Event::Key(_) | Event::EndList | Event::StartMap | Event::EndMap) => {
-                    invalid.get_or_insert(field);
-                    self.skip(reader, other)?;
-                }
+    fn features(
+        &mut self,
+        entries: &serde_json::Map<alloc::string::String, serde_json::Value>,
+        field: Field,
+        invalid: &mut Option<Field>,
+    ) -> Result<(), IndexRefused> {
+        for (key, value) in entries {
+            let name = self.table.text(key).map_err(|bad| self.refused(field, bad))?;
+            if let Some(items) = value.as_array() {
+                let (values, _) = self.feature_values(items, field, invalid)?;
+                self.table.features.push(FRow { name, values });
+            } else {
+                invalid.get_or_insert(field);
             }
         }
+        Ok(())
     }
 }
 
 /// 64 hex digits as 32 bytes.
-fn hex32(text: &Str<'_>) -> Option<[u8; 32]> {
-    blaze_hex::decode_array::<32>(text.as_plain()?.as_bytes()).ok()
+fn hex32(text: &str) -> Option<[u8; 32]> {
+    (text.len() == 64).then(|| const_hex::decode_to_array::<_, 32>(text.as_bytes()).ok()).flatten()
 }
 
 /// Whether `text` is a time as cargo's `parse_pubtime` takes one: `%Y-%m-%dT%H:%M:%SZ`, padded,

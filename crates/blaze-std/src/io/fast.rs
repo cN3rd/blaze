@@ -22,9 +22,9 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use core::time::Duration;
 
+use parking_lot::MutexGuard;
 use blaze_core::{
     Done, Driver, Effect, FileName, Tag,
-    lock::LockGuard,
     threads::inline::{Inline, Lent, LentRead, Now, inline_op},
     wait::Monotonic,
 };
@@ -58,7 +58,7 @@ pub(super) enum Time {
     Locked,
 }
 
-/// Lock-free gate beside the world's lock for [`crate::trace::Trace`]: once `most` is reached
+/// Mutex-free gate beside the world's lock for [`crate::trace::Trace`]: once `most` is reached
 /// (or 0), `Cx::span` and `Cx::event` never contend on the world's lock. Also co-locates the
 /// native cross-thread [`PollWake`] handoff state in the same single per-world allocation.
 pub(super) struct TraceGate {
@@ -105,7 +105,7 @@ impl Clone for SharedLinuxRoot {
     }
 }
 
-/// Cross-thread handoff state beside a native world's `Lock<World>`: when one thread holds the
+/// Cross-thread handoff state beside a native world's `Mutex<World>`: when one thread holds the
 /// world lock inside a blocking `driver.poll(..., until)`, another thread that needs the lock
 /// to `submit` / `take` / `forget` (or to poll with an earlier deadline) signals the driver's
 /// waker instead of waiting behind the poller's timeout, preventing multi-thread futex-barging
@@ -178,7 +178,7 @@ pub(super) struct Beside {
     /// Whether this world has a simulated disk ledger (`false` on native worlds so
     /// `waited_for_device` / `names_synced` take no lock).
     pub(super) has_disk: bool,
-    /// Lock-free gate for trace recording (and native `PollWake`) so full/disabled traces and
+    /// Mutex-free gate for trace recording (and native `PollWake`) so full/disabled traces and
     /// cross-thread poll handoffs share one per-world allocation and never lock the world.
     pub(super) trace: Arc<TraceGate>,
     /// Whether a test called `Io::record()` (always `false` outside tests, letting read-only
@@ -345,7 +345,7 @@ impl Io {
         beside.linux_root.as_ref()?.0.opened_fd()
     }
 
-    /// Lock-free Linux batched `statx` directly into a caller-provided sink (zero `Arc<Names>`,
+    /// Mutex-free Linux batched `statx` directly into a caller-provided sink (zero `Arc<Names>`,
     /// zero intermediate heap `Vec`, zero `bstd.io.world` lock). Returns `None` on non-Linux,
     /// simulated/guest/recording worlds, or batches over `STAMP_MOST`.
     #[cfg(target_os = "linux")]
@@ -399,7 +399,7 @@ impl Io {
         }
     }
 
-    /// Lock-free Linux inline execution of `Effect::Stat` and `Effect::Lstat` directly against
+    /// Mutex-free Linux inline execution of `Effect::Stat` and `Effect::Lstat` directly against
     /// the pinned root directory descriptor using `statx`, avoiding `bstd.io.world` lock
     /// contention across parallel workers.
     #[cfg(target_os = "linux")]
@@ -519,7 +519,7 @@ impl Io {
     /// `effect`, stamped already, handed to the driver under `world`, which this lets go: the
     /// second half of [`Io::submit`] (the simulated disk's ledger, the driver, and the power
     /// cut a `bstd::test` arms).
-    pub(super) fn hand_over(&self, mut world: LockGuard<'_, World>, effect: Effect) {
+    pub(super) fn hand_over(&self, mut world: MutexGuard<'_, World>, effect: Effect) {
         #[cfg(test)]
         self.counted(|seen| &seen.handoffs);
         let World { driver, effects, disk, .. } = &mut *world;
@@ -808,7 +808,7 @@ fn linux_statx_at(dir: blaze_sys::Fd, leaf_with_nul: &[u8]) -> blaze_core::Stamp
     }
 }
 
-/// Lock-free Linux batched `statx` over `names` relative to the pinned root descriptor `root`,
+/// Mutex-free Linux batched `statx` over `names` relative to the pinned root descriptor `root`,
 /// opening each parent directory once per contiguous directory run via `openat(O_PATH)` and
 /// delivering each stamp directly to `put` (zero heap allocation, zero global lock).
 #[cfg(target_os = "linux")]
@@ -871,7 +871,7 @@ fn linux_stamp_into(root: blaze_sys::Fd, names: &blaze_core::Names, mut put: imp
     }
 }
 
-/// Lock-free Linux single-path `statx` (`Effect::Stat` when `follow`, `Effect::Lstat` otherwise),
+/// Mutex-free Linux single-path `statx` (`Effect::Stat` when `follow`, `Effect::Lstat` otherwise),
 /// matching `crates/blaze-core/src/uring/files.rs::statted`.
 #[cfg(target_os = "linux")]
 fn linux_stat(root: blaze_sys::Fd, file: &FileName, follow: bool) -> Done {

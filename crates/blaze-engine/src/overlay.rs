@@ -99,7 +99,7 @@ use crate::cell_table::CellTable;
 use crate::engine::{Answer, Cause, CellId, EngineError, Gen, Phase, Plant, Planned, Row, SMap, SSet, SVec, Stage};
 use crate::last::{BatchReads, Found, LastAnswer, LastError, LastRow, Touched, collect_column, guard_column, try_guarded_column};
 use crate::pages::bep7::{sat_u32, sat_u64};
-use crate::readers::{NameKey, ReaderEdits, canonicalize, merge_readers, name_order};
+use crate::readers::{NameKey, ReaderEdits, canonicalize, merge_readers};
 
 /// 128-bit Bloom filter over looked-up `(namespace, ident)` hashes inside a `ModNames` or
 /// `ModExports` module cell.
@@ -1784,7 +1784,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         let effective = delta.with_plant(self.plant);
         let mut readers = guard_column(CapVec::new(), alloc);
         self.last_readers_into(effective.id, &mut readers, alloc)?;
-        canonicalize(&mut readers, alloc, |&name| name_order(name))?;
+        canonicalize(&mut readers);
         readers.dedup();
         if let Some(edits) = self.work.readers.edits_of(effective.id) {
             let stale = self.plant == Plant::ReadersStale;
@@ -1897,7 +1897,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                     standing.insert(NameKey(name), key);
                 }
             }
-            canonicalize(&mut names, Alloc::from(alloc), |&name| name_order(name))?;
+            canonicalize(&mut names);
             let _ = self.work.by_file.insert(file, None);
             return Ok(TakenFile { alloc, names: names, standing: Some(standing) });
         }
@@ -1921,7 +1921,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                 out.push(self.name_of(*one, file)?);
             }
         }
-        canonicalize(&mut out, alloc, |&name| name_order(name))?;
+        canonicalize(&mut out);
         if !out.is_empty() {
             let _ = self.work.by_file.insert(file, None);
         }
@@ -1946,7 +1946,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         for one in tasks.iter() {
             members.push(self.name_of(*one, file)?);
         }
-        canonicalize(&mut members, alloc.local(), |&name| name_order(name))?;
+        canonicalize(&mut members);
         self.put_file(file, members)
     }
 

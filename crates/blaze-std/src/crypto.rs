@@ -892,17 +892,17 @@ mod tests {
     use blaze_sim::{Broke, Config};
 
     use super::*;
-    use crate::hex::{decode, decode_array};
+    use const_hex::{decode, decode_to_array};
 
     #[test]
     fn rfc8439_section_2_8_2_chacha20_poly1305_vector() {
         let h = heap();
-        let key = decode_array::<32>(
+        let key = decode_to_array::<_, 32>(
             b"808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
         )
         .expect("key");
-        let nonce = decode_array::<12>(b"070000004041424344454647").expect("nonce");
-        let aad = decode_array::<12>(b"50515253c0c1c2c3c4c5c6c7").expect("aad");
+        let nonce = decode_to_array::<_, 12>(b"070000004041424344454647").expect("nonce");
+        let aad = decode_to_array::<_, 12>(b"50515253c0c1c2c3c4c5c6c7").expect("aad");
         let plaintext = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
 
         let expected_ct = decode(
@@ -912,7 +912,7 @@ mod tests {
               3ff4def08e4b7a9de576d26586cec64b6116",
         )
         .expect("expected ct");
-        let expected_tag = decode_array::<16>(b"1ae10b594f09e26a7e902ecbd0600691").expect("tag");
+        let expected_tag = decode_to_array::<_, 16>(b"1ae10b594f09e26a7e902ecbd0600691").expect("tag");
 
         let aead = ChaCha20Poly1305::new(key);
         let mut buf = OwnVec::new_in(h.alloc());
@@ -955,13 +955,13 @@ mod tests {
     fn rfc5869_hkdf_sha256_cases_1_2_3() {
         // Test Case 1
         let ikm1 = [0x0bu8; 22];
-        let salt1 = decode_array::<13>(b"000102030405060708090a0b0c").expect("salt1");
-        let info1 = decode_array::<10>(b"f0f1f2f3f4f5f6f7f8f9").expect("info1");
-        let prk1_exp = decode_array::<32>(
+        let salt1 = decode_to_array::<_, 13>(b"000102030405060708090a0b0c").expect("salt1");
+        let info1 = decode_to_array::<_, 10>(b"f0f1f2f3f4f5f6f7f8f9").expect("info1");
+        let prk1_exp = decode_to_array::<_, 32>(
             b"077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5",
         )
         .expect("prk1");
-        let okm1_exp = decode_array::<42>(
+        let okm1_exp = decode_to_array::<_, 42>(
             b"3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf\
               34007208d5b887185865",
         )
@@ -982,11 +982,11 @@ mod tests {
             salt2[i] = 0x60 + b;
             info2[i] = 0xb0 + b;
         }
-        let prk2_exp = decode_array::<32>(
+        let prk2_exp = decode_to_array::<_, 32>(
             b"06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244",
         )
         .expect("prk2");
-        let okm2_exp = decode_array::<82>(
+        let okm2_exp = decode_to_array::<_, 82>(
             b"b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c\
               59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71\
               cc30c58179ec3e87c14c01d5c1f3434f1d87",
@@ -999,11 +999,11 @@ mod tests {
         assert_eq!(okm2, okm2_exp);
 
         // Test Case 3 (zero-length salt and info)
-        let prk3_exp = decode_array::<32>(
+        let prk3_exp = decode_to_array::<_, 32>(
             b"19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04",
         )
         .expect("prk3");
-        let okm3_exp = decode_array::<42>(
+        let okm3_exp = decode_to_array::<_, 42>(
             b"8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d\
               9d201395faa4b61a96c8",
         )
@@ -1037,7 +1037,7 @@ mod tests {
         pbkdf2_hmac_sha256(b"password", b"salt", 1, &mut dk).expect("c=1");
         assert_eq!(
             dk,
-            decode_array::<32>(
+            decode_to_array::<_, 32>(
                 b"120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
             )
             .expect("v1")
@@ -1046,7 +1046,7 @@ mod tests {
         pbkdf2_hmac_sha256(b"password", b"salt", 2, &mut dk).expect("c=2");
         assert_eq!(
             dk,
-            decode_array::<32>(
+            decode_to_array::<_, 32>(
                 b"ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
             )
             .expect("v2")
@@ -1055,7 +1055,7 @@ mod tests {
         pbkdf2_hmac_sha256(b"password", b"salt", 4096, &mut dk).expect("c=4096");
         assert_eq!(
             dk,
-            decode_array::<32>(
+            decode_to_array::<_, 32>(
                 b"c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a"
             )
             .expect("v4096")
@@ -1071,7 +1071,7 @@ mod tests {
         .expect("long");
         assert_eq!(
             dk40,
-            decode_array::<40>(
+            decode_to_array::<_, 40>(
                 b"348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1\
                   c635518c7dac47e9"
             )
@@ -1213,34 +1213,34 @@ mod tests {
     fn xchacha20_poly1305_and_hchacha20_draft_vectors() {
         let h = heap();
         // draft-irtf-cfrg-xchacha-03 §2.2.1 HChaCha20 test vector
-        let key = crate::hex::decode_array::<32>(
+        let key = const_hex::decode_to_array::<_, 32>(
             b"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
         )
         .expect("key");
-        let nonce16 = crate::hex::decode_array::<16>(b"000000090000004a0000000031415927")
+        let nonce16 = const_hex::decode_to_array::<_, 16>(b"000000090000004a0000000031415927")
             .expect("nonce16");
-        let expected_subkey = crate::hex::decode_array::<32>(
+        let expected_subkey = const_hex::decode_to_array::<_, 32>(
             b"82413b4227b27bfed30e42508a877d73a0f9e4d58a74a853c12ec41326d3ecdc",
         )
         .expect("subkey");
         assert_eq!(hchacha20(&key, &nonce16), expected_subkey);
 
         // draft-irtf-cfrg-xchacha-03 §A.3.1 XChaCha20-Poly1305 AEAD vector
-        let aead_key = crate::hex::decode_array::<32>(
+        let aead_key = const_hex::decode_to_array::<_, 32>(
             b"808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
         )
         .expect("aead_key");
-        let nonce24 = crate::hex::decode_array::<24>(
+        let nonce24 = const_hex::decode_to_array::<_, 24>(
             b"404142434445464748494a4b4c4d4e4f5051525354555657",
         )
         .expect("nonce24");
-        let aad = crate::hex::decode_array::<12>(b"50515253c0c1c2c3c4c5c6c7").expect("aad");
+        let aad = const_hex::decode_to_array::<_, 12>(b"50515253c0c1c2c3c4c5c6c7").expect("aad");
         let pt = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
-        let expected_ct = crate::hex::decode(
+        let expected_ct = const_hex::decode(
             b"bd6d179d3e83d43b9576579493c0e939572a1700252bfaccbed2902c21396cbb731c7f1b0b4aa6440bf3a82f4eda7e39ae64c6708c54c216cb96b72e1213b4522f8c9ba40db5d945b11b69b982c1bb9e3f3fac2bc369488f76b2383565d3fff921f9664c97637da9768812f615c68b13b52e",
         )
         .expect("ct");
-        let expected_tag = crate::hex::decode_array::<16>(b"c0875924c1c7987947deafd8780acf49")
+        let expected_tag = const_hex::decode_to_array::<_, 16>(b"c0875924c1c7987947deafd8780acf49")
             .expect("tag");
 
         let x = XChaCha20Poly1305::new(aead_key);

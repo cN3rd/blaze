@@ -558,7 +558,7 @@ fn unit_graph_gc_history(tape: &Tape, plant: UnitGraphPlant) -> Result<(), Broke
     };
 
     // After crash recovery: if the cut landed before commit, re-pin cleanly now.
-    let jit_prefix = format!("jit.{}", blaze_hex::Hex(&cert_a.0.0[..8]));
+    let jit_prefix = format!("jit.{}", const_hex::display(&cert_a.0.0[..8]));
     let jit_answer = format!("{jit_prefix}.{ANSWER_ROOT}");
     let jit_reach = format!("{jit_prefix}.{REACH_ROOT}");
     {

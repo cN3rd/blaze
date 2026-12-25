@@ -24,7 +24,7 @@ use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
 
-use blaze_core::lock::{Lock, Signal};
+use parking_lot::{Mutex, Condvar};
 use blaze_engine::{STAGES, Stage};
 use blaze_own::FixedString;
 use bstd::clock::Clock;
@@ -117,7 +117,7 @@ struct Counts {
     phase_from: AtomicU64,
 }
 
-/// A running task or live sub-activity. 128-byte aligned so `[Lock<Option<Slot>>; SLOTS]`
+/// A running task or live sub-activity. 128-byte aligned so `[Mutex<Option<Slot>>; SLOTS]`
 /// isolates every worker's slot lock onto its own cache line (rule 86).
 #[repr(align(128))]
 #[derive(Clone, Copy)]
@@ -260,12 +260,12 @@ pub(crate) struct Board<'r> {
     /// Diagnostic warning count emitted so far.
     warnings: CachePadded<AtomicU32>,
     /// Top-[`TOP_SLOWEST`] completed slow items (`>= SLOW_ITEM_MIN_NS`, cold path only).
-    slowest: Lock<SlowestRing>,
+    slowest: Mutex<SlowestRing>,
     /// Sliding-window per-worker-slot busy percentage (cold path only, updated on snapshot ticks).
-    worker_duty: Lock<WorkerDutyState>,
+    worker_duty: Mutex<WorkerDutyState>,
     /// Each stage's end-of-stage memory (`at_end`) and ended phases' arenas (`phase_mem`,
     /// engine_phase_mem.rs).
-    stage_stats: Lock<StageStats>,
+    stage_stats: Mutex<StageStats>,
     /// What each checked body left past its task and what it took in its scratch, summed and
     /// at its most (engine_bodies.rs `BodyMemLive`, lane BD3): the `bodies memory:` line.
     pub(crate) bodies_mem: crate::engine_bodies::BodyMemLive,
@@ -273,7 +273,7 @@ pub(crate) struct Board<'r> {
     /// individual running-task slots. When `false`, `show*`/`start`/`Drop` skip `cursor` and
     /// `slots` locking completely (zero lock acquisitions on the hot path).
     slots_active: CachePadded<AtomicBool>,
-    slots: [Lock<Option<Slot>>; SLOTS],
+    slots: [Mutex<Option<Slot>>; SLOTS],
     cursor: CachePadded<AtomicUsize>,
     unslotted: CachePadded<AtomicU64>,
     /// The stage whose phase began last, plus 1 (0: none yet).
@@ -412,18 +412,16 @@ impl<'r> Board<'r> {
             counts: core::array::from_fn(|_| Counts::default()),
             errors: CachePadded::new(AtomicU32::new(0)),
             warnings: CachePadded::new(AtomicU32::new(0)),
-            slowest: Lock::new("engine.status.slowest", SlowestRing::EMPTY),
-            worker_duty: Lock::new("engine.status.worker_duty", WorkerDutyState::EMPTY),
-            stage_stats: Lock::new(
-                "engine.status.stage_stats",
-                StageStats {
+            slowest: Mutex::new(SlowestRing::EMPTY),
+            worker_duty: Mutex::new(WorkerDutyState::EMPTY),
+            stage_stats: Mutex::new(StageStats {
                     at_end: [AtEnd::default(); STAGES],
                     phase_mem: [crate::engine_phase_mem::StageMem::default(); STAGES],
                 },
             ),
             bodies_mem: crate::engine_bodies::BodyMemLive::new(),
             slots_active: CachePadded::new(AtomicBool::new(true)),
-            slots: [const { Lock::new("engine.status.slot", None) }; SLOTS],
+            slots: [const { Mutex::new(None) }; SLOTS],
             cursor: CachePadded::new(AtomicUsize::new(0)),
             unslotted: CachePadded::new(AtomicU64::new(0)),
             stage: AtomicU8::new(0),
@@ -1288,11 +1286,11 @@ fn run_watched<R>(
     work: impl FnOnce() -> R,
 ) -> Result<R, StatusError> {
     let spawner = cx.spawner();
-    let woken = Signal::new("engine.status.tick");
-    let parked = Lock::new("engine.status.park", ());
+    let woken = Condvar::new();
+    let parked = Mutex::new(());
     // The watcher's context is made on its thread (as run_line.rs's ticker's); its failure is
     // the command's after the work (rule 3: never a quiet missing watcher).
-    let failed: Lock<Option<bstd::Stopped>> = Lock::new("engine.status.failed", None);
+    let failed: Mutex<Option<bstd::Stopped>> = Mutex::new(None);
     let got = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .spawn_scoped(scope, || {
@@ -1396,7 +1394,7 @@ mod board_fast_path_tests {
     use core::fmt::Write as _;
 
     use super::{
-        Asking, Board, By, CoordinatorOp, Counts, Duration, FixedString, Heading, Label, Lock,
+        Asking, Board, By, CoordinatorOp, Counts, Duration, FixedString, Heading, Label, Mutex,
         Ordering, SLOTS, Slot, SlotHandle, SlotsActiveGuard, Stage, TEXT, check_progress_cap,
         fill_dashboard_snapshot, write_status,
     };
@@ -1445,7 +1443,7 @@ mod board_fast_path_tests {
     fn board_counters_and_slots_are_128_byte_cache_padded() {
         assert!(core::mem::align_of::<Counts>() >= 128, "stage Counts must be 128B aligned");
         assert!(
-            core::mem::align_of::<Lock<Option<Slot>>>() >= 128,
+            core::mem::align_of::<Mutex<Option<Slot>>>() >= 128,
             "per-worker status slots must be 128B aligned"
         );
         assert!(core::mem::align_of::<Board<'static>>() >= 128, "Board must be 128B aligned");

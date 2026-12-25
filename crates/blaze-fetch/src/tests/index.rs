@@ -224,6 +224,14 @@ fn a_malformed_line_is_a_typed_error_naming_its_line_and_field() {
     assert_eq!((big.line, big.field), (0, Field::File));
 }
 
+#[test]
+fn escaped_checksum_is_not_a_canonical_archive_digest() {
+    let row = format!(r#"{{"name":"demo","vers":"1.0.0","deps":[],"cksum":"\u0061{}"}}"#, &SUM[1..]);
+    let bytes = parse_in("demo", row.as_bytes(), Validator::None, IndexLimits::REAL, alloc()).unwrap();
+    let view = IndexView::open(bytes.as_slice()).unwrap();
+    assert_eq!(view.version(0).status(), Status::Invalid(Field::Cksum));
+}
+
 /// One crate of the simulated registry.
 struct Krate {
     name: &'static str,

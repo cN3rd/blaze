@@ -765,13 +765,13 @@ pub fn validate_ident(name: &str) -> Result<(), IdentError> {
     }
     let mut chars = body.char_indices();
     if let Some((_, first)) = chars.next() {
-        if !(first == '_' || blaze_unicode::is_xid_start(first)) {
+        if !(first == '_' || unicode_ident::is_xid_start(first)) {
             return Err(IdentError::InvalidStart { ch: first });
         }
     }
     let prefix_len = if raw { 2 } else { 0 };
     for (idx, ch) in chars {
-        if !blaze_unicode::is_xid_continue(ch) {
+        if !unicode_ident::is_xid_continue(ch) {
             return Err(IdentError::InvalidContinue { ch, byte_offset: prefix_len + idx });
         }
     }

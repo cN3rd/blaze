@@ -954,13 +954,16 @@ impl<'a, E: Emit> Solver<'a, E> {
         let storage = self.alloc;
         let mut clauses_buf = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_cap).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)? };
         let all = &mut clauses_buf;
-        let mut seen = { let alloc = storage;
-            guard(blaze_hash::cap::Set::<Clause>::try_with_capacity(init_cap, alloc).map_err(SolveError::Allocation)?, storage)
-        };
+        let mut seen = guard(
+            blaze_hash::Set::<Clause>::try_new(blaze_hash::SetOpts {
+                hasher: blaze_hash::FixedState,
+                alloc: alloc::alloc::Global,
+                capacity: Some(init_cap),
+            }).map_err(SolveError::Allocation)?,
+            storage,
+        );
         let mut enqueue = |tys: &T, all: &mut CapVec<Clause>, c: Clause| -> Result<(), Stop> {
-            let inserted = { let alloc = storage;
-                seen.0.try_insert(c, alloc).map_err(|e| SolveError::Allocation(e.why))?
-            };
+            let inserted = seen.0.try_insert(c).map_err(|e| SolveError::Allocation(e.why))?;
             if !inserted {
                 return Ok(());
             }

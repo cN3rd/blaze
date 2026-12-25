@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 use blaze_own::cap;
 
 use super::{RegError, Registry, RunRegistry, Span, active, find, insert, remove};
 use crate::sys::Code;
 use crate::unwind::code_area;
 
-static INSTALLED: Lock<()> = Lock::new("unwind_reg::tests", ());
+static INSTALLED: Mutex<()> = Mutex::new(());
 
 /// Place a leaf with a plain frame. Keep its real, zero-terminated entry alive across runs
 /// so Linux can register and deregister the same bytes through libgcc.

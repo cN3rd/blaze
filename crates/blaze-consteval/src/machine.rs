@@ -17,7 +17,7 @@ use blaze_build::code_hash::{self, FnCode, FnCodeHashError};
 use blaze_build::data::DataRead;
 use blaze_build::vtable::{VtableKey, VtableRef, vtable_key};
 use blaze_build::{Instance, InstanceKey, instance_key};
-use blaze_hash::{HashMap, HashSet, cap::OrderSet};
+use blaze_hash::{HashMap, HashSet, OrderSet};
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::{Alloc, AllocFailure, DropWith, LenIdx, LinearGuard, Vec, cap};
 use blaze_ty::unified::{ConstValId, ConstValRef};
@@ -1122,8 +1122,8 @@ impl<K: Allocator + Copy> Drop for Work<K> {
         drop(core::mem::replace(&mut self.regs, cap::Vec::new()));
         drop(core::mem::replace(&mut self.locals, cap::Vec::new()));
         drop(core::mem::replace(&mut self.temps, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.order, OrderSet::new()));
-        drop(core::mem::replace(&mut self.deferred, OrderSet::new()));
+        drop(core::mem::replace(&mut self.order, OrderSet::empty()));
+        drop(core::mem::replace(&mut self.deferred, OrderSet::empty()));
     }
 }
 
@@ -1137,9 +1137,9 @@ impl<K: Allocator + Copy> Work<K> {
             temps: cap::Vec::new(),
             promoted_sites: HashMap::new_in(alloc),
             decoded: HashMap::new_in(alloc),
-            order: OrderSet::new(),
+            order: OrderSet::empty(),
             statics: HashMap::new_in(alloc),
-            deferred: OrderSet::new(),
+            deferred: OrderSet::empty(),
             fns: HashMap::new_in(alloc),
             vtables: HashMap::new_in(alloc),
             strs: HashMap::new_in(alloc),
@@ -1812,7 +1812,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             a.mutable = false;
                             a.promoted = true;
                             self.work.promoted_sites.try_reserve(1)?;
-                            { let alloc = self.work.mem.storage(); self.work.order.try_insert(id, alloc)?; }
+                            self.work.order.insert(id);
                             self.escape_relocs(0)?;
                             self.work.promoted_sites.insert(site, id);
                         }
@@ -2380,11 +2380,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let visits = self.work.mem.relocs(id)?.len();
         self.charge_steps(host_count(visits))?;
         let work = &mut *self.work;
-        { let alloc = work.mem.storage();
-            for &(_, target) in work.mem.relocs(id)? {
-                if target.0 >= floor {
-                    work.order.try_insert(target, alloc)?;
-                }
+        for &(_, target) in work.mem.relocs(id)? {
+            if target.0 >= floor {
+                work.order.insert(target);
             }
         }
         Ok(())
@@ -2441,12 +2439,10 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             Out::Zst | Out::Int(_) | Out::Int128(_) => {}
         }
 
-        { let alloc = mem.storage();
-            for i in f.allocs..end {
-                let id = AllocId(i);
-                if mem.is_escaped(id) {
-                    self.work.order.try_insert(id, alloc)?;
-                }
+        for i in f.allocs..end {
+            let id = AllocId(i);
+            if mem.is_escaped(id) {
+                self.work.order.insert(id);
             }
         }
         if let Some(id) = keep_mem {
@@ -5096,7 +5092,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         };
         let root = p.alloc;
         // First discovery assigns the record index, including back edges to the root.
-        { let alloc = self.work.mem.storage(); self.work.order.try_insert(root, alloc)?; }
+        self.work.order.insert(root);
         // blaze-build's data form holds core's `Vec` in the caller's allocator.
         let mut allocs = alloc::vec::Vec::new_in(self.alloc);
         let mut init_masks = Vec::new_in(self.alloc);
@@ -5136,7 +5132,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         if !t.live {
                             return Err(Stop::Refused(Refusal::Dangling));
                         }
-                        let (at, _) = { let alloc = self.work.mem.storage(); self.work.order.try_insert_full(target, alloc)? };
+                        let (at, _) = self.work.order.insert_full(target);
                         DataTarget::Local(u32::from_usize(at).ok_or(unsupported("constant allocation index past u32"))?)
                     }
                 };
@@ -6086,9 +6082,7 @@ use super::{
                                             if let Some(Scalar::Ptr(p)) = referent.meta() {
                                                 self.work.mem.mark_escaped(p.alloc);
                                             }
-                                            { let alloc = self.work.mem.storage();
-                                                self.work.deferred.try_insert((referent, target, mutbl == Mutbl::Not), alloc)?;
-                                            }
+                                            self.work.deferred.insert((referent, target, mutbl == Mutbl::Not));
                                             if self.work.deferred.len() > MOST_PARTS {
                                                 return Err(unsupported("more than 2^20 deferred static projections"));
                                             }

@@ -51,7 +51,7 @@
 //!   if the table or entry is missing. Only the header vouches for each entry's type.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
 use blaze_own::cap::{String, Vec};
 
@@ -1442,7 +1442,7 @@ fn name_status<'v>(names: &mut Names<'v>, name: &'v str, alloc: Alloc<'_>) -> St
     if unspellable(name) {
         return Status::Drop(Unexpressed::ReservedName);
     }
-    if !names.insert(name, alloc) {
+    if !names.insert(name) {
         return Status::Drop(Unexpressed::NameClash);
     }
     Status::Keep
@@ -1718,10 +1718,10 @@ pub fn render<'a>(
     }
     // Every `macro_fn` is asked for by name: refused unless the headers have the function-like
     // macro, and no function of its name (which would be its meaning, and renders).
-    let mut fn_names = crate::scoped(Names::new(), alloc);
+    let mut fn_names = crate::scoped(Names::empty(), alloc);
     for row in v.fns.iter() {
         if row.ns == NONE {
-            fn_names.insert(v.name(row.name), alloc);
+            fn_names.insert(v.name(row.name));
         }
     }
     for (j, f) in request.macro_fns.iter().enumerate() {
@@ -1821,8 +1821,8 @@ pub fn render<'a>(
     }
 
     // Names: one Rust name per namespace (types; values, where an enum's newtype is too).
-    let mut types = crate::scoped(Names::new(), alloc);
-    let mut values = crate::scoped(Names::new(), alloc);
+    let mut types = crate::scoped(Names::empty(), alloc);
+    let mut values = crate::scoped(Names::empty(), alloc);
     for k in 0..v.records.len() {
         if get_row(&r.rec, k, "rec")? != Status::Keep || get_row(&r.rec_name, k, "rec_name")? == NONE {
             continue;

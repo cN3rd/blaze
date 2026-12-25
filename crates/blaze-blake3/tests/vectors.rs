@@ -24,7 +24,7 @@ struct Case {
 
 fn hex(text: &str) -> Vec<u8> {
     let mut out = vec![0; text.len() / 2];
-    blaze_hex::decode_into(text.as_bytes(), &mut out).expect("the official output vector is hexadecimal");
+    const_hex::decode_to_slice(text.as_bytes(), &mut out).expect("the official output vector is hexadecimal");
     out
 }
 

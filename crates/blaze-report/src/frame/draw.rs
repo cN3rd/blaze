@@ -887,7 +887,7 @@ fn location(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, input: &Input<'_>, lead: &
         let keep = room - place - frame.glyphs.ellipsis_width;
         let mut from = 0;
         let mut remaining = path;
-        for cluster in blaze_unicode::graphemes(source.shown) {
+        for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(source.shown, false) {
             if remaining <= keep {
                 break;
             }

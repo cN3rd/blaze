@@ -531,7 +531,7 @@ By level: 238 tested, 96 simulated, 1 model-checked, 16 proved.
   Controls: `all_four_storage_plants`.
 - **`property_prefix_map_longest_match_matches_oracle`** *tested* (`crates/blaze-std/src/cidr.rs`): PrefixMap longest-prefix lookup always matches a linear brute-force scan over all inserted IPv4 and IPv6 prefixes.
   Controls: `short_prefix_override`.
-- **`property_random_argv_never_panics_and_double_dash_preserves_tail`** *tested* (`crates/blaze-std/src/cli/mod.rs`): random argv never panics and every token after `--` is preserved verbatim as a positional argument.
+- **`run/test -- preserves guest arguments`** *tested* (`crates/blaze-cli-spec/src/clap_app.rs`): clap parses build/check options and leaves every token after `run`/`test --` as a guest argument.
   Controls: `broken_double_dash_separator`.
 - **`property_next_after_is_strictly_minimal_match`** *tested* (`crates/blaze-std/src/cron.rs`): `next_after` returns the strictly earliest future timestamp matching the schedule under Vixie DOM/DOW semantics.
   Controls: `skipped_dom_dow_or_rule`.

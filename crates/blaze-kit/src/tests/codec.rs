@@ -52,7 +52,7 @@ fn delta_case(tape: &Tape) -> Result<(), Broke> {
             let erased = Erased::new(&alloc);
             let mut one = cap::Vec::new();
             ({  write_uleb128(z, &mut one) }).map_err(|e| Broke::Harness(format!("{e}")))?;
-            ensure(one.len() == blaze_leb128::len_u64(z), || format!("uleb128_len of {z} is not the round trip's {}", one.len()))?;
+            ensure(one.len() == leb128::write::unsigned_len(z), || format!("uleb128_len of {z} is not the round trip's {}", one.len()))?;
             let mut at = 0;
             ensure(read_uleb128(&one, &mut at, 0) == Ok(z) && at == one.len(), || format!("the round trip of {z} differs"))?;
         }

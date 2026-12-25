@@ -6,7 +6,7 @@
 
 use core::fmt;
 
-use blaze_cbor::{Decoder, Event, Limits as CborLimits};
+use blaze_data::cbor::{self, Limits as CborLimits};
 use blaze_data::{Map, RecordBuilder, ToValue, Value};
 use blaze_own::cap::{BTreeMap, BTreeSet};
 use blaze_own::{Alloc, DropWith, Vec as DataVec};
@@ -21,7 +21,7 @@ use crate::graph::{EdgeKind, GraphEdge, build_edges};
 // V3 lacks entry signatures, private functions and expression terms.
 pub const SCHEMA_VERSION: u32 = 4;
 
-// As in blaze-cbor, cap reservations until elements are validated. A list of nulls
+// Cap reservations until elements are validated. A list of nulls
 // costs one encoded byte per item but would reserve a full node for each.
 pub(crate) const MAX_CACHE_RESERVE: usize = 4096;
 
@@ -445,7 +445,8 @@ pub struct IndexStats {
 
 /// Errors decoding a persisted `.blaze/ctx-index.cbor` cache.
 pub enum CacheError<'a> {
-    Cbor(blaze_cbor::Error),
+    Cbor(cbor::Error),
+    Encode(minicbor::encode::Error<blaze_own::AllocFailure>),
     SchemaVersionMismatch { found: u64, expected: u32 },
     Malformed(Text<'a>),
     Embed(EmbedError),
@@ -455,6 +456,7 @@ impl fmt::Display for CacheError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CacheError::Cbor(e) => write!(f, "corrupt ctx-index CBOR: {e}"),
+            CacheError::Encode(e) => write!(f, "encoding ctx-index CBOR: {e}"),
             CacheError::SchemaVersionMismatch { found, expected } => {
                 write!(f, "ctx-index schema version mismatch: found v{found}, expected v{expected}")
             }
@@ -839,17 +841,17 @@ impl<'a> CtxIndex<'a> {
         EmbeddingStore::validate_cache_dim(self.embeddings.dim()).map_err(CacheError::Embed)?;
         Self::validate_node_ids(self.crates.as_slice(), self.docs.as_slice(), self.notes.as_slice(),
             self.edges.as_slice(), &self.embeddings, self.alloc)?;
-        Ok(self.to_cbor())
+        self.to_cbor()
     }
 
     /// Encodes this index into deterministic RFC 8949 CBOR bytes.
-    pub fn to_cbor(&self) -> Scratch<'a, u8> {
-        let encoded = blaze_cbor::to_vec_in(&self.to_value(self.alloc), self.alloc);
-        with alloc = self.alloc {
+    pub fn to_cbor(&self) -> Result<Scratch<'a, u8>, CacheError<'a>> {
+        let encoded = cbor::to_vec_in(&self.to_value(self.alloc), self.alloc).map_err(CacheError::Encode)?;
+        Ok(with alloc = self.alloc {
             let mut bytes = Scratch::with_capacity(encoded.len().min(MAX_CACHE_RESERVE));
             bytes.extend_from_slice(encoded.as_slice());
             bytes
-        }
+        })
     }
 
     /// Decodes a [`CtxIndex`] from deterministic CBOR bytes, validating `schema_version`.
@@ -857,49 +859,87 @@ impl<'a> CtxIndex<'a> {
         // Deepest v4 path: root -> crates -> crate -> exports -> item.
         // Stream first so malformed tails and large arrays of nulls never allocate a Value tree.
         let limits = CborLimits { most_depth: 5, ..CborLimits::SHIPPED };
-        let mut decoder = Decoder::new_in(bytes, limits, alloc).map_err(CacheError::Cbor)?;
-        let mut depth = 0usize;
-        let mut embeddings = false;
-        while let Some(item) = decoder.next().map_err(CacheError::Cbor)? {
-            let valid = match item.event {
-                Event::StartMap { len } => {
-                    depth = depth.saturating_add(1);
-                    match depth {
-                        1 => (1..=6).contains(&len),
-                        2 => embeddings && len == 2,
-                        // Each vector must have a distinct node, costing at least 14 fields.
-                        3 if embeddings => len <= CborLimits::MOST_VALUES / 14,
-                        3 => (3..=17).contains(&len),
-                        5 => len == 5,
-                        _ => false,
-                    }
-                }
-                Event::StartList { .. } => {
-                    depth = depth.saturating_add(1);
-                    !embeddings && matches!(depth, 2 | 4)
-                }
-                Event::EndMap | Event::EndList => {
-                    depth = depth.saturating_sub(1);
-                    true
-                }
-                Event::Key(key) => {
-                    if depth == 1 {
-                        embeddings = key == "embeddings";
-                    }
-                    !key.is_empty()
-                }
-                Event::Int(n) => n.as_u64().is_some()
-                    && (matches!(depth, 1 | 5) || (depth == 2 && embeddings) || (depth == 3 && !embeddings)),
-                Event::Bool(_) => depth == 3 && !embeddings,
-                Event::Bytes(raw) => depth == 3 && !raw.is_empty(),
-                Event::Text(_) => !embeddings && matches!(depth, 3..=5),
-                Event::Null | Event::Float(_) => false,
-            };
-            if !valid {
-                return with alloc = alloc { Err(CacheError::Malformed(Text::from_str("invalid cache structure"))) };
-            }
+        if bytes.len() > limits.most_bytes {
+            return Err(CacheError::Cbor(cbor::Error::Refused { at: 0, why: "ctx-index CBOR exceeds byte limit" }));
         }
-        let val = blaze_cbor::read_in(bytes, limits, alloc).map_err(CacheError::Cbor)?;
+        let mut decoder = minicbor::Decoder::new(bytes);
+        let mut embeddings = false;
+        fn inspect<'a>(
+            decoder: &mut minicbor::Decoder<'_>,
+            depth: usize,
+            embeddings: &mut bool,
+            alloc: Alloc<'a>,
+        ) -> Result<(), CacheError<'a>> {
+            use minicbor::data::Type;
+            let malformed = || with alloc = alloc { CacheError::Malformed(Text::from_str("invalid cache structure")) };
+            let kind = decoder.datatype().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+            match kind {
+                Type::Map => {
+                    let level = depth + 1;
+                    let length = decoder.map().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?
+                        .ok_or_else(malformed)?;
+                    let valid = match level {
+                        1 => (1..=6).contains(&length),
+                        2 => *embeddings && length == 2,
+                        3 if *embeddings => length <= u64::try_from(CborLimits::MOST_VALUES / 14).unwrap_or(u64::MAX),
+                        3 => (3..=17).contains(&length),
+                        5 => length == 5,
+                        _ => false,
+                    };
+                    if !valid || length > u64::try_from(decoder.input().len().saturating_sub(decoder.position()) / 2).unwrap_or(u64::MAX) {
+                        return Err(malformed());
+                    }
+                    for _ in 0..length {
+                        let key = decoder.str().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+                        if key.is_empty() { return Err(malformed()); }
+                        if level == 1 { *embeddings = key == "embeddings"; }
+                        inspect(decoder, level, embeddings, alloc)?;
+                    }
+                }
+                Type::Array => {
+                    let level = depth + 1;
+                    let length = decoder.array().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?
+                        .ok_or_else(malformed)?;
+                    if *embeddings || !matches!(level, 2 | 4)
+                        || length > u64::try_from(CborLimits::MOST_VALUES).unwrap_or(u64::MAX)
+                        || length > u64::try_from(decoder.input().len().saturating_sub(decoder.position())).unwrap_or(u64::MAX) {
+                        return Err(malformed());
+                    }
+                    for _ in 0..length {
+                        inspect(decoder, level, embeddings, alloc)?;
+                    }
+                }
+                Type::U8 | Type::U16 | Type::U32 | Type::U64 => {
+                    if !(matches!(depth, 1 | 5) || (depth == 2 && *embeddings) || (depth == 3 && !*embeddings)) {
+                        return Err(malformed());
+                    }
+                    decoder.u64().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+                }
+                Type::Bool if depth == 3 && !*embeddings => {
+                    decoder.bool().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+                }
+                Type::Bytes if depth == 3 => {
+                    if decoder.bytes().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?.is_empty() {
+                        return Err(malformed());
+                    }
+                }
+                Type::String if !*embeddings && matches!(depth, 3..=5) => {
+                    decoder.str().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+                }
+                Type::Null | Type::Undefined | Type::I8 | Type::I16 | Type::I32 | Type::I64 | Type::Int
+                | Type::F16 | Type::F32 | Type::F64 | Type::Simple | Type::BytesIndef
+                | Type::StringIndef | Type::ArrayIndef | Type::MapIndef | Type::Tag
+                | Type::Break | Type::Unknown(_) | Type::Bool | Type::Bytes | Type::String => {
+                    return Err(malformed());
+                }
+            }
+            Ok(())
+        }
+        inspect(&mut decoder, 0, &mut embeddings, alloc)?;
+        if decoder.position() != bytes.len() {
+            return with alloc = alloc { Err(CacheError::Malformed(Text::from_str("invalid cache structure"))) };
+        }
+        let val = cbor::read_in(bytes, limits, alloc).map_err(CacheError::Cbor)?;
         Self::from_value(&val, alloc)
     }
 
@@ -991,7 +1031,7 @@ impl<'a> CtxIndex<'a> {
 /// Maps a crate name, doc path, or topic hint to its Level-0 architectural domain.
 pub fn classify_domain(hint: &str) -> &'static str {
     let norm = hint.trim().trim_start_matches("crates/").trim_end_matches('/');
-    // Exact crate matches first to avoid prefix collisions (e.g. `blaze-c` vs `blaze-core`/`blaze-cbor`).
+    // Exact crate matches first to avoid prefix collisions (e.g. `blaze-c` vs `blaze-core`).
     match norm {
         "blaze-c" | "blaze-build" | "blaze-lir" | "blaze-emit" | "blaze-tier"
         | "blaze-rungs" | "blaze-rung-tiers" | "blaze-ladder" | "blaze-code" | "blaze-native" | "blaze-export"
@@ -1000,18 +1040,18 @@ pub fn classify_domain(hint: &str) -> &'static str {
         | "blaze-launch-rt" | "blaze-launcher" | "blaze-inproc" | "blaze-inproc-rt" | "blaze-spawn"
         | "blaze-proc-macro" | "blaze-macro-run" | "blaze-comptime" | "blaze-comptime-sys"
         | "blaze-hvbox" => return "runtime-and-exec",
-        "blaze-ctx" | "blaze-data" | "blaze-cbor" | "blaze-json" | "blaze-tab" | "blaze-toml"
-        | "blaze-parquet" | "blaze-arrow-ipc" | "blaze-squeeze" | "blaze-zstd" | "blaze-tar"
+        "blaze-ctx" | "blaze-data" | "blaze-tab"
+        | "blaze-parquet" | "blaze-arrow-ipc" | "blaze-squeeze"
         | "blaze-text" | "blaze-tokens" => return "data-and-formats",
         "blaze-cas" | "blaze-keyed" | "blaze-format" | "blaze-format-core" | "blaze-record" | "blaze-remote"
         | "blaze-fetch" | "blaze-cert" | "blaze-store-check" | "blaze-reclaim" | "blaze-roots" | "blaze-facts"
         | "blaze-id" | "blaze-ids" | "blaze-world" | "blaze-unit-graph"
         | "blaze-units" | "blaze-manifest" | "blaze-pins" | "blaze-toolchain" | "blaze-audit"
         | "blaze-new" | "blaze-build-script" => return "storage-and-cache",
-        "blaze-std" | "blaze-own" | "blaze-mem" | "blaze-columns" | "blaze-kit" | "blaze-swiss"
-        | "blaze-hash" | "blaze-hashcons" | "blaze-radix" | "blaze-sort" | "blaze-memchr" | "blaze-int"
+        "blaze-std" | "blaze-own" | "blaze-mem" | "blaze-columns" | "blaze-kit"
+        | "blaze-hash" | "blaze-hashcons" | "blaze-radix" | "blaze-memchr" | "blaze-int"
         | "blaze-bytes" | "blaze-blake3" | "blaze-ed25519" | "blaze-rng"
-        | "blaze-unicode" | "blaze-spin" | "blaze-queue" | "blaze-sys" | "blaze-apple-sdk"
+        | "blaze-queue" | "blaze-sys" | "blaze-apple-sdk"
         | "blaze-cast" | "blaze-cond" | "blaze-algebra" | "blaze-math" | "blaze-phf"
         | "paths" | "stdx" => return "std-and-memory",
         "blaze-http" | "blaze-h1" | "blaze-h2" | "blaze-git" | "blaze-git-fetch" | "blaze-sql"
@@ -1063,10 +1103,7 @@ pub fn classify_domain(hint: &str) -> &'static str {
     }
 
     if has("blaze-data")
-        || has("blaze-cbor")
-        || has("blaze-json")
         || has("blaze-tab")
-        || has("blaze-toml")
         || has("blaze-ctx")
         || has("parquet")
         || has("arrow-ipc")
@@ -1248,11 +1285,9 @@ fn parse_crate<'a>(
     // can override the directory name or contribute package metadata.
     let name = if let Ok(toml_text) = core::str::from_utf8(snap.cargo_toml) {
         extract_doc_paths_from_text(toml_text, &mut design_docs);
-        match blaze_toml::Document::with_parsed(toml_text, blaze_toml::Limits::CARGO, alloc, |doc| {
-            let root = doc.root();
-            if let Some(dep_tbl) = root.get("dependencies") {
-                for child in dep_tbl.children() {
-                    let k = child.key();
+        match toml::from_str::<toml::Value>(toml_text).ok().and_then(|root| {
+            if let Some(dep_tbl) = root.get("dependencies").and_then(toml::Value::as_table) {
+                for k in dep_tbl.keys() {
                     if !k.is_empty() {
                         deps.insert(Text::from_str(k));
                     }
@@ -1265,8 +1300,8 @@ fn parse_crate<'a>(
             let n = pkg.get("name")?.as_str()?;
             Some(Text::from_str(n))
         }) {
-            Ok(Some(name)) => name,
-            Ok(None) | Err(_) => Text::from_str(fallback_name),
+            Some(name) => name,
+            None => Text::from_str(fallback_name),
         }
     } else {
         Text::from_str(fallback_name)
@@ -1667,8 +1702,14 @@ pub fn collect_kb_anchor_paths<'a>(jsonl_files: &[&[u8]], alloc: Alloc<'a>) -> S
                 if trimmed.is_empty() {
                     continue;
                 }
-                let parsed = blaze_json::read_in(trimmed.as_bytes(), blaze_json::Limits::SHIPPED, alloc);
-                if let Ok(Value::Map(ref map)) = parsed {
+                if trimmed.len() > 256 << 20
+                    || serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(trimmed).is_err()
+                {
+                    continue;
+                }
+                let parsed = serde_json::from_str::<serde_json::Value>(trimmed)
+                    .ok().and_then(|raw| blaze_data::serde_value::from_json_in(&raw, alloc).ok());
+                if let Some(Value::Map(ref map)) = parsed {
                     if let Some(Value::Map(ph)) = map.get("path_hashes") {
                         for (path, _) in ph.iter() {
                             if let Ok(rel) = bstd::safety::RelPath::parse(path) {
@@ -1703,8 +1744,14 @@ fn parse_kb_jsonl<'a>(
         if trimmed.is_empty() {
             continue;
         }
-        let parsed = blaze_json::read_in(trimmed.as_bytes(), blaze_json::Limits::SHIPPED, alloc);
-        let Ok(Value::Map(ref map)) = parsed else {
+        if trimmed.len() > 256 << 20
+            || serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(trimmed).is_err()
+        {
+            continue;
+        }
+        let parsed = serde_json::from_str::<serde_json::Value>(trimmed)
+            .ok().and_then(|raw| blaze_data::serde_value::from_json_in(&raw, alloc).ok());
+        let Some(Value::Map(ref map)) = parsed else {
             continue;
         };
 
@@ -2645,7 +2692,7 @@ mod cache_tests {
         }
         snapshot.docs = &after;
         let (next, _) = CtxIndex::build_incremental(Some(&old), &snapshot, a);
-        let restored = ok(CtxIndex::from_cbor(next.to_cbor().as_slice(), a));
+        let restored = ok(CtxIndex::from_cbor(ok(next.to_cbor()).as_slice(), a));
         assert_eq!(restored.embeddings.len(), 1);
         assert_eq!(restored.embeddings.get("doc:keep.md"), Some(&[1.0f32, 0.0][..]));
 
@@ -2746,6 +2793,6 @@ mod cache_tests {
         assert_eq!(new.crates[0].entry_file.as_str(), "crates/demo/src/main.rs");
         assert_eq!(new.notes[0].kind, NoteKind::DeadEnd);
         let (fresh, _) = CtxIndex::build_incremental(None, &snapshot, a);
-        assert_eq!(new.to_cbor().as_slice(), fresh.to_cbor().as_slice());
+        assert_eq!(ok(new.to_cbor()).as_slice(), ok(fresh.to_cbor()).as_slice());
     }
 }

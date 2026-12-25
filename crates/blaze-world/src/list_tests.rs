@@ -691,7 +691,7 @@ source = \"git+https://github.com/o/r?rev=abc#0123456789abcdef0123456789abcdef01
     };
     let lock: &'static Lock<'static> = StdBox::leak(StdBox::new(lock));
     let mut commit = [0u8; 32];
-    let hash = match blaze_hex::decode_array::<20>(COMMIT.as_bytes()) {
+    let hash = match const_hex::decode_to_array::<_, 20>(COMMIT.as_bytes()) {
         Ok(value) => value,
         Err(err) => panic!("hex: {err:?}"),
     };

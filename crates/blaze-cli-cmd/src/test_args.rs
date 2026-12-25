@@ -136,22 +136,10 @@ pub fn parse_pre_dash_selection(
     { 
         argv.extend(args.each().skip(1).take_while(|word| *word != "--"));
     }
-    let parsed = bstd::cli::parse_in(
-        &blaze_cli_spec::blaze_app::BLAZE_APP,
-        argv.as_slice(),
-        erased.handle(),
-    )
-    .map_err(|error| match error {
-        bstd::cli::CliError::InvalidValue { opt: "target", value: "" } => {
-            TestArgsError::Usage("--target contains an empty triple; supply a triple between commas")
-        }
-        other => TestArgsError::UsageText(format_usage_text(&other)),
-    })?;
-    match parsed {
-        bstd::cli::ParseOutcome::Matched(words) => selection_mode(words.flag("affected"), words.flag("all"))
-            .map_err(|_| TestArgsError::Usage(SELECTION_CONFLICT)),
-        bstd::cli::ParseOutcome::Help { .. } | bstd::cli::ParseOutcome::Version { .. } => Ok(None),
-    }
+    let parsed = blaze_cli_spec::clap_app::parse(argv.as_slice())
+    .map_err(|error| TestArgsError::UsageText(format_usage_text(&error)))?;
+    selection_mode(parsed.flag("affected"), parsed.flag("all"))
+        .map_err(|_| TestArgsError::Usage(SELECTION_CONFLICT))
 }
 
 const SELECTION_CONFLICT: &str = "`blaze test` cannot combine `--affected` with `--all` (also `--run-all` or `--no-cache`)";

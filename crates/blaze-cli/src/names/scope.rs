@@ -443,7 +443,7 @@ struct FilePar<'p> {
     /// Active depth of multi-item maps using the caller's reusable scratch frame.
     in_par_map: AtomicUsize,
     bump: Bump<'p>,
-    failure: blaze_core::lock::Lock<Option<&'p str>>,
+    failure: parking_lot::Mutex<Option<&'p str>>,
     /// D189 block-scope strategy selected by the enclosing [`ScopeJob`].
     block_scopes: blaze_scope::surface::BlockScopes,
     /// Stage-wide Wave-0 pre-parsed ZIR outline cache (`None` outside `engine_names`).
@@ -911,7 +911,7 @@ fn blocks_differential(
                 proc_exports_cache: core::cell::OnceCell::new(),
                 activity: job.board.map(|board| (board, job.clock)),
             };
-            let par = FilePar { bump, cx: &span, meter: metered, heap: job.kept, workers: job.workers, oracle: NamesOracle::Off, now, seen: RefCell::new(None), in_par_map: AtomicUsize::new(0), failure: blaze_core::lock::Lock::new("names.parallel_failure", None), block_scopes: blaze_scope::surface::BlockScopes::Modules, outlines: None };
+            let par = FilePar { bump, cx: &span, meter: metered, heap: job.kept, workers: job.workers, oracle: NamesOracle::Off, now, seen: RefCell::new(None), in_par_map: AtomicUsize::new(0), failure: parking_lot::Mutex::new(None), block_scopes: blaze_scope::surface::BlockScopes::Modules, outlines: None };
             // The differential's two solves take bytes and check them again: an oracle's path,
             // off the command's (`--block-scopes=bodies` only).
             let deps = {
@@ -969,7 +969,7 @@ fn blocks_differential(
             proc_exports_cache: core::cell::OnceCell::new(),
             activity: job.board.map(|board| (board, job.clock)),
         };
-        let par = FilePar { bump, cx: &span, meter: metered, heap: job.kept, workers: job.workers, oracle: NamesOracle::Off, now, seen: RefCell::new(None), in_par_map: AtomicUsize::new(0), failure: blaze_core::lock::Lock::new("names.parallel_failure", None), block_scopes: blaze_scope::surface::BlockScopes::Modules, outlines: None };
+        let par = FilePar { bump, cx: &span, meter: metered, heap: job.kept, workers: job.workers, oracle: NamesOracle::Off, now, seen: RefCell::new(None), in_par_map: AtomicUsize::new(0), failure: parking_lot::Mutex::new(None), block_scopes: blaze_scope::surface::BlockScopes::Modules, outlines: None };
         let deps = {
             let mut deps = crate::guarded::Scratch::with_capacity(job.deps.len(), alloc);
             deps.extend(job.deps.iter().map(|proof| proof.bytes()));
@@ -1120,7 +1120,7 @@ fn resolve_single_pass(
             now: &now,
             seen: RefCell::new(None),
             in_par_map: AtomicUsize::new(0),
-            failure: blaze_core::lock::Lock::new("names.parallel_failure", None),
+            failure: parking_lot::Mutex::new(None),
             block_scopes,
             outlines: shared_prepares.and_then(SharedPrepares::outlines),
         };

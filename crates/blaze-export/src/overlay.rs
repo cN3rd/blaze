@@ -167,8 +167,8 @@ impl fmt::Display for OverlayApplyError {
                 let mut exp_hex = [0u8; 16];
                 let mut act_hex = [0u8; 16];
                 let prefix = |[a, b, c, d, e, f, g, h, ..]: [u8; 32]| [a, b, c, d, e, f, g, h];
-                let exp_s = blaze_hex::encode_array_str::<8, 16>(&prefix(expected), &mut exp_hex);
-                let act_s = blaze_hex::encode_array_str::<8, 16>(&prefix(actual), &mut act_hex);
+                let exp_s = const_hex::encode_to_str(prefix(expected), &mut exp_hex).expect("eight bytes take 16 hex digits");
+                let act_s = const_hex::encode_to_str(prefix(actual), &mut act_hex).expect("eight bytes take 16 hex digits");
                 write!(
                     f,
                     "BZOV01 ABI hash mismatch for symbol {symbol}: overlay expects {exp_s}.., baseline binary has {act_s}.."

@@ -1441,7 +1441,7 @@ mod tests {
             encode_status(&line.frame().expect("build"), &Terminal::PIPE, &mut raw).expect("fits");
             let text = raw.as_str().strip_prefix("\x1b[?2026h\x1b[?7l\r\x1b[2K").expect("redraw")
                 .strip_suffix("\x1b[?7h\x1b[?2026l").expect("end sync");
-            assert!(blaze_unicode::str_width(text) < usize::from(cols));
+            assert!(unicode_width::UnicodeWidthStr::width(text) < usize::from(cols));
             assert!(text.ends_with('…'));
         }
     }
@@ -1662,7 +1662,7 @@ mod tests {
             line.see(61_000, Step::Resolving { path: Some(long) });
             for terminal in [&Terminal::PIPE, &colour] {
                 let text = shown(line.line(), terminal);
-                let width = blaze_unicode::str_width(text.as_str());
+                let width = unicode_width::UnicodeWidthStr::width(text.as_str());
                 assert!(width < usize::from(cols).max(1), "{cols} columns: {width} wide: {:?}", text.as_str());
             }
         }
@@ -1891,7 +1891,7 @@ mod tests {
             for terminal in [&Terminal::PIPE, &colour] {
                 let (rows, count) = shown_block(block, terminal);
                 for row in rows.iter().take(count) {
-                    let w = blaze_unicode::str_width(row.as_str());
+                    let w = unicode_width::UnicodeWidthStr::width(row.as_str());
                     assert!(w < usize::from(cols).max(1), "{cols} cols: row width {w} for {:?}", row.as_str());
                 }
             }
@@ -2075,7 +2075,7 @@ mod tests {
             for term in [&Terminal::PIPE, &colour] {
                 let (r, c) = shown_block(b, term);
                 for row in r.iter().take(c) {
-                    let w = blaze_unicode::str_width(row.as_str());
+                    let w = unicode_width::UnicodeWidthStr::width(row.as_str());
                     assert!(w < usize::from(cols).max(1), "{cols} cols: width {w} for {:?}", row.as_str());
                 }
             }

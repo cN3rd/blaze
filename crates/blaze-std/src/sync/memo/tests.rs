@@ -28,7 +28,7 @@ unsafe impl blaze_hash::shared::ShardLock for TestLock {
     type Lock<T> = std::sync::Mutex<T>;
     type Guard<'a, T: 'a> = std::sync::MutexGuard<'a, T>;
 
-    fn new<T>(_name: &'static str, value: T) -> std::sync::Mutex<T> {
+    fn new<T>(value: T) -> std::sync::Mutex<T> {
         std::sync::Mutex::new(value)
     }
 
@@ -43,7 +43,7 @@ unsafe impl blaze_hash::shared::ShardLock for TestLock {
     type Lock<T> = blaze_check::sync::Mutex<T>;
     type Guard<'a, T: 'a> = blaze_check::sync::MutexGuard<'a, T>;
 
-    fn new<T>(_name: &'static str, value: T) -> blaze_check::sync::Mutex<T> {
+    fn new<T>(value: T) -> blaze_check::sync::Mutex<T> {
         blaze_check::sync::Mutex::new(value)
     }
 

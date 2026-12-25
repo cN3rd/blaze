@@ -9,7 +9,7 @@ use blaze_export::{
     Data, DataPlace, DataWord, MaterializeRecordError, MaterializedRecord,
     RecordFunction, RecordView, Tier, TlsRuntime, materialize_record_bytes, read_record,
 };
-use blaze_hash::cap::Map as CapMap;
+use blaze_hash::Map as CapMap;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_ladder::body_ids::{RowKind, Walk};
 use blaze_ladder::code_records::{CodeKey, entry_of, statics};
@@ -99,7 +99,7 @@ where
         return formatted;
     }
     let lib_path = { let alloc = lib_paths.1;
-        *lib_paths.0.entry(tabled, alloc).or_insert_with(|| {
+        *lib_paths.0.entry(tabled).or_insert_with(|| {
             let lib = records.key_beginning(tabled.0.to_be_bytes())?;
             let item = blaze_ladder::front2::item_shown::ItemShown::of_lib(records, lib);
             item.path().map(|p| &*bump.alloc_str(p))
@@ -116,7 +116,7 @@ where
         symbol.0[4], symbol.0[5], symbol.0[6], symbol.0[7],
     ];
     let mut hex_buf = [0u8; 16];
-    let hex = blaze_hex::encode_array_str::<8, 16>(&short_bytes, &mut hex_buf);
+    let hex = const_hex::encode_to_str(&short_bytes, &mut hex_buf).expect("exact hex output buffer");
     buf.clear();
     buf.push_str(krate);
     buf.push_str("::fn_");
@@ -229,7 +229,7 @@ pub(super) fn materialize_positionless<'a, E: core::fmt::Display>(
 #[expect(clippy::too_many_arguments, reason = "datum deduplication helper over caller-owned vectors, hash set, and allocators")]
 pub(super) fn push_datum<'a>(
     data: &mut crate::guarded::Scratch<Data<'a>>,
-    seen_data: &mut blaze_hash::cap::Set<Target>,
+    seen_data: &mut blaze_hash::Set<Target>,
     tls_count: &mut usize,
     target: Target,
     datum_bytes: &'a [u8],
@@ -237,7 +237,7 @@ pub(super) fn push_datum<'a>(
     bump: Bump<'a>,
     heap: &'static blaze_own::Heap,
 ) -> Result<(), CliError> {
-    let first_datum = { let alloc = heap.alloc(); seen_data.insert(target, alloc) };
+    let first_datum = { seen_data.insert(target) };
     if first_datum {
         let view = DatumView::read(datum_bytes)
             .map_err(|why| box_err(ExportCliError::Decode { symbol: target.symbol.0, what: "datum record", shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()) }, heap))?;
@@ -517,7 +517,7 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
     shared: SharedAlloc<'static>,
 ) -> String<SharedAlloc<'static>> {
     let cached = { let alloc = shared.local();
-        lib_paths.entry(tabled, alloc).or_insert_with(|| {
+        lib_paths.entry(tabled).or_insert_with(|| {
             let lib = records.key_beginning(tabled.0.to_be_bytes())?;
             let item = blaze_ladder::front2::item_shown::ItemShown::of_lib(records, lib);
             item.path().map(|p| String::from_str_in(p, shared))
@@ -536,7 +536,7 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
         symbol.0[4], symbol.0[5], symbol.0[6], symbol.0[7],
     ];
     let mut hex_buf = [0u8; 16];
-    let hex = blaze_hex::encode_array_str::<8, 16>(&short_bytes, &mut hex_buf);
+    let hex = const_hex::encode_to_str(&short_bytes, &mut hex_buf).expect("exact hex output buffer");
     let mut s = String::with_capacity_in(krate.len() + 21, shared);
     s.push_str(krate);
     s.push_str("::fn_");
@@ -577,7 +577,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
             return Ok(ans);
         }
         let ans = records.source_position(item, site, row_alloc)?;
-        { let alloc = shared.local(); pos_cache.insert((item, site), ans, alloc); }
+        { pos_cache.insert((item, site), ans); }
         Ok(ans)
     };
     let decode_datum = |target: Target, datum_bytes: &'a [u8], datums: &mut Vec<AssembledDatum<'a>, SharedAlloc<'static>>| -> Result<(), AssembleWorkerError> {
@@ -783,7 +783,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
     functions: &mut crate::guarded::Scratch<RecordFunction<'p>>,
     symbol_names: &mut crate::guarded::Scratch<(CodeSymbol, &'p str)>,
     data: &mut crate::guarded::Scratch<Data<'p>>,
-    seen_data: &mut blaze_hash::cap::Set<Target>,
+    seen_data: &mut blaze_hash::Set<Target>,
     tls_count: &mut usize,
     detected_tls: &mut bool,
     export_bump: Bump<'p>,
@@ -846,8 +846,8 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     Err(_) => return Ok(Err(AssembleWorkerError::Frame)),
                 };
                 let alloc = shared.local();
-                let mut lib_paths = { crate::guarded::guard(CapMap::with_capacity(256, alloc), alloc) };
-                let mut pos_cache = { crate::guarded::guard(CapMap::with_capacity(128, alloc), alloc) };
+                let mut lib_paths = { crate::guarded::guard(CapMap::with_capacity(256), alloc) };
+                let mut pos_cache = { crate::guarded::guard(CapMap::with_capacity(128), alloc) };
                 let mut local: Vec<(usize, Result<AssembledRow<'p>, AssembleWorkerError>), SharedAlloc<'static>> =
                     Vec::with_capacity_in(est_per_worker, shared);
 
@@ -925,7 +925,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
             Map::new(MapOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(row_count / 4) });
         let alloc = heap.alloc();
         let mut lib_paths = {
-            crate::guarded::guard(CapMap::with_capacity(row_count / 8, alloc), alloc)
+            crate::guarded::guard(CapMap::with_capacity(row_count / 8), alloc)
         };
         for row in 0..row_count {
             if inputs_slice
@@ -1034,7 +1034,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
             {  functions.push(RecordFunction { symbol: sym, record: view, tier }); }
         }
         for d in assembled.datums {
-            let first_datum = { let alloc = heap.alloc(); seen_data.insert(d.target, alloc) };
+            let first_datum = { seen_data.insert(d.target) };
             if first_datum {
                 let words = export_bump.alloc_slice_copy(d.words.as_slice());
                 let outside = export_bump.alloc_slice_copy(d.outside.as_slice());
@@ -1066,7 +1066,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
     functions: &mut crate::guarded::Scratch<RecordFunction<'p>>,
     symbol_names: &mut crate::guarded::Scratch<(CodeSymbol, &'p str)>,
     data: &mut crate::guarded::Scratch<Data<'p>>,
-    seen_data: &mut blaze_hash::cap::Set<Target>,
+    seen_data: &mut blaze_hash::Set<Target>,
     tls_count: &mut usize,
     detected_tls: &mut bool,
     export_bump: Bump<'p>,
@@ -1078,7 +1078,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
         Map::new(MapOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(assemble_inputs.len() / 4) });
     let alloc = heap.alloc();
     let mut lib_paths = {
-        crate::guarded::guard(CapMap::with_capacity(assemble_inputs.len() / 8, alloc), alloc)
+        crate::guarded::guard(CapMap::with_capacity(assemble_inputs.len() / 8), alloc)
     };
     let mut sym_frame = Frame::with_reserve(16 << 20, bstd::mem::Tag::Other)
         .map_err(|_| box_err(ExportCliError::Frame, heap))?;
@@ -1328,7 +1328,7 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
     let mut data = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
     let alloc = heap.alloc();
     let mut seen_data = {
-        crate::guarded::guard(blaze_hash::cap::Set::with_capacity(outcomes.len() / 4, alloc), alloc)
+        crate::guarded::guard(blaze_hash::Set::with_capacity(outcomes.len() / 4), alloc)
     };
     let mut tls_count = 0usize;
     let mut detected_tls = tls_keys.is_some();

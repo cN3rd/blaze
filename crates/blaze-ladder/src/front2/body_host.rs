@@ -320,7 +320,7 @@ impl<'a> IncludeFiles<'a> {
         Self { bump, current: Cell::new(None), supplied: Cell::new(None) }
     }
 
-    pub(super) fn track<'s, E: Expand>(&'s self, inner: &'s mut E, sites: &'s mut blaze_hash::cap::Map<u32, (&'a str, u32)>) -> impl Expand + 's {
+    pub(super) fn track<'s, E: Expand>(&'s self, inner: &'s mut E, sites: &'s mut blaze_hash::Map<u32, (&'a str, u32)>) -> impl Expand + 's {
         Tracking { files: self, inner, sites, origins: blaze_scope::GuardedVec::new_in(self.bump.alloc()) }
     }
 }
@@ -328,7 +328,7 @@ impl<'a> IncludeFiles<'a> {
 struct Tracking<'s, 'a, E> {
     files: &'s IncludeFiles<'a>,
     inner: &'s mut E,
-    sites: &'s mut blaze_hash::cap::Map<u32, (&'a str, u32)>,
+    sites: &'s mut blaze_hash::Map<u32, (&'a str, u32)>,
     // Only expansions inside an include have rows. A direct include maps
     // ZIR's space-separated words back to the original lexer positions.
     origins: blaze_scope::GuardedVec<'a, (u32, IncludedSite<'a>, &'a [(u32, u32)])>,
@@ -358,7 +358,7 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
         };
         if let Some(site) = parent {
             { let alloc = self.files.bump.alloc();
-                self.sites.insert(call.range.start, (site.path, site.byte.unwrap_or(0)), alloc);
+                self.sites.insert(call.range.start, (site.path, site.byte.unwrap_or(0)));
             }
         }
         self.files.current.set(parent);

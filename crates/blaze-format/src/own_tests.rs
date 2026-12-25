@@ -15,15 +15,16 @@ fn capability_writes_match_std_at_leb_boundaries() {
         for lead in [0usize, 3, 9] {
             for spare in [0usize, 16] {
                 for &value in &UNSIGNED {
-                    let end = lead + blaze_leb128::len_u64(value);
+                    let end = lead + leb128::write::unsigned_len(value);
                     let mut reference = Vec::<u8>::with_capacity(end + spare);
                     let mut bytes = cap::Vec::<u8>::with_capacity(end + spare);
                     reference.resize(lead, 0xaa);
                     bytes.resize(lead, 0xaa);
                     reference.put_uleb(value);
                     (&mut bytes, handle).put_uleb(value);
-                    let mut at = lead;
-                    assert_eq!(blaze_leb128::read_u64_shortest(bytes.as_slice(), &mut at), Ok(value));
+                    let mut cursor = &bytes.as_slice()[lead..];
+                    assert_eq!(leb128::read::unsigned(&mut cursor).ok(), Some(value));
+                    let at = bytes.len() - cursor.len();
                     assert_eq!(at, end);
                     reference.put_bytes_u32(&value.to_le_bytes());
                     (&mut bytes, handle).put_bytes_u32(&value.to_le_bytes());
@@ -32,15 +33,16 @@ fn capability_writes_match_std_at_leb_boundaries() {
                     assert_eq!(bytes.as_slice(), reference.as_slice(), "unsigned {value:#x}");
                 }
                 for &value in &SIGNED {
-                    let end = lead + blaze_leb128::len_i64(value);
+                    let end = lead + leb128::write::signed_len(value);
                     let mut reference = Vec::<u8>::with_capacity(end + spare);
                     let mut bytes = cap::Vec::<u8>::with_capacity(end + spare);
                     reference.resize(lead, 0xaa);
                     bytes.resize(lead, 0xaa);
                     reference.put_sleb(value);
                     (&mut bytes, handle).put_sleb(value);
-                    let mut at = lead;
-                    assert_eq!(blaze_leb128::read_i64_shortest(bytes.as_slice(), &mut at), Ok(value));
+                    let mut cursor = &bytes.as_slice()[lead..];
+                    assert_eq!(leb128::read::signed(&mut cursor).ok(), Some(value));
+                    let at = bytes.len() - cursor.len();
                     assert_eq!(at, end);
                     assert_eq!(bytes.as_slice(), reference.as_slice(), "signed {value}");
                 }

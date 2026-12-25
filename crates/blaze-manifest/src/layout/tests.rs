@@ -1026,13 +1026,15 @@ fn external_normal_dependency_classification_covers_sources_and_kinds() -> Resul
 }
 
 #[test]
-fn warnings_as_errors_from_table_parses_bool_or_reports_span() -> Result<(), blaze_toml::Error> {
+fn warnings_as_errors_from_table_parses_bool_or_reports_span() -> Result<(), toml_edit::TomlError> {
     let parse = |manifest: &str| {
-        blaze_toml::Document::with_parsed(manifest, blaze_toml::Limits::CARGO, blaze_own::testing::heap().alloc(), |doc| {
-            let Some(blaze) = doc.root().get("workspace").and_then(|it| it.get("metadata")).and_then(|it| it.get("blaze")) else {
+        toml_edit::Document::parse(manifest).map(|doc| {
+            let Some(blaze) = doc.as_table().get("workspace").and_then(toml_edit::Item::as_table_like)
+                .and_then(|table| table.get("metadata")).and_then(toml_edit::Item::as_table_like)
+                .and_then(|table| table.get("blaze")) else {
                 panic!("missing workspace.metadata.blaze table");
             };
-            super::warnings_as_errors_from_table(&blaze)
+            super::warnings_as_errors_from_table(blaze)
         })
     };
     assert_eq!(parse("[workspace.metadata.blaze]\nlock = \"required\"\n")?, Ok(false));

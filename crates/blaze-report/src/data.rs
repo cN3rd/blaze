@@ -336,7 +336,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Report
         // A cursor may come from a reader with a larger depth budget. Bound both
         // decoding and the returned Report's recursive drop. Each level opens a
         // report map and its causes list, even when the list is empty.
-        read_report(c, blaze_json::Limits::SHIPPED.most_depth / 2)
+        // A cause consumes two cursor path steps (`causes` and its array index).
+        read_report(c, 64 / 2)
     }
 }
 

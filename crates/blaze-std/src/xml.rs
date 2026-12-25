@@ -42,7 +42,7 @@ impl XmlLimits {
         most_events: 250_000,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 

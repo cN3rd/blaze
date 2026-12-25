@@ -2404,7 +2404,7 @@ impl Uring {
             };
             // alloc: clone: the file's name for the span, once a call off the ring
             let file = file.to_owned();
-            crate::lock::io_wait(op, &file, move || crate::threads::run(root, &descriptors, effect))
+            (move || crate::threads::run(root, &descriptors, effect))()
         })
     }
 
@@ -4067,11 +4067,11 @@ mod tests {
         let mut driver = ok(Uring::new(&root));
         let file = some(FileName::new("log"));
         for n in 0..3u8 {
-            blaze_spin::SpinWait::within(
-                "the submission thread to sleep, past its idle time",
-                Duration::from_millis(u64::from(SQ_THREAD_IDLE_MS) * 100),
-                || driver.ring.flags() & SQ_NEED_WAKEUP != 0,
-            );
+            let idle_deadline = Instant::now() + Duration::from_millis(u64::from(SQ_THREAD_IDLE_MS) * 100);
+            while driver.ring.flags() & SQ_NEED_WAKEUP == 0 {
+                assert!(Instant::now() < idle_deadline, "timed out waiting for the submission thread to sleep");
+                std::thread::yield_now();
+            }
             let began = Instant::now();
             let mut effects =
                 vec![Effect::Append { file: file.clone(), bytes: vec![n], tag: Tag(n.into()) }];
@@ -4116,9 +4116,11 @@ mod tests {
             // clone: the wake's count and the waker, for the waking thread.
             let (parked, waker) = (Arc::clone(&driver.offload.wake), waker.clone());
             let waking = std::thread::spawn(move || {
-                blaze_spin::SpinWait::within("the ring's thread to park", BOUND, || {
-                    parked.parked.load(Ordering::SeqCst)
-                });
+                let park_deadline = Instant::now() + BOUND;
+                while !parked.parked.load(Ordering::SeqCst) {
+                    assert!(Instant::now() < park_deadline, "timed out waiting for the ring's thread to park");
+                    std::thread::yield_now();
+                }
                 let clock = Monotonic::new();
                 ok(wait::sleep_until(
                     "the parked ring's thread to enter the kernel",

@@ -30,7 +30,7 @@ use crate::guarded::{GuardedVec, dedup_sorted, guard};
 use crate::scope_record::Reaches;
 use crate::read::{NameAnswer, Read};
 use crate::resolve::{Built, DepFailure};
-use crate::sync_shim::{Lock, ReadLock};
+use parking_lot::{Mutex, RwLock};
 use crate::task::{Held, Lack, MacroBody, MacroSrc, Own, Records, answer};
 
 const MAGIC: [u8; 4] = *b"BZRL";
@@ -145,15 +145,15 @@ pub(crate) mod plant {
 /// Only `ask_macro` takes both locks, always macros first. The record boundary
 /// ([`encode`]) sorts and deduplicates questions independently of worker order.
 pub(crate) struct Asked<'a> {
-    questions: Lock<GuardedVec<'a, Question<'a>>>,
-    macros: ReadLock<HashMap<ItemKey, ContentId, Alloc<'a>>>,
+    questions: Mutex<GuardedVec<'a, Question<'a>>>,
+    macros: RwLock<HashMap<ItemKey, ContentId, Alloc<'a>>>,
 }
 
 impl<'a> Asked<'a> {
     pub(crate) fn new_in(alloc: Bump<'a>) -> Asked<'a> {
         Asked {
-            questions: Lock::new("names.asked.questions", GuardedVec::new_in(alloc.alloc())),
-            macros: ReadLock::new("names.asked.macros", HashMap::new_in(alloc.alloc())),
+            questions: Mutex::new(GuardedVec::new_in(alloc.alloc())),
+            macros: RwLock::new(HashMap::new_in(alloc.alloc())),
         }
     }
 

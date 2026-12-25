@@ -1285,8 +1285,8 @@ type PageLayouts = blaze_hash::Map<(usize, usize), usize, blaze_hash::FixedState
 /// Checks never cross a source or phase boundary, even if an address is recycled.
 pub struct SharedPages<'a> {
     source: &'a dyn ShelfSource,
-    checks: [blaze_core::lock::Lock<PageChecks>; 32],
-    layouts: blaze_core::lock::Lock<PageLayouts>,
+    checks: [parking_lot::Mutex<PageChecks>; 32],
+    layouts: parking_lot::Mutex<PageLayouts>,
     descriptors: blaze_own::SharedSegs<PageDescriptor, ShelfAlloc>,
 }
 
@@ -1320,10 +1320,10 @@ impl<'a> SharedPages<'a> {
         Self {
             source,
             descriptors: blaze_own::SharedSegs::new_in(Global),
-            layouts: blaze_core::lock::Lock::new("paged impl layouts", blaze_hash::Map::new(
+            layouts: parking_lot::Mutex::new(blaze_hash::Map::new(
                 blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: Global, capacity: None },
             )),
-            checks: core::array::from_fn(|_| blaze_core::lock::Lock::new("paged impl validation", blaze_hash::Map::new(
+            checks: core::array::from_fn(|_| parking_lot::Mutex::new(blaze_hash::Map::new(
                 blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: Global, capacity: None },
             ))),
         }
@@ -2269,11 +2269,11 @@ impl<'a> TableSet<'a> {
             local_checks: RefCell::new(blaze_own::BTreeMap::new_in(alloc)),
             notes: RefCell::new(CapVec::new()),
             hashes: RefCell::new(blaze_own::BTreeMap::new_in(alloc)),
-            probes: RefCell::new(Covariant::new(Map::new(), alloc)),
+            probes: RefCell::new(Covariant::new(Map::empty(), alloc)),
             probe_derivations: Cell::new(0),
             any_cache: RefCell::new(None),
             shared_any: None,
-            shared_traits: RefCell::new(Covariant::new(Map::new(), alloc)),
+            shared_traits: RefCell::new(Covariant::new(Map::empty(), alloc)),
             alloc,
         }
     }
@@ -2298,8 +2298,8 @@ impl<'a> TableSet<'a> {
         let mut krate_ids = { CapVec::with_capacity(linked.len()) };
         let mut all_unread_reads = { CapVec::with_capacity(linked.len()) };
         let mut unread_positions = CapVec::new();
-        let mut by_trait_mark = Map::new();
-        let mut by_bucket_mark = Map::new();
+        let mut by_trait_mark = Map::empty();
+        let mut by_bucket_mark = Map::empty();
         for (pos, &(key, _)) in linked.iter().enumerate() {
             let filter = read_no_impls_of(self, key)?;
             let krate_id = first16(key.0);
@@ -2314,11 +2314,11 @@ impl<'a> TableSet<'a> {
                 unread_positions.push(pos);
             } else {
                 for &mark in filter.trait_marks() {
-                    by_trait_mark.entry(mark, alloc).or_insert_with(|| CapVec::new()).push(pos);
+                    by_trait_mark.entry(mark).or_insert_with(|| CapVec::new()).push(pos);
                 }
             }
             for &bmark in filter.bucket_marks() {
-                by_bucket_mark.entry(bmark, alloc).or_insert_with(|| CapVec::new()).push(pos);
+                by_bucket_mark.entry(bmark).or_insert_with(|| CapVec::new()).push(pos);
             }
         }
         *self.any_cache.borrow_mut() = Some(AnyFilterCache {
@@ -2328,7 +2328,7 @@ impl<'a> TableSet<'a> {
             unread_positions,
             by_trait_mark,
             by_bucket_mark,
-            traits: Covariant::new(Map::new(), alloc),
+            traits: Covariant::new(Map::empty(), alloc),
         });
         Ok(())
     }
@@ -2435,7 +2435,7 @@ impl<'a> TableSet<'a> {
                     }
                 }
                 let mut guard = self.shared_traits.borrow_mut();
-                guard.insert(lib_trait, CachedTraitAny { name, crates, indexes, reads }, alloc);
+                guard.insert(lib_trait, CachedTraitAny { name, crates, indexes, reads });
             }
             let guard = self.shared_traits.borrow();
             let Some(entry) = guard.get().0.get(&lib_trait) else {
@@ -2495,7 +2495,7 @@ impl<'a> TableSet<'a> {
                     }
                 }
                 {
-                    cache.traits.insert(lib_trait, CachedTraitAny { name, crates, indexes, reads }, alloc);
+                    cache.traits.insert(lib_trait, CachedTraitAny { name, crates, indexes, reads });
                 }
             }
         }
@@ -2515,7 +2515,7 @@ impl<'a> TableSet<'a> {
         }
         let mut probes = self.probes.borrow_mut();
         { let alloc = self.alloc;
-            *probes.entry(ProbeKey(probe), alloc).or_insert_with(|| {
+            *probes.entry(ProbeKey(probe)).or_insert_with(|| {
                 self.probe_derivations.set(self.probe_derivations.get() + 1);
                 ProbeName::of(probe)
             })
@@ -2539,7 +2539,7 @@ impl<'a> TableSet<'a> {
         *self.any_cache.get_mut() = None;
         self.local_checks.get_mut().clear();
         self.shared_any = None;
-        *self.shared_traits.get_mut() = Covariant::new(Map::new(), self.alloc);
+        *self.shared_traits.get_mut() = Covariant::new(Map::empty(), self.alloc);
         let Held::Own { tables: held, ids: held_ids } = &mut self.held else {
             return self.refuse_put(tables);
         };
@@ -2947,7 +2947,7 @@ impl TablesCache {
             preplaced_base_cells: CapVec::new(),
             preplaced_base_foreign_wide: None,
             preplaced_base_all_wide: None,
-            trait_any_filter: Covariant::new(Map::new(), alloc),
+            trait_any_filter: Covariant::new(Map::empty(), alloc),
         }
     }
 
@@ -3409,7 +3409,7 @@ impl BucketIndex {
             preplaced_base_cells: CapVec::new(),
             preplaced_base_foreign_wide: None,
             preplaced_base_all_wide: None,
-            trait_any_filter: Covariant::new(Map::new(), cache_alloc),
+            trait_any_filter: Covariant::new(Map::empty(), cache_alloc),
         });
         Ok(())
     }
@@ -3448,7 +3448,7 @@ impl BucketIndex {
             let reads = {  <[_]>::to_vec(cached_reads) };
             TraitAnyFilter { probe_cell: name.cell, crates, indexes, reads, preplaced_reads: None }
         })?;
-        { let alloc = cache_alloc; cache.trait_any_filter.insert(trait_, entry, alloc); }
+        { cache.trait_any_filter.insert(trait_, entry); }
         if bulk_enabled {
             {  cache.body_used_traits.push(trait_); }
         }

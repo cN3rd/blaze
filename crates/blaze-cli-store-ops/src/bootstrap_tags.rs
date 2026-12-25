@@ -23,6 +23,7 @@ pub const BOOTSTRAP_TAGS_DIR: &str = "bootstrap-tags";
 pub const BOOTSTRAP_TAGS_INDEX: &str = "index.json";
 pub const BOOTSTRAP_TAGS_BLOBS: &str = "blobs";
 pub const BOOTSTRAP_TAGS_SCHEMA: &str = "blaze-bootstrap-tags/v1";
+const MAX_INDEX_BYTES: usize = 256 << 20;
 
 #[derive(Clone, Debug)]
 pub struct BootstrapTagStore {
@@ -448,7 +449,7 @@ impl BootstrapTagStore {
         if !indexed {
             return Ok(Index::default());
         }
-        let limit = bstd::json::Limits::SHIPPED.most_bytes;
+        let limit = MAX_INDEX_BYTES;
         let bound = u64::try_from(limit).map_err(|e| Error::InvalidIndex(e.to_string()))?
             .checked_add(1).ok_or_else(|| Error::InvalidIndex("index read limit overflow".into()))?;
         let file = fs::File::open(&path).map_err(|e| io_error(&path, e))?;
@@ -472,7 +473,7 @@ impl BootstrapTagStore {
     #[cfg(unix)]
     fn write_index(&self, index: &Index, alloc: Alloc<'_>) -> Result<(), Error> {
         let json = index::encode(index, alloc)?;
-        let limit = bstd::json::Limits::SHIPPED.most_bytes;
+        let limit = MAX_INDEX_BYTES;
         if json.len() > limit {
             return Err(Error::Json(format!("index.json is {} bytes, limit is {limit}", json.len())));
         }

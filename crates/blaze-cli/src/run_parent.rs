@@ -58,7 +58,6 @@ use core::fmt;
 use blaze_code::record::{Space, Symbol as CodeSymbol};
 use blaze_emit::{Isa, Os};
 use blaze_hash::{BuildKeyHasher, ByHash, Set, SetOpts};
-use blaze_hex::Hex;
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ladder::body_ids::{self, BodyIds, DeclaredList, Form, How, Make, RowKind, Scratch, Unkeyed, Walk, WalkError};
 use blaze_ladder::code_records::{Builder, CodeKey, CodeRecordError, CodeStore, EntryError, NotEmitting, Settings, StoreError, TierName, content_key};
@@ -469,17 +468,17 @@ impl fmt::Display for ParentError {
         let rule = "`blaze run` did not start or serve the program (run.md piece 6, D124)";
         match self {
             ParentError::Build(why) => write!(f, "{rule}: {why}"),
-            ParentError::Walk { symbol, why } => write!(f, "{rule}: the first call of symbol {}: {why}", Hex(symbol)),
-            ParentError::CodeRefused { symbol, why } => write!(f, "{rule}: the first call of symbol {}: {why}", Hex(symbol)),
-            ParentError::Special { symbol, why } => write!(f, "{rule}: the run's special record {}: {why:?}", Hex(symbol)),
+            ParentError::Walk { symbol, why } => write!(f, "{rule}: the first call of symbol {}: {why}", const_hex::display(symbol)),
+            ParentError::CodeRefused { symbol, why } => write!(f, "{rule}: the first call of symbol {}: {why}", const_hex::display(symbol)),
+            ParentError::Special { symbol, why } => write!(f, "{rule}: the run's special record {}: {why:?}", const_hex::display(symbol)),
             ParentError::Roots(why) => write!(f, "{rule}: {why}"),
             ParentError::BodyIds { shown } => write!(f, "{rule}: the body ids: {shown}"),
             ParentError::VerifiedCache(why) => write!(f, "{rule}: verified cache failure: {why}"),
             ParentError::Names { shown } => write!(f, "{rule}: the names records: {shown}"),
             ParentError::NotChecked { function, path, symbol, why } => {
                 match path {
-                    Some(path) => write!(f, "{rule}: the program called fn `{path}` ({:#x}, symbol {})", function.0, Hex(symbol))?,
-                    None => write!(f, "{rule}: the program called fn {:#x} (symbol {})", function.0, Hex(symbol))?,
+                    Some(path) => write!(f, "{rule}: the program called fn `{path}` ({:#x}, symbol {})", function.0, const_hex::display(symbol))?,
+                    None => write!(f, "{rule}: the program called fn {:#x} (symbol {})", function.0, const_hex::display(symbol))?,
                 }
                 f.write_str(", which may not run: ")?;
                 match why {
@@ -491,44 +490,44 @@ impl fmt::Display for ParentError {
             }
             ParentError::NoPersonality { function, path, symbol } => {
                 match (path, function) {
-                    (Some(path), Some(function)) => write!(f, "{rule}: fn `{path}` ({:#x}, symbol {})", function.0, Hex(symbol))?,
-                    (None, Some(function)) => write!(f, "{rule}: fn {:#x} (symbol {})", function.0, Hex(symbol))?,
-                    (_, None) => write!(f, "{rule}: the run's special record {}", Hex(symbol))?,
+                    (Some(path), Some(function)) => write!(f, "{rule}: fn `{path}` ({:#x}, symbol {})", function.0, const_hex::display(symbol))?,
+                    (None, Some(function)) => write!(f, "{rule}: fn {:#x} (symbol {})", function.0, const_hex::display(symbol))?,
+                    (_, None) => write!(f, "{rule}: the run's special record {}", const_hex::display(symbol))?,
                 }
                 write!(
                     f,
                     " has a cleanup or a catch that unwinding must run, and no crate of the program declares a `#[lang = \"eh_personality\"]` fn to run it: declare one, or build with `panic = \"abort\"` (blaze-ladder personality.rs)"
                 )
             }
-            ParentError::Decode { symbol, why } => write!(f, "{rule}: the code record of symbol {} does not read: {why}", Hex(symbol)),
+            ParentError::Decode { symbol, why } => write!(f, "{rule}: the code record of symbol {} does not read: {why}", const_hex::display(symbol)),
             ParentError::Position { symbol, row, why, detail } => {
-                write!(f, "{rule}: symbol {}, {:?} offset {} needs the {:?} of item {:#x} at byte {}: {why}", Hex(symbol), row.part, row.at, row.field, row.item, row.site)?;
+                write!(f, "{rule}: symbol {}, {:?} offset {} needs the {:?} of item {:#x} at byte {}: {why}", const_hex::display(symbol), row.part, row.at, row.field, row.item, row.site)?;
                 if let Some(detail) = detail {
                     write!(f, " ({detail}; if running a pinned `blaze build` JIT binary after editing the checkout, rebuild it)")?;
                 }
                 Ok(())
             }
-            ParentError::Unwind { symbol, why } => write!(f, "{rule}: the unwind rows of the code record of symbol {}: {why}", Hex(symbol)),
-            ParentError::ResolvedTwice { symbol } => write!(f, "{rule}: the symbol {} was resolved twice (run_parent.rs `Needs` asks once a symbol)", Hex(symbol)),
-            ParentError::SpecialStatic { symbol } => write!(f, "{rule}: the run's special record {} names a static, and the specials are made over no program (run.md, \"Statics in the run\")", Hex(symbol)),
+            ParentError::Unwind { symbol, why } => write!(f, "{rule}: the unwind rows of the code record of symbol {}: {why}", const_hex::display(symbol)),
+            ParentError::ResolvedTwice { symbol } => write!(f, "{rule}: the symbol {} was resolved twice (run_parent.rs `Needs` asks once a symbol)", const_hex::display(symbol)),
+            ParentError::SpecialStatic { symbol } => write!(f, "{rule}: the run's special record {} names a static, and the specials are made over no program (run.md, \"Statics in the run\")", const_hex::display(symbol)),
             ParentError::NativeLate { slots } => write!(f, "{rule}: the program's native library was to be told after {slots} slots were numbered: it is the run's first frame, before any `Declare` (run_parent.rs `Needs::tell_native`, blaze-launch wire/run.rs `Down::Native`)"),
-            ParentError::CDefinedLate { symbol } => write!(f, "{rule}: the program's own C name of symbol {} was declared after a record was published: every program-defined C name is declared before the first record (run_parent.rs `Needs::declare_c_defined`)", Hex(symbol)),
-            ParentError::StaticServed { symbol } => write!(f, "{rule}: the static {} was served once and is not among the statics told (run_parent.rs `Lazy::resolve`)", Hex(symbol)),
+            ParentError::CDefinedLate { symbol } => write!(f, "{rule}: the program's own C name of symbol {} was declared after a record was published: every program-defined C name is declared before the first record (run_parent.rs `Needs::declare_c_defined`)", const_hex::display(symbol)),
+            ParentError::StaticServed { symbol } => write!(f, "{rule}: the static {} was served once and is not among the statics told (run_parent.rs `Lazy::resolve`)", const_hex::display(symbol)),
             ParentError::StaticUnsent { record, symbol, instance, touches_tls } => {
-                write!(f, "{rule}: record {}", Hex(record))?;
+                write!(f, "{rule}: record {}", const_hex::display(record))?;
                 if let Some(instance) = instance {
-                    write!(f, " (fn symbol {})", Hex(instance))?;
+                    write!(f, " (fn symbol {})", const_hex::display(instance))?;
                 }
                 match touches_tls {
-                    true => write!(f, " touches a thread-local and names {}, a static or a thread-local's template", Hex(symbol))?,
-                    false => write!(f, " names {}, a static or a vtable", Hex(symbol))?,
+                    true => write!(f, " touches a thread-local and names {}, a static or a thread-local's template", const_hex::display(symbol))?,
+                    false => write!(f, " names {}, a static or a vtable", const_hex::display(symbol))?,
                 }
                 write!(f, ", which no `Data` of this run sent: the walk's declared list for this record does not hold it; refused before its `Publish` (run_parent.rs `Needs::publish`; run.md, \"Statics in the run\")")
             }
-            ParentError::NotCleared { record } => write!(f, "{rule}: record {} was published again and never published first (run_parent.rs `Needs::publish`)", Hex(record)),
-            ParentError::Store { symbol, why } => write!(f, "{rule}: the code entry of symbol {}: {why}", Hex(symbol)),
-            ParentError::NotStored { symbol } => write!(f, "{rule}: the record walk found symbol {} and the store holds no entry under its key", Hex(symbol)),
-            ParentError::Entry { symbol, why } => write!(f, "{rule}: the code entry of symbol {} does not read: {why}", Hex(symbol)),
+            ParentError::NotCleared { record } => write!(f, "{rule}: record {} was published again and never published first (run_parent.rs `Needs::publish`)", const_hex::display(record)),
+            ParentError::Store { symbol, why } => write!(f, "{rule}: the code entry of symbol {}: {why}", const_hex::display(symbol)),
+            ParentError::NotStored { symbol } => write!(f, "{rule}: the record walk found symbol {} and the store holds no entry under its key", const_hex::display(symbol)),
+            ParentError::Entry { symbol, why } => write!(f, "{rule}: the code entry of symbol {} does not read: {why}", const_hex::display(symbol)),
             ParentError::OptStore(why) => write!(f, "{rule}: optimized record lookup failed: {why}"),
             ParentError::BootGroups { what } => write!(f, "{rule}: boot image disagrees with the start list: {what}"),
             ParentError::BootStatic(why) => write!(f, "{rule}: boot image static: {why}"),
@@ -542,12 +541,12 @@ impl fmt::Display for ParentError {
             ParentError::Full => write!(f, "{rule}: the program asked for more than {MOST_SLOTS} functions"),
             ParentError::NotEmitting(why) => write!(f, "{rule}: {why}"),
             ParentError::StartList(why) => write!(f, "{rule}: {why}"),
-            ParentError::RecordName { record } => write!(f, "{rule}: the record id {} is not a file name of `{RECORDS}`", Hex(record)),
-            ParentError::TooFar { symbol, most } => write!(f, "{rule}: the walk forward from the roots stepped {most} functions the program has not called and did not reach symbol {}", Hex(symbol)),
+            ParentError::RecordName { record } => write!(f, "{rule}: the record id {} is not a file name of `{RECORDS}`", const_hex::display(record)),
+            ParentError::TooFar { symbol, most } => write!(f, "{rule}: the walk forward from the roots stepped {most} functions the program has not called and did not reach symbol {}", const_hex::display(symbol)),
             ParentError::NothingAsked => write!(f, "{rule}: a made entry was handed back and no row waits for one (run_parent.rs `Lazy::made`, D194)"),
-            ParentError::TwoAsked { symbol, asked } => write!(f, "{rule}: the row of symbol {} was begun while the row of symbol {} waits for its code: one make at a time a child (run_parent.rs `Lazy`, D194)", Hex(symbol), Hex(asked)),
-            ParentError::NotReady { symbol } => write!(f, "{rule}: the row of symbol {} was to be served before its code came (run_parent.rs `Lazy::publication`'s ready pass, D194)", Hex(symbol)),
-            ParentError::Sent { record, why } => write!(f, "{rule}: record {}, sent to the program inline (run_bytes.rs, run wire `Bytes`): {why}", Hex(record)),
+            ParentError::TwoAsked { symbol, asked } => write!(f, "{rule}: the row of symbol {} was begun while the row of symbol {} waits for its code: one make at a time a child (run_parent.rs `Lazy`, D194)", const_hex::display(symbol), const_hex::display(asked)),
+            ParentError::NotReady { symbol } => write!(f, "{rule}: the row of symbol {} was to be served before its code came (run_parent.rs `Lazy::publication`'s ready pass, D194)", const_hex::display(symbol)),
+            ParentError::Sent { record, why } => write!(f, "{rule}: record {}, sent to the program inline (run_bytes.rs, run wire `Bytes`): {why}", const_hex::display(record)),
         }
     }
 }
@@ -1722,7 +1721,7 @@ pub(crate) struct RecordsDir<'r> {
 /// A record's file name: its id's 64 hex digits.
 fn file_name(id: &[u8; 32], out: &mut [u8; 64]) -> Result<Path, ParentError> {
     // 64 lowercase hex digits, the form the launcher reads.
-    *out = blaze_hex::encode_array(id);
+    const_hex::encode_to_slice(id, out).expect("32 bytes take 64 hex digits");
     // The digits are ASCII: always UTF-8.
     let name = core::str::from_utf8(out).map_err(|_| ParentError::RecordName { record: *id })?;
     Path::new(name).map_err(ParentError::Path)
@@ -1858,7 +1857,7 @@ impl fmt::Display for StartTally {
             Built::Head => f.write_str("yes (the start's head: no list under today's certificate)")?,
             Built::Need { symbol } => {
                 // The symbol's first 12 hex digits.
-                write!(f, "yes (first need: {})", Hex(&symbol[..6]))?;
+                write!(f, "yes (first need: {})", const_hex::display(&symbol[..6]))?;
             }
         }
         match self.held {
@@ -3897,12 +3896,12 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 let mut named: CapVec<Symbol> = CapVec::new();
                 decoded.statics_named(front, &mut named).map_err(unread)?;
                 let mut data: CapVec<Datum> = CapVec::new();
-                let mut new_statics = Covariant::new(blaze_hash::cap::Set::with_hasher(BuildKeyHasher::default()), alloc);
+                let mut new_statics = Covariant::new(blaze_hash::Set::with_hasher(BuildKeyHasher::default()), alloc);
                 decoded.each_vtable(front, sym.0, &mut |vtable, vbytes| {
                     if !avail_statics.contains(&vtable.0) {
                         let vrec = RecordId(blaze_blake3::hash(vbytes));
                         {  data.push(Datum { symbol: vtable, record: vrec }) };
-                        { let alloc = new_statics.get().1; new_statics.insert(vtable.0, alloc); }
+                        { new_statics.insert(vtable.0); }
                     }
                     Ok(())
                 })?;
@@ -3989,14 +3988,14 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     let sdatum = front.record_of(sentry).map_err(unread)?;
                     let srec = RecordId(blaze_blake3::hash(sdatum));
                     {  data.push(Datum { symbol: Symbol(ssym), record: srec }) };
-                    { let alloc = new_statics.get().1; new_statics.insert(ssym, alloc); }
+                    { new_statics.insert(ssym); }
                     front.statics_named(sentry, &mut named).map_err(unread)?;
                     let first_vtable = data.len();
                     front.each_vtable(ssym, sentry, &mut |vtable, vbytes| {
                         if !avail_statics.contains(&vtable.0) && !new_statics.contains(&vtable.0) {
                             let vrec = RecordId(blaze_blake3::hash(vbytes));
                             {  data.push(Datum { symbol: vtable, record: vrec }) };
-                            { let alloc = new_statics.get().1; new_statics.insert(vtable.0, alloc); }
+                            { new_statics.insert(vtable.0); }
                         }
                         Ok(())
                     })?;

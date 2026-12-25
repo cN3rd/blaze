@@ -118,7 +118,7 @@ where
         Map::new(MapOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(16) });
     let alloc = heap.alloc();
     let mut lib_paths = {
-        crate::guarded::guard(blaze_hash::cap::Map::with_capacity(16, alloc), alloc)
+        crate::guarded::guard(blaze_hash::Map::with_capacity(16), alloc)
     };
     for (offset, outcome) in slice.iter().enumerate() {
         let RowOutcome::UnbuiltStub(bytes) = outcome else {

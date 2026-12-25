@@ -1553,9 +1553,9 @@ impl Uring {
                 // alloc: clone: the name of what the opens made, removed here if no thread starts
                 let unmade = to.clone();
                 let started = self.off_ring_with(hot.tag, move |_| {
-                    Ok(crate::lock::io_wait("clone", &from, || {
+                    Ok((|| {
                         share_blocks(&source, target, &from, &to)
-                    }))
+                    })())
                 });
                 return match started {
                     Ok(()) => Ok(Step::Ends(None)),

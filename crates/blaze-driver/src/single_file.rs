@@ -3,7 +3,6 @@
 
 use crate::source_scan::{MainScan, significant_tokens, unraw};
 use blaze_own::{Alloc, String};
-use bstd::toml::{Document, Edit, Limits, Origin};
 
 /// Returns `true` when `raw` names a single Blaze or Rust source file (`*.bl` or `*.rs`).
 pub fn is_script_arg(raw: &str) -> bool {
@@ -99,31 +98,45 @@ fn script_manifest<'f>(
     if fm.is_empty() {
         return new_package();
     }
-    let parsed = Document::with_parsed(fm, Limits::CARGO, alloc, |doc| {
-        let Some(table) = doc.root().get("package") else { return Ok(new_package()) };
-        if table.get("edition").is_some() {
-            return Ok(String::from_str_in(fm, alloc));
-        }
-        match table.origin() {
-            Origin::Header if !table.is_table() => Ok(String::from_str_in(fm, alloc)),
-            Origin::Header | Origin::Inline => {
-                let mut edit = Edit::new_in(doc, alloc);
-                let value = bstd::data::Value::Text(String::from_str_in(edition(), alloc));
-                edit.set(table, "edition", &value)?;
-                edit.finish()
-            }
-            Origin::Dotted => Ok(blaze_own::text::format(
-                alloc, format_args!("package.edition = \"{}\"\n{fm}", edition()),
-            )),
-            Origin::Implicit => Ok(new_package()),
-            Origin::Value => Ok(String::from_str_in(fm, alloc)),
-        }
-    });
-    match parsed {
-        Ok(Ok(manifest)) => manifest,
+    let Ok(document) = toml_edit::Document::parse(fm) else {
         // Preserve invalid input for the caller's manifest diagnostics.
-        Err(_) => String::from_str_in(fm, alloc),
-        Ok(Err(error)) => blaze_own::text::format(alloc, format_args!("# {error}\n{fm}")),
+        return String::from_str_in(fm, alloc);
+    };
+    let Some(package) = document.as_table().get("package") else { return new_package() };
+    if package.as_table_like().and_then(|table| table.get("edition")).is_some() {
+        return String::from_str_in(fm, alloc);
+    }
+    match package {
+        toml_edit::Item::Table(table) if table.is_dotted() => blaze_own::text::format(
+            alloc, format_args!("package.edition = \"{}\"\n{fm}", edition()),
+        ),
+        toml_edit::Item::Table(table) if table.is_implicit() => new_package(),
+        toml_edit::Item::Table(_) => {
+            let mut edit = document.into_mut();
+            if let Some(table) = edit["package"].as_table_like_mut() {
+                table.insert("edition", toml_edit::value(edition()));
+            }
+            blaze_own::text::format(alloc, format_args!("{edit}"))
+        }
+        toml_edit::Item::Value(toml_edit::Value::InlineTable(_)) => {
+            let mut edit = document.into_mut();
+            if let Some(table) = edit["package"].as_inline_table_mut() {
+                let last = table.iter().last().map(|(key, _)| String::from_str_in(key, alloc));
+                if let Some(previous) = last.as_ref().and_then(|key| table.get_mut(key.as_str())) {
+                    if previous.decor().suffix().and_then(toml_edit::RawString::as_str)
+                        .is_some_and(|suffix| suffix.chars().all(char::is_whitespace))
+                    {
+                        previous.decor_mut().set_suffix("");
+                    }
+                }
+                table.insert("edition", toml_edit::Value::from(edition()));
+            }
+            blaze_own::text::format(alloc, format_args!("{edit}"))
+        }
+        toml_edit::Item::Value(toml_edit::Value::String(_) | toml_edit::Value::Integer(_)
+            | toml_edit::Value::Float(_) | toml_edit::Value::Boolean(_)
+            | toml_edit::Value::Datetime(_) | toml_edit::Value::Array(_))
+        | toml_edit::Item::ArrayOfTables(_) | toml_edit::Item::None => String::from_str_in(fm, alloc),
     }
 }
 
@@ -171,7 +184,7 @@ pub fn synthesize<'f>(path: &str, raw_text: &str, alloc: Alloc<'f>) -> Synthesiz
 
 #[cfg(test)]
 mod tests {
-    use super::{Document, Limits, detect_edition, file_stem, is_script_arg, synthesize};
+    use super::{detect_edition, file_stem, is_script_arg, script_manifest, synthesize};
 
     #[test]
     fn braced_capabilities_require_a_single_colon_after_the_name() {
@@ -190,6 +203,20 @@ mod tests {
         let gen_line = s.source.as_str().lines().position(|l| l.starts_with("fn main"));
         assert!(orig_line.is_some());
         assert_eq!(orig_line, gen_line, "line numbers must match 1-to-1");
+    }
+
+    #[test]
+    fn edition_edit_preserves_existing_manifest_sections_and_comments() {
+        let alloc = blaze_own::testing::heap().alloc();
+        let source = "[package]\nname = \"app\" # keep\n\n[dependencies]\na = \"1\"\n";
+        let changed = script_manifest(source, "app", || "2024", alloc);
+        assert!(changed.as_str().contains("name = \"app\" # keep"));
+        assert!(changed.as_str().contains("edition = \"2024\""));
+        assert!(changed.as_str().contains("\n[dependencies]\na = \"1\"\n"));
+        let inline = script_manifest("package = { name = \"app\" }\n", "app", || "2024", alloc);
+        assert_eq!(inline.as_str(), "package = { name = \"app\", edition = \"2024\" }\n");
+        let dotted = script_manifest("package.name = \"app\"\n", "app", || "2024", alloc);
+        assert_eq!(dotted.as_str(), "package.edition = \"2024\"\npackage.name = \"app\"\n");
     }
 
 }

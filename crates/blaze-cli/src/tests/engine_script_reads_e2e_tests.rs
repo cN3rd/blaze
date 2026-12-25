@@ -284,7 +284,7 @@ mod parallel {
         ReadsPlant, SimWorld, engine_check, engine_from, reads, stdout, write,
     };
     use blaze_build_script::env::{DepMetadata, Given, PackageFacts, env};
-    use blaze_core::lock::Lock;
+    use parking_lot::Mutex;
     use blaze_drive::{Kind, Name};
     use crate::engine_scripts::{ScriptClock, ScriptRunner};
 
@@ -299,7 +299,7 @@ mod parallel {
         a: Name,
         b: Name,
         omit_edge: bool,
-        events: Lock<std::vec::Vec<Event>>,
+        events: Mutex<std::vec::Vec<Event>>,
         missing: AtomicU32,
     }
 
@@ -401,7 +401,7 @@ mod parallel {
 
     fn fixture(omit_edge: bool) -> &'static Fixture {
         std::boxed::Box::leak(std::boxed::Box::new(Fixture {
-            a: name("a"), b: name("b"), omit_edge, events: Lock::new("script fixture events", std::vec::Vec::new()), missing: AtomicU32::new(0),
+            a: name("a"), b: name("b"), omit_edge, events: Mutex::new(std::vec::Vec::new()), missing: AtomicU32::new(0),
         }))
     }
 
@@ -548,7 +548,7 @@ mod parallel {
         // The simulation permutes the ten costs before the request. The worker queues
         // choose which result to deliver using its due tick, just as for the links fixture.
         costs: [u64; 10],
-        clock: Lock<Timeline>,
+        clock: Mutex<Timeline>,
     }
 
     impl ScriptClock for SlowScript {
@@ -620,7 +620,7 @@ mod parallel {
             outputs: Double { runs: AtomicU32::new(0), prints: Prints::Fixed, plant: ReadsPlant::None, declared: b"" },
             order,
             costs,
-            clock: Lock::new("scripts and names simulation", Timeline::new()),
+            clock: Mutex::new(Timeline::new()),
         });
         let frame = Frame::with_reserve(engine_check::REQUEST_FRAME, bstd::mem::Tag::Other).expect("a request frame");
         let opts = engine_check::Opts { frame: &frame, ..super::super::engine_check_tests::opts(&io, workers, false) };
@@ -762,7 +762,7 @@ mod parallel {
         mm: Name,
         order: Order,
         costs: [u64; 4],
-        clock: Lock<Timeline>,
+        clock: Mutex<Timeline>,
     }
 
     impl ScriptClock for SlowMacroModule {
@@ -822,7 +822,7 @@ mod parallel {
             mm,
             order,
             costs: [1, 2, 3, 4],
-            clock: Lock::new("macro module and names simulation", Timeline::new()),
+            clock: Mutex::new(Timeline::new()),
         });
         let frame = Frame::with_reserve(engine_check::REQUEST_FRAME, bstd::mem::Tag::Other).expect("a request frame");
         let opts = engine_check::Opts { frame: &frame, ..super::super::engine_check_tests::opts(&io, workers, false) };

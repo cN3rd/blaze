@@ -24,10 +24,11 @@ procs-run = ["procs", "blaze-proc-macro/runtime"]
 default = ["std"]
 
 [dependencies]
+parking_lot.workspace = true
 # Every owner in the caller's allocator.
 blaze-own.workspace = true
 # A stored file's name: its SHA-256's 64 digits (`stored_files`).
-blaze-hex.workspace = true
+const-hex.workspace = true
 # The graph this crate reads: units, their features, cfg, edition, dependencies; `implicit`.
 blaze-unit-graph.workspace = true
 # A unit's package in the lock: its name, version and source (a crate's key).

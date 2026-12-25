@@ -13,7 +13,7 @@
 //!
 //! - Resolves, per target, the sysroot's units with blaze-unit-graph: `sysroot` (its default
 //!   features and `SYSROOT_FEATURES`, as rustc's own build of std asks them) on
-//!   `library/Cargo.lock`. A target's cfgs are those rustc printed for it, as `harness/answers.py`
+//!   the patched rust-src `Cargo.lock`. A target's cfgs are those rustc printed for it, as `harness/answers.py`
 //!   recorded them in `pins/answers/rustc.json` (no compiler is asked).
 //! - Packs library/ crates (kind 3) and their registry dependencies (kind 1).
 //! - Writes the manifest and every pack to the shelf (each file by its BLAKE3, written to a
@@ -51,6 +51,9 @@ use blaze_toolchain::record::{self, CrateIn, Role, TargetIn, UnitIn, UnitKind};
 use blaze_toolchain::side::{SideTriple, TargetSide, cut_triples};
 use blaze_toolchain::ToolchainView;
 use blaze_unit_graph::{Ask, CfgAtom, Package, Pass, Resolution, Resolver, TargetDesc, UnitGraph, UnitKind as GraphKind};
+
+#[path = "../../../crates/blaze-cli-source/src/toolchain/library.rs"]
+mod library;
 
 #[path = "../regular.rs"]
 mod regular;
@@ -517,8 +520,8 @@ fn answer(side: &mut Side, id: LockId, source: &RegistrySource<'_>, alloc: Alloc
         }
         (LockSource::Registry { .. }, Origin::Workspace) => {
             let Checksum::Sha256(hex) = &p.checksum else { fail(&format!("{what}: the lock has no checksum")) };
-            let sha256 = blaze_hex::decode_lower_array::<32>(hex.as_str().as_bytes())
-                .unwrap_or_else(|e| fail(&format!("{what}: invalid Cargo.lock checksum: {e}")));
+            let sha256 = blaze_toolchain::parse_hex(hex.as_str().as_bytes())
+                .unwrap_or_else(|| fail(&format!("{what}: invalid 64-digit lowercase Cargo.lock checksum")));
             let source_id = SourceId::Crate { name, version: &version, sha256 };
             let cached = || source.sources.and_then(|sources| {
                 let path = under(sources, &format!("{:x}", source_id.key()));
@@ -582,7 +585,7 @@ fn answer(side: &mut Side, id: LockId, source: &RegistrySource<'_>, alloc: Alloc
         (LockSource::Path, Origin::Library | Origin::Workspace) => {
             // A path package that is no member (a `[patch]`, or a path dependency of one): the
             // one folder under the tree whose manifest is that package.
-            let Some(dir) = patched(&side.dir, name, alloc).or_else(|| package_folder(&side.dir, name, alloc)) else {
+            let Some(dir) = patched(&side.dir, name).or_else(|| package_folder(&side.dir, name)) else {
                 fail(&format!("{what}: a path package outside its workspace's layout, its `[patch]` tables and its folders"))
             };
             // Read anchored at its own folder: a patch is no member of the root's workspace.
@@ -595,16 +598,16 @@ fn answer(side: &mut Side, id: LockId, source: &RegistrySource<'_>, alloc: Alloc
 
 /// The one folder under `root` (outside `vendor`, `target` and dot folders) whose `Cargo.toml`
 /// has `[package] name = "<name>"`; two such folders stop the tool.
-fn package_folder(root: &Path, name: &str, alloc: Alloc<'_>) -> Option<String> {
+fn package_folder(root: &Path, name: &str) -> Option<String> {
     let mut found = Vec::new();
     let mut stack = vec![String::new()];
     while let Some(dir) = stack.pop() {
         let at = under(root, &dir);
         let manifest = under(&at, "Cargo.toml");
         if let Some(text) = read_text(&manifest) {
-            let matches_name = blaze_toml::Document::with_parsed(&text, blaze_toml::Limits::CARGO, alloc, |doc| {
-                doc.root().get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()) == Some(name)
-            }).unwrap_or_else(|e| fail(&format!("{}: {}", manifest.display(), e.display(&text))));
+            let doc = toml::from_str::<toml::Value>(&text)
+                .unwrap_or_else(|e| fail(&format!("{}: {e}", manifest.display())));
+            let matches_name = doc.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()) == Some(name);
             if matches_name {
                 found.push(dir.clone());
             }
@@ -627,14 +630,13 @@ fn package_folder(root: &Path, name: &str, alloc: Alloc<'_>) -> Option<String> {
 }
 
 /// The folder (relative to `root`) a `[patch.<source>]` table of `root/Cargo.toml` gives `name`.
-fn patched(root: &Path, name: &str, alloc: Alloc<'_>) -> Option<String> {
+fn patched(root: &Path, name: &str) -> Option<String> {
     let path = under(root, "Cargo.toml");
     let text = required_text(&path);
-    let found = blaze_toml::Document::with_parsed(&text, blaze_toml::Limits::CARGO, alloc, |doc| {
-        let patches = doc.root().get("patch")?;
-        patches.children().find_map(|source| source.get(name)?.get("path")?.as_str().map(str::to_string))
-    })
-    .unwrap_or_else(|e| fail(&format!("{}: {}", path.display(), e.display(&text))));
+    let doc = toml::from_str::<toml::Value>(&text).unwrap_or_else(|e| fail(&format!("{}: {e}", path.display())));
+    let found = doc.get("patch").and_then(toml::Value::as_table).and_then(|patches| {
+        patches.values().find_map(|source| source.get(name)?.get("path")?.as_str().map(str::to_string))
+    });
     found.map(|dir| join("", &dir).unwrap_or_else(|| fail(&format!("{}: invalid patch path {dir:?}", path.display()))))
 }
 
@@ -773,7 +775,7 @@ fn strip_pin_newline(bytes: &[u8]) -> &[u8] {
 }
 
 /// Skip build output at package roots. A nested src/target can be a Rust module.
-fn walk(top: &Path, package: &str, out: &mut Vec<(String, Vec<u8>, Mode)>) {
+fn walk(top: &Path, package: &str, origin: Origin, out: &mut Vec<(String, Vec<u8>, Mode)>) {
     let mut pending = vec![package.to_string()];
     while let Some(dir) = pending.pop() {
         let at = under(top, &dir);
@@ -800,7 +802,10 @@ fn walk(top: &Path, package: &str, out: &mut Vec<(String, Vec<u8>, Mode)>) {
                 out.push((path, target.as_bytes().to_vec(), Mode::Link));
             } else if kind.is_file() {
                 let (bytes, meta) = read_limited(&entry.path(), TREE_LIMITS.most_bytes).unwrap_or_else(|| fail(&format!("{path}: file disappeared during walk")));
-                let exec = is_executable(&meta);
+                let exec = match origin {
+                    Origin::Library => library::pinned_executable(&path),
+                    Origin::Workspace => is_executable(&meta),
+                };
                 out.push((path, bytes, if exec { Mode::Exec } else { Mode::File }));
             } else {
                 fail(&format!("{path}: unsupported file type"));
@@ -814,7 +819,7 @@ fn walk(top: &Path, package: &str, out: &mut Vec<(String, Vec<u8>, Mode)>) {
 /// module tree: core's `stdarch/crates/core_arch`), an `include!`, `include_str!` or
 /// `include_bytes!` brings its one file (std's `core/src/primitive_docs.rs`). What is brought is
 /// read the same way, to a fixed point. Paths are relative to `top`; sorted, each once.
-fn crate_files(top: &Path, dir: &str) -> Vec<(String, Vec<u8>, Mode)> {
+fn crate_files(top: &Path, dir: &str, origin: Origin) -> Vec<(String, Vec<u8>, Mode)> {
     let mut files: BTreeMap<String, (Vec<u8>, Mode)> = BTreeMap::new();
     let mut folders = vec![dir.to_string()];
     let mut singles: Vec<String> = Vec::new();
@@ -827,7 +832,7 @@ fn crate_files(top: &Path, dir: &str) -> Vec<(String, Vec<u8>, Mode)> {
             }
             done_folders.push(folder.clone());
             let mut found = Vec::new();
-            walk(top, &folder, &mut found);
+            walk(top, &folder, origin, &mut found);
             for (path, bytes, mode) in found {
                 fresh.push(path.clone());
                 files.insert(path, (bytes, mode));
@@ -947,8 +952,8 @@ fn verify_vendor(dir: &str, pin: &Checksum<'_>, files: &[(String, Vec<u8>, Mode)
         if *mode == Mode::Link {
             fail(&format!("{path}: symlink in {inventory}"));
         }
-        let checksum = blaze_hex::decode_lower_array::<32>(hash.as_bytes())
-            .unwrap_or_else(|e| fail(&format!("{path}: invalid checksum in {inventory}: {e}")));
+        let checksum = blaze_toolchain::parse_hex(hash.as_bytes())
+            .unwrap_or_else(|| fail(&format!("{path}: invalid lowercase checksum in {inventory}")));
         if checksum != <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes)) {
             fail(&format!("{path}: checksum mismatch against {inventory}"));
         }
@@ -1084,7 +1089,7 @@ fn cut_target(graphs: &[(Origin, &UnitGraph<'static>, &Side)], facts: &mut BTree
 /// `bytes` on the shelf under its digest: written to a temporary name and renamed, or, when a
 /// file of that name is there, read and compared.
 fn place(shelf: &Path, digest: &[u8; 32], bytes: &[u8]) -> bool {
-    let name = blaze_hex::Hex(digest);
+    let name = const_hex::display(digest);
     let path = under(shelf, &name.to_string());
     if verify_existing(&path, bytes).is_some() {
         return false;
@@ -1118,7 +1123,7 @@ fn place_cfront(tree: &Path, shelf: &Path, prefix: &Path) -> String {
     };
     let from = under(prefix, member);
     let bytes = required_bytes(&from, TREE_LIMITS.most_bytes);
-    let got = blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes))).to_string();
+    let got = const_hex::display(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes))).to_string();
     if got.as_str() != want {
         fail(&format!("{}: sha256 {got}, {} pins {want} for {target}", from.display(), pin_path.display()));
     }
@@ -1169,7 +1174,10 @@ fn main() {
         fetch: args.fetch,
         cache_downloads: !args.check,
     };
-    let mut library = side(Origin::Library, &under(&tree, "library"), alloc);
+    let source_cache = sources_buf.as_deref().or(registry_buf.as_deref())
+        .unwrap_or_else(|| fail("toolchain_cut requires sources or registry as the rust-src cache"));
+    let library_path = library::materialize(&tree, source_cache, !args.fetch).unwrap_or_else(|err| fail(&err));
+    let mut library = side(Origin::Library, &library_path, alloc);
     let workspace = side(Origin::Workspace, &tree, alloc);
 
     // Per target: the two graphs, cut into one list of units.
@@ -1232,7 +1240,7 @@ fn main() {
             Origin::Library => &library.dir,
             Origin::Workspace => &tree,
         };
-        let files = crate_files(top, &facts.5);
+        let files = crate_files(top, &facts.5, key.0);
         if key.0 == Origin::Library {
             let p = library.lock.package(key.1);
             if matches!(p.source, LockSource::Registry { .. }) {
@@ -1415,8 +1423,8 @@ fn main() {
     if args.check {
         let pinned = required_bytes(&pinned_path, 66);
         // The pin file is the 64 digits and an optional LF or CRLF newline.
-        let pin = blaze_hex::decode_lower_array::<32>(strip_pin_newline(&pinned))
-            .unwrap_or_else(|e| fail(&format!("{}: invalid toolchain pin: {e}", pinned_path.display())));
+        let pin = blaze_toolchain::parse_hex(strip_pin_newline(&pinned))
+            .unwrap_or_else(|| fail(&format!("{}: invalid lowercase toolchain pin", pinned_path.display())));
         if pin != id.0 {
             fail(&format!("{} is not {id}: rerun toolchain_cut with \"check\": false and \"write_pin\": true", pinned_path.display()));
         }
@@ -1482,7 +1490,7 @@ mod tests {
         let tree = temp.path();
         fs::create_dir(tree.join("pins"))?;
         let bytes = b"helper";
-        let digest = blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string();
+        let digest = const_hex::display(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string();
         fs::write(tree.join("helper"), bytes)?;
         fs::write(tree.join("blaze-llvm.json"), r#"{"target":"test"}"#)?;
         fs::write(tree.join("pins/cfront.json"), format!(r#"{{"member":"helper","targets":{{"test":{{"sha256":"{digest}"}}}}}}"#))?;
@@ -1528,7 +1536,7 @@ mod tests {
             fs::write(tree.join(dir).join("mod.rs"), b"")?;
         }
         fs::write(tree.join("crate/nested/Cargo.toml"), b"")?;
-        let files = crate_files(tree, "crate");
+        let files = crate_files(tree, "crate", Origin::Workspace);
         let paths: Vec<&str> = files.iter().map(|(path, _, _)| path.as_str()).collect();
         assert_eq!(paths, ["crate/nested/Cargo.toml", "crate/src/target/mod.rs"]);
         Ok(())
@@ -1578,7 +1586,13 @@ mod tests {
         let erased: &'static blaze_own::Erased<&'static blaze_mem::Frame> = Box::leak(Box::new(blaze_own::Erased::new(frame)));
         let alloc: Alloc<'static> = erased.handle();
         let tree = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("scripts-release/ is a folder of the tree");
-        let mut library = side(Origin::Library, &tree.join("library"), alloc);
+        static LIBRARY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        let library_path = LIBRARY.get_or_init(|| {
+            let home = std::env::var_os("HOME").expect("HOME for source cache");
+            let sources = std::path::PathBuf::from(home).join(".blaze/store/sources");
+            library::materialize(tree, &sources, false).expect("materialize pinned rust-src")
+        });
+        let mut library = side(Origin::Library, library_path, alloc);
         let (desc, _) = target_desc(tree, triple, alloc);
         let target: &'static TargetDesc<'static> = Box::leak(Box::new(desc));
         // The library side reads its registry crates from `library/vendor`, never the registry.

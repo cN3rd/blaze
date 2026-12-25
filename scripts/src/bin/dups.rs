@@ -56,7 +56,6 @@ use blaze_script::{
     finding::{self, Finding},
     input::{self, Fields, Input, InputError},
     ratchet::{self, Hit, Policy, Run, Tests, Workspaces},
-    toml,
 };
 
 const SCRIPT: &str = "dups";
@@ -344,8 +343,8 @@ fn crate_roots(root: &Path, dir: &Path, roots: &mut BTreeSet<PathBuf>) -> bool {
     }
     let text = fs::read_to_string(&manifest)
         .unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", manifest.display())));
-    let doc = toml::parse(&text)
-        .unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {}", manifest.display(), e.display(&text))));
+    let doc = toml::from_str::<toml::Table>(&text)
+        .unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", manifest.display())));
     let package = |key: &str| doc.get("package").and_then(|p| p.get(key));
     let enabled = |key: &str| package(key).and_then(toml::Value::as_bool) != Some(false);
     if doc.get("lib").is_some() || enabled("autolib") {
@@ -360,7 +359,7 @@ fn crate_roots(root: &Path, dir: &Path, roots: &mut BTreeSet<PathBuf>) -> bool {
     if autobins {
         roots.insert(dir.join("src/main.rs"));
     }
-    for target in doc.get("bin").and_then(toml::Value::as_list).into_iter().flatten() {
+    for target in doc.get("bin").and_then(toml::Value::as_array).into_iter().flatten() {
         if let Some(path) = target.get("path").and_then(toml::Value::as_str) {
             roots.insert(normalized(&dir.join(path)));
         } else if let Some(name) = target.get("name").and_then(toml::Value::as_str) {

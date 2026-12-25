@@ -398,7 +398,6 @@ pub fn parse_json_diagnostics<'a>(
     alloc: blaze_own::Alloc<'a>,
 ) -> Vec<blaze_api::ADiagnostic<'a>, blaze_own::Alloc<'a>> {
     use blaze_api::{Diagnostic, DiagnosticSeverity};
-    use bstd::data::Value;
 
     let mut diags = Vec::new_in(alloc);
     for raw_line in text.lines() {
@@ -406,42 +405,44 @@ pub fn parse_json_diagnostics<'a>(
         if !line.starts_with('{') {
             continue;
         }
-        let Ok(Value::Map(ref map)) = bstd::json::read_in(line.as_bytes(), bstd::json::Limits::SHIPPED, alloc) else {
+        if line.len() > 256 << 20 || serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(line).is_err() {
             continue;
-        };
-        if let (Some(Value::Text(sev)), Some(Value::Text(msg))) = (map.get("severity"), map.get("message")) {
-            let severity = match sev.as_str() {
+        }
+        let Ok(data) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Some(map) = data.as_object() else { continue };
+        if let (Some(sev), Some(msg)) = (map.get("severity").and_then(serde_json::Value::as_str), map.get("message").and_then(serde_json::Value::as_str)) {
+            let severity = match sev {
                 "error" => DiagnosticSeverity::Error,
                 "warning" | "advice" => DiagnosticSeverity::Warning,
                 "help" => DiagnosticSeverity::Help,
                 _other => DiagnosticSeverity::Note,
             };
             let text_field = |key: &str| {
-                map.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+                map.get(key).and_then(serde_json::Value::as_str).filter(|s| !s.is_empty())
                     .map(|s| blaze_own::String::from_str_in(s, alloc))
             };
-            let position = |key: &str| map.get(key).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
+            let position = |key: &str| map.get(key).and_then(serde_json::Value::as_u64).and_then(|v| u32::try_from(v).ok());
             diags.push(Diagnostic {
                 severity,
-                message: blaze_own::String::from_str_in(msg.as_str(), alloc),
+                message: blaze_own::String::from_str_in(msg, alloc),
                 code: text_field("code"),
                 file: text_field("path"),
                 line: position("line"),
                 column: position("col"),
             });
-        } else if let Some(Value::Text(note)) = map.get("note") {
+        } else if let Some(note) = map.get("note").and_then(serde_json::Value::as_str) {
             diags.push(Diagnostic {
                 severity: DiagnosticSeverity::Note,
-                message: blaze_own::String::from_str_in(note.as_str(), alloc),
+                message: blaze_own::String::from_str_in(note, alloc),
                 code: None,
                 file: None,
                 line: None,
                 column: None,
             });
-        } else if let Some(Value::Text(refused)) = map.get("refused") {
+        } else if let Some(refused) = map.get("refused").and_then(serde_json::Value::as_str) {
             diags.push(Diagnostic {
                 severity: DiagnosticSeverity::Error,
-                message: blaze_own::String::from_str_in(refused.as_str(), alloc),
+                message: blaze_own::String::from_str_in(refused, alloc),
                 code: None,
                 file: None,
                 line: None,

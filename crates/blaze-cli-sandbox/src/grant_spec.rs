@@ -21,15 +21,14 @@
 use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
-use blaze_hash::cap::OrderSet;
+use blaze_hash::OrderSet;
 use blaze_own::cap::String;
 use blaze_own::fixed::FixedString;
 use blaze_own::{Alloc, DropWith};
 use blaze_tool_rt::guarded::{Guarded, guard};
 
-/// Shared capability-grants wire grammar included verbatim from `library/std` so encoder
-/// (`blaze-cli`) and startup decoder (`library/std`) can never disagree.
-#[path = "../../../library/std/src/sys/provider/grants_wire.rs"]
+/// Shared capability-grants wire grammar from the tracked std overlay, also used by std.
+#[path = "../../../toolchain/library-overlay/std/src/sys/provider/grants_wire.rs"]
 pub mod wire;
 
 pub use wire::{GrantToken, VAR, VERSION_PREFIX};
@@ -863,7 +862,7 @@ impl fmt::Debug for GrantList<'_> {
 
 impl<'a> GrantList<'a> {
     fn new_in(alloc: Alloc<'a>) -> Self {
-        Self(guard(GrantEntries { values: OrderSet::new() }, alloc))
+        Self(guard(GrantEntries { values: OrderSet::empty() }, alloc))
     }
 
     pub fn len(&self) -> usize {
@@ -891,13 +890,7 @@ impl<'a> GrantList<'a> {
     // Callers check membership before transferring ownership. OrderSet keeps the
     // original key on duplicates and cannot release a linear replacement itself.
     fn insert_new(&mut self,  owned: String) -> Result<(), GrantSpecError> {
-        let alloc = self.0.1;
-        {
-            if let Err(refused) = self.0.0.values.try_insert(owned, alloc) {
-                drop(refused.value);
-                return Err(GrantSpecError::Alloc);
-            }
-        }
+        self.0.0.values.insert(owned);
         Ok(())
     }
 

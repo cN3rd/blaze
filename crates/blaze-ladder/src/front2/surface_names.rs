@@ -11,7 +11,7 @@
 
 use core::cell::RefCell;
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::ItemKey;
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
@@ -35,7 +35,7 @@ pub struct SurfaceNames<'n, 's, S> {
 
 impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, 's, S> {
     pub fn new(names: S, alloc: Alloc<'s>) -> SurfaceNames<'n, 's, S> {
-        SurfaceNames { names, sources: RefCell::new(Covariant::new(Map::new(), alloc)) }
+        SurfaceNames { names, sources: RefCell::new(Covariant::new(Map::empty(), alloc)) }
     }
 
     /// The definition `at` names, its source kept.
@@ -43,7 +43,7 @@ impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, 's, S> {
         if let Some(src) = at.src {
             let mut sources = self.sources.borrow_mut();
             { let alloc = sources.get().1;
-                sources.insert(at.def.key, src, alloc);
+                sources.insert(at.def.key, src);
             }
         }
         at.def.key

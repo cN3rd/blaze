@@ -2,7 +2,7 @@
 //! it applies and honor explicit suppressions before reporting.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_own::{Alloc, cap::Vec};
 
 use super::{
@@ -111,13 +111,13 @@ fn record_growth<T, U>(refused: &mut Option<LintError>, result: Result<T, blaze_
 impl<'u> Bindings<'u> {
     pub(crate) fn new() -> Self {
         Self {
-            checks: Vec::new(), pending: Vec::new(), stack: Vec::new(), names: Map::new(),
-            locals: Vec::new(), skipped_names: Set::new(), format_labels: Set::new(),
-            controls: Map::new(), token_macros: None, format_macros: None,
+            checks: Vec::new(), pending: Vec::new(), stack: Vec::new(), names: Map::empty(),
+            locals: Vec::new(), skipped_names: Set::empty(), format_labels: Set::empty(),
+            controls: Map::empty(), token_macros: None, format_macros: None,
             alloc_failure_shadows: None,
-            macro_shadows: Map::new(), macro_shadow_exits: Vec::new(),
+            macro_shadows: Map::empty(), macro_shadow_exits: Vec::new(),
             closures: ClosureBounds::new(), refused: None,
-            branches: Vec::new(), writes: Set::new(), items: Vec::new(), header_end: 0, depth: 0,
+            branches: Vec::new(), writes: Set::empty(), items: Vec::new(), header_end: 0, depth: 0,
         }
     }
 
@@ -167,7 +167,7 @@ impl<'u> Bindings<'u> {
         }
         // Queue the exit first so a refused insertion needs only a non-allocating pop.
         self.macro_shadow_exits.push((scope_end, name, previous));
-        if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_put(name, scope_end, alloc) {
+        if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, scope_end) {
             let _uncommitted = self.macro_shadow_exits.pop();
             self.refused = Some(LintError::Refused(why));
         }
@@ -180,7 +180,7 @@ impl<'u> Bindings<'u> {
         while self.macro_shadow_exits.last().is_some_and(|&(end, ..)| end <= i) {
             let Some((_, name, previous)) = self.macro_shadow_exits.pop() else { break };
             if let Some(parent) = previous {
-                if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_put(name, parent, alloc) {
+                if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, parent) {
                     self.refused = Some(LintError::Refused(why));
                     return;
                 }
@@ -311,7 +311,7 @@ impl<'u> Bindings<'u> {
         let previous = self.names.get(name).copied();
         let binding = Binding { name, previous, body, end, check, overwritten_until: 0 };
         self.stack.push(binding);
-        if let Err(error) = self.names.try_put(name, index, alloc) {
+        if let Err(error) = self.names.try_insert(name, index) {
             let _uncommitted = self.stack.pop();
             self.refused = Some(error.into());
         }
@@ -369,7 +369,7 @@ impl<'u> Bindings<'u> {
                         if *last {
                             continue;
                         }
-                        record_growth(&mut self.refused, self.writes.try_insert((*end, index), alloc));
+                        record_growth(&mut self.refused, self.writes.try_insert((*end, index)));
                     }
                 }
             }
@@ -389,7 +389,7 @@ impl<'u> Bindings<'u> {
         }) {
             let Some(binding) = self.stack.pop() else { break };
             if let Some(previous) = binding.previous {
-                record_growth(&mut self.refused, self.names.try_put(binding.name, previous, alloc));
+                record_growth(&mut self.refused, self.names.try_insert(binding.name, previous));
             } else {
                 let _expired = self.names.remove(binding.name);
             }
@@ -568,7 +568,7 @@ impl<'u> Bindings<'u> {
                     } else {
                         Arm::Conditional
                     };
-                    record_growth(&mut self.refused, self.controls.try_put(open, Control::Branch(end, arm), alloc));
+                    record_growth(&mut self.refused, self.controls.try_insert(open, Control::Branch(end, arm)));
                 }
             }
         }
@@ -583,7 +583,7 @@ impl<'u> Bindings<'u> {
                     previous = Some(end);
                     if v.is_ident(to, "if") {
                         if let Some(arrow) = super::string_dispatch::find_top_level_arrow(v, to + 1, end) {
-                            record_growth(&mut self.refused, self.controls.try_put(arrow, Control::GuardEnd(body), alloc));
+                            record_growth(&mut self.refused, self.controls.try_insert(arrow, Control::GuardEnd(body)));
                         }
                         Some(Arm::Conditional)
                     } else {
@@ -594,7 +594,7 @@ impl<'u> Bindings<'u> {
                 };
                 {
                     let control = Control::Pattern { to, start, end, arm };
-                    record_growth(&mut self.refused, self.controls.try_put(from, control, alloc));
+                    record_growth(&mut self.refused, self.controls.try_insert(from, control));
                 }
             });
         } else if v.is_ident(i, "let") && !conditional_let(v, i) {
@@ -679,7 +679,7 @@ impl<'u> Bindings<'u> {
                 {
                     if at + 1 == to {
                         if let Some(name) = v.path_ident(at) {
-                            record_growth(&mut self.refused, self.skipped_names.try_insert(at, alloc));
+                            record_growth(&mut self.refused, self.skipped_names.try_insert(at));
                             self.assign(name, at, alloc);
                         }
                     } else if let Some(group) = assignee_group(v, at).filter(|&(_, last)| last + 1 == to) {
@@ -753,7 +753,7 @@ impl<'u> Bindings<'u> {
                 } else {
                     bang + 1
                 };
-                record_growth(&mut self.refused, self.controls.try_put(start, Control::Quote { close }, alloc));
+                record_growth(&mut self.refused, self.controls.try_insert(start, Control::Quote { close }));
             } else {
                 // Built-in token macros cannot read or overwrite a runtime binding.
                 self.header_end = close + 1;
@@ -769,7 +769,7 @@ impl<'u> Bindings<'u> {
             Some(name @ ("debug_assert" | "debug_assert_eq" | "debug_assert_ne")) => {
                 // Disabled debug assertions skip even the operands, with or without a message.
                 let branch = Control::Branch(close + 1, Arm::Conditional);
-                record_growth(&mut self.refused, self.controls.try_put(bang + 1, branch, alloc));
+                record_growth(&mut self.refused, self.controls.try_insert(bang + 1, branch));
                 (1 + usize::from(name != "debug_assert"), false)
             }
             Some("write" | "writeln") => (1, false),
@@ -790,7 +790,7 @@ impl<'u> Bindings<'u> {
         // Keep assertion branches live through the capture read at close.
         if conditional_message {
             let branch = Control::Branch(close + 1, Arm::Conditional);
-            record_growth(&mut self.refused, self.controls.try_put(fmt - 1, branch, alloc));
+            record_growth(&mut self.refused, self.controls.try_insert(fmt - 1, branch));
         }
         let Some(fmt_end) = argument_end(v, fmt, close) else { return };
         // Register labels before the walk can mistake them for assignments.
@@ -799,15 +799,15 @@ impl<'u> Bindings<'u> {
             let Some(end) = argument_end(v, at, close) else { break };
             if assigns(v, at + 1) {
                 if let Some(name) = v.path_ident(at) {
-                    record_growth(&mut self.refused, self.format_labels.try_insert((close, name), alloc));
-                    record_growth(&mut self.refused, self.skipped_names.try_insert(at, alloc));
+                    record_growth(&mut self.refused, self.format_labels.try_insert((close, name)));
+                    record_growth(&mut self.refused, self.skipped_names.try_insert(at));
                 }
             }
             at = end + 1;
         }
         // Implicit captures read the binding after every explicit argument.
         if fmt_end == fmt + 1 && v.kind(fmt) == Some(K::Lit) {
-            record_growth(&mut self.refused, self.controls.try_put(close, Control::Format { fmt, close }, alloc));
+            record_growth(&mut self.refused, self.controls.try_insert(close, Control::Format { fmt, close }));
         }
     }
 
@@ -920,19 +920,19 @@ impl<'u> Bindings<'u> {
         drop(self.checks);
         drop(self.pending);
         drop(self.stack);
-        self.names.free(alloc);
+        drop(self.names);
         drop(self.locals);
         if let Some(shadows) = self.alloc_failure_shadows {
             drop(shadows);
         }
-        self.macro_shadows.free(alloc);
+        drop(self.macro_shadows);
         drop(self.macro_shadow_exits);
-        self.skipped_names.free(alloc);
-        self.format_labels.free(alloc);
+        drop(self.skipped_names);
+        drop(self.format_labels);
         drop(self.branches);
-        self.writes.free(alloc);
+        drop(self.writes);
         drop(self.items);
-        self.controls.free(alloc);
+        drop(self.controls);
         if let Some(local) = self.token_macros {
             local.free();
         }
@@ -989,7 +989,7 @@ fn shadows_alloc_failure<'u>(
     let mut shadows = Vec::new();
     let mut owners: Vec<OwnerAlias<'u>> = Vec::new();
     let mut modules: Vec<(usize, usize)> = Vec::new();
-    let mut module_constants = Set::new();
+    let mut module_constants = Set::empty();
     let mut qualified = Vec::new();
     let mut blocks: Vec<(usize, usize, Option<&'u str>)> = Vec::new();
     let mut closures = ClosureBounds::new();
@@ -1065,7 +1065,7 @@ fn shadows_alloc_failure<'u>(
             let parent = blocks.len().checked_sub(2).and_then(|at| blocks.get(at))
                 .map_or(0..v.len(), |&(left, right, _)| left..right);
             if start == modules.last().map_or(0, |&(open, _)| open) {
-                record_growth(refused, module_constants.try_insert(start, alloc));
+                record_growth(refused, module_constants.try_insert(start));
                 // A named module is visible in its enclosing block, including
                 // before its declaration. Keep the bare value inside the module.
                 if let Some(name) = start.checked_sub(2).and_then(|at| v.path_ident(at)) {
@@ -1123,7 +1123,7 @@ fn shadows_alloc_failure<'u>(
         }
     }
     drop(qualified);
-    module_constants.free(alloc);
+    drop(module_constants);
     index_shadows(&mut shadows);
     // Resolve each hop where the alias was declared, independent of item order.
     // Bound cyclic or excessively deep chains in incomplete source.

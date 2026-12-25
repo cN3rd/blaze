@@ -424,7 +424,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             live: None,
         };
         self.rows.cols.push(row);
-        { let alloc = self.rows.by_key.get().1; self.rows.by_key.insert(spec_key, idx, alloc); }
+        { self.rows.by_key.insert(spec_key, idx); }
         self.counts.rows += 1;
         Ok(i)
     }
@@ -1014,7 +1014,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             intrinsic,
             live: None,
         });
-        { let alloc = self.rows.by_key.get().1; self.rows.by_key.insert(key, idx, alloc); }
+        { self.rows.by_key.insert(key, idx); }
         self.counts.rows += 1;
         Ok(i)
     }

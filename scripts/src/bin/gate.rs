@@ -55,8 +55,8 @@ use blaze_script::{
     fail,
     input::{self, Fields, Input, InputError},
     run_within,
-    toml::{self, Value},
 };
+use toml::Value;
 
 const BOOTSTRAP_GRAPH: &str = "crates/blaze-bootstrap/src/graph.rs";
 const CLI_GRAPH: &str = "crates/blaze-cli/src/build_id_graph.rs";
@@ -67,11 +67,11 @@ const LIST: &str = "tools/gate.txt";
 const WORKFLOW: &str = ".github/workflows/blaze.yaml";
 const STAGE1_GRAPH: &str = "tools/mblaze/tests/stage1_graph.txt";
 const BOOTSTRAP: &str = "blaze-bootstrap";
-const STAGE1_BLAZE_2026_11_ALLOWLIST: [&str; 19] = [
+const STAGE1_BLAZE_2026_11_ALLOWLIST: [&str; 18] = [
     "blaze-bpg2", "blaze-cfg-layout", "blaze-code", "blaze-codesign", "blaze-dwarf",
     "blaze-enc-a64", "blaze-enc-x64", "blaze-exttsp", "blaze-glob", "blaze-icf",
     "blaze-id", "blaze-impls", "blaze-portable-pgo", "blaze-tier", "blaze-toolchain",
-    "blaze-unit-graph", "blaze-unwind", "blaze-zstd", "edition",
+    "blaze-unit-graph", "blaze-unwind", "edition",
 ];
 /// The job of the workflow that runs the list.
 const JOB: &str = "ci";
@@ -448,7 +448,7 @@ struct Stage1Manifest {
 
 impl Stage1Manifest {
     fn parse(path: &Path, text: String, walk: Walk) -> Result<Self, GateError> {
-        let doc = toml::with_read(&text, |doc| -> Result<toml::Table, GateError> {
+        let doc = blaze_script::toml::with_read(&text, |doc| -> Result<toml::Table, GateError> {
             // mblaze dispatches by section. Lowering loses the distinction between
             // [features], features.default = [...] and features = { ... }.
             if matches!(walk, Walk::Subset | Walk::Sync) {
@@ -498,7 +498,7 @@ impl Stage1Manifest {
                     }
                 }
             }
-            Ok(doc.to_map_in(Default::default()))
+            doc.to_upstream().map_err(|error| stage1_error(path, 1, error.to_string()))
         }).map_err(|e| stage1_error(path, e.line_col(&text).0, e.display(&text).to_string()))??;
         Ok(Self { text, doc })
     }
@@ -517,7 +517,7 @@ struct FeatureEffects {
 }
 
 fn feature_names(value: &Value) -> Result<Vec<&str>, &'static str> {
-    value.as_list().ok_or("expected an array of features")?.iter()
+    value.as_array().ok_or("expected an array of features")?.iter()
         .map(|item| item.as_str().ok_or("expected string feature names")).collect()
 }
 
@@ -532,11 +532,11 @@ fn feature_effects(
     let mut definitions = BTreeMap::new();
     let mut suppressed = BTreeSet::<&str>::new();
     if let Some(table) = doc.get("features") {
-        let table = table.as_map().ok_or_else(|| refuse(&["features"], "expected a feature table"))?;
+        let table = table.as_table().ok_or_else(|| refuse(&["features"], "expected a feature table"))?;
         for (name, value) in table.iter() {
             let items = feature_names(value).map_err(|why| refuse(&["features", name], why))?;
             suppressed.extend(items.iter().filter_map(|&item| item.strip_prefix("dep:")));
-            definitions.insert(name, items);
+            definitions.insert(name.as_str(), items);
         }
     }
     let mut pending: Vec<_> = requested.explicit.iter().map(String::as_str).collect();
@@ -582,7 +582,7 @@ fn check_stage1_manifest(
 ) -> Result<BTreeMap<String, FeatureRequest>, GateError> {
     let Stage1Manifest { text, doc } = manifest;
     let refuse = |keys: &[&str], why: &str| {
-        let location = toml::with_read(text, |doc| {
+        let location = blaze_script::toml::with_read(text, |doc| {
             keys.iter().try_fold(doc.root(), |node, key| node.get(key)).map_or(1, |node| node.line_col().0)
         });
         match location {
@@ -689,23 +689,23 @@ fn check_stage1_manifest(
         if walk != Walk::Cli && section != "dependencies" {
             continue;
         }
-        if let Some(deps) = doc.get(section).and_then(Value::as_map) {
+        if let Some(deps) = doc.get(section).and_then(Value::as_table) {
             check_deps(None, section, deps)?;
         }
-        if let Some(targets) = doc.get("target").and_then(Value::as_map) {
+        if let Some(targets) = doc.get("target").and_then(Value::as_table) {
             for (cfg, target) in targets.iter() {
                 // C isspace also accepts a vertical tab. Skip whitespace only
                 // between whole tokens, never comments or split identifiers.
                 let space = |c: char| c.is_ascii_whitespace() || c == '\x0b';
                 if walk != Walk::Cli
                     && ["cfg", "(", "blaze_check", ")"].into_iter()
-                        .try_fold(cfg, |rest, token| rest.trim_start_matches(space).strip_prefix(token))
+                        .try_fold(cfg.as_str(), |rest, token| rest.trim_start_matches(space).strip_prefix(token))
                         .is_some_and(|rest| rest.trim_start_matches(space).is_empty())
                 {
                     continue;
                 }
-                if let Some(deps) = target.get(section).and_then(Value::as_map) {
-                    check_deps(Some(cfg), section, deps)?;
+                if let Some(deps) = target.get(section).and_then(Value::as_table) {
+                    check_deps(Some(cfg.as_str()), section, deps)?;
                 }
             }
         }
@@ -719,12 +719,12 @@ fn check_stage1_policy(
     refuse: &impl Fn(&[&str], &str) -> GateError,
 ) -> Result<(), GateError> {
     for key in ["build-dependencies", "build_dependencies"] {
-        if doc.get(key).and_then(Value::as_map).is_some_and(|deps| !deps.is_empty()) {
+        if doc.get(key).and_then(Value::as_table).is_some_and(|deps| !deps.is_empty()) {
             return Err(refuse(&[key], "remove build dependencies"));
         }
-        if let Some(targets) = doc.get("target").and_then(Value::as_map) {
+        if let Some(targets) = doc.get("target").and_then(Value::as_table) {
             for (cfg, target) in targets.iter() {
-                if target.get(key).and_then(Value::as_map).is_some_and(|deps| !deps.is_empty()) {
+                if target.get(key).and_then(Value::as_table).is_some_and(|deps| !deps.is_empty()) {
                     return Err(refuse(&["target", cfg, key], "remove target build dependencies"));
                 }
             }
@@ -738,9 +738,9 @@ fn check_stage1_policy(
         }
         return Ok(());
     };
-    let package = doc.get("package").and_then(Value::as_map)
+    let package = doc.get("package").and_then(Value::as_table)
         .ok_or_else(|| refuse(&["package"], "missing [package] table"))?;
-    if package.get("build").is_some_and(|v| !matches!(v, Value::Bool(false))) {
+    if package.get("build").is_some_and(|v| v.as_bool() != Some(false)) {
         return Err(refuse(&["package", "build"], "remove the build script or set build = false"));
     }
     if let Some(lib) = doc.get("lib") {
@@ -750,7 +750,7 @@ fn check_stage1_policy(
             }
         }
         for key in ["crate-type", "crate_type"] {
-            if lib.get(key).and_then(Value::as_list)
+            if lib.get(key).and_then(Value::as_array)
                 .is_some_and(|kinds| kinds.iter().any(|v| v.as_str() == Some("proc-macro")))
             {
                 return Err(refuse(&["lib", key], "proc macros cannot run under mblaze"));
@@ -1541,7 +1541,7 @@ fn check_stage1_roots(dir: &Path, manifest: &toml::Table, workspace: &toml::Tabl
             value.as_str()
         }.unwrap_or("2015")
     });
-    let bins = manifest.get("bin").and_then(Value::as_list).unwrap_or_default();
+    let bins = manifest.get("bin").and_then(Value::as_array).map_or(&[][..], |items| items.as_slice());
     let autobins = |edition: Option<&str>| package.get("autobins").and_then(Value::as_bool)
         .unwrap_or(edition != Some("2015") || bins.is_empty());
     let mut names = BTreeSet::new();
@@ -1786,12 +1786,12 @@ fn stage_roots(root: &Path, workspace: &toml::Table) -> Result<BTreeSet<String>,
     let scripts = input.list()?;
     input.require(&[";", "pub", "const", "SPECS", ":", "&", "[", "StageSpec", "]", "=", "&", "["])?;
     let path = root.join("Cargo.toml");
-    let deps = workspace.get("workspace").and_then(|ws| ws.get("dependencies")).and_then(Value::as_map)
+    let deps = workspace.get("workspace").and_then(|ws| ws.get("dependencies")).and_then(Value::as_table)
         .ok_or_else(|| stage1_error(&path, 1, "missing [workspace.dependencies]"))?;
     let mut indexed = BTreeMap::new();
     for (alias, spec) in deps.iter() {
         if let Some(dir) = spec.get("path").and_then(Value::as_str) {
-            let name = spec.get("package").and_then(Value::as_str).unwrap_or(alias);
+            let name = spec.get("package").and_then(Value::as_str).unwrap_or(alias.as_str());
             if indexed.insert(name, Path::new(dir)).is_some_and(|old| old != Path::new(dir)) {
                 return Err(stage1_error(&path, 1, format!("conflicting workspace paths for {name}")));
             }
@@ -1887,7 +1887,7 @@ fn derive_graph(root: &Path, walk: Walk) -> Result<Dependencies, GateError> {
             let dir = root.join("crates").join(pkg);
             let doc = manifest.doc;
             let build = dir.join("build.rs");
-            if !matches!(doc.get("package").and_then(|p| p.get("build")), Some(Value::Bool(false)))
+            if doc.get("package").and_then(|p| p.get("build")).and_then(Value::as_bool) != Some(false)
                 && stage1_kind(&dir, &build)?.is_some()
             {
                 return Err(stage1_error(&build, 1, "remove build.rs from the mblaze closure"));

@@ -44,7 +44,7 @@
 
 use core::cell::RefCell;
 
-use blaze_hash::cap::{Map, Set as CapSet};
+use blaze_hash::{Map, Set as CapSet};
 use blaze_hash::{FixedState, Set, SetOpts};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
@@ -752,15 +752,15 @@ fn each_ancestry<'m>(
     alloc: Alloc<'_>,
     mut visit: impl FnMut(ItemKey, bool, Option<Ancestry>, Option<ScopeView<'m>>),
 ) -> Result<(), NamesRecordError> {
-    let mut excluded = guard(CapSet::<ItemKey>::new(), alloc);
-    let mut memo = { guard(Map::<(usize, usize), Option<Ancestry>>::with_capacity(record.modules().len(), alloc), alloc) };
+    let mut excluded = guard(CapSet::<ItemKey>::empty(), alloc);
+    let mut memo = { guard(Map::<(usize, usize), Option<Ancestry>>::with_capacity(record.modules().len()), alloc) };
     record.index_chains(|module, local, range| {
         {
             if local {
-                excluded.0.insert(module, alloc);
+                excluded.0.insert(module);
             }
             if let Some(range) = range {
-                memo.0.insert(range, None, alloc);
+                memo.0.insert(range, None);
             }
         }
     });
@@ -1894,15 +1894,15 @@ fn diff_rows(old: &[CellRow], new: &[CellRow], out: &mut GuardedVec<'_, CellDelt
     if old == new {
         return Ok(());
     }
-    let mut index = { guard(Map::<[u8; 16], Option<[u8; 16]>>::with_capacity(old.len(), alloc), alloc) };
+    let mut index = { guard(Map::<[u8; 16], Option<[u8; 16]>>::with_capacity(old.len()), alloc) };
     for &(key, digest) in old {
-        let prior = { index.0.insert(key, Some(digest), alloc) };
+        let prior = { index.0.insert(key, Some(digest)) };
         if prior.is_some() {
             return Err(CellsError::TwoUnderOneKey { key });
         }
     }
     for &(key, digest) in new {
-        let prior = { index.0.insert(key, None, alloc) };
+        let prior = { index.0.insert(key, None) };
         if prior == Some(None) {
             return Err(CellsError::TwoUnderOneKey { key });
         }

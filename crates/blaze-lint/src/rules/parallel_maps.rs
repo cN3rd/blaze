@@ -4,7 +4,7 @@
 //! normalized key type (e.g. `[u8; 32]`, `ItemKey`, `SymbolId`).
 //!
 //! Parallel hash tables keyed by the same key multiply hash probes, cache misses, allocator
-//! bookkeeping, and invariant drift. Consolidate into 1 `blaze_hash::cap::Map<K, u32>` index +
+//! bookkeeping, and invariant drift. Consolidate into 1 `blaze_hash::Map<K, u32>` index +
 //! 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets).
 //!
 //! Also exports the shared zero-alloc struct-field scanning and type-normalization helpers used by
@@ -29,11 +29,11 @@ pub(crate) const RULE: Module = Module {
     kinds: &[
         Kind {
             name: "struct-fields",
-            message: "3 or more map/set fields share the same key type: consolidate into 1 `blaze_hash::cap::Map<K, u32>` index + 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets)",
+            message: "3 or more map/set fields share the same key type: consolidate into 1 `blaze_hash::Map<K, u32>` index + 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets)",
         },
         Kind {
             name: "fn-params",
-            message: "3 or more map/set parameters share the same key type: consolidate into 1 `blaze_hash::cap::Map<K, u32>` index + 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets)",
+            message: "3 or more map/set parameters share the same key type: consolidate into 1 `blaze_hash::Map<K, u32>` index + 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets)",
         },
     ],
 };
@@ -601,7 +601,7 @@ mod tests {
 
     #[test]
     fn flags_own_process_six_by_hash_pattern_and_struct_maps() {
-        let cap = "struct Index { ids: bstd::cap::Map<K, u32>, flags: blaze_hash::cap::Set<K>, names: OrderMap<K, Name> }";
+        let cap = "struct Index { ids: bstd::cap::Map<K, u32>, flags: blaze_hash::Set<K>, names: OrderMap<K, Name> }";
         assert_eq!(found(R, cap, FILE), [("struct-fields", "struct Index")]);
         // Exact `own_process.rs` 6x ByHash<[u8; 32], ...> struct pattern (including RefCell wrappers).
         let own_process_struct = r#"

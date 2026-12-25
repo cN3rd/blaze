@@ -1307,7 +1307,7 @@ pub mod test_reads {
 use blaze_own::cap::VecCompat;
 use core::ffi::{CStr, c_char, c_int, c_uint};
 
-    use blaze_core::lock::Lock;
+    use parking_lot::Mutex;
     use blaze_own::cap::{BTreeSet, String, Vec};
     use blaze_own::{AllocFailure, Erased, Inline};
     use blaze_run::oscall::{
@@ -1437,7 +1437,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         }
     }
 
-    static RECORDER: Lock<Option<TestRecorder>> = Lock::new("observe::test_reads", None);
+    static RECORDER: Mutex<Option<TestRecorder>> = Mutex::new(None);
 
     // Suppress only recursive calls from this thread. A full process-wide table
     // used to let unrelated threads skip both dependency tracking and refusals.

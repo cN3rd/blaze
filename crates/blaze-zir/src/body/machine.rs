@@ -21,7 +21,7 @@
 //! A false `cfg` on a node skips the rest of the node the same way, and the node leaves
 //! nothing.
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, DropWith, cap};
 use crate::scratch::{Guarded, guard};
 use blaze_surface::{Edition, Range};
@@ -1161,7 +1161,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             frames: cap::Vec::new(),
             idents: cap::Vec::new(),
             locals: cap::Vec::new(),
-            top: Map::new(),
+            top: Map::empty(),
             pending: cap::Vec::new(),
             condition_tests: cap::Vec::new(),
             entries: cap::Vec::new(),
@@ -1170,7 +1170,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             scopes: cap::Vec::new(),
             words: cap::Vec::new(),
             local_macros: cap::Vec::new(),
-            template_sites: Map::new(),
+            template_sites: Map::empty(),
             errdefers: cap::Vec::new(),
         };
         let mut m = Machine {
@@ -1460,7 +1460,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         { let alloc = self.scratch;
             ranges.reserve(word_count);
             self.buffers.0.words.reserve(word_count);
-            self.buffers.0.template_sites.reserve(sites, alloc);
+            self.buffers.0.template_sites.reserve(sites);
         }
         self.out.buffers.0.expansion_calls.push(request.range);
         self.out.buffers.0.expansion_keys.push(out.key);
@@ -2242,7 +2242,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         }
         let at = idx(self.buffers.0.locals.len());
         {  self.buffers.0.locals.push(Local { name, pat, prev }) };
-        { let alloc = self.scratch; self.buffers.0.top.insert(name, at, alloc) };
+        { self.buffers.0.top.insert(name, at) };
     }
 
     fn pop_locals(&mut self, to: u32) {
@@ -2251,7 +2251,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             if l.prev == NONE {
                 self.buffers.0.top.remove(&l.name);
             } else {
-                { let alloc = self.scratch; self.buffers.0.top.insert(l.name, l.prev, alloc) };
+                { self.buffers.0.top.insert(l.name, l.prev) };
             }
         }
     }
@@ -5317,13 +5317,13 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn restore_condition_reads(&mut self, first: usize, locals: u32) {
-        let mut hidden = guard(Map::<u32, u32>::new(), self.scratch);
+        let mut hidden = guard(Map::<u32, u32>::empty(), self.scratch);
         let active = &self.buffers.0.locals;
         let mut first_pat = NONE;
         for local in active.get(u32_to_usize(locals)..).unwrap_or_default() {
             let prev = active.get(u32_to_usize(local.prev)).map_or(NONE, |p| p.pat);
             let original = hidden.get(&prev).copied().unwrap_or(prev);
-            { let alloc = self.scratch; hidden.insert(local.pat, original, alloc) };
+            { hidden.insert(local.pat, original) };
             first_pat = first_pat.min(local.pat);
         }
         if first_pat != NONE {

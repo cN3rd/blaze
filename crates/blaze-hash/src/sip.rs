@@ -27,7 +27,7 @@
 
 use core::hash::{BuildHasher, Hash, Hasher};
 
-use blaze_swiss::sync::Once;
+use spin::Once;
 
 /// [`LazyKey::get_or`]: a lazy key filled from a key its caller drew.
 mod drawn;

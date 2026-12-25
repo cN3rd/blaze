@@ -83,13 +83,6 @@ pub enum ShelfMode {
     Offline,
 }
 
-/// Explicit TLS certificate overrides read at the command edge (rule 75: never read env here).
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct TlsCertPlaces<'a> {
-    pub cert_file: Option<&'a str>,
-    pub cert_dir: Option<&'a str>,
-}
-
 /// Resolved shelf locations and pin metadata for one host target.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ShelfPaths<'t> {
@@ -242,7 +235,7 @@ pub fn resolve_shelf_paths_at_root<'t>(
             host: host.to_owned(),
             detail: std::format!("expected one literal .tar.xz archive name, got `{}`", pin.name),
         })?;
-    let digest = std::format!("{}", blaze_hex::Hex(&pin.sha256));
+    let digest = std::format!("{}", const_hex::display(&pin.sha256));
     let root_trimmed = shelf_root.trim_end_matches('/');
     let root = if root_trimmed.is_empty() && shelf_root.starts_with('/') {
         "/".to_owned()
@@ -594,17 +587,15 @@ impl ArchiveUnpacker for TarXzUnpacker {
     }
 }
 
-/// HTTPS fetcher backed by `blaze-http` (`clang-fetch` feature): HTTPS only, redirects followed,
+/// HTTPS fetcher backed by `ureq` (`clang-fetch` feature): HTTPS only, redirects followed,
 /// bounded by `expected_size`, streamed directly without buffering the whole archive in memory.
 #[cfg(feature = "clang-fetch")]
-pub struct HttpArchiveFetcher<'t, 'p> {
-    pub tls: TlsCertPlaces<'t>,
-    pub heap: &'static Heap,
+pub struct HttpArchiveFetcher<'p> {
     pub on_progress: Option<&'p mut dyn FnMut(u64, u64)>,
 }
 
 #[cfg(feature = "clang-fetch")]
-impl ArchiveFetcher for HttpArchiveFetcher<'_, '_> {
+impl ArchiveFetcher for HttpArchiveFetcher<'_> {
     fn fetch(
         &mut self,
         url: &str,
@@ -698,9 +689,7 @@ pub struct EnsureClangShelfOpts<'a> {
     pub host: &'a str,
     /// Online vs offline policy.
     pub mode: ShelfMode,
-    /// TLS certificate overrides from the command edge.
-    pub tls: TlsCertPlaces<'a>,
-    /// Process heap handle for `blaze-http` requests and pin-table scratch.
+    /// Process heap handle for pin-table scratch.
     pub heap: &'static Heap,
 }
 
@@ -711,7 +700,7 @@ pub fn ensure_clang_shelf(
     on_progress: Option<&mut dyn FnMut(u64, u64)>,
 ) -> Result<EnsureOutcome, ClangShelfError> {
     let paths = resolve_shelf_paths(opts.home, opts.host)?;
-    ensure_with_default_transport(CLANG_JSON, &paths, opts.mode, opts.tls, opts.heap, on_progress)
+    ensure_with_default_transport(CLANG_JSON, &paths, opts.mode, opts.heap, on_progress)
 }
 
 /// Same as [`ensure_clang_shelf`], targeting an explicit shelf root folder
@@ -720,12 +709,11 @@ pub fn ensure_clang_shelf_at_root(
     shelf_root: &str,
     host: &str,
     mode: ShelfMode,
-    tls: TlsCertPlaces<'_>,
     heap: &'static Heap,
     on_progress: Option<&mut dyn FnMut(u64, u64)>,
 ) -> Result<EnsureOutcome, ClangShelfError> {
     let paths = resolve_shelf_paths_at_root(CLANG_JSON, shelf_root, host)?;
-    ensure_with_default_transport(CLANG_JSON, &paths, mode, tls, heap, on_progress)
+    ensure_with_default_transport(CLANG_JSON, &paths, mode, heap, on_progress)
 }
 
 fn path_exists_no_follow(path: &Path) -> bool {
@@ -760,7 +748,7 @@ fn cat_str(parts: &[&str]) -> OwnedStr {
 
 fn hex_sha256(digest: &[u8; 32]) -> OwnedStr {
     let mut buf = [0u8; 64];
-    let s = blaze_hex::encode_array_str::<32, 64>(digest, &mut buf);
+    let s = const_hex::encode_to_str(digest, &mut buf).expect("exact hex output buffer");
     cat_str(&[s])
 }
 
@@ -786,11 +774,10 @@ fn ensure_with_default_transport(
     pin_table: &str,
     paths: &ShelfPaths<'_>,
     mode: ShelfMode,
-    tls: TlsCertPlaces<'_>,
     heap: &'static Heap,
     on_progress: Option<&mut dyn FnMut(u64, u64)>,
 ) -> Result<EnsureOutcome, ClangShelfError> {
-    with_fetcher(&paths.dir, paths.pin.target, tls, heap, on_progress, |fetcher| {
+    with_fetcher(&paths.dir, paths.pin.target, on_progress, |fetcher| {
         ensure_shelf_with(pin_table, paths, mode, fetcher, &mut TarXzUnpacker, heap)
     })
 }
@@ -798,19 +785,17 @@ fn ensure_with_default_transport(
 fn with_fetcher(
     shelf_dir: &str,
     host: &str,
-    tls: TlsCertPlaces<'_>,
-    heap: &'static Heap,
     on_progress: Option<&mut dyn FnMut(u64, u64)>,
     ensure: impl FnOnce(&mut dyn ArchiveFetcher) -> Result<EnsureOutcome, ClangShelfError>,
 ) -> Result<EnsureOutcome, ClangShelfError> {
     #[cfg(feature = "clang-fetch")]
     {
         let _ = (shelf_dir, host);
-        ensure(&mut HttpArchiveFetcher { tls, heap, on_progress })
+        ensure(&mut HttpArchiveFetcher { on_progress })
     }
     #[cfg(not(feature = "clang-fetch"))]
     {
-        let _ = (tls, heap, on_progress);
+        let _ = on_progress;
         // Preserve fast-path hits, offline errors and verified pre-staged archives.
         match ensure(&mut NoFetch { shelf_dir, host }) {
             Err(ClangShelfError::Http { url, .. }) => Err(ClangShelfError::NoFetchSupport {
@@ -1386,9 +1371,7 @@ pub struct EnsureCrossSysrootOpts<'a> {
     pub target: &'a str,
     /// Online vs offline policy.
     pub mode: ShelfMode,
-    /// TLS certificate overrides from the command edge.
-    pub tls: TlsCertPlaces<'a>,
-    /// Process heap handle for `blaze-http` requests.
+    /// Process heap handle for pin-table scratch.
     pub heap: &'static Heap,
 }
 
@@ -1457,7 +1440,7 @@ pub fn ensure_cross_sysroot(
     on_progress: Option<&mut dyn FnMut(u64, u64)>,
 ) -> Result<EnsureOutcome, ClangShelfError> {
     let paths = resolve_cross_sysroot_paths(opts.home, opts.target)?;
-    with_fetcher(&paths.dir, paths.target, opts.tls, opts.heap, on_progress, |fetcher| {
+    with_fetcher(&paths.dir, paths.target, on_progress, |fetcher| {
         ensure_cross_sysroot_with(&paths, opts.mode, fetcher, &mut TarXzUnpacker)
     })
 }
@@ -1483,7 +1466,7 @@ fn sysroot_stamp(path: &Path) -> io::Result<Option<[u8; 32]>> {
     }
     let bytes = crate::include_reads::read_bytes(file, &meta)?;
     let hex = if archive { bytes.strip_suffix(b"\n").ok_or_else(invalid)? } else { bytes.as_slice() };
-    blaze_hex::decode_lower_array::<32>(hex).map(Some)
+    crate::native_facts::lower32(hex).map(Some)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
 }
 

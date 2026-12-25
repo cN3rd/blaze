@@ -302,7 +302,7 @@ impl Cursor<'_> {
         let mut text = [0u8; NIBBLES];
         for (i, to) in text.iter_mut().enumerate() {
             let nibble = (n >> (4 * (NIBBLES - 1 - i))) & 0xf;
-            *to = blaze_hex::digit(blaze_own::blaze_int::Cast::<usize, u8>::truncate(nibble));
+            *to = const_hex::HEX_CHARS_LOWER[nibble & 0xf];
         }
         self.bytes(&text);
     }

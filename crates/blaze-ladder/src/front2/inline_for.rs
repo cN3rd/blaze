@@ -12,7 +12,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_build::layout::{LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, Tail, ValidRange};
 use blaze_driver::world_hooks::FnAuthority;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_ids::Hasher;
 use blaze_scope::body_macros::Prepares;
 use blaze_typeck::zir::{InlineForKind, InlineForSite};
@@ -841,11 +841,11 @@ fn head_spelling<'n, S: NamesSource<'n>>(
     let mut scoped = ACTIVE_SPELLINGS.borrow_mut();
     let cache = scoped.as_mut().unwrap_or(local);
     let by_head = cache.by_head.get_or_insert_with(|| {
-        Covariant::new(Map::new(), alloc)
+        Covariant::new(Map::empty(), alloc)
     });
     let alloc = by_head.get().1;
-    match by_head.entry(item, alloc) {
-        blaze_hash::cap::Entry::Occupied(entry) => {
+    match by_head.entry(item) {
+        blaze_hash::Entry::Occupied(entry) => {
             // Replay the crate-wide reads made by signature lowering for this body.
             if let Some(krate) = r.names.crate_of(lib) {
                 let _ = r.names.cfg_atoms(krate);
@@ -857,17 +857,17 @@ fn head_spelling<'n, S: NamesSource<'n>>(
             tests::count(tests::Work::HeadHit);
             Ok(entry.get().clone())
         }
-        blaze_hash::cap::Entry::Vacant(entry) => {
+        blaze_hash::Entry::Vacant(entry) => {
             #[cfg(test)]
             tests::count(tests::Work::Head);
             let spelling = super::heads::with_lowered(r.names, lib, text, |view| -> Result<SharedSpelling, HeadError> {
                 let spell = Spelling::of_in_typed(view, r.store.work_alloc(), lib)
                     .map_err(|why| HeadError::item(lib, why))?;
-                let mut names = Map::with_capacity(view.names.len(), alloc);
+                let mut names = Map::with_capacity(view.names.len());
                 for &hash in view.names.iter() {
                     let name = tc::Name(hash);
                     if let Ok(text) = spell.get(name) {
-                        names.insert(name, String::from(text), alloc);
+                        names.insert(name, String::from(text));
                     }
                 }
                 let mut tags = Vec::new();
@@ -4644,15 +4644,15 @@ pub fn specialize_generic_inline_fors<'n>(
 ) -> Result<OwnedVec<'static, SpecializedBody<'n>>, CheckFail> {
     let alloc = r.store.work_alloc();
     {
-        let mut generic_inline = Covariant::new(Set::new(), alloc);
+        let mut generic_inline = Covariant::new(Set::empty(), alloc);
         for m in mains.iter() {
             if !m.typeck.inline_fors.is_empty() {
-                generic_inline.insert(m.owner, alloc);
+                generic_inline.insert(m.owner);
             }
         }
         for (b, _) in census.bodies.iter() {
             if !b.typeck.inline_fors.is_empty() {
-                generic_inline.insert(b.owner, alloc);
+                generic_inline.insert(b.owner);
             }
         }
         let mut out: OwnedVec<'static, SpecializedBody<'n>> = Vec::new();
@@ -4661,17 +4661,17 @@ pub fn specialize_generic_inline_fors<'n>(
         }
 
         // Track already-seen reached fns & bodies so merging sub-censuses never duplicates rows.
-        let mut seen_fns = Covariant::new(Set::new(), alloc);
-        let mut seen_bodies = Covariant::new(Set::new(), alloc);
+        let mut seen_fns = Covariant::new(Set::empty(), alloc);
+        let mut seen_bodies = Covariant::new(Set::empty(), alloc);
         for m in mains.iter() {
-            seen_fns.insert(m.owner, alloc);
-            seen_bodies.insert(m.owner, alloc);
+            seen_fns.insert(m.owner);
+            seen_bodies.insert(m.owner);
         }
         for (k, _) in census.fns.iter() {
-            seen_fns.insert(*k, alloc);
+            seen_fns.insert(*k);
         }
         for (b, _) in census.bodies.iter() {
-            seen_bodies.insert(b.owner, alloc);
+            seen_bodies.insert(b.owner);
         }
 
         // Concrete instances of generic functions already queued/processed (including transitive wrappers).
@@ -4780,7 +4780,7 @@ pub fn specialize_generic_inline_fors<'n>(
                         if k == spec_key {
                             continue;
                         }
-                        if seen_fns.insert(k, alloc) {
+                        if seen_fns.insert(k) {
                             census.fns.push((k, outcome));
                         }
                     }
@@ -4789,13 +4789,13 @@ pub fn specialize_generic_inline_fors<'n>(
                             continue;
                         }
                         if !b.typeck.inline_fors.is_empty() {
-                            generic_inline.insert(b.owner, alloc);
+                            generic_inline.insert(b.owner);
                         }
                         let is_generic = r.store.fns.get(&b.owner).is_some_and(|h| h.parent + h.own > 0);
                         if !is_generic {
                             collect_calls(&mut r.store.tys, &c, None, &mut concrete_calls);
                         }
-                        if seen_bodies.insert(b.owner, alloc) {
+                        if seen_bodies.insert(b.owner) {
                             census.bodies.push((b, c));
                         }
                     }

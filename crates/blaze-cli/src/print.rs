@@ -1179,10 +1179,10 @@ pub fn closing(
         let mut ids = crate::guarded::Scratch::new(alloc);
         if shown.replay_fixes.is_empty() {
             ids.reserve(shown.fixes.len());
-            let mut seen = crate::guarded::guard(blaze_hash::cap::Set::with_capacity(shown.fixes.len(), alloc), alloc);
+            let mut seen = crate::guarded::guard(blaze_hash::Set::with_capacity(shown.fixes.len()), alloc);
             for id in shown.fixes.iter() {
                 let name = id.as_str();
-                if seen.0.insert(name, alloc) {
+                if seen.0.insert(name) {
                     ids.push(name);
                 }
             }

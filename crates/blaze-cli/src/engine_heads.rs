@@ -2611,7 +2611,7 @@ pub(crate) fn prune_skipped_heads(
 
 /// Where a read of a head (a `Signature` cell named by its item, front2 tables/head.rs
 /// `cell_id`) is read from in this engine.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum HeadAt {
     /// A member crate's head: the cell of the head task of the entry that covers it, and that
     /// entry's file (its outline's `FileItems` name).
@@ -2713,10 +2713,10 @@ impl<'s> Owners<'s> {
         // shape, which the head tasks and the stretches share: engine_heads_once.rs `one_head`).
         let _ = g;
         if let Ok(at) = self.filled.binary_search_by_key(&prefix, |(p, _)| *p) {
-            if let Some(&(_, listing)) = self.filled.as_slice().get(at) {
+            if let Some((_, listing)) = self.filled.as_slice().get(at) {
                 return Some(match listing {
                     Ok(listing) => listing.place(id, scope),
-                    Err(why) => HeadAt::Unlisted { scope, why },
+                    Err(why) => HeadAt::Unlisted { scope, why: why.clone() },
                 });
             }
         }
@@ -2759,7 +2759,7 @@ impl<'s> Owners<'s> {
         let listing = registered.and_then(|()| self.listings.listing_with_cx(None, records, &one, k, at, self.subjects));
         // Linear in the crates this reader asked of (a scope's crates, once each).
         if let Err(at) = self.filled.binary_search_by_key(&prefix, |(p, _)| *p) {
-            {  self.filled.insert(at, (prefix, listing)); }
+            {  self.filled.insert(at, (prefix, listing.clone())); }
         }
         Some(match listing {
             Ok(listing) => listing.place(id, scope),
@@ -2967,7 +2967,7 @@ pub(crate) struct SubjectDigests<'s> {
 
 impl<'s> SubjectDigests<'s> {
     pub(crate) fn new(rows: &'s Subjects, alloc: SharedAlloc<'static>) -> Self {
-        Self { rows, slots: blaze_core::SharedMap::new_in("engine.bodies: member file digests", alloc) }
+        Self { rows, slots: blaze_core::SharedMap::new_in(alloc) }
     }
 
     fn digest(&self, prefix: [u8; 8]) -> ContentId {
@@ -3168,7 +3168,7 @@ enum Found<'s> {
 
 /// Why a crate's listing could not be had ([`Listings::listing`]): plain data (`Copy`), so a
 /// reader's table of listings holds it and a head placed on it carries it ([`HeadAt::Unlisted`]).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum ListingError {
     /// The listing's own refusal, by its words (the table full, two values under one key, a head
     /// no row lists, its crate's records not those of the walk).
@@ -3185,7 +3185,7 @@ impl ListingError {
     /// `heads_of`: `Result<_, &'static str>`, as `OpenScopeRefused::message` is): `Said` as is, a
     /// store fault said once on `g`. Goes when those steps return a typed error.
     fn words(self, g: Alloc<'static>) -> &'static str {
-        match self {
+        match &self {
             ListingError::Said(said) => said,
             ListingError::StoreRead { .. } | ListingError::Decode { .. } => crate::engine_head_notes::leak(g, format_args!("{self}")),
         }
@@ -3216,8 +3216,8 @@ impl Listings {
             plant,
             snapshot,
             tool,
-            lists: blaze_core::SharedMap::new_in("engine.heads: each crate's listing once a request", heap.shared()),
-            held: blaze_core::SharedMap::new_in("engine.heads: each listing record and crate scope key", heap.shared()),
+            lists: blaze_core::SharedMap::new_in(heap.shared()),
+            held: blaze_core::SharedMap::new_in(heap.shared()),
             made: CachePadded::new(AtomicU32::new(0)),
             read: CachePadded::new(AtomicU32::new(0)),
             parts_made: CachePadded::new(AtomicU32::new(0)),

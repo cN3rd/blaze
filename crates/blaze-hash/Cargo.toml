@@ -13,10 +13,7 @@ repository.workspace = true
 [lib]
 doctest = false
 
-# Adapters to crates from outside the workspace, which the crates above turn on (the root
-# manifest's `blaze-hash` entry): with none on, this crate's dependencies are blaze-own and
-# blaze-swiss, workspace crates with no dependency from outside it (docs/plan/design/bottom.md,
-# "Also decided on 2026-11-15").
+# Core maps use hashbrown; the no_std lazy key uses spin::Once.
 [features]
 # (`serde`, serde's forms of `Map` and `Set`, was removed on 2026-11-20: `hash_set` says why.)
 # `SharedMap`, `SharedSet` and `SharedByHash`: sharded tables read with no lock (`shared`),
@@ -24,9 +21,10 @@ doctest = false
 shared = ["dep:blaze-reclaim"]
 
 [dependencies]
+spin.workspace = true
+parking_lot.workspace = true
 blaze-own.workspace = true
 blaze-reclaim = { workspace = true, optional = true }
-blaze-swiss.workspace = true
 hashbrown.workspace = true
 
 # The shared tables' atomics, lock and tracked entries, explored by the model checker.

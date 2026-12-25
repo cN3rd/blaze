@@ -52,7 +52,7 @@ pub use members::Members;
 use core::cell::{Cell, OnceCell, Ref, RefCell};
 
 use blaze_hash::HashMap;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::{Soa, Vec};
@@ -1918,7 +1918,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         )?
     };
     let mut impl_rows = RecordBytes::with_capacity_in(impl_rows_cap, alloc);
-    let mut impl_row_of = guard(Map::with_capacity(impls.len(), alloc), alloc);
+    let mut impl_row_of = guard(Map::with_capacity(impls.len()), alloc);
     if !impls.is_empty() {
         let dir_at = impl_rows.len();
         for _ in 0..9 {
@@ -1926,7 +1926,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         }
         let mut buf = guard(Soa::<cols::ImplCol>::with_capacity(impls.len(), alloc), alloc);
         for (at, i) in impls.iter().enumerate() {
-            impl_row_of.0.insert(i.key, u32_of(at, "a crate's impls")?, alloc);
+            impl_row_of.0.insert(i.key, u32_of(at, "a crate's impls")?);
             let (trait_path, self_path) = (strings.put(i.trait_path)?, strings.put(i.self_path)?);
             let (head, arity) = i.head.byte();
             let roots = (if i.trait_root.is_some() { ROOT_TRAIT } else { 0 }) | (if i.self_root.is_some() { ROOT_SELF } else { 0 });
@@ -3466,7 +3466,7 @@ impl<'a> ItemsRecord<'a> {
             strings: proof.strings,
             atoms: OnceCell::new(),
             seen: RefCell::new(HashMap::new_in(alloc)),
-            verified_expansions: RefCell::new(guard(Map::new(), alloc)),
+            verified_expansions: RefCell::new(guard(Map::empty(), alloc)),
             source: None,
             current: RefCell::new(HashMap::new_in(alloc)),
             decoded: Cell::new(ItemsDecoded { crates: 1, bytes: proof.bytes.len(), string_checks, ..ItemsDecoded::default() }),
@@ -4006,7 +4006,7 @@ impl<'a> ItemsRecord<'a> {
         if found != saw {
             return Seen::Stale { saw, found };
         }
-        { let alloc = self.alloc; self.verified_expansions.borrow_mut().0.insert(found, text, alloc); }
+        { self.verified_expansions.borrow_mut().0.insert(found, text); }
         Seen::Fresh(text)
     }
 

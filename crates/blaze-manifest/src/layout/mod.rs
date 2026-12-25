@@ -221,14 +221,14 @@ pub struct WarningsAsErrorsNotBool {
 /// Reads the optional boolean `[workspace.metadata.blaze] warnings-as-errors` from the
 /// `[workspace.metadata.blaze]` table item (defaults to `false` when absent; returns the
 /// value's byte span when present with a non-boolean type).
-pub fn warnings_as_errors_from_table(blaze: &blaze_toml::Item<'_, '_, '_>) -> Result<bool, WarningsAsErrorsNotBool> {
-    let Some(item) = blaze.get("warnings-as-errors") else {
+pub fn warnings_as_errors_from_table(blaze: &toml_edit::Item) -> Result<bool, WarningsAsErrorsNotBool> {
+    let Some(item) = blaze.as_table_like().and_then(|table| table.get("warnings-as-errors")) else {
         return Ok(false);
     };
     match item.as_bool() {
         Some(on) => Ok(on),
         None => {
-            let span = item.span();
+            let span = item.span().unwrap_or(0..0);
             Err(WarningsAsErrorsNotBool { start: span.start, end: span.end })
         }
     }
@@ -331,7 +331,7 @@ pub struct Units<'a> {
 /// Why no layout: each names the place.
 pub enum LayoutError<'a> {
     /// The manifest is no TOML.
-    Toml { manifest: Text<'a>, error: blaze_toml::Error },
+    Toml { manifest: Text<'a>, error: toml_edit::TomlError },
     /// A value of the wrong kind.
     Expected { at: Span, key: &'static str, kind: &'static str },
     /// A package version or requirement is invalid.

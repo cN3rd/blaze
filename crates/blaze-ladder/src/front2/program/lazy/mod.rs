@@ -62,7 +62,7 @@ use super::{
     checker_of, tc,
 };
 
-use blaze_hash::{HashMap as Map, cap::{Map as CapMap, Set as CapSet}};
+use blaze_hash::{HashMap as Map, Map as CapMap, Set as CapSet};
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use crate::guarded::{Covariant, dedup_sorted};
 
@@ -226,7 +226,7 @@ impl<'n> Rows<'n> {
         Rows {
             cols: FnRows::new_in(alloc),
             text: CapString::new(),
-            by_key: Covariant::new(CapMap::new(), alloc),
+            by_key: Covariant::new(CapMap::empty(), alloc),
         }
     }
 
@@ -442,7 +442,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
         let shared = consts.shared.borrow().clone();
         if let Some((bits, ty)) = shared.as_ref().filter(|_| cacheable).and_then(|shared| shared.get_const_bit(c)) {
             { let alloc = consts.alloc;
-                consts.cached_bits.borrow_mut().insert(c, (bits, ty), alloc);
+                consts.cached_bits.borrow_mut().insert(c, (bits, ty));
             }
             store.maps.file_bits_with_ty(c, bits, ty);
             return Ok(());
@@ -481,7 +481,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
             if let Some(&bits) = store.maps.const_bits.get(&c) {
                 let ty = store.maps.const_tys.get(&c).copied();
                 { let alloc = consts.alloc;
-                    consts.cached_bits.borrow_mut().insert(c, (bits, ty), alloc);
+                    consts.cached_bits.borrow_mut().insert(c, (bits, ty));
                 }
                 if let Some(ref shared) = shared {
                     shared.put_const_bit(c, bits, ty);
@@ -736,7 +736,7 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
         }
         if self.ensure_in_scratch(state, cell).is_err() {
             { let alloc = self.alloc;
-                state.failed.insert(key, alloc);
+                state.failed.insert(key);
             }
             return Ok(false);
         }
@@ -793,7 +793,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::seeds::HeadSeed<'n> for Lazy
                 enc_scratch: crate::front2::head_record::EncodeScratch::new_in(self.alloc),
                 buf: blaze_surface::RecordBytes::new_in(self.alloc),
                 import_cache: crate::front2::tables::head::FrozenImportCache::with_shared_verified(self.alloc, self.verified_bridge),
-                failed: Covariant::new(CapSet::new(), self.alloc),
+                failed: Covariant::new(CapSet::empty(), self.alloc),
                 transfers: 0,
             }
         });
@@ -1049,7 +1049,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                 index: RefCell::new(None),
                 prepared,
                 bucket_index: RefCell::new(None),
-                cached_bits: RefCell::new(Covariant::new(CapMap::new(), alloc)),
+                cached_bits: RefCell::new(Covariant::new(CapMap::empty(), alloc)),
                 shared: shared_slot,
                 alloc,
             })));

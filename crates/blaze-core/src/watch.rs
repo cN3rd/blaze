@@ -219,22 +219,6 @@ pub(crate) fn looks_under(effect: &crate::Effect, mut under: impl FnMut(&str) ->
     }
 }
 
-/// Runs `walk`, which watches directories and says how many, under a span `op` naming `dir`,
-/// and says the count as a span of its own at the walk's end, inside it, named
-/// `{dir}: {n} directories watched`: the probe's spans carry a name and no number
-/// ([`crate::lock::Probe::io_begin`]), so a slow start names its directory and its size in the
-/// profile this way. The name is made only where a probe is installed.
-fn walk_span<R>(op: &'static str, dir: &str, walk: impl FnOnce() -> (R, usize)) -> R {
-    crate::lock::io_wait(op, dir, || {
-        let (result, watched) = walk();
-        if crate::lock::installed().is_some() {
-            let said = format!("{dir}: {watched} directories watched");
-            crate::lock::io_wait("walked to watch with inotify", &said, || ());
-        }
-        result
-    })
-}
-
 /// A tree watched, with fanotify or inotify.
 pub(crate) struct Tree(Kind);
 
@@ -392,7 +376,7 @@ impl Grow {
         let Grow { fd, most, mut into, .. } = self;
         let Grown { tops, dirs, wds, files, error } = &mut into;
         let first = tops.get(0).unwrap_or_default();
-        walk_span("walk a new directory to watch with inotify", first, || {
+        (|| {
             let fd = Fd::new(fd.as_raw_fd());
             for at in 0..tops.len() {
                 let Some(top) = tops.get(at) else {
@@ -444,7 +428,7 @@ impl Grow {
                 }
             }
             ((), wds.len())
-        });
+        })().0;
         // The walk's descriptor of the instance, closed: the watch's own stays open.
         drop(fd);
         into
@@ -1051,10 +1035,10 @@ impl Inotify {
         let mut watch = Inotify { fd, room };
         // The wait of whoever waits for this start is this walk (rule every-wait-says-what):
         // 128 s of one, on the loop thread and in no span, ended a daemon on 2026-11-14.
-        let walked = walk_span("walk to watch with inotify", &top, || {
+        let walked = (|| {
             let walked = watch.add_tree(&top);
             (walked, watch.room.dirs.len())
-        });
+        })().0;
         watch.room.top = top;
         walked?;
         Ok(watch)

@@ -877,7 +877,7 @@ fn after_told(told: &[Told], at: Duration, a: Tag, b: Tag) -> Duration {
 /// [`crate::MappingWrite`] holds them, filled when it is dropped. The simulator drains it at
 /// its next effect ([`Sim::fold_drawn`]) and folds the bytes into the file as unsynced writes
 /// from memory ([`Op::Sectors`]), so a crash before a sync tears them by sectors as any other.
-pub(crate) type Drawn = std::sync::Arc<crate::lock::Lock<Option<Vec<u8>>>>;
+pub(crate) type Drawn = std::sync::Arc<parking_lot::Mutex<Option<Vec<u8>>>>;
 
 /// The file `name` of the simulated disk, made empty if it is not there.
 fn file_mut<'a>(
@@ -3075,7 +3075,7 @@ impl Sim {
         sim.push_op(Op::Cut(len));
         self.changed(&file);
         // alloc: the slot the bytes come back through.
-        let drawn: Drawn = std::sync::Arc::new(crate::lock::Lock::new("sim.drawn", None));
+        let drawn: Drawn = std::sync::Arc::new(parking_lot::Mutex::new(None));
         // clone: the simulator's hold on the slot, to fold the bytes in later.
         self.drawn.push((file, drawn.clone()));
         // alloc: the mapping's bytes, which the task writes.

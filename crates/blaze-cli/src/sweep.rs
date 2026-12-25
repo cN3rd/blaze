@@ -434,8 +434,8 @@ struct SourceBucket {
 
 const BUCKET_BYTES: usize = 1 << 20;
 const BUCKET_ENTRIES: usize = 256;
-static SOURCES: [blaze_core::lock::Lock<SourceBucket>; 256] = [const {
-    blaze_core::lock::Lock::new("sweep source snapshots", SourceBucket {
+static SOURCES: [parking_lot::Mutex<SourceBucket>; 256] = [const {
+    parking_lot::Mutex::new(SourceBucket {
         bytes: 0, entries: Vec::new_in(std::alloc::Global),
     })
 }; 256];

@@ -66,7 +66,7 @@ impl<T: Send + Sync + 'static, A: AllocatorClone + Send + Sync + 'static> Swap<T
     pub(crate) fn planted(name: &'static str, value: T, alloc: A, plant: Plant) -> Swap<T, A> {
         // clone: allocators that are clones of one another free each other's blocks.
         let (now, _) = Box::into_raw_with_allocator(Box::new_in(value, alloc.clone()));
-        Swap { now: AtomicPtr::new(now), alloc, retired: Lock::new(name, Limbo::new()), plant }
+        Swap { now: AtomicPtr::new(now), alloc, retired: Lock::new(Limbo::new()), plant }
     }
 
     /// The value now, whole, for as long as the reader's task (`task`) and the `Swap` last.

@@ -21,6 +21,7 @@ pkg-index = ["dep:blaze-fetch"]
 
 [dependencies]
 blaze-cli-spec.workspace = true
+clap.workspace = true
 blaze-fetch = { workspace = true, optional = true }
 blaze-screen = { workspace = true, optional = true }
 blaze-sys = { workspace = true, optional = true }

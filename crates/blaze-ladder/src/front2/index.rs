@@ -10,7 +10,7 @@ use core::borrow::Borrow;
 use core::hash::{Hash, Hasher};
 use std::sync::OnceLock;
 
-use blaze_hash::cap::{Entry, Map};
+use blaze_hash::{Entry, Map};
 use blaze_id::ItemKey as LibKey;
 use blaze_mem::Frame;
 use blaze_own::{Alloc, SharedAlloc};
@@ -51,12 +51,12 @@ impl core::fmt::Display for LangTwice {
 /// The lang items by name, and the deterministic reverse map by key (for O(1) `lang_name_of`).
 fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Vec<usize>, solved: Option<&'n Names<'n>>, alloc: Alloc<'n>) -> IndexOwned<'n>
 {
-    let mut langs = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
-    let mut lang_by_key = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
+    let mut langs = Covariant::new(Map::with_capacity(found.len()), alloc);
+    let mut lang_by_key = Covariant::new(Map::with_capacity(found.len()), alloc);
     for (&name, &(key, _)) in found.iter() {
-        langs.insert(name, key, alloc);
+        langs.insert(name, key);
         // Aliases use the lexicographically smallest name, regardless of iteration order.
-        lang_by_key.entry(key, alloc).and_modify(|prev| {
+        lang_by_key.entry(key).and_modify(|prev| {
             if name < *prev {
                 *prev = name;
             }
@@ -79,7 +79,7 @@ fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, Map<&'n str, (LibKey, usize)>>, LangTwice>
 {
-    let mut langs = Covariant::new(Map::new(), alloc);
+    let mut langs = Covariant::new(Map::empty(), alloc);
     let mut twice: Option<LangTwice> = None;
     // A source of names by records holds no crate's name: its crate key and index name it.
     let named = |krate: usize| (std::format!("{:?}", names.crate_key(krate)), std::format!("crate {krate} of the records"));
@@ -95,7 +95,7 @@ fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
             }
             Some(_) => {}
             None => {
-                langs.insert(name, (key, krate), alloc);
+                langs.insert(name, (key, krate));
             }
         });
         if let Some(twice) = twice {
@@ -166,12 +166,12 @@ impl IndexIn {
         {
             let found = collect_source_langs(names, lang_crates, alloc)?;
             let scope = copy_scope(lang_crates, alloc);
-            let mut langs = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
-            let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName>::with_capacity(found.len(), alloc), alloc);
+            let mut langs = Covariant::new(Map::with_capacity(found.len()), alloc);
+            let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName>::with_capacity(found.len()), alloc);
             for (&name, &(key, _)) in found.iter() {
-                langs.insert(IndexName(String::from(name)), key, alloc);
+                langs.insert(IndexName(String::from(name)), key);
                 // Aliases use the lexicographically smallest name, regardless of iteration order.
-                match lang_by_key.entry(key, alloc) {
+                match lang_by_key.entry(key) {
                     Entry::Occupied(mut entry) => {
                         let prev = &mut entry.get_mut().0;
                         if name < prev.as_str() {
@@ -362,7 +362,7 @@ impl<'n> Index<'n> {
     pub fn new(names: &'n Names<'n>, linked: &Linked, frame: &'n Frame) -> Result<Index<'n>, LangTwice> {
         let alloc: Alloc<'n> = frame.alloc(blaze_own::Erased::new(frame)).handle();
         let mut impls = Vec::new();
-        let mut langs = Covariant::new(Map::new(), alloc);
+        let mut langs = Covariant::new(Map::empty(), alloc);
         let named = |krate: usize| {
             let Some(c) = names.crates().get(krate) else {
                 return (std::format!("missing crate {krate}"), std::string::String::from("no file"));
@@ -388,7 +388,7 @@ impl<'n> Index<'n> {
                     }
                     Some(_) => {}
                     None => {
-                        langs.insert(l.name, (l.key, krate), alloc);
+                        langs.insert(l.name, (l.key, krate));
                     }
                 }
             }

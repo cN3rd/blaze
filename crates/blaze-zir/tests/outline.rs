@@ -732,7 +732,7 @@ fn skipping_bodies_outlines_as_parsing_them() -> Result<(), String> {
         .ancestors()
         .nth(2)
         .ok_or("missing workspace root above blaze-zir")?;
-    let root = workspace.join("library/core");
+    let root = support::pinned_library(workspace)?.join("core");
     let mut stack = vec![root.clone()];
     let mut files = 0usize;
     while let Some(dir) = stack.pop() {
@@ -892,7 +892,8 @@ fn defined_tokens(
     };
     let inside = |at: usize| token(at).filter(|&(_, start, end)| from <= start && end <= to);
     let leb = |digest: &mut blaze_ids::Hasher, value: usize| {
-        let (bytes, len) = blaze_leb128::encode_u64(value.widen_to::<u64>());
+        let mut bytes = [0u8; 10];
+        let len = leb128::write::unsigned(&mut &mut bytes[..], value.widen_to::<u64>()).expect("ten bytes hold u64 LEB128");
         digest.update(&bytes[..len]);
     };
     let left = |kind: parser::SyntaxKind| {
@@ -1043,7 +1044,7 @@ fn library_parts_equal_whole(shard: usize) -> Result<(), String> {
         .ancestors()
         .nth(2)
         .ok_or("missing workspace root above blaze-zir")?;
-    let root = workspace.join("library");
+    let root = support::pinned_library(workspace)?;
     let mut stack = vec![root.clone()];
     let mut paths = Vec::new();
     while let Some(dir) = stack.pop() {

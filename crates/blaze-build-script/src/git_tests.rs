@@ -153,7 +153,8 @@ fn ofs(back: u64) -> std::vec::Vec<u8> {
 
 /// A delta's size: 7 bits per byte, least significant first.
 fn varint(n: u64, out: &mut std::vec::Vec<u8>) {
-    let (bytes, len) = blaze_leb128::encode_u64(n);
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], n).expect("ten bytes hold u64 LEB128");
     out.extend_from_slice(&bytes[..len]);
 }
 

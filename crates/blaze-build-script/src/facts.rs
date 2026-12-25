@@ -513,13 +513,19 @@ pub fn cc_probe_subject<'a>(
     let mut hex = [0u8; 64];
     for bytes in [&answerer.0, clang, sdk, &key.0.0] {
         out.push('\n');
-        out.push_str(blaze_hex::encode_array_str(bytes, &mut hex));
+        out.push_str(const_hex::encode_to_str(bytes, &mut hex).expect("exact hex output buffer"));
     }
     out
 }
 
 /// Parses a `cc-probe\n<answerer 64-hex>\n<clang 64-hex>\n<sdk 64-hex>\n<key 64-hex>` read subject.
 pub fn parse_cc_probe_subject(subject: &str) -> Option<CcProbeSubject> {
+    fn lower32(bytes: &[u8]) -> Option<[u8; 32]> {
+        if bytes.len() != 64 || !bytes.iter().all(|&c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+            return None;
+        }
+        const_hex::decode_to_array::<_, 32>(bytes).ok()
+    }
     let rest = subject.strip_prefix(CC_PROBE_HEAD)?.strip_prefix('\n')?;
     let mut parts = rest.split('\n');
     let answerer_hex = parts.next()?;
@@ -530,10 +536,10 @@ pub fn parse_cc_probe_subject(subject: &str) -> Option<CcProbeSubject> {
         return None;
     }
     Some(CcProbeSubject {
-        answerer: blaze_ids::ContentId(blaze_hex::decode_lower_array(answerer_hex.as_bytes()).ok()?),
-        clang: blaze_hex::decode_lower_array(clang_hex.as_bytes()).ok()?,
-        sdk: blaze_hex::decode_lower_array(sdk_hex.as_bytes()).ok()?,
-        key: crate::c_tasks_probe::ProbeKey(blaze_ids::ContentId(blaze_hex::decode_lower_array(key_hex.as_bytes()).ok()?)),
+        answerer: blaze_ids::ContentId(lower32(answerer_hex.as_bytes())?),
+        clang: lower32(clang_hex.as_bytes())?,
+        sdk: lower32(sdk_hex.as_bytes())?,
+        key: crate::c_tasks_probe::ProbeKey(blaze_ids::ContentId(lower32(key_hex.as_bytes())?)),
     })
 }
 

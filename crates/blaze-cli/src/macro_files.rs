@@ -209,7 +209,7 @@ fn digest_bytes(hex: &str) -> Option<[u8; 32]> {
 pub(crate) fn files_hex(id: &ContentId) -> String {
     use core::fmt::Write as _;
     let mut out = String::with_capacity(64);
-    let _ = write!(out, "{}", blaze_hex::Hex(&id.0));
+    let _ = write!(out, "{}", const_hex::display(&id.0));
     out
 }
 
@@ -778,7 +778,7 @@ mod tests {
         }
         let digest = hasher.finish();
         let mut hex_buf = [0u8; 64];
-        let want = blaze_hex::encode_into(&digest, &mut hex_buf).expect("hex");
+        let want: &str = const_hex::encode_to_str(&digest, &mut hex_buf).expect("hex");
         bstd::test::assert_eq!(got, want, "streaming read_row must produce the exact files_digest wire hash");
     }
 }

@@ -301,7 +301,7 @@ impl DepViews {
                         };
                         let mut hex_buf = [0u8; 64];
                         let (_, digest) = stored.get(i).ok_or_else(|| format!("missing stored OUT_DIR digest for {rel}"))?;
-                        let hex = blaze_hex::encode_into(digest, &mut hex_buf)
+                        let hex: &str = const_hex::encode_to_str(digest, &mut hex_buf)
                             .map_err(|err| format!("encoding stored OUT_DIR digest for {rel}: {err}"))?;
                         let read_err = |msg: &dyn fmt::Display, show_path: bool| {
                             let at = if show_path { format!(" ({})", area.join(hex).display()) } else { String::new() };
@@ -1155,7 +1155,7 @@ mod tests {
 
         let obj_bytes = b"\x7fELF-fake-object";
         let sha = <[u8; 32]>::from(crate::sha256(obj_bytes));
-        let hex = blaze_hex::Hex(&sha).to_string();
+        let hex = const_hex::display(&sha).to_string();
         std::fs::write(area.join(&hex), obj_bytes).required("write stored file");
 
         let producer = DepProducer {

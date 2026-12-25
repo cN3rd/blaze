@@ -16,7 +16,8 @@ doctest = false
 [dependencies]
 # What the terminal does (`terminal::Terminal`) and its palette, for the encoder.
 blaze-report.workspace = true
-blaze-unicode.workspace = true
+unicode-width.workspace = true
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 blaze-sim.workspace = true

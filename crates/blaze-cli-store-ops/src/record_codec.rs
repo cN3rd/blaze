@@ -1,4 +1,4 @@
-//! `BZR1`: selective fast Zstandard (`bstd::zstd`) envelope for large decoded-on-read CAS records.
+//! `BZR1` version 2: selective fast Zstandard (`zstd`) envelope for decoded-on-read CAS records.
 //!
 //! Why here (and not inside `blaze-cas` `BLPS` segments, rules 28 & 51):
 //! - `BLPS` segment mappings lend zero-copy `Aligned16<'m>` slices directly from read-only `mmap`s
@@ -9,7 +9,7 @@
 //!   without touching any zero-copy mmap path or adding any buffer cache.
 //! - Small (`< 4 KiB`) or incompressible payloads (`>= 85%` of raw size after framing) stay raw
 //!   with zero wrapper overhead and zero decompression CPU on read.
-//! - Deterministic RFC 8878 output (`blaze-zstd`, rule 25) with `XXH64` content checksum and
+//! - Pinned libzstd 0.13 output with `XXH64` content checksum and
 //!   strict caller `max_bytes` bounds checked before allocation (rules 18, 21, 26).
 
 use blaze_own::cap::VecCompat;
@@ -17,13 +17,13 @@ use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_own::{AllocFailure, Vec};
-use bstd::zstd::{CompressOpts, Level, ZstdError, ZstdLimits};
+use zstd::zstd_safe;
 
 /// Wire magic for selective Zstd-compressed CAS record envelopes (`BZR1`).
 pub const MAGIC: [u8; 4] = *b"BZR1";
 
 /// Wire format version for `BZR1` envelopes.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 
 /// Fixed `BZR1` envelope header length in bytes:
 /// `0..4` magic (`BZR1`), `4` version (`1`), `5` codec (`0 = Raw`, `1 = Zstd`),
@@ -37,17 +37,30 @@ pub const COMPRESS_MIN_BYTES: usize = 4096;
 /// do not shrink by at least 15% stay raw.
 pub const COMPRESS_MAX_RATIO_PCT: usize = 85;
 
-/// Default maximum decompressed record size (64 MiB), matching `ZstdLimits::USUAL`.
+/// Default maximum decompressed record size (64 MiB).
 pub const DEFAULT_MAX_DECODED_BYTES: usize = 64 << 20;
 
-/// Maximum Zstd window size accepted on decode (8 MiB, matching `ZstdLimits::USUAL`).
-/// `blaze-zstd` emits a 1 MiB window (`WINDOW_DESC_1M`) at `Level::Fast` for any payload larger
-/// than 128 KiB (and a single-segment window `<= 128 KiB` for smaller payloads), so 8 MiB always
-/// covers `FAST_ZSTD_OPTS` regardless of payload size.
+/// Maximum Zstd window size accepted on decode (8 MiB).
+/// libzstd compression level 1 uses a window within this bound for stored records.
 const MAX_WINDOW_BYTES: usize = 8 << 20;
 
-/// Fast single-probe Zstd with RFC 8878 32-bit `XXH64` content checksum for corruption detection.
-const FAST_ZSTD_OPTS: CompressOpts = CompressOpts { level: Level::Fast, checksum: true };
+/// libzstd level 1 with RFC 8878 content checksum for corruption detection.
+fn compress(raw: &[u8]) -> Result<std::vec::Vec<u8>, RecordCodecError> {
+    let mut encoder = zstd::bulk::Compressor::new(1)?;
+    encoder.set_parameter(zstd_safe::CParameter::ChecksumFlag(true))?;
+    encoder.compress(raw).map_err(RecordCodecError::from)
+}
+
+fn decompress(body: &[u8], most: usize) -> Result<std::vec::Vec<u8>, RecordCodecError> {
+    let len = zstd_safe::find_frame_compressed_size(body)
+        .map_err(|error| RecordCodecError::Zstd(zstd_safe::get_error_name(error).into()))?;
+    if len != body.len() {
+        return Err(RecordCodecError::Zstd("record must contain exactly one zstd frame".into()));
+    }
+    let mut decoder = zstd::bulk::Decompressor::new()?;
+    decoder.set_parameter(zstd_safe::DParameter::WindowLogMax(MAX_WINDOW_BYTES.ilog2()))?;
+    decoder.decompress(body, most).map_err(RecordCodecError::from)
+}
 
 /// Per-record codec byte stored at header offset `5`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -119,7 +132,7 @@ impl<A: Allocator> Decoded<'_, A> {
 }
 
 /// Typed failure encoding or decoding a `BZR1` record envelope (rules 3, 19, 26).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum RecordCodecError {
     /// Stored envelope was shorter than [`HEADER_LEN`].
     TooShort { len: usize },
@@ -137,15 +150,15 @@ pub enum RecordCodecError {
     OutputTooLarge { declared: usize, limit: usize },
     /// Decoded byte length did not match the header's declared `raw_len`.
     LengthMismatch { declared: usize, actual: usize },
-    /// Underlying `bstd::zstd` compression or decompression failure (including `XXH64` mismatch).
-    Zstd(ZstdError),
+    /// Underlying zstd compression or decompression failure (including checksum mismatch).
+    Zstd(std::string::String),
     /// Caller's allocator refused an allocation.
     Alloc(AllocFailure),
 }
 
-impl From<ZstdError> for RecordCodecError {
-    fn from(error: ZstdError) -> Self {
-        RecordCodecError::Zstd(error)
+impl From<std::io::Error> for RecordCodecError {
+    fn from(error: std::io::Error) -> Self {
+        RecordCodecError::Zstd(error.to_string())
     }
 }
 
@@ -157,7 +170,7 @@ impl From<AllocFailure> for RecordCodecError {
 
 impl fmt::Display for RecordCodecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             RecordCodecError::TooShort { len } => {
                 write!(f, "BZR1 record envelope is {len} bytes, shorter than the {HEADER_LEN}-byte header (store/record_codec.rs)")
             }
@@ -246,7 +259,7 @@ pub fn encode_selective_in<'a, A: Allocator + Copy>(
         return Ok(Encoded::Raw(raw));
     }
     let raw_len = u32::try_from(raw.len()).map_err(|_| RecordCodecError::InputTooLarge { len: raw.len() })?;
-    let compressed = bstd::zstd::compress(raw, FAST_ZSTD_OPTS)?;
+    let compressed = compress(raw)?;
     let framed_len = HEADER_LEN.saturating_add(compressed.len());
     if framed_len < max_accepted_bytes(raw.len()) {
         let out = write_envelope(Codec::Zstd, raw_len, compressed.as_slice(), alloc)?;
@@ -265,7 +278,7 @@ fn encode_envelope_in<A: Allocator + Copy>(
 ) -> Result<Vec<u8, A>, RecordCodecError> {
     let raw_len = u32::try_from(raw.len()).map_err(|_| RecordCodecError::InputTooLarge { len: raw.len() })?;
     if raw.len() >= COMPRESS_MIN_BYTES {
-        let compressed = bstd::zstd::compress(raw, FAST_ZSTD_OPTS)?;
+        let compressed = compress(raw)?;
         if HEADER_LEN.saturating_add(compressed.len()) < max_accepted_bytes(raw.len()) {
             return write_envelope(Codec::Zstd, raw_len, compressed.as_slice(), alloc);
         }
@@ -354,12 +367,7 @@ fn decode_envelope_impl<'a, A: Allocator + Copy>(
             Ok(Decoded::Borrowed(body))
         }
         Codec::Zstd => {
-            let limits = ZstdLimits {
-                most_output_bytes: declared,
-                most_window_bytes: MAX_WINDOW_BYTES,
-                most_frames: 1,
-            };
-            let plain = bstd::zstd::decompress(body, limits)?;
+            let plain = decompress(body, declared)?;
             let mut decoded = Vec::try_with_capacity_in(plain.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
             decoded.extend_from_slice(&plain);
             if check_len && decoded.len() != declared {
@@ -400,8 +408,8 @@ mod tests {
         let raw = b"BZCHKD07 sample record payload";
         let valid = encode_envelope_in(raw, alloc)?;
 
-        // Version 0 (previous layout) and version 2 (future layout) refused.
-        for bad_ver in [0u8, 2u8, 255u8] {
+        // Previous and future versions are refused.
+        for bad_ver in [0u8, 1u8, 3u8, 255u8] {
             let mut mutated = valid.clone();
             mutated[4] = bad_ver;
             assert_eq!(
@@ -619,8 +627,7 @@ mod tests {
     }
 
     /// Payloads exceeding `DEFAULT_MAX_DECODED_BYTES` (64 MiB) round-trip cleanly through `BZR1`
-    /// when encoded and decoded with a higher cap (proving `bstd::zstd`'s `Level::Fast` 1 MiB
-    /// window stays well within `MAX_WINDOW_BYTES`), are refused with `OutputTooLarge` under
+    /// when encoded and decoded with a higher cap, are refused with `OutputTooLarge` under
     /// `DEFAULT_MAX_DECODED_BYTES`, and stay raw (zero-copy decodable) when encoded with a cap
     /// below their size (rules 3, 18, 26).
     #[test]

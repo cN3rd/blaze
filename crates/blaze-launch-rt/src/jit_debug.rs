@@ -235,12 +235,14 @@ fn patch_len(out: &mut cap::Vec<u8>, at: usize, what: &'static str) -> Result<()
 }
 
 fn uleb(out: &mut cap::Vec<u8>, value: u64) -> Result<(), JitError> {
-    let (bytes, len) = blaze_leb128::encode_u64(value);
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
     out.try_extend_from_slice(bytes.split_at(len).0).map_err(JitError::Allocation)
 }
 
 fn ileb(out: &mut cap::Vec<u8>, value: i64) -> Result<(), JitError> {
-    let (bytes, len) = blaze_leb128::encode_i64(value);
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
     out.try_extend_from_slice(bytes.split_at(len).0).map_err(JitError::Allocation)
 }
 

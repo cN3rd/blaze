@@ -2292,7 +2292,7 @@ meter        accounted of the process's totals: user 2400ms · most resident 256
             for (path, body) in &ws.files {
                 has_cargo |= path == "Cargo.toml";
                 if Path::new(path).ends_with("Cargo.toml") {
-                    all_valid &= blaze_script::toml::parse(body).is_ok();
+                    all_valid &= toml::from_str::<toml::Table>(body).is_ok();
                 }
             }
             let has_anchor = ws.files.iter().any(|(p, body)| {

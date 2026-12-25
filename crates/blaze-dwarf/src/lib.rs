@@ -12,7 +12,6 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
-use blaze_leb128::{encode_i64, encode_u64, read_i64, read_u64, LebError};
 use blaze_own::{Alloc, Bump, DropWith, LinearGuard, cap::Vec, replace_linear};
 use core::{fmt, marker::PhantomData};
 
@@ -77,7 +76,22 @@ pub enum DwarfError {
     Invalid(&'static str),
     MissingFunction { symbol: Symbol, insertion: usize },
     DuplicateFunction(Symbol),
-    Leb(LebError),
+    Leb(LebFault),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LebFault {
+    Truncated,
+    Overflow,
+}
+
+impl fmt::Display for LebFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Truncated => f.write_str("truncated DWARF LEB128"),
+            Self::Overflow => f.write_str("DWARF LEB128 overflows its type"),
+        }
+    }
 }
 
 impl fmt::Display for DwarfError {
@@ -98,23 +112,22 @@ impl fmt::Display for DwarfError {
 
 impl core::error::Error for DwarfError {}
 
-impl From<LebError> for DwarfError {
-    fn from(error: LebError) -> Self {
-        Self::Leb(error)
-    }
-}
-
 fn refused<T: Copy>(error: blaze_own::Refused<T>) -> DwarfError {
     DwarfError::Allocation(error.why)
 }
 
-fn append_leb(
-    out: &mut Vec<u8>,
-    encoded: ([u8; blaze_leb128::MAX_LEN], usize)
-) -> Result<(), DwarfError> {
-    let (bytes, len) = encoded;
-    let used = bytes.get(..len).ok_or(DwarfError::Invalid("invalid LEB128 encoding length"))?;
-    out.try_extend_from_slice(used).map_err(DwarfError::Allocation)
+fn append_uleb(out: &mut Vec<u8>, value: u64) -> Result<(), DwarfError> {
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], value)
+        .map_err(|_| DwarfError::Invalid("invalid LEB128 encoding length"))?;
+    out.try_extend_from_slice(&bytes[..len]).map_err(DwarfError::Allocation)
+}
+
+fn append_sleb(out: &mut Vec<u8>, value: i64) -> Result<(), DwarfError> {
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::signed(&mut &mut bytes[..], value)
+        .map_err(|_| DwarfError::Invalid("invalid LEB128 encoding length"))?;
+    out.try_extend_from_slice(&bytes[..len]).map_err(DwarfError::Allocation)
 }
 
 // DWARF32 reserves initial lengths 0xfffffff0 through 0xffffffff. Include
@@ -173,7 +186,7 @@ impl<'a> Encoder<'a> {
                 return Err(DwarfError::Invalid("DWARF directory index out of bounds"));
             }
             name(bytes, file.name)?;
-            append_leb(bytes, encode_u64(u64::from(file.dir_index)))?;
+            append_uleb(bytes, u64::from(file.dir_index))?;
             bytes.try_extend_from_slice(&[0, 0]).map_err(DwarfError::Allocation)?; // Modification time and file size.
         }
         bytes.push(0);
@@ -247,11 +260,11 @@ impl<'a> Encoder<'a> {
         let out = &mut *self.bytes;
         if row.file_idx != previous.file_idx {
             out.push(4);
-            append_leb(out, encode_u64(u64::from(row.file_idx)))?;
+            append_uleb(out, u64::from(row.file_idx))?;
         }
         if row.column != previous.column {
             out.push(5);
-            append_leb(out, encode_u64(u64::from(row.column)))?;
+            append_uleb(out, u64::from(row.column))?;
         }
         if row.is_stmt != previous.is_stmt {
             out.push(6);
@@ -281,7 +294,7 @@ impl<'a> Encoder<'a> {
         }
         if line_delta != 0 {
             out.push(3);
-            append_leb(out, encode_i64(line_delta))?;
+            append_sleb(out, line_delta)?;
         }
         self.advance_pc(pc_delta)?;
         self.bytes.push(1);
@@ -298,7 +311,7 @@ impl<'a> Encoder<'a> {
             out.push(8);
         } else if operations != 0 {
             out.push(2);
-            append_leb(out, encode_u64(operations))?;
+            append_uleb(out, operations)?;
         }
         if remainder != 0 {
             // DW_LNS_fixed_advance_pc measures bytes even on fixed-width targets.
@@ -498,12 +511,27 @@ impl<'r> Reader<'r> {
         self.fixed::<1>().map(|[byte]| byte)
     }
 
+    fn read_leb<T>(&mut self, read: impl FnOnce(&mut &[u8]) -> Result<T, leb128::read::Error>) -> Result<T, DwarfError> {
+        let tail = self.bytes.get(self.at..).ok_or(DwarfError::Leb(LebFault::Truncated))?;
+        let mut input = &tail[..tail.len().min(10)];
+        let value = read(&mut input).map_err(|error| {
+            let kind = match error {
+                leb128::read::Error::Overflow => LebFault::Overflow,
+                leb128::read::Error::IoError(_) if tail.len() < 10 => LebFault::Truncated,
+                leb128::read::Error::IoError(_) => LebFault::Overflow,
+            };
+            DwarfError::Leb(kind)
+        })?;
+        self.at += tail.len().min(10) - input.len();
+        Ok(value)
+    }
+
     fn uleb(&mut self) -> Result<u64, DwarfError> {
-        Ok(read_u64(self.bytes, &mut self.at)?)
+        self.read_leb(|input| leb128::read::unsigned(input))
     }
 
     fn sleb(&mut self) -> Result<i64, DwarfError> {
-        Ok(read_i64(self.bytes, &mut self.at)?)
+        self.read_leb(|input| leb128::read::signed(input))
     }
 
     fn string(&mut self) -> Result<&'r str, DwarfError> {
@@ -786,7 +814,7 @@ fn decode_unit<'r>(
                         let count = header.standard_lengths.get(usize::from(standard - 1))
                             .ok_or(DwarfError::Invalid("missing DWARF standard opcode length"))?;
                         for _ in 0..*count {
-                            blaze_leb128::skip(unit.bytes, &mut unit.at)?;
+                            let _ = unit.uleb()?;
                         }
                         continue;
                     }
@@ -867,7 +895,7 @@ mod tests;
 
 #[cfg(test)]
 mod decoder_tests {
-    use super::{DwarfError, LebError, State, decode_debug_line, must_ok};
+    use super::{DwarfError, LebFault, State, decode_debug_line, must_ok};
     use blaze_mem::{Frame, Tag};
 
     // Independent DWARF32 fixture with no directories and one file.
@@ -932,7 +960,7 @@ mod decoder_tests {
         bytes[36..].copy_from_slice(&[13, 0x80, 0]);
         assert!(decode_debug_line(&bytes, bump).is_ok());
         bytes[0] = 34;
-        assert!(matches!(decode_debug_line(&bytes, bump), Err(DwarfError::Leb(LebError::Truncated))));
+        assert!(matches!(decode_debug_line(&bytes, bump), Err(DwarfError::Leb(LebFault::Truncated))));
     }
 
     #[test]

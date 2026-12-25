@@ -19,7 +19,7 @@ use blaze_own::cap::VecCompat;
 use blaze_borrow::lower::{CallLacks, Refusal};
 use blaze_flow::loans::{Access, conflicts, for_each_access};
 use blaze_flow::{BorrowFinding, BorrowKind, Flow, Loan, MoveFindingKind, MoveOut, Point, StmtKind, Value};
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, Arc};
 use crate::guarded::SharedVec;
@@ -771,7 +771,7 @@ impl<'a> BorrowFacts<'a> {
             fields: Vec::new(),
             field_params: Vec::new(),
             field_leads: Vec::new(),
-            field_regions: Covariant::new(Map::new(), alloc),
+            field_regions: Covariant::new(Map::empty(), alloc),
             suppressed_field_regions: Vec::new(),
             copy_args: Vec::new(),
             copy_need: Vec::new(),
@@ -1822,10 +1822,10 @@ fn collect_owner_param_traits<'n, 'a, S: NamesSource<'n>>(
     }
     if let Some(p) = r.store.preds.get(&owner) {
         let tys = r.store.tys.view();
-        let mut index = Covariant::new(Map::new(), alloc);
+        let mut index = Covariant::new(Map::empty(), alloc);
         if let Ok(views) = owner_views {
             for (at, cv) in views.iter().enumerate().rev() {
-                index.insert(cv.nth, at, alloc);
+                index.insert(cv.nth, at);
             }
         }
         for (nth, c) in p.clauses.iter().enumerate() {
@@ -1902,7 +1902,7 @@ impl<'a> CopySupers<'a> {
         Self {
             direct: Vec::new(),
             outlives: Vec::new(),
-            recorded: Covariant::new(Set::new(), alloc),
+            recorded: Covariant::new(Set::empty(), alloc),
         }
     }
 
@@ -1912,13 +1912,13 @@ impl<'a> CopySupers<'a> {
     ) -> bool {
         ensure_trait_members(r, t, &mut g.unread, what);
         let Some(def) = r.store.trait_defs.probe(t).loaded() else {
-            if self.recorded.insert(t, alloc) {
+            if self.recorded.insert(t) {
                 g.reads.push(copy_supertrait_read(t.0, None));
             }
             return false;
         };
         trait_self_supers(def, r.store.tys.view(), &mut self.direct, &mut self.outlives);
-        if self.recorded.insert(t, alloc) {
+        if self.recorded.insert(t) {
             g.reads.push(copy_supertrait_read(t.0, Some((&self.direct, &self.outlives))));
         }
         true
@@ -1940,10 +1940,10 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
         let mut visited = Vec::<(tc::ItemKey, usize, usize)>::new();
         let mut stack = Vec::<(tc::ItemKey, usize, usize)>::new();
         let mut supers = CopySupers::new(alloc);
-        let mut clauses_recorded = Covariant::new(Set::new(), alloc);
-        let mut known = Covariant::new(Map::<u32, (bool, bool)>::new(), alloc);
+        let mut clauses_recorded = Covariant::new(Set::empty(), alloc);
+        let mut known = Covariant::new(Map::<u32, (bool, bool)>::empty(), alloc);
         for &param in g.param_copy.iter() {
-            known.insert(param, (true, false), alloc);
+            known.insert(param, (true, false));
         }
         let mut next_view = Vec::new();
         for &(param, start_trait, start_lo, start_len) in param_traits.iter() {
@@ -1994,7 +1994,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
                 }
                 let t_regions = r.store.regions.reader(alloc);
                 let t_views = if !supers.direct.is_empty() && t_len > 0 {
-                    if clauses_recorded.insert(t, alloc) {
+                    if clauses_recorded.insert(t) {
                         g.reads.push(clauses_read(t.0, &t_regions, r.store.tys.view(), alloc));
                     }
                     match t_regions.clauses(t) {
@@ -2010,7 +2010,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
                 // Keep the original clause order per supertrait, including
                 // repeated bounds with different lifetime substitutions.
                 // Clearing a retained map would scan the largest previous capacity.
-                let mut by_trait = Covariant::new(Map::new(), alloc);
+                let mut by_trait = Covariant::new(Map::empty(), alloc);
                 next_view.clear();
                 let views = t_views.unwrap_or(&[]);
                 for (at, cv) in views.iter().enumerate().rev() {
@@ -2019,7 +2019,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
                     if let Ok(tc::PNode::ExTrait(ct, args)) = tys.node(cv.col.ty()) {
                         if let Ok(list) = tys.list(args) {
                             if list.first().is_some_and(|&first| matches!(tys.node(first), Ok(tc::PNode::Param(0)))) {
-                                next = by_trait.insert(ct, index, alloc);
+                                next = by_trait.insert(ct, index);
                             }
                         }
                     }
@@ -2050,7 +2050,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
                     }
                 }
             }
-            let previous = known.insert(param, (found_copy, found_static), alloc);
+            let previous = known.insert(param, (found_copy, found_static));
             if found_copy && !matches!(previous, Some((true, _))) {
                 g.param_copy.push(param);
             }
@@ -2169,7 +2169,7 @@ pub struct MethodViews {
 
 impl MethodViews {
     pub fn new(alloc: ViewAlloc) -> Self {
-        Self { entries: blaze_core::SharedMap::new_in("receiver views", alloc), alloc }
+        Self { entries: blaze_core::SharedMap::new_in(alloc), alloc }
     }
 }
 
@@ -2736,9 +2736,9 @@ fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
                     // Also record unique impls of `tr`'s `Self`-supertraits for `SelfTy` (e.g.
                     // `Cloned<I>: Iterator` inside `impl DoubleEndedIterator for Cloned<I>`).
                     let mut work = Vec::<tc::ItemKey>::new();
-                    let mut seen = Covariant::new(Set::new(), alloc);
+                    let mut seen = Covariant::new(Set::empty(), alloc);
                     work.push(tr);
-                    seen.insert(tr, alloc);
+                    seen.insert(tr);
                     while let Some(cur) = work.pop() {
                         if seen.len() >= 32 {
                             break;
@@ -2749,7 +2749,7 @@ fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
                             let tys = r.store.tys.view();
                             for sc in def.supertraits.iter() {
                                 if let Some((sup, first)) = trait_subject(tys, sc) {
-                                    if matches!(tys.node(first), Ok(tc::PNode::Param(0))) && seen.insert(sup, alloc) {
+                                    if matches!(tys.node(first), Ok(tc::PNode::Param(0))) && seen.insert(sup) {
                                         work.push(sup);
                                     }
                                 }
@@ -2846,14 +2846,14 @@ fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
     let traits: &mut Vec<u128> = &mut work.traits;
     let opaques: &mut Vec<u128> = &mut work.opaques;
     let mut walk = TypeWalk::new(alloc);
-    let mut seen_traits = Covariant::new(Set::new(), alloc);
+    let mut seen_traits = Covariant::new(Set::empty(), alloc);
     for &k in traits.iter() {
-        seen_traits.insert(k, alloc);
+        seen_traits.insert(k);
     }
     let mut push_clause_traits = |tys: tc::PTys<'_>, cl: &tc::PClause, traits: &mut Vec<u128>, unread: &mut Option<FactUnread>| {
         match *cl {
             tc::PClause::Trait { trait_, args } | tc::PClause::Projection { trait_, args, .. } => {
-                if seen_traits.insert(trait_.0, alloc) {
+                if seen_traits.insert(trait_.0) {
                     traits.push(trait_.0);
                 }
                 walk.list(tys, args, alloc);
@@ -2868,7 +2868,7 @@ fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
         let most = super::adt_variance::MOST_LAID_NODES;
         let complete = walk.visit(tys, Some(most), |node| {
             if let tc::PNode::Alias { trait_: k, .. } | tc::PNode::ExTrait(k, _) | tc::PNode::ExProj { trait_: k, .. } = node {
-                if seen_traits.insert(k.0, alloc) {
+                if seen_traits.insert(k.0) {
                     traits.push(k.0);
                 }
             } else if let tc::PNode::Opaque(k, _) = node {
@@ -2959,7 +2959,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
     alloc: Alloc<'a>,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
-    let mut visited = Covariant::new(Set::new(), alloc);
+    let mut visited = Covariant::new(Set::empty(), alloc);
     let mut stack = Vec::new();
     let mut supers = CopySupers::new(alloc);
     let mut reaches_copy = |r: &mut Records<'_, 'n, S>, start: tc::ItemKey, g: &mut BorrowFacts<'a>| {
@@ -2970,7 +2970,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
             if t == copy_tr {
                 return true;
             }
-            if visited.len() < 64 && visited.insert(t, alloc)
+            if visited.len() < 64 && visited.insert(t)
                 && supers.read(r, t, g, "a trait bounding an alias, for whether it reaches `Copy`", alloc)
             {
                 for &sup in supers.direct.iter() {
@@ -2983,7 +2983,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
 
     // Index owner bounds by the outer item, keeping clause order within each
     // chain. Actual type equality still compares all arguments across tables.
-    let mut first = Covariant::new(Map::<(tc::ItemKey, Option<tc::Name>), usize>::new(), alloc);
+    let mut first = Covariant::new(Map::<(tc::ItemKey, Option<tc::Name>), usize>::empty(), alloc);
     let mut bounds = Vec::new();
     let mut owner_adt_traits = Vec::new();
     if let Some(p) = r.store.preds.get(&owner) {
@@ -2992,7 +2992,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
             let Some((sup, ty)) = trait_subject(tys, cl) else { continue };
             let Ok(node) = tys.node(ty) else { continue };
             if let Some(key) = copy_subject(node) {
-                let next = first.insert(key, bounds.len(), alloc);
+                let next = first.insert(key, bounds.len());
                 bounds.push((sup, ty, next));
             } else if let tc::PNode::Adt(k, _) = node {
                 owner_adt_traits.push((k.0, sup));
@@ -3000,7 +3000,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
         }
     }
 
-    let mut cache = Covariant::new(Map::<tc::ItemKey, bool>::new(), alloc);
+    let mut cache = Covariant::new(Map::<tc::ItemKey, bool>::empty(), alloc);
     let mut candidates = Vec::new();
     let body_tys = c.types.view();
     for (idx, &node) in body_tys.nodes().enumerate() {
@@ -3034,7 +3034,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
                         break;
                     }
                 }
-                cache.insert(item, is_copy, alloc);
+                cache.insert(item, is_copy);
                 g.reads.push(assoc_copy_read(item.0, is_copy));
             }
         }
@@ -3125,9 +3125,9 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
         }
     }
     let mut last_imp = None;
-    let mut new_impl_fns = Covariant::new(Set::new(), alloc);
+    let mut new_impl_fns = Covariant::new(Set::empty(), alloc);
     let initial = items.len();
-    let mut functions = Covariant::new(Map::new(), alloc);
+    let mut functions = Covariant::new(Map::empty(), alloc);
     for &(imp_u128, _) in selected.iter() {
         if last_imp == Some(imp_u128) {
             continue;
@@ -3140,13 +3140,13 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
         let Some(tr_rows) = r.store.rpitit_traits.get(&tr) else { continue };
         functions.clear();
         for &(name, key) in ih.fns.iter().rev() {
-            functions.insert(name, key, alloc);
+            functions.insert(name, key);
         }
         for s in tr_rows.rows.iter() {
             if let Some(&impl_fn) = functions.get().0.get(&s.fn_name) {
                 g.impl_fns.push((imp_u128, s.fn_name, impl_fn));
                 if items.as_slice().get(..initial).is_some_and(|prefix| prefix.binary_search(&impl_fn.0).is_err())
-                    && new_impl_fns.insert(impl_fn, alloc)
+                    && new_impl_fns.insert(impl_fn)
                 {
                     items.push(impl_fn.0);
                 }
@@ -3555,7 +3555,6 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
         g.field_regions.insert(
             key,
             RegionFields { first_variant: variants_from, variant_count, first_field: fields_from, regions, suppressed },
-            alloc,
         );
     }
 }
@@ -3833,11 +3832,11 @@ struct TypeWalk<'a> {
 
 impl<'a> TypeWalk<'a> {
     fn new(alloc: Alloc<'a>) -> Self {
-        Self { stack: Vec::new(), seen: Covariant::new(Set::new(), alloc) }
+        Self { stack: Vec::new(), seen: Covariant::new(Set::empty(), alloc) }
     }
 
     fn push(&mut self, t: tc::PTy, alloc: Alloc<'_>) {
-        if self.seen.insert(t.0, alloc) {
+        if self.seen.insert(t.0) {
             self.stack.push(t);
         }
     }
@@ -3993,7 +3992,7 @@ fn resolve_rpitit_alias_counts<'n, S: NamesSource<'n>>(
     // Alias counts are grouped by trait. Index each made head once, preserving
     // the first row for a name. A failed load is still retried for the next alias.
     let mut indexed = None;
-    let mut by_name = Covariant::new(Map::new(), alloc);
+    let mut by_name = Covariant::new(Map::empty(), alloc);
     for a in g.alias_counts.iter_mut() {
         if a.2.is_some() {
             continue;
@@ -4003,7 +4002,7 @@ fn resolve_rpitit_alias_counts<'n, S: NamesSource<'n>>(
             ensure_rpitit_trait_rows(r, tk, &mut g.unread);
             let Some(tr) = r.store.rpitit_traits.get(&tk) else { continue };
             for s in tr.rows.iter().rev() {
-                by_name.insert((tk, s.name), s.opaque, alloc);
+                by_name.insert((tk, s.name), s.opaque);
             }
             indexed = Some(tk);
         }
@@ -4293,17 +4292,17 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
         }
     };
     // Discover each key once in stack order. Sort only the finished rows for filing.
-    let mut seen = Covariant::new(Set::new(), alloc);
+    let mut seen = Covariant::new(Set::empty(), alloc);
     let mut rows = Vec::new();
     let mut todo = Vec::new();
     for &k in roots {
-        if seen.len() < MOST_ADTS && seen.insert(k, alloc) {
+        if seen.len() < MOST_ADTS && seen.insert(k) {
             todo.push(k);
         }
     }
     let mut walk = Vec::<tc::PTy>::new();
     let mut traits_found = Vec::new();
-    let mut traits_seen = Covariant::new(Set::new(), alloc);
+    let mut traits_seen = Covariant::new(Set::empty(), alloc);
     while let Some(k) = todo.pop() {
         let key = tc::ItemKey(k);
         let mut unmade = AdtUnmade::NoRow;
@@ -4342,11 +4341,11 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
                     budget -= 1;
                     let Ok(node) = tys.node(t) else { continue };
                     if let tc::PNode::Adt(a, _) = node {
-                        if seen.len() < MOST_ADTS && seen.insert(a.0, alloc) {
+                        if seen.len() < MOST_ADTS && seen.insert(a.0) {
                             todo.push(a.0);
                         }
                     } else if let tc::PNode::ExTrait(tr, _) | tc::PNode::ExProj { trait_: tr, .. } | tc::PNode::Alias { trait_: tr, .. } = node {
-                        if traits_seen.insert(tr, alloc) {
+                        if traits_seen.insert(tr) {
                             traits_found.push(tr);
                         }
                     }
@@ -4398,10 +4397,10 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
         let refused = |what: &'static str| AdtFactsRefusal::Regions(tc::region_facts::RegionsUnread { item: key, why: tc::region_facts::UnreadWhy::Refused { what } });
         match (reader.outlives(key), reader.clauses(key)) {
             (Ok(outlives), Ok(clauses)) => {
-                let mut by_number = Covariant::new(Map::new(), alloc);
+                let mut by_number = Covariant::new(Map::empty(), alloc);
                 if has_type_bounds(outlives) {
                     for (i, c) in clauses.iter().enumerate() {
-                        by_number.entry(c.nth, alloc).or_insert(i);
+                        by_number.entry(c.nth).or_insert(i);
                     }
                 }
                 for o in outlives.iter() {
@@ -4761,9 +4760,9 @@ pub(super) fn call_arguments<'a>(
         // The replay binder needs names through the last supplied slot.
         // Restore trailing default slots afterwards for both lowerers.
         let through = if ids.len() < names.len() {
-            let mut written = Covariant::new(Set::new(), alloc);
+            let mut written = Covariant::new(Set::empty(), alloc);
             for label in specs.iter().filter_map(|spec| spec.label) {
-                ({ written.try_insert(label, alloc) }).map_err(|r| allocation(r.why))?;
+                ({ written.try_insert(label) }).map_err(|r| allocation(r.why))?;
             }
             let last = names.iter().rposition(|name| name.is_some_and(|n| written.contains(&n))).ok_or_else(bad)?;
             last.checked_add(1).ok_or_else(bad)?
@@ -5047,10 +5046,10 @@ fn file_flow<'a>(
             {  verdict.findings.push(BorrowDiagnostic { start: m.span.lo, end: m.span.hi, code, text, borrowed: None, kept: None }); }
         }
         // Keep the first placeholder for each origin, as the parameter list does.
-        let mut by_origin = Covariant::new(Map::new(), alloc);
+        let mut by_origin = Covariant::new(Map::empty(), alloc);
         if !of.is_nested(view) && !record.borrows.is_empty() {
             for (i, p) in params.iter().enumerate() {
-                by_origin.entry(p.origin, alloc).or_insert(i);
+                by_origin.entry(p.origin).or_insert(i);
             }
         }
         for b in record.borrows.iter() {

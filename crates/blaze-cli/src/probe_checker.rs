@@ -27,7 +27,7 @@ use blaze_build_script::probe_check::{
     Cause, CheckerId, Checked, CompileProbe, CrateName, Edition as ProbeEdition, PrintKind, PrintProbe,
     ProbeAnswer, ProbeChecker, Question, checker_id,
 };
-use blaze_core::lock::Lock as BlazeLock;
+use parking_lot::Mutex;
 use blaze_fetch::{FileBytes, PackView};
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::{ContentId, Hasher, producer::Producers};
@@ -111,8 +111,8 @@ pub(crate) struct BlazeProbeChecker {
     clock: Clock,
     heap: &'static Heap,
     id: CheckerId,
-    sysroots: BlazeLock<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot, SharedAlloc<'static>>>>,
-    lib_features: BlazeLock<BTreeMap<std::string::String, Arc<[std::string::String]>>>,
+    sysroots: Mutex<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot, SharedAlloc<'static>>>>,
+    lib_features: Mutex<BTreeMap<std::string::String, Arc<[std::string::String]>>>,
 }
 
 const _: fn() = || {
@@ -163,8 +163,8 @@ impl BlazeProbeChecker {
             clock,
             heap,
             id,
-            sysroots: BlazeLock::new("probe_checker.sysroots", BTreeMap::new()),
-            lib_features: BlazeLock::new("probe_checker.lib_features", BTreeMap::new()),
+            sysroots: Mutex::new(BTreeMap::new()),
+            lib_features: Mutex::new(BTreeMap::new()),
         }
     }
 

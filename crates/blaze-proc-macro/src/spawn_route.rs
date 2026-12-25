@@ -838,7 +838,7 @@ impl ScriptSandbox {
             return Err(self.refuse(Refusal::Spawn(SpawnRefusal::TreeOnDisk { program: program.to_owned(), args: spawned.refused_args() })));
         };
         if let Some((sub, commit)) = submodules.first() {
-            let hex = blaze_hex::Hex(commit);
+            let hex = const_hex::display(commit);
             return Err(self.refuse(Refusal::Spawn(SpawnRefusal::Executor(format!(
                 "`{program}`: package contains unpopulated git submodule `{sub}` at commit {hex}; executor spawns refuse unpopulated submodules"
             )))));
@@ -926,7 +926,7 @@ impl ScriptSandbox {
             }
         };
         self.apply_written(program, out_dir, answer.written.as_slice())?;
-        let key = blaze_hex::Hex(&key.0);
+        let key = const_hex::display(&key.0);
         let subject = |prefix: &str| format_scratch(alloc, format_args!("{prefix}{key}")).as_str().to_owned();
         self.record(subject(SPAWN_ANSWER), Some(answer.digest(alloc)));
         if let Some(grant) = setting.executor_id(alloc) {

@@ -10,8 +10,7 @@
 //! so it pastes whole.
 
 use std::str::FromStr;
-use blaze_data::{ToValue, Value};
-use blaze_json::{BytesAs, KeyOrder, WriteOptions};
+use blaze_data::{Order, ToValue, Value, Visit, Walk};
 use blaze_own::{Alloc, cap};
 
 use crate::frame::text::{PATH_PUNCTUATION, encoded, escape_edit, wrap_preserving_spaces};
@@ -302,11 +301,6 @@ pub(super) fn patch_body(out: &mut String, patch: &PatchEdit, caps: Caps, roots:
     }
 }
 
-/// How a report is written as JSON: one line, each map's keys in the order its type declares
-/// them (crate::data), no bytes.
-const JSON: WriteOptions =
-    WriteOptions { style: blaze_json::Style::Compact, keys: KeyOrder::Insertion, bytes: BytesAs::Refuse };
-
 /// `report` as one line of JSON in `alloc`, without its newline: every field, nothing
 /// shortened.
 pub fn json(report: &Report, alloc: Alloc<'_>) -> cap::String {
@@ -323,9 +317,8 @@ pub fn json_message(report: &Report, alloc: Alloc<'_>) -> cap::String {
     json_text(&message, alloc)
 }
 
-// The JSON writer still produces its own allocator-bound string.
 fn json_text(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> cap::String {
-    match blaze_json::to_string_in(value, JSON, alloc) {
+    match write_json(value, alloc) {
         Ok(text) => cap::String::from(text.as_str()),
         Err(error) => {
             use blaze_text::Writes;
@@ -334,6 +327,46 @@ fn json_text(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> cap::String {
             cap::String::from(line.as_str())
         }
     }
+}
+
+fn write_json(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> Result<String, serde_json::Error> {
+    // The report tree can exceed serde_json's recursive writer stack; let serde_json
+    // encode every scalar and key while the shared Value walker owns container depth.
+    let mut out = String::new();
+    let mut walk = Walk::new_in(value, Order::Insertion, alloc);
+    while let Some(visit) = walk.next() {
+        match visit {
+            Visit::Leaf(Value::Null) => out.push_str("null"),
+            Visit::Leaf(Value::Bool(boolean)) => out.push_str(if *boolean { "true" } else { "false" }),
+            Visit::Leaf(Value::Int(number)) => out.push_str(&number.to_string()),
+            Visit::Leaf(Value::Float(number)) if number.is_finite() => {
+                out.push_str(&serde_json::to_string(number)?);
+            }
+            Visit::Leaf(Value::Float(_)) => {
+                return Err(<serde_json::Error as serde::ser::Error>::custom("non-finite number has no JSON representation"));
+            }
+            Visit::Leaf(Value::Text(text)) => out.push_str(&serde_json::to_string(text.as_str())?),
+            Visit::Leaf(Value::Bytes(_)) => {
+                return Err(<serde_json::Error as serde::ser::Error>::custom("bytes have no JSON representation"));
+            }
+            Visit::StartList(_) => out.push('['),
+            Visit::Item(index) => {
+                if index > 0 { out.push(','); }
+            }
+            Visit::EndList(_) => out.push(']'),
+            Visit::StartMap(_) => out.push('{'),
+            Visit::Key(index, key) => {
+                if index > 0 { out.push(','); }
+                out.push_str(&serde_json::to_string(key)?);
+                out.push(':');
+            }
+            Visit::EndMap(_) => out.push('}'),
+            Visit::Leaf(Value::List(_) | Value::Map(_)) => {
+                return Err(<serde_json::Error as serde::ser::Error>::custom("invalid Value walk"));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The headline, its rule in brackets, and the newline.
@@ -582,7 +615,8 @@ fn piece(out: &mut String, span: &Span, caps: Caps, roots: &Roots<'_>) {
         }
         Span::Version(version) => painted(out, caps, DIM, version),
         Span::Hash(hash) => {
-            let cut: usize = blaze_unicode::graphemes(hash).take(8).map(str::len).sum();
+            let cut: usize = unicode_segmentation::UnicodeSegmentation::graphemes(hash.as_str(), false)
+                .take(8).map(str::len).sum();
             painted(out, caps, DIM, hash.get(..cut).unwrap_or(hash));
         }
         Span::Command(command) => match caps.color {
@@ -735,7 +769,7 @@ impl<'t> Atoms<'t> {
                         if word.is_empty() {
                             continue;
                         }
-                        let width = blaze_unicode::str_width(&safe(word));
+                        let width = unicode_width::UnicodeWidthStr::width(safe(word).as_ref());
                         // alloc: a report's atoms, once
                         self.list.push(Atom { space, what: Piece::Word(word), width });
                         space = 0;

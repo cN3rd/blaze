@@ -262,10 +262,6 @@ pub struct FetchEnv<'f> {
     /// The checkout's absolute root, resolved once at the command's edge
     /// (engine_script_reads.rs `Served::at_edge`): what a script's served tree is rooted at.
     pub served: crate::engine_script_reads::Served<'f>,
-    /// `SSL_CERT_FILE` and `SSL_CERT_DIR`, read at the edge (rule 75): where the HTTPS
-    /// client's roots are looked for, besides the machine's store.
-    pub cert_file: Option<&'f str>,
-    pub cert_dir: Option<&'f str>,
     /// `CARGO_ENCODED_RUSTFLAGS`, `RUSTFLAGS` and the two config variables of cargo's rustflags
     /// rule, read at the edge (rule 75): the units' `--cfg`s (graph.rs `target`).
     pub rustflags: blaze_manifest::rustflags::RustflagsEnv<'f>,
@@ -553,7 +549,9 @@ pub(crate) fn hold_mapping(mapping: blaze_core::Mapping, heap: Alloc<'static>) -
 
 /// The record file's name at `key`: its 64 hex digits.
 pub(crate) fn key_hex(key: &ContentId) -> [u8; 64] {
-    blaze_hex::encode_array(&key.0)
+    let mut name = [0u8; 64];
+    const_hex::encode_to_slice(key.0, &mut name).expect("32 bytes take 64 hex digits");
+    name
 }
 
 /// The path of the record at `key` in the sources store ([`sources_dir`]): its 64 hex digits.
@@ -1102,8 +1100,7 @@ mod tests;
 thread_local! {
     /// A test's network: `false` and the HTTPS client is not made (`net::client`), so a unit no
     /// place on the machine holds fails as with no network, deterministically and with no
-    /// socket opened (only ever in this crate's tests; macOS reads no `SSL_CERT_FILE`, so a test
-    /// cannot break the client by its environment).
+    /// socket opened (only ever in this crate's tests).
     pub(crate) static NETWORK: core::cell::Cell<bool> = const { core::cell::Cell::new(true) };
 }
 

@@ -305,7 +305,7 @@ struct MutBinding {
 }
 
 struct MutBorrows<'u> {
-    names: blaze_hash::cap::Map<&'u str, usize>,
+    names: blaze_hash::Map<&'u str, usize>,
     delimiter_depth: u32,
     brace_depth: u32,
     pending: Vec<MutBinding>,
@@ -374,11 +374,11 @@ enum HandleKind {
 /// Clone calls arrive in token order. Fields can be declared after their uses,
 /// but locals can only be resolved from the current function prefix.
 struct HandleIndex<'u> {
-    index_uses: Option<blaze_hash::cap::Map<usize, usize>>,
-    owners: blaze_hash::cap::Map<(usize, &'u str), Option<RenameReceiver>>,
-    fields: blaze_hash::cap::Map<&'u str, usize>,
+    index_uses: Option<blaze_hash::Map<usize, usize>>,
+    owners: blaze_hash::Map<(usize, &'u str), Option<RenameReceiver>>,
+    fields: blaze_hash::Map<&'u str, usize>,
     fields_ready: bool,
-    locals: blaze_hash::cap::Map<&'u str, (usize, usize)>,
+    locals: blaze_hash::Map<&'u str, (usize, usize)>,
     local_cursor: usize,
 }
 
@@ -1709,7 +1709,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let run_vec_runs = self.vec_count >= 3 && self.rules.runs(Rule::ParallelVecs);
         let run_linear = (self.saw_in_loop & SAW_LINEAR_OP) != 0 && self.rules.runs(Rule::LinearInLoop);
         let mut mut_borrows = MutBorrows {
-            names: blaze_hash::cap::Map::new(),
+            names: blaze_hash::Map::empty(),
             delimiter_depth: 0, brace_depth: 0, active: Vec::new(), pending: Vec::new(),
         };
         let mutations = if (self.saw & SAW_MUT) != 0 && self.rules.runs(Rule::UnusedMut) {
@@ -1729,9 +1729,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let mut store_bindings = crate::rules::silent_store_error_drop::Bindings::new();
         let mut handles = HandleIndex {
             index_uses: None,
-            owners: blaze_hash::cap::Map::new(),
-            fields: blaze_hash::cap::Map::new(), fields_ready: false,
-            locals: blaze_hash::cap::Map::new(), local_cursor: 0,
+            owners: blaze_hash::Map::empty(),
+            fields: blaze_hash::Map::empty(), fields_ready: false,
+            locals: blaze_hash::Map::empty(), local_cursor: 0,
         };
         let mut deferred: Vec<Cand> = Vec::new();
         let mut seq_state: u16 = 0;
@@ -2167,13 +2167,13 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
         drop(pending_impls);
         drop(mut_borrows.active);
-        mut_borrows.names.free(alloc);
-        handles.fields.free(alloc);
-        handles.owners.free(alloc);
+        drop(mut_borrows.names);
+        drop(handles.fields);
+        drop(handles.owners);
         if let Some(uses) = handles.index_uses {
-            uses.free(alloc);
+            drop(uses);
         }
-        handles.locals.free(alloc);
+        drop(handles.locals);
         drop(mut_borrows.pending);
         if walk_result.is_ok() && self.refused.is_none() {
             self.finish_io_refs(io_refs, alloc);
@@ -3380,7 +3380,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     let Some(name) = self.word(self.tok(k)) else { continue };
                     if let Some(ty) = self.handle_type(k) {
                         if !index.fields.contains_key(name) {
-                            if let Err(blaze_own::Refused { why, .. }) = index.fields.try_put(name, ty, alloc) {
+                            if let Err(blaze_own::Refused { why, .. }) = index.fields.try_insert(name, ty) {
                                 self.refused.get_or_insert(why);
                                 return None;
                             }
@@ -3397,7 +3397,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let ty = self.handle_type(k).or_else(|| self.handle_value(k));
             if let Some(ty) = ty {
                 if !index.locals.get(name).is_some_and(|&(decl, _)| decl >= from) {
-                    if let Err(blaze_own::Refused { why, .. }) = index.locals.try_put(name, (k, ty), alloc) {
+                    if let Err(blaze_own::Refused { why, .. }) = index.locals.try_insert(name, (k, ty)) {
                         self.refused.get_or_insert(why);
                         return None;
                     }
@@ -4942,7 +4942,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// The `::` before token `i` follows a path whose words are lowercase modules
-    /// (`bstd::sync::Lock`, `blaze_core::lock::Lock`): the type is still the path's last type.
+    /// (`bstd::sync::Lock`, `parking_lot::Mutex`): the type is still the path's last type.
     /// A type's associated item (`Outer::Lock::new`) is not this.
     fn lock_path_head(&self, i: usize) -> bool {
         self.word(self.back(i, 3)).is_some_and(|m| m.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b == b'_'))
@@ -5919,7 +5919,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             Some(_) => return,
             None => owner,
         };
-        if let Err(blaze_own::Refused { why, .. }) = handles.owners.try_put(key, agreed, alloc) {
+        if let Err(blaze_own::Refused { why, .. }) = handles.owners.try_insert(key, agreed) {
             self.refused.get_or_insert(why);
         }
     }
@@ -6052,7 +6052,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         if let Some(binding) = state.active.pop() {
                             let name = self.str_of(binding.name);
                             if let Some(previous) = binding.previous {
-                                let _shadow = state.names.try_put(name, previous, alloc)?;
+                                let _shadow = state.names.try_insert(name, previous)?;
                             } else {
                                 // No shadowed binding to restore. Only absence matters.
                                 let _removed = state.names.remove(name);
@@ -6067,7 +6067,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 while state.pending.last().is_some_and(|b| b.depth == state.delimiter_depth) {
                     if let Some(mut binding) = state.pending.pop() {
                         binding.depth = state.brace_depth;
-                        binding.previous = state.names.try_put(self.str_of(binding.name), state.active.len(), alloc)?;
+                        binding.previous = state.names.try_insert(self.str_of(binding.name), state.active.len())?;
                         state.active.push(binding);
                     }
                 }
@@ -6798,7 +6798,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// Flags `for idx in 0..xs.len() { ... xs[idx] ... }` index loops that cause unchecked index
     /// stops and redundant bounds checks.
     fn manual_index_loop(
-        &mut self, i: usize, for_tok: Tok, index_uses: &mut Option<blaze_hash::cap::Map<usize, usize>>,
+        &mut self, i: usize, for_tok: Tok, index_uses: &mut Option<blaze_hash::Map<usize, usize>>,
         alloc: Alloc<'_>,
     ) {
         let (Some(idx_tok), Some(in_tok), Some(zero_tok), Some(d1), Some(d2)) =
@@ -6844,14 +6844,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         // Index the next xs[idx] at every candidate header once. Nested
         // index loops would otherwise revisit the whole innermost body.
         if index_uses.is_none() {
-            let mut nearest = blaze_hash::cap::Map::new();
-            let mut uses = blaze_hash::cap::Map::new();
+            let mut nearest = blaze_hash::Map::empty();
+            let mut uses = blaze_hash::Map::empty();
             for j in (i..self.toks.len()).rev() {
                 let Some(a) = self.tok(j).filter(|t| t.k == K::Ident) else { continue };
                 if a.word() == W_FOR {
                     if let (Some(idx), Some(xs)) = (self.tok(j + 1), self.tok(j + 6)) {
                         if let Some(&at) = nearest.get(&(self.str_of(xs), self.str_of(idx))) {
-                            if let Err(blaze_own::Refused { why, .. }) = uses.try_put(j, at, alloc) {
+                            if let Err(blaze_own::Refused { why, .. }) = uses.try_insert(j, at) {
                                 self.refused.get_or_insert(why);
                                 break;
                             }
@@ -6862,14 +6862,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && self.tok(j + 3).is_some_and(|t| t.k == K::P(b']'))
                 {
                     if let Some(b) = self.tok(j + 2).filter(|t| t.k == K::Ident) {
-                        if let Err(blaze_own::Refused { why, .. }) = nearest.try_put((self.str_of(a), self.str_of(b)), j, alloc) {
+                        if let Err(blaze_own::Refused { why, .. }) = nearest.try_insert((self.str_of(a), self.str_of(b)), j) {
                             self.refused.get_or_insert(why);
                             break;
                         }
                     }
                 }
             }
-            nearest.free(alloc);
+            drop(nearest);
             *index_uses = Some(uses);
         }
         if index_uses.as_ref().and_then(|uses| uses.get(&i)).is_some_and(|&at| at + 3 < rb_idx) {

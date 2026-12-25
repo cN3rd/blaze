@@ -425,7 +425,7 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
 
     // The sibling reads after each include must return to the parent's file.
     let includes = super::body_host::IncludeFiles::new(erased.bump());
-    let mut sites = crate::guarded::Covariant::new(blaze_hash::cap::Map::new(), alloc);
+    let mut sites = crate::guarded::Covariant::new(blaze_hash::Map::empty(), alloc);
     let host = BodyHost::of_body(tables, Some(&sources), 0, item, None, module, Some(&includes), alloc);
     let mut expand = blaze_zir::body::by_name::ByName::new(&[], builtin, host, alloc);
     let text = r#"fn f() {

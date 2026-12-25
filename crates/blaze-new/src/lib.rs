@@ -8,8 +8,8 @@
 //! [`default_edition`]. cargo runs rustfmt on the source file it writes, which is formatted already;
 //! blaze runs no rustfmt. A git repository is made by `git init`, where cargo has libgit2.
 //!
-//! The manifest is written by blaze-toml's writers in the layout cargo's toml_edit gives a new
-//! document; the root manifest's `members` gets the new package by a [`blaze_toml::Edit`],
+//! The manifest is written by toml_edit in the layout cargo gives a new
+//! document; the root manifest's `members` gets the new package through [`toml_edit::DocumentMut`],
 //! which keeps every other byte and follows the array's own layout (where cargo's toml_edit,
 //! pushing and then sorting, can leave a sorted one-line array's spaces out of place).
 
@@ -24,10 +24,9 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
-use blaze_data::Value;
 use blaze_manifest::names::{NameError, NameFault};
 use blaze_own::{AllocFailure, IntoIn};
-use blaze_toml::{Document, EditError, Item, Limits, Origin, write_string};
+use toml_edit::{Document, Item};
 
 /// The edition `cargo new` writes when none is asked.
 const LATEST_STABLE: &str = "2024";
@@ -237,7 +236,6 @@ pub enum NewError {
     NotAString { exclude: bool, written: String },
     Pattern { pattern: String, error: glob::PatternError },
     /// The root manifest's `members` could not be edited.
-    Edit { path: PathBuf, error: EditError<Global> },
     NoParent { path: PathBuf },
     /// The package's path and the workspace's are not both absolute.
     NotRelative { package: PathBuf, workspace: PathBuf },
@@ -308,7 +306,6 @@ impl fmt::Display for NewError {
             NewError::NotAString { exclude: true, written } => write!(f, "invalid non-string exclude path `{written}`"),
             NewError::NotAString { exclude: false, written } => write!(f, "invalid non-string member `{written}`"),
             NewError::Pattern { pattern, .. } => write!(f, "cannot build glob pattern from `{pattern}`"),
-            NewError::Edit { path, error } => write!(f, "failed to add the package to `members` in `{}`: {error}", path.display()),
             NewError::NoParent { path } => {
                 write!(f, "workspace root manifest doesn't have a parent directory `{}`", path.display())
             }
@@ -337,7 +334,7 @@ impl core::error::Error for NewError {
             | NewError::TwoLibraries { .. } | NewError::Exists { .. } | NewError::InHome
             | NewError::IsPackage | NewError::ManyVcs | NewError::IgnoreNotUtf8 { .. }
             | NewError::Exited { .. } | NewError::GitInit { .. } | NewError::NeedsBstd { .. }
-            | NewError::NotAString { .. } | NewError::Edit { .. } | NewError::NoParent { .. }
+            | NewError::NotAString { .. } | NewError::NoParent { .. }
             | NewError::NotRelative { .. } | NewError::NonUnicodePath { .. } => None,
         }
     }
@@ -1061,30 +1058,33 @@ fn mk(settings: &Settings<'_>, shell: &mut impl Shell, opts: &MkOptions<'_>) -> 
             std::fs::read_to_string(&root_manifest_path).map_err(io_error(Doing::Read, &root_manifest_path))?;
         // The root manifest may not be valid; inheriting its workspace's keys is a best effort
         // that blocks nothing, and `check_workspace` below says why it does not read.
-        let parsed = Document::with_parsed(&root_manifest, Limits::CARGO, Global, |workspace_document| -> Result<bool, NewError> {
-            let Some(workspace) = workspace_document.root().get("workspace") else {
+        let parsed = Document::parse(root_manifest.as_str()).map(|workspace_document| -> Result<bool, NewError> {
+            let Some(workspace) = workspace_document.as_table().get("workspace") else {
                 return Ok(false);
             };
+            let Some(workspace_table) = workspace.as_table_like() else { return Ok(false) };
             let display_path = get_display_path(&root_manifest_path, path)?;
-            let can_be_a_member = can_be_workspace_member(&display_path, workspace_document, workspace)?;
+            let can_be_a_member = can_be_workspace_member(&display_path, &workspace_document, workspace)?;
             if can_be_a_member {
                 // toml_edit's `as_table`: a `[workspace.package]` or dotted table, not an
                 // inline one.
-                if let Some(workspace_package_keys) = workspace
+                if let Some(workspace_package_keys) = workspace_table
                     .get("package")
-                    .filter(|package| package.is_table() && package.origin() != Origin::Inline)
+                    .filter(|package| package.as_table().is_some())
                 {
                     if opts.edition.is_none() {
-                        if let Some(inherited) = workspace_package_keys.get("edition").and_then(|item| item.as_str()) {
+                        if let Some(inherited) = workspace_package_keys.as_table_like()
+                            .and_then(|table| table.get("edition")).and_then(Item::as_str)
+                        {
                             inherited_edition = Some(inherited.to_owned());
                         }
                     }
                     manifest.inherit(opts, workspace_package_keys);
                 }
-                if workspace.get("lints").is_some() {
+                if workspace_table.get("lints").is_some() {
                     manifest.lints = true;
                 }
-                if let Some(text) = plan_member(&root_manifest_path, workspace_document, &display_path)? {
+                if let Some(text) = plan_member(&root_manifest_path, &workspace_document, &display_path)? {
                     pending = Some((root_manifest_path.clone(), text, root_manifest.clone(), display_path));
                 }
             }
@@ -1200,8 +1200,9 @@ impl<'a> NewManifest<'a> {
 
     /// Each key of the workspace's `[workspace.package]` inherited, but an edition or registry
     /// the command line names.
-    fn inherit(&mut self, opts: &MkOptions<'_>, workspace_package_keys: Item<'_, '_, '_>) {
-        for key in workspace_package_keys.children().map(|it| it.key()) {
+    fn inherit(&mut self, opts: &MkOptions<'_>, workspace_package_keys: &Item) {
+        let Some(table) = workspace_package_keys.as_table_like() else { return };
+        for (key, _) in table.iter() {
             // Only inheritable fields may affect the package. This also bounds the
             // retain below independently of how many extra keys the workspace has.
             if !matches!(key, "authors" | "categories" | "description" | "documentation"
@@ -1226,7 +1227,7 @@ impl<'a> NewManifest<'a> {
         // input byte, two triple delimiters and an optional opening newline.
         let quoted = |text: &str, out: &mut blaze_own::String<Global>| -> Result<(), AllocFailure> {
             out.try_reserve(text.len().saturating_mul(6).saturating_add(7))?;
-            write_string(text, out);
+            out.try_push_str(&toml_edit::Value::from(text).to_string())?;
             Ok(())
         };
         let mut out = blaze_own::String::new_in(Global);
@@ -1277,9 +1278,8 @@ impl<'a> NewManifest<'a> {
 }
 
 /// The text of `item` as `doc` writes it, for a message.
-fn written(doc: &Document<'_, '_>, item: Item<'_, '_, '_>) -> String {
-    let span = item.span();
-    match doc.text().get(span.clone()) {
+fn written(doc: &Document<&str>, span: Option<core::ops::Range<usize>>) -> String {
+    match span.clone().and_then(|span| doc.raw().get(span)) {
         Some(text) => text.to_owned(),
         None => format!("<invalid TOML span {span:?}>"),
     }
@@ -1288,14 +1288,13 @@ fn written(doc: &Document<'_, '_>, item: Item<'_, '_, '_>) -> String {
 /// Prepare the edit now, publish it only after the package exists.
 fn plan_member(
     root_manifest_path: &Path,
-    workspace_document: &Document<'_, '_>,
+    workspace_document: &Document<&str>,
     display_path: &str,
 ) -> Result<Option<blaze_own::String<Global>>, NewError> {
-    let Some(workspace) = workspace_document.root().get("workspace") else {
+    let Some(workspace) = workspace_document.as_table().get("workspace") else {
         return Ok(None);
     };
-    let edit_error = |error| NewError::Edit { path: root_manifest_path.to_path_buf(), error };
-    let mut edit = blaze_toml::Edit::new_in(workspace_document, Global);
+    let Some(workspace_table) = workspace.as_table_like() else { return Ok(None) };
     // toml_edit's `as_array_mut`: an array written `[ ]`, not one of tables.
     let mut literal = blaze_own::String::new_in(Global);
     for ch in display_path.chars() {
@@ -1307,9 +1306,10 @@ fn plan_member(
         }
         .map_err(NewError::ManifestAlloc)?;
     }
-    match workspace.get("members") {
-        Some(members) if !members.is_array() || members.origin() != Origin::Value => {
-            return Err(NewError::NotAString { exclude: false, written: written(workspace_document, members) });
+    let mut edit = workspace_document.clone().into_mut();
+    match workspace_table.get("members") {
+        Some(members) if members.as_array().is_none() => {
+            return Err(NewError::NotAString { exclude: false, written: written(workspace_document, members.span()) });
         }
         Some(members) => {
             // Track the stable insertion point while validating, without buffering the list.
@@ -1317,9 +1317,9 @@ fn plan_member(
             let mut sorted = true;
             let mut count = 0;
             let mut index = 0;
-            for member in members.children() {
+            for member in members.as_array().into_iter().flat_map(|array| array.iter()) {
                 let Some(pat) = member.as_str() else {
-                    return Err(NewError::NotAString { exclude: false, written: written(workspace_document, member) });
+                    return Err(NewError::NotAString { exclude: false, written: written(workspace_document, member.span()) });
                 };
                 // Layout expands one directory at a time. A '*' in "crates/*"
                 // cannot cover the grandchild "crates/group/pkg".
@@ -1349,16 +1349,23 @@ fn plan_member(
             if !sorted {
                 index = count;
             }
-            edit.insert(members, index, &Value::Text(literal)).map_err(edit_error)?;
+            let Some(array) = edit.as_table_mut().get_mut("workspace")
+                .and_then(Item::as_table_like_mut).and_then(|table| table.get_mut("members"))
+                .and_then(Item::as_array_mut) else {
+                return Err(NewError::NotAString { exclude: false, written: written(workspace_document, members.span()) });
+            };
+            array.insert(index, toml_edit::Value::from(literal.as_str()));
         }
         None => {
-            let members: Value<Global> = Value::List(
-                [Value::Text(literal)].try_into_in(Global).map_err(|refused| NewError::ManifestAlloc(refused.why))?,
-            );
-            edit.set(workspace, "members", &members).map_err(edit_error)?;
+            let mut members = toml_edit::Array::new();
+            members.push(literal.as_str());
+            let Some(table) = edit.as_table_mut().get_mut("workspace").and_then(Item::as_table_like_mut) else {
+                return Ok(None);
+            };
+            table.insert("members", toml_edit::value(members));
         }
     }
-    edit.finish().map(Some).map_err(edit_error)
+    Ok(Some(blaze_own::String::from_str_in(&edit.to_string(), Global)))
 }
 
 /// Writes `contents` to `path` by a file beside it renamed over it.
@@ -1470,8 +1477,8 @@ fn diff_paths(path: &Path, base: &Path) -> Option<PathBuf> {
 /// Whether `[workspace.exclude]` leaves the package out.
 fn can_be_workspace_member(
     display_path: &str,
-    workspace_document: &Document<'_, '_>,
-    workspace: Item<'_, '_, '_>,
+    workspace_document: &Document<&str>,
+    workspace: &Item,
 ) -> Result<bool, NewError> {
     // Layout normalizes literal prefixes and gives an explicit member
     // precedence over exclusions before looking for an outer workspace.
@@ -1491,19 +1498,20 @@ fn can_be_workspace_member(
         !pat.starts_with('/') && display_path.split('/').take(prefix.len()).eq(prefix)
     };
     // toml_edit's `as_array`: an array written `[ ]`, not one of tables.
-    if let Some(exclude) = workspace.get("exclude") {
-        if !exclude.is_array() || exclude.origin() != Origin::Value {
-            return Err(NewError::NotAString { exclude: true, written: written(workspace_document, exclude) });
-        }
-        for member in exclude.children() {
+    if let Some(exclude) = workspace.as_table_like().and_then(|table| table.get("exclude")) {
+        let Some(excluded) = exclude.as_array() else {
+            return Err(NewError::NotAString { exclude: true, written: written(workspace_document, exclude.span()) });
+        };
+        for member in excluded.iter() {
             let Some(pat) = member.as_str() else {
-                return Err(NewError::NotAString { exclude: true, written: written(workspace_document, member) });
+                return Err(NewError::NotAString { exclude: true, written: written(workspace_document, member.span()) });
             };
             if covers(pat) {
-                if let Some(members) = workspace.get("members") {
-                    for entry in members.children() {
+                if let Some(members) = workspace.as_table_like().and_then(|table| table.get("members"))
+                    .and_then(Item::as_array) {
+                    for entry in members.iter() {
                         let Some(member) = entry.as_str() else {
-                            return Err(NewError::NotAString { exclude: false, written: written(workspace_document, entry) });
+                            return Err(NewError::NotAString { exclude: false, written: written(workspace_document, entry.span()) });
                         };
                         if covers(member) {
                             return Ok(true);

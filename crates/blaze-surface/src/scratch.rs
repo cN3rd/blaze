@@ -1,7 +1,7 @@
 use blaze_own::cap::VecCompat;
 use core::ops::{Deref, DerefMut};
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::cap::{BrandedVecIdx, String, Vec};
 use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard};
 
@@ -27,7 +27,7 @@ pub(crate) fn scratch_map<'a, K, V>(alloc: Alloc<'a>) -> ScratchMap<'a, K, V> {
     fn release<K, V>( (map, alloc): WithAlloc<'_, Map<K, V>>) {
         drop(map);
     }
-    (Map::new(), alloc)
+    (Map::empty(), alloc)
 }
 
 pub(crate) fn scratch_string(alloc: Alloc<'_>) -> ScratchString<'_> {

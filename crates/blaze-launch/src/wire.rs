@@ -1,7 +1,7 @@
 //! The patch protocol: what the launcher and the daemon say to each other over the launcher's
 //! Unix socket (docs/plan/design/launcher.md, section 2; rule `no-mcp`).
 //!
-//! One versioned schema ([`SCHEMA`]) in CBOR's core deterministic encoding (blaze-cbor's,
+//! One versioned schema ([`SCHEMA`]) in CBOR's core deterministic encoding (RFC 8949,
 //! whose `check` the tests hold every message to), framed by a four-byte big-endian length,
 //! then one item, the message `{id, body, schema}`. A body is a map of the variant's name to
 //! its fields, a struct a map keyed by its field names, so a person may read these with any

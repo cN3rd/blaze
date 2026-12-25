@@ -2062,9 +2062,7 @@ mod tests {
         schema.opt_facts.input_value_bounds = Some(disjoint);
         schema.opt_facts.output_value_bounds = Some(IntIntervalPat::EMPTY);
         let alloc = blaze_own::testing::heap().alloc();
-        assert_eq!(crate::json::read_in(
-            schema.render_json().as_bytes(), crate::json::Limits::SHIPPED, alloc,
-        ).expect("facts JSON"), schema.to_value(alloc));
+        assert_eq!(crate::tests::parsed_json(schema.render_json().as_bytes(), alloc), schema.to_value(alloc));
         assert_eq!(crate::tab::read(
             schema.render_blaze_tab().as_bytes(), crate::tab::Limits::SHIPPED, alloc,
         ).expect("facts TAB"), schema.to_value(alloc));
@@ -2368,9 +2366,7 @@ mod tests {
         assert_eq!(parsed_tab_schema, schema.to_value(alloc));
 
         let json_schema = schema.render_json();
-        let parsed_json_schema =
-            crate::json::read_in(json_schema.as_bytes(), crate::json::Limits::SHIPPED, alloc)
-                .expect("schema renders valid RFC 8259 JSON");
+        let parsed_json_schema = crate::tests::parsed_json(json_schema.as_bytes(), alloc);
         assert_eq!(parsed_json_schema, schema.to_value(alloc));
 
         // 2. Direct zero-copy typed composition (`TypedProgram::run`, zero serialization).
@@ -2408,9 +2404,7 @@ mod tests {
             EdgeFormat::Json,
         )
         .expect("run_edge Json");
-        let parsed_json_out =
-            crate::json::read_in(json_out.as_bytes(), crate::json::Limits::SHIPPED, alloc)
-                .expect("valid JSON output");
+        let parsed_json_out = crate::tests::parsed_json(json_out.as_bytes(), alloc);
         assert!(json_out.contains("\"total_bytes\":1400"));
         assert!(json_out.contains("\"largest_path\":\"work/nested/huge.bin\""));
         assert!(matches!(parsed_json_out, blaze_data::Value::Map(_)));

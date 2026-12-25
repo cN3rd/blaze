@@ -9,12 +9,12 @@ aarch64 machine SSA and register allocation	crates/blaze-ra	blaze_ra
 affine dependence and bounds proofs	crates/blaze-lir	blaze_lir::polyhedral
 ar archive reading (BSD and GNU)	crates/blaze-ar	blaze_ar
 arena collections (no stored allocator)	crates/blaze-own	blaze_own::cap::Vec
-self-freeing capability hash maps and sets	crates/blaze-hash	blaze_hash::cap
+hashbrown-backed maps and sets	crates/blaze-hash	blaze_hash::Map
 blake3	crates/blaze-blake3	blaze_blake3::hash
 blaze home and checkout paths	crates/blaze-paths	blaze_paths
 borrow flow rows and builder	crates/blaze-flow	blaze_flow::flow
 calling conventions and argument placement	crates/blaze-abi	blaze_abi
-cbor	crates/blaze-cbor	blaze_cbor
+cbor	crates/blaze-data	blaze_data::cbor
 cli parsing, man pages, and completions	crates/blaze-std	bstd::cli
 codemod (syntax-aware rust rewrites)	crates/blaze-codemod	blaze_codemod
 control-flow analysis and basic-block layout	crates/blaze-cfg-layout	blaze_cfg_layout
@@ -24,30 +24,24 @@ dwarf 4 line tables	crates/blaze-dwarf	blaze_dwarf
 engine answer indirect store keys	crates/blaze-cli	crate::engine_answer_rows::verify_page_record
 fnv-1a	crates/blaze-hash	blaze_hash::fnv
 gpu IR and compute graphs	crates/blaze-gpu-emit	blaze_gpu_emit::gpu
-hex	crates/blaze-hex	blaze_hex
 identical code folding and read-only data deduplication	crates/blaze-icf	blaze_icf
 integer casts	crates/blaze-int	blaze_int::Int
 isolated LIR execution	crates/blaze-lir	blaze_lir::interp
-json	crates/blaze-json	blaze_json
 json string escaping	crates/blaze-text	blaze_text::escape::json
 key encoding (KeyPart, KeyWriter)	crates/blaze-ids	blaze_ids::key
-leb128	crates/blaze-leb128	blaze_leb128
 mach-o ad-hoc code signing	crates/blaze-codesign	blaze_codesign
 memchr	crates/blaze-std	bstd::search
 memo (claimed, published, shared)	crates/blaze-std	bstd::sync::Memo
 native relocatable objects (ELF and Mach-O)	crates/blaze-native-object	blaze_native_object
 phf	crates/blaze-phf	blaze_phf::Phf
+pinned rust-src materialization	crates/blaze-cli-source	crate::toolchain::cut::library
 portable PGO profiles	crates/blaze-portable-pgo	blaze_portable_pgo
 query answer (have / absent / need)	crates/blaze-query	blaze_query::Answer
 radix sort	crates/blaze-radix	blaze_radix::Radix
 ragged rows (CSR)	crates/blaze-own	blaze_own::cap::Lists
 simd byte scanning	crates/blaze-lex	blaze_lex::simd
-tar	crates/blaze-tar	blaze_tar
 text formatting (Show, Writes, debug)	crates/blaze-text	blaze_text
-toml	crates/blaze-toml	blaze_toml::Document
 typed bodies and AIR records	crates/blaze-air	blaze_air
-unicode tables	crates/blaze-unicode	blaze_unicode
 url	crates/blaze-core	blaze_core::url::Url
 verified LIR lowering	crates/blaze-build	blaze_build::lower_lir
 x86-64 instruction encoding	crates/blaze-enc-x64	blaze_enc_x64::enc_x64
-zstd	crates/blaze-zstd	blaze_zstd

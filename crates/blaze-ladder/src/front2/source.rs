@@ -30,7 +30,7 @@ use blaze_own::cap::VecCompat;
 use core::cell::{Cell, OnceCell, Ref, RefCell};
 
 use blaze_hash::HashMap;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::cap::Vec;
 use blaze_own::{ARc, Alloc, Bump, Erased, LocalShare};
@@ -72,7 +72,7 @@ enum BoundedMemoTryError<E> {
 
 impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
     fn new(most: usize, alloc: Alloc<'n>) -> Self {
-        Self { map: RefCell::new(Covariant::new(Map::new(), alloc)), most, alloc }
+        Self { map: RefCell::new(Covariant::new(Map::empty(), alloc)), most, alloc }
     }
 
     fn get(&self, key: &K) -> Option<V> {
@@ -99,7 +99,7 @@ impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
         if map.len() >= self.most {
             return Err(BoundedMemoTryError::Memo);
         }
-        let inserted = { let alloc = self.alloc; map.try_put(key, value, alloc) };
+        let inserted = map.try_insert(key, value);
         if inserted.is_err() {
             return Err(BoundedMemoTryError::Memo);
         }
@@ -1508,7 +1508,7 @@ impl<'n> LoadItems<'n> for Loader<'n> {
         let read = self.load.expansion(krate, call)?;
         let mut origins = self.origins.borrow_mut();
         let alloc = origins.get().1;
-        origins.insert((krate, call), read.origins, alloc);
+        origins.insert((krate, call), read.origins);
         Some(read.text)
     }
 
@@ -1740,7 +1740,7 @@ enum ScanCause {
 pub struct SharedLocalStarts {
     alloc: blaze_own::SharedAlloc<'static>,
     starts: std::sync::OnceLock<Result<FrozenStarts, (PositionGap, Option<ScanCause>)>>,
-    files: blaze_core::lock::ReadLock<FrozenLines>,
+    files: parking_lot::RwLock<FrozenLines>,
 }
 
 impl SharedLocalStarts {
@@ -1748,7 +1748,7 @@ impl SharedLocalStarts {
         Self {
             alloc,
             starts: std::sync::OnceLock::new(),
-            files: blaze_core::lock::ReadLock::new("native source lines", FrozenLines::new_in(alloc)),
+            files: parking_lot::RwLock::new(FrozenLines::new_in(alloc)),
         }
     }
 
@@ -1946,7 +1946,7 @@ impl<'n> Records<'n> {
     /// `keys`: each crate's key by index (index 0 the program's own), as `load` and `log` know
     /// the crates. Nothing is read here.
     pub fn new(keys: &'n [CrateItemKey], load: &'n dyn Load<'n>, log: &'n Log<'n>, frame: &'n blaze_mem::Frame, alloc: Alloc<'n>) -> Records<'n> {
-        let origin_parts: ARc<'n, OriginParts<'n>> = ARc::new_in(RefCell::new(Covariant::new(Map::new(), alloc)), alloc);
+        let origin_parts: ARc<'n, OriginParts<'n>> = ARc::new_in(RefCell::new(Covariant::new(Map::empty(), alloc)), alloc);
         let bump = frame.alloc(Erased::new(frame)).bump();
         let slots = frame.alloc_slice_from_iter(keys.iter().map(|_| CrateSlot::default()));
         Records {
@@ -1976,11 +1976,11 @@ impl<'n> Records<'n> {
             stale_scratch: Cell::new(false),
             no_item: Cell::new(None),
             no_lifetimes: Cell::new(None),
-            marks: RefCell::new(Covariant::new(Map::new(), alloc)),
+            marks: RefCell::new(Covariant::new(Map::empty(), alloc)),
             origins_opened: Cell::new(0),
             scratch: RefCell::new(ThroughScratch::new_in(alloc)),
             extensions: BoundedMemo::new(keys.len(), alloc),
-            local_starts: RefCell::new(Covariant::new(Map::new(), alloc)),
+            local_starts: RefCell::new(Covariant::new(Map::empty(), alloc)),
             position_members: RefCell::new(HashMap::new_in(bump.alloc())),
             position_lines: RefCell::new(HashMap::new_in(bump.alloc())),
             code_file_ids: RefCell::new(HashMap::new_in(bump.alloc())),
@@ -2880,13 +2880,13 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         if !self.local_starts.borrow().contains_key(&krate) {
             let alloc = self.alloc;
             let built = self.scan_local_starts(krate, alloc).map(|starts| {
-                let mut kept = Covariant::new(Map::with_capacity(starts.len(), alloc), alloc);
+                let mut kept = Covariant::new(Map::with_capacity(starts.len()), alloc);
                 for (key, start) in starts {
-                    kept.insert(key, start, alloc);
+                    kept.insert(key, start);
                 }
                 kept
             });
-            self.local_starts.borrow_mut().insert(krate, built, alloc);
+            self.local_starts.borrow_mut().insert(krate, built);
         }
         let guard = self.local_starts.borrow();
         let entry = guard.get().0.get(&krate)?;
@@ -3005,7 +3005,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
                 }
             }
         })();
-        { let alloc = self.alloc; self.marks.borrow_mut().insert((krate, call), answer, alloc) };
+        { self.marks.borrow_mut().insert((krate, call), answer) };
         answer
     }
 

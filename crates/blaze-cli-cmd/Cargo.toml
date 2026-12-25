@@ -14,6 +14,9 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+blaze-data = { workspace = true, features = ["serde-json"] }
+serde_json.workspace = true
+parking_lot.workspace = true
 blaze-api.workspace = true
 blaze-cli-core.workspace = true
 blaze-cli-sandbox.workspace = true

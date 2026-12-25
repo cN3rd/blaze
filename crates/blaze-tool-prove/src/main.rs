@@ -16,7 +16,6 @@ use blaze_own::fixed::FixedString;
 use blaze_report::frame::Choice;
 use blaze_report::frame::plain::View;
 pub(crate) use blaze_tool_rt::checkout;
-use blaze_tool_rt::cli_util::format_usage_text;
 pub(crate) use blaze_tool_rt::guarded;
 use blaze_tool_rt::guarded::{Guarded, Scratch, guard};
 use blaze_tool_rt::sibling::normalize_tool_argv;
@@ -39,7 +38,7 @@ pub(crate) enum CliError {
     Path(PathError),
     Fs(FsError),
     Out(OutError),
-    Manifest(blaze_toml::Error),
+    Manifest(toml::de::Error),
     Layout(blaze_own::cap::String),
     LayoutAllocation { reason: blaze_own::TextHead<160>, source: blaze_own::AllocFailure },
     Text { what: &'static str },
@@ -115,10 +114,6 @@ blaze_own::enum_from!(CliError {
     Fs(FsError),
     Out(OutError),
 });
-
-pub(crate) fn parse_error_to_cli(error: bstd::cli::CliError<'_>) -> CliError {
-    CliError::UsageText(format_usage_text(&error))
-}
 
 pub(crate) fn choice(word: &str) -> Result<Choice, CliError> {
     blaze_tool_rt::cli_util::choice(word).map_err(CliError::Usage)
@@ -270,9 +265,8 @@ pub(crate) mod run_package {
             source,
             what: "workspace manifest is not valid UTF-8",
         })?;
-        blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, |doc| {
-            doc.root().get("workspace").is_some()
-        }).map_err(CliError::Manifest)
+        let doc: toml::Value = toml::from_str(text).map_err(CliError::Manifest)?;
+        Ok(doc.get("workspace").is_some())
     }
 
     pub(crate) fn locate_with_manifest<'f>(

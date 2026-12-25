@@ -198,7 +198,7 @@ pub(crate) fn escape(c: char, unicode: bool) -> ([u8; 12], u8, u32) {
     // `\u{` hex `}`: at most 10 bytes.
     let bits = 32 - cp.leading_zeros();
     let digits = (bits / 4 + if bits % 4 != 0 { 1 } else { 0 }).max(1);
-    let hex = (0..digits).rev().map(|at| blaze_hex::digit(u8::try_from((cp >> (at * 4)) & 0xf).unwrap_or(0)));
+    let hex = (0..digits).rev().map(|at| const_hex::HEX_CHARS_LOWER[usize::try_from((cp >> (at * 4)) & 0xf).unwrap_or(0)]);
     let bytes = b"\\u{".iter().copied().chain(hex).chain(core::iter::once(b'}'));
     for (slot, byte) in buf.iter_mut().zip(bytes) {
         *slot = byte;
@@ -215,8 +215,14 @@ fn escape_text(bytes: &[u8; 12], len: u8) -> &str {
 }
 
 /// `\xNN` for a byte that is not UTF-8.
+fn upper_byte(byte: u8) -> [u8; 2] {
+    let mut digits = [0u8; 2];
+    const_hex::encode_to_slice_upper([byte], &mut digits).expect("one byte takes two hex digits");
+    digits
+}
+
 pub(crate) fn escape_byte(byte: u8) -> ([u8; 12], u8, u32) {
-    let [high, low] = blaze_hex::byte_upper(byte);
+    let [high, low] = upper_byte(byte);
     ([b'\\', b'x', high, low, 0, 0, 0, 0, 0, 0, 0, 0], 4, 4)
 }
 
@@ -244,7 +250,7 @@ pub(crate) fn push_cells<'t>(
     };
     let mut offset = 0;
     for chunk in bytes.utf8_chunks() {
-        for cluster in blaze_unicode::graphemes(chunk.valid()) {
+        for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(chunk.valid(), false) {
             let byte = at_byte(offset);
             let class = class_of(byte);
             if cluster.chars().any(|c| c == '\t' || needs_escape(c)) {
@@ -259,12 +265,12 @@ pub(crate) fn push_cells<'t>(
                         push(cells, &mut col, byte, Show::Esc(buf, len), width, Class::Escape);
                     } else {
                         let Some(text) = cluster.get(inner..inner + c.len_utf8()) else { return col };
-                        let width = frame_size(blaze_unicode::str_width(text));
+                        let width = frame_size(unicode_width::UnicodeWidthStr::width(text));
                         push(cells, &mut col, byte, Show::Str(text), width, class);
                     }
                 }
             } else {
-                let width = frame_size(blaze_unicode::str_width(cluster));
+                let width = frame_size(unicode_width::UnicodeWidthStr::width(cluster));
                 push(cells, &mut col, byte, Show::Str(cluster), width, class);
             }
             offset += cluster.len();
@@ -281,17 +287,17 @@ pub(crate) fn push_cells<'t>(
 /// The width `text` takes once drawn safely: what [`push_cells`] would make of it.
 pub(crate) fn safe_width(text: &str, unicode: bool) -> u32 {
     let mut width = 0u32;
-    for cluster in blaze_unicode::graphemes(text) {
+    for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(text, false) {
         if cluster.chars().any(needs_escape) || cluster.contains('\t') {
             for c in cluster.chars() {
                 width = width.saturating_add(match c {
                     '\t' => 1,
                     c if needs_escape(c) => escape(c, unicode).2,
-                    c => frame_size(blaze_unicode::char_width(c).unwrap_or(1)),
+                    c => frame_size(unicode_width::UnicodeWidthChar::width(c).unwrap_or(1)),
                 });
             }
         } else {
-            width = width.saturating_add(frame_size(blaze_unicode::str_width(cluster)));
+            width = width.saturating_add(frame_size(unicode_width::UnicodeWidthStr::width(cluster)));
         }
     }
     width
@@ -487,10 +493,10 @@ impl<'o, 'a> Pen<'o, 'a> {
     /// `text` from anywhere (a path, a label, a name): each control a stand-in.
     pub(crate) fn safe(&mut self, style: Style, text: &str) {
         self.style(style);
-        for cluster in blaze_unicode::graphemes(text) {
+        for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(text, false) {
             if !cluster.contains('\t') && !cluster.chars().any(needs_escape) {
                 self.out.str(cluster);
-                self.cols = self.cols.saturating_add(frame_size(blaze_unicode::str_width(cluster)));
+                self.cols = self.cols.saturating_add(frame_size(unicode_width::UnicodeWidthStr::width(cluster)));
                 continue;
             }
             for c in cluster.chars() {
@@ -503,7 +509,7 @@ impl<'o, 'a> Pen<'o, 'a> {
                     self.cols = self.cols.saturating_add(width);
                 } else {
                     self.out.char(c);
-                    self.cols = self.cols.saturating_add(frame_size(blaze_unicode::char_width(c).unwrap_or(1)));
+                    self.cols = self.cols.saturating_add(frame_size(unicode_width::UnicodeWidthChar::width(c).unwrap_or(1)));
                 }
             }
         }
@@ -639,7 +645,7 @@ pub(crate) fn encoded(byte: u8, keep: &[u8], mut emit: impl FnMut(char)) {
     if byte.is_ascii_alphanumeric() || keep.contains(&byte) {
         emit(char::from(byte));
     } else {
-        let [high, low] = blaze_hex::byte_upper(byte);
+        let [high, low] = upper_byte(byte);
         emit('%');
         emit(char::from(high));
         emit(char::from(low));
@@ -689,7 +695,7 @@ pub(crate) fn is_sgr(part: &str) -> bool {
 /// Visible columns of rendered text. Strip controls before clustering, even when an SGR
 /// change occurs between two code points of one emoji.
 pub(crate) fn columns(text: &str) -> usize {
-    measure(text, blaze_unicode::str_width)
+    measure(text, unicode_width::UnicodeWidthStr::width)
 }
 
 /// Borrow columns from decorative margins only when a word needs them.
@@ -698,7 +704,7 @@ pub(crate) fn word_room(text: &str, preferred: usize, limit: usize) -> usize {
         return preferred;
     }
     measure(text, |plain| {
-        plain.split_whitespace().map(blaze_unicode::str_width).max().unwrap_or(0).clamp(preferred, limit)
+        plain.split_whitespace().map(unicode_width::UnicodeWidthStr::width).max().unwrap_or(0).clamp(preferred, limit)
     })
 }
 
@@ -728,12 +734,12 @@ fn row(text: &str, room: usize, wrap: Wrap) -> (usize, usize) {
     let mut end = 0;
     let mut gap = None;
     let mut space = false;
-    for cluster in blaze_unicode::graphemes(text) {
+    for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(text, false) {
         let blank = matches!(wrap, Wrap::Words) && cluster.chars().all(char::is_whitespace);
         if blank && !space {
             gap = Some(end);
         }
-        let next = width + blaze_unicode::str_width(cluster);
+        let next = width + unicode_width::UnicodeWidthStr::width(cluster);
         if next > room && end > 0 {
             let Some(cut) = gap else { return (end, end) };
             let Some(tail) = text.get(cut..) else { return (text.len(), text.len()) };
@@ -795,7 +801,7 @@ fn layout_rows(
     // entire first word down when it fits there instead of cutting it at the prefix.
     if (first == 0 && !plain.is_empty())
         || (room < rest
-            && plain.split_whitespace().next().is_some_and(|word| (room + 1..=rest).contains(&blaze_unicode::str_width(word))))
+            && plain.split_whitespace().next().is_some_and(|word| (room + 1..=rest).contains(&unicode_width::UnicodeWidthStr::width(word))))
     {
         emit("", 0);
         room = rest;
@@ -850,7 +856,7 @@ fn layout_rows(
             }
         }
         if len > 0 || last {
-            let cols = blaze_unicode::str_width(cells);
+            let cols = unicode_width::UnicodeWidthStr::width(cells);
             if cols <= room {
                 emit(&line, cols);
             } else {

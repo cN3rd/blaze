@@ -19,7 +19,7 @@ use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::form as lf;
 use blaze_zir::body::{BodyRange, TextAt, ZirBodyView};
 use blaze_surface::Range;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_own::{Alloc, cap::Vec as CapVec};
 use blaze_ty::{PtrBytes, TargetLayout};
 use blaze_typeck as tc;
@@ -2137,7 +2137,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     None => kids,
                 };
                 let mut flat = { CapVec::with_capacity(source.len()) };
-                let mut seen = guard(Map::new(), alloc);
+                let mut seen = guard(Map::empty(), alloc);
                 let mut origins = SmallPath::new(UnionOrigin::Never);
                 for kid in source {
                     let node = view.node(*kid).map_err(|_| table_full())?;
@@ -2154,7 +2154,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         } else {
                             origins.push(UnionOrigin::First);
                             {
-                                let _ = seen.0.insert(member, flat.len(), alloc);
+                                let _ = seen.0.insert(member, flat.len());
                                 flat.push(member);
                             }
                         }
@@ -6440,9 +6440,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 break;
             }
         }
-        let mut visited_traits = guard(Set::new(), alloc);
+        let mut visited_traits = guard(Set::empty(), alloc);
         let mut trait_work = CapVec::new();
-        let mut visited_params = guard(Set::new(), alloc);
+        let mut visited_params = guard(Set::empty(), alloc);
         let mut param_work = CapVec::new();
         let enqueue_param = |k: LibKey,
                              idx: u32,
@@ -6451,7 +6451,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                              param_work: &mut CapVec<(LibKey, u32, SlotKind)>| {
             {
                 if let Some(sk) = slot_key(kind) {
-                    if visited_params.insert((k, idx, sk), alloc) {
+                    if visited_params.insert((k, idx, sk)) {
                         param_work.push((k, idx, kind));
                     }
                 }
@@ -6459,7 +6459,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         };
         if !matches!(acc, BoundAcc::Static) {
             for &(key, r_start, r_len) in resolved_traits.iter() {
-                if visited_traits.0.insert(key, alloc) {
+                if visited_traits.0.insert(key) {
                     trait_work.push(key);
                 }
                 if let Some(slice) = r_start.checked_add(r_len).and_then(|e0| resolved_args.get(r_start..e0)) {
@@ -6483,7 +6483,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     break;
                 }
                 for &(sk, e_start, e_end) in sl.edges.iter() {
-                    if visited_traits.0.insert(sk, alloc) {
+                    if visited_traits.0.insert(sk) {
                         trait_work.push(sk);
                     }
                     if let (Ok(es), Ok(ee)) = (usize::try_from(e_start), usize::try_from(e_end)) {

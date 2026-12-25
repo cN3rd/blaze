@@ -420,8 +420,8 @@ impl DropItem {
             "blaze_own::cap::StringIdx" => Self::IndexedString,
             "blaze_own::cap::BitCol" => Self::Bits,
             "blaze_own::cap::Buckets" => Self::Buckets,
-            "blaze_hash::cap::Map" => Self::Map,
-            "blaze_hash::cap::Set" => Self::Set,
+            "blaze_hash::Map" => Self::Map,
+            "blaze_hash::Set" => Self::Set,
             "blaze_hash::FixedState" => Self::FixedState,
             _other => Self::Unknown,
         }
@@ -464,7 +464,7 @@ pub fn bump_drop_method(path: &str) -> bool {
         | "<blaze_own::cap::Lists<_>" | "<blaze_own::cap::RawBuf<_>"
         | "<blaze_own::cap::VecIdx<_, _>" | "<blaze_own::cap::StringIdx<_>"
         | "<blaze_own::cap::BitCol" | "<blaze_own::cap::Buckets<_, _>"
-        | "<blaze_hash::cap::Map<_, _, _>" | "<blaze_hash::cap::Set<_, _>"
+        | "<blaze_hash::Map<_, _, _>" | "<blaze_hash::Set<_, _>"
     )
 }
 
@@ -532,7 +532,7 @@ mod tests {
             "blaze_own::cap::VecIdx", "blaze_own::cap::StringIdx", "blaze_own::cap::Box",
             "blaze_mem::Heap", "alloc::alloc::Global", "blaze_own::alloc_ref::Alloc",
             "app::CopyStruct", "app::DropStruct", "app::Vec", "app::Arena",
-            "blaze_own::brand::BrandedBump", "blaze_hash::cap::Map", "blaze_hash::FixedState",
+            "blaze_own::brand::BrandedBump", "blaze_hash::Map", "blaze_hash::FixedState",
             "blaze_mem::frame::Frame", "blaze_mem::arena::ArenaLocal", "blaze_mem::arena::Arena",
             "blaze_machine::task_frame::TaskFrame", "blaze_build::l1_tile::L1TileArena", "app::File",
         ];

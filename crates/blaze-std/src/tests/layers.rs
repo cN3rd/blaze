@@ -22,7 +22,8 @@
 
 use std::{sync::Arc, time::Duration};
 
-use blaze_core::{Done, Effect, FileName, Tag, lock::Lock, wait::Deadline};
+use blaze_core::{Done, Effect, FileName, Tag, wait::Deadline};
+use parking_lot::Mutex;
 use blaze_sim::{Config, Tape};
 
 use super::{check, control};
@@ -126,7 +127,8 @@ fn make(hosting: &Hosting, table: &HostTable, step: &Step) -> Answer {
             Step::Clock { which } => (table.clock)(table.host, *which),
             Step::Escaped { effect } => {
                 let mut bytes = blaze_own::Vec::new_in(blaze_own::testing::heap().shared());
-                let (_, budget) = guest::codec::effect(&mut bytes, effect).expect("an effect the escape carries");
+                let (_, budget) = guest::codec::effect(&mut bytes, effect)
+                    .expect("CBOR effect encoding").expect("an effect the escape carries");
                 hosting.put(0, &bytes);
                 (table.effect)(table.host, 0, bytes.len(), budget)
             }
@@ -238,7 +240,7 @@ fn the_oracle_catches_a_dry_run_that_lets_one_change_through() {
 /// `ask`'s answers, in turn (the last again once they run out), and every question kept.
 struct Script {
     answers: Vec<Decision>,
-    asked: Arc<Lock<Vec<usize>>>,
+    asked: Arc<Mutex<Vec<usize>>>,
 }
 
 impl Decide for Script {
@@ -250,8 +252,8 @@ impl Decide for Script {
     }
 }
 
-fn scripted(answers: Vec<Decision>) -> (Box<dyn Decide + Send>, Arc<Lock<Vec<usize>>>) {
-    let asked = Arc::new(Lock::new("a test's questions", Vec::new()));
+fn scripted(answers: Vec<Decision>) -> (Box<dyn Decide + Send>, Arc<Mutex<Vec<usize>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
     (Box::new(Script { answers, asked: asked.clone() }), asked)
 }
 
@@ -402,7 +404,8 @@ fn run_replay(plan: &(Vec<Step>, bool), plant: Plant) -> Result<(), String> {
             return Err(format!("the fixed clock answered {answer:?}"));
         }
     }
-    let record = Record::read(&recorder.record().write(blaze_own::testing::heap().alloc())).map_err(|error| format!("the record does not read back: {error}"))?;
+    let bytes = recorder.record().write(blaze_own::testing::heap().alloc()).map_err(|error| format!("record encoding: {error}"))?;
+    let record = Record::read(&bytes).map_err(|error| format!("the record does not read back: {error}"))?;
 
     let elsewhere = world(6);
     let replayed = held(elsewhere.clone(), Holding::of(Hold::Replay(record)));

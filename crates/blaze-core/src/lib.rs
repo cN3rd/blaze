@@ -115,9 +115,6 @@ pub mod iocp;
 mod journal;
 #[cfg(target_os = "macos")]
 pub mod kqueue;
-pub use blaze_lock as lock;
-#[cfg(test)]
-mod lock_tests;
 mod locks;
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "sockets: descriptors owned from raw and the calls std lacks")]
@@ -170,7 +167,7 @@ pub mod linked {
 /// ([`children::unreaped`]).
 #[cfg(unix)]
 pub mod children {
-    pub use crate::process::{State, Unreaped, Waiter, each_child, kill_listed, unreaped};
+    pub use crate::process::{State, Unreaped, Waiter, kill_listed, unreaped};
 }
 #[cfg_attr(unix, expect(unsafe_code, reason = "Unix system calls, raw descriptors and aligned buffers"))]
 mod raw;
@@ -227,7 +224,7 @@ pub use crate::descriptors::Opens;
 pub use crate::fs::Advice as MapAdvice;
 pub use crate::spans::{DIRECT_ALIGN, Memory, Registered, Span, SpanRegion, Spans};
 pub use crate::tags::Tags;
-pub use crate::lock::{SharedByHash, SharedMap, SharedMapBy, SharedSet, SharedSetBy};
+pub use blaze_hash::{SharedByHash, SharedMap, SharedMapBy, SharedSet, SharedSetBy};
 pub use crate::boot::{Boot, NoBoot};
 // The plant seam (D165), for crates that name blaze-core and not blaze-own: one home, in blaze-own.
 pub use blaze_own::planted;
@@ -2054,7 +2051,7 @@ impl Clone for MappingWrite {
             Writable::Sim { bytes, .. } => bytes.clone(),
         };
         // A slot no simulator drains.
-        MappingWrite::sim(bytes, std::sync::Arc::new(lock::Lock::new("test.drawn", None)))
+        MappingWrite::sim(bytes, std::sync::Arc::new(parking_lot::Mutex::new(None)))
     }
 }
 

@@ -112,13 +112,15 @@ impl Put for (&mut cap::Vec<u8>, Alloc<'_>) {
 
     #[inline]
     fn put_uleb(&mut self, value: u64) {
-        let (bytes, len) = blaze_leb128::encode_u64(value);
+        let mut bytes = [0u8; 10];
+        let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
         self.put_bytes(&bytes[..len]);
     }
 
     #[inline]
     fn put_sleb(&mut self, value: i64) {
-        let (bytes, len) = blaze_leb128::encode_i64(value);
+        let mut bytes = [0u8; 10];
+        let len = leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
         self.put_bytes(&bytes[..len]);
     }
 
@@ -139,7 +141,8 @@ impl Put for (&mut cap::Vec<u8>, Alloc<'_>) {
 
     #[inline]
     fn put_bytes_uleb(&mut self, bytes: &[u8]) {
-        let (prefix, len) = blaze_leb128::encode_u64(usize_to_u64(bytes.len()));
+        let mut prefix = [0u8; 10];
+        let len = leb128::write::unsigned(&mut &mut prefix[..], usize_to_u64(bytes.len())).expect("ten bytes hold u64 LEB128");
         self.append_frame(&prefix[..len], bytes);
     }
 

@@ -2,7 +2,7 @@
 //! dependency AIR writeback, and bounded periodic CAS flushing for `blaze build`.
 
 use blaze_code::record::Symbol as CodeSymbol;
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_ladder::body_ids::{
     self, BodyIds as _, LIR_STUB_MAGIC, LirStubView, Make as _, RowKind, Scratch, Stepped, Walk, WalkEdgeCache,
 };
@@ -159,14 +159,14 @@ pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
     }
     let alloc = heap.alloc();
     let mut seen_puts = {
-        crate::guarded::guard(Set::with_capacity(batches.len().saturating_mul(8), alloc), alloc)
+        crate::guarded::guard(Set::with_capacity(batches.len().saturating_mul(8)), alloc)
     };
     for batch in batches.drain(..) {
         {  dep_typed_program.extend_from_slice(batch.hit_program.as_slice()); }
         {  dep_typed_toolchain.extend_from_slice(batch.hit_toolchain.as_slice()); }
         for put in batch.puts {
             let cas_key = blaze_cas::Key(put.key.0);
-            let first_put = { seen_puts.0.insert(put.key.0.0, alloc) };
+            let first_put = { seen_puts.0.insert(put.key.0.0) };
             if !first_put {
                 match put.class {
                     blaze_ladder::code_records::CodeClass::Program => {  dep_typed_program.push(cas_key) },
@@ -928,9 +928,9 @@ impl<'a> WalkEdgeRecorder<'a> {
                 }
             };
         let closed_unders = {
-            let mut closed_unders = crate::guarded::guard(Set::with_capacity(verified.closed.len(), alloc), alloc);
+            let mut closed_unders = crate::guarded::guard(Set::with_capacity(verified.closed.len()), alloc);
             for &(_, under) in verified.closed.iter() {
-                closed_unders.0.insert(under, alloc);
+                closed_unders.0.insert(under);
             }
             closed_unders
         };
@@ -978,7 +978,7 @@ impl<'a> WalkEdgeRecorder<'a> {
         })?;
         let is_closed = match newly_closed {
             Some(true) => {
-                { let alloc = self.closed_unders.1; self.closed_unders.0.insert(under.0.0, alloc); }
+                { self.closed_unders.0.insert(under.0.0); }
                 true
             }
             Some(false) => false,
@@ -986,7 +986,7 @@ impl<'a> WalkEdgeRecorder<'a> {
                 if (was_edge_hit && self.prev_closed_only) || self.closed_unders.0.contains(&under.0.0) {
                     true
                 } else if walk.kind(row) != RowKind::Instance && is_zero_read_row_closed(walk, row, ids) {
-                    { let alloc = self.closed_unders.1; self.closed_unders.0.insert(under.0.0, alloc); }
+                    { self.closed_unders.0.insert(under.0.0); }
                     true
                 } else {
                     false

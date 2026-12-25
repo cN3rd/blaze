@@ -198,7 +198,9 @@ impl InodeStamp {
         h.update(&self.mtime_nsec.to_le_bytes());
         h.update(&self.ctime_sec.to_le_bytes());
         h.update(&self.ctime_nsec.to_le_bytes());
-        blaze_hex::encode_array(&h.finalize())
+        let mut digits = [0u8; 64];
+        const_hex::encode_to_slice(h.finalize(), &mut digits).expect("32 bytes take 64 hex digits");
+        digits
     }
 }
 

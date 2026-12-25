@@ -37,12 +37,12 @@ use std::{
 use std::{path::PathBuf, time::Duration};
 
 #[cfg(unix)]
+use parking_lot::Mutex;
 use blaze_core::{
     linked::{
         LinkedChild, Waited,
         run::{ParentDeath, RunLink, Streams, start_run},
     },
-    lock::Lock,
     wait::Clock as _,
 };
 use blaze_own::SharedAlloc;
@@ -544,7 +544,7 @@ impl Drop for ConfinedWorker {
     }
 }
 
-/// Per-module pool of warm OS-confined proc-macro worker children (Rule 12: `blaze_core::lock::Lock`,
+/// Per-module pool of warm OS-confined proc-macro worker children (Rule 12: `parking_lot::Mutex`,
 /// never held across I/O or spawns).
 pub(crate) struct ConfinedWorkerPool {
     #[cfg(unix)]
@@ -556,7 +556,7 @@ pub(crate) struct ConfinedWorkerPool {
     #[cfg(unix)]
     decls_sym: String,
     #[cfg(unix)]
-    idle: Lock<[Option<ConfinedWorker>; MAX_POOLED_WORKERS]>,
+    idle: Mutex<[Option<ConfinedWorker>; MAX_POOLED_WORKERS]>,
 }
 
 impl ConfinedWorkerPool {
@@ -601,7 +601,7 @@ impl ConfinedWorkerPool {
                 worker_exe: exe_str,
                 dylib_path: dylib_str,
                 decls_sym,
-                idle: Lock::new("proc_macro.confined_worker_pool", core::array::from_fn(|_| None)),
+                idle: Mutex::new(core::array::from_fn(|_| None)),
             })
         }
     }

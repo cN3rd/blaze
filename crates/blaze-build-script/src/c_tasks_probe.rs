@@ -32,7 +32,6 @@
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_json::{Event, Limits, Reader, Str};
 use blaze_own::Alloc;
 use crate::guarded::{GuardedString, GuardedVec, Scratch};
 
@@ -477,7 +476,7 @@ pub struct TableError {
 
 #[derive(Debug)]
 pub enum TableWhy {
-    Json(blaze_json::What),
+    Json(serde_json::Error),
     /// `form` is not [`FORM`].
     Form,
     /// The text is not the shape a table has: what was wanted.
@@ -1128,7 +1127,7 @@ pub fn canonicalize<'b, 's>(
     mut file: impl FnMut(&str) -> Option<[u8; 32]>,
     alloc: Alloc<'b>,
 ) -> Result<CanonicalProbe<'b, 's>, ProbeRefused<'b>> {
-    let asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file, alloc) };
+    let asked = { asked(const_hex::encode_to_str(clang, &mut [0; 64]).expect("exact hex output buffer"), spawn, &mut file, alloc) };
     if !spawn.stdin.is_empty() {
         return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row, alloc) } });
     }
@@ -1445,64 +1444,49 @@ pub struct Answered<'a> {
 impl<'a> Table<'a> {
     /// The table in `bytes`, every row checked: its shape, `form`, and no two rows with one key.
     pub fn parse(bytes: &[u8], alloc: Alloc<'a>) -> Result<Table<'a>, TableError> {
-        let reader = Reader::new_in(bytes, Limits::SHIPPED, alloc).map_err(|e| TableError { at: e.at, why: TableWhy::Json(e.what) })?;
-        let mut parse = Parse { reader, at: 0 };
-        let mut rows = { Scratch::new(alloc) };
-        parse.want_map()?;
-        let mut seen = [false; 5];
-        while let Some(key) = parse.key()? {
-            let slot = match key {
-                "comment" => 0,
-                "form" => 1,
-                "made_by" => 2,
-                "sources" => 3,
-                "rows" => 4,
-                _ => return Err(parse.shape("a key of comment, form, made_by, sources, rows")),
-            };
-            let present = seen.get_mut(slot).ok_or_else(|| parse.shape("a known table key"))?;
-            if core::mem::replace(present, true) {
-                return Err(parse.error(TableWhy::TwoKeys));
+        let shape = |wanted| TableError { at: 0, why: TableWhy::Shape(wanted) };
+        if bytes.len() > 256 << 20 {
+            return Err(shape("a table of at most 256 MiB"));
+        }
+        let syntax = |error: serde_json::Error| TableError { at: error.column(), why: TableWhy::Json(error) };
+        serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(syntax)?;
+        let parsed: serde_json::Value = serde_json::from_slice(bytes).map_err(syntax)?;
+        let root = parsed.as_object().ok_or_else(|| shape("an object"))?;
+        for key in root.keys() {
+            if !matches!(key.as_str(), "comment" | "form" | "made_by" | "sources" | "rows") {
+                return Err(shape("a key of comment, form, made_by, sources, rows"));
             }
-            match slot {
-                1 => {
-                    if !matches!(parse.next()?, Event::Int(n) if n.as_u64() == Some(FORM)) {
-                        return Err(parse.error(TableWhy::Form));
-                    }
-                }
-                3 => {
-                    parse.want_map()?;
-                    while parse.key()?.is_some() {
-                        parse.text(alloc)?;
-                    }
-                }
-                4 => {
-                    parse.want(Event::StartList, "a list of rows")?;
-                    while let Some(row) = ({ parse.row(alloc) })? {
-                        rows.push(row);
-                    }
-                    // Sort references so rows() retains source order and diagnostics
-                    // still identify the first repeated row in the input.
-                    let mut order = { GuardedVec::from_iter(rows.iter().enumerate(), alloc) };
-                    order.sort_unstable_by(|a, b| compare_keys(a.1, b.1).then(a.0.cmp(&b.0)));
-                    if let Some(row) = order.iter().zip(order.iter().skip(1))
-                        .filter(|(a, b)| compare_keys(a.1, b.1).is_eq())
-                        .map(|(_, b)| b.0)
-                        .min()
-                    {
-                        return Err(parse.error(TableWhy::TwoRows { row }));
-                    }
-                }
-                _ => {
-                    parse.text(alloc)?;
+        }
+        for field in ["comment", "made_by"] {
+            if let Some(value) = root.get(field) {
+                if value.as_str().is_none() {
+                    return Err(shape("a string"));
                 }
             }
         }
-        if !matches!(seen, [_, true, _, _, true]) {
-            return Err(parse.shape("`form` and `rows`"));
+        if root.get("form").and_then(serde_json::Value::as_u64) != Some(FORM) {
+            return Err(TableError { at: 0, why: TableWhy::Form });
         }
-        if parse.reader.next().map_err(|e| TableError { at: e.at, why: TableWhy::Json(e.what) })?.is_some() {
-            return Err(parse.shape("the end of the text"));
+        if let Some(sources) = root.get("sources") {
+            let map = sources.as_object().ok_or_else(|| shape("an object"))?;
+            if map.values().any(|value| value.as_str().is_none()) {
+                return Err(shape("a string"));
+            }
         }
+        let items = root.get("rows").and_then(serde_json::Value::as_array).ok_or_else(|| shape("a list of rows"))?;
+        let mut rows = Scratch::new(alloc);
+        for item in items {
+            rows.push(parse_probe_row(item, alloc)?);
+        }
+        let mut order = GuardedVec::from_iter(rows.iter().enumerate(), alloc);
+        order.sort_unstable_by(|a, b| compare_keys(a.1, b.1).then(a.0.cmp(&b.0)));
+        if let Some(row) = order.iter().zip(order.iter().skip(1))
+            .filter(|(a, b)| compare_keys(a.1, b.1).is_eq())
+            .map(|(_, b)| b.0).min()
+        {
+            return Err(TableError { at: 0, why: TableWhy::TwoRows { row } });
+        }
+        drop(order);
         Ok(Table { id: table_id(bytes), rows })
     }
 
@@ -1525,7 +1509,7 @@ impl<'a> Table<'a> {
         mut file: impl FnMut(&str) -> Option<[u8; 32]>,
         alloc: Alloc<'b>,
     ) -> Result<Answered<'b>, ProbeRefused<'b>> {
-        let mut asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file, alloc) };
+        let mut asked = { asked(const_hex::encode_to_str(clang, &mut [0; 64]).expect("exact hex output buffer"), spawn, &mut file, alloc) };
         if !spawn.stdin.is_empty() {
             return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row, alloc) } });
         }
@@ -1646,7 +1630,7 @@ fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> 
         *count += 1;
         spelled.push_str(extension(rel));
         if let Some(digest) = digest {
-            files.push((own(spelled.as_str()), own(blaze_hex::encode_array_str(&digest, &mut [0; 64]))));
+            files.push((own(spelled.as_str()), own(const_hex::encode_to_str(&digest, &mut [0; 64]).expect("exact hex output buffer"))));
             input_rels.push((own(spelled.as_str()), own(rel)));
         }
         let mut segs = GuardedVec::new(alloc);
@@ -1833,7 +1817,9 @@ fn push_json(out: &mut GuardedString<'_>, text: &str) {
             '\r' => out.push_str("\\r"),
             c if u32::from(c) < 0x20 => {
                 let [control, ..] = u32::from(c).to_le_bytes();
-                let [high, low] = blaze_hex::byte(control);
+                let mut digits = [0u8; 2];
+                const_hex::encode_to_slice([control], &mut digits).expect("one byte takes two hex digits");
+                let [high, low] = digits;
                 out.push_str("\\u00");
                 out.push(char::from(high));
                 out.push(char::from(low));
@@ -1873,154 +1859,63 @@ fn row_json<'b>(row: &Row<'_>, alloc: Alloc<'b>) -> GuardedString<'b> {
     out
 }
 
-/// The table's events, read with the offset of the last one kept for errors.
-struct Parse<'t, 'a> {
-    reader: Reader<'t, Alloc<'a>>,
-    at: usize,
-}
-
-impl<'t, 'a> Parse<'t, 'a> {
-    fn error(&self, why: TableWhy) -> TableError {
-        TableError { at: self.at, why }
+fn parse_probe_row<'a>(value: &serde_json::Value, alloc: Alloc<'a>) -> Result<Row<'a>, TableError> {
+    let shape = |wanted| TableError { at: 0, why: TableWhy::Shape(wanted) };
+    let fields = value.as_object().ok_or_else(|| shape("a row object"))?;
+    for key in fields.keys() {
+        if !matches!(key.as_str(), "clang" | "program" | "args" | "env" | "files" | "answer") {
+            return Err(shape("a row key of clang, program, args, env, files, answer"));
+        }
     }
-
-    fn shape(&self, wanted: &'static str) -> TableError {
-        self.error(TableWhy::Shape(wanted))
+    let text = |name, wanted| -> Result<GuardedString<'a>, TableError> {
+        fields.get(name).and_then(serde_json::Value::as_str)
+            .map(|text| GuardedString::from_str_in(text, alloc))
+            .ok_or_else(|| shape(wanted))
+    };
+    let clang = text("clang", "a string")?;
+    let program = text("program", "a string")?;
+    let args_value = fields.get("args").and_then(serde_json::Value::as_array).ok_or_else(|| shape("a list of arguments"))?;
+    let mut args = GuardedVec::new(alloc);
+    for value in args_value {
+        let item = value.as_str().ok_or_else(|| shape("an argument string"))?;
+        args.push(GuardedString::from_str_in(item, alloc));
     }
-
-    fn next(&mut self) -> Result<Event<'t>, TableError> {
-        match self.reader.next() {
-            Ok(Some(item)) => {
-                self.at = item.at;
-                Ok(item.event)
+    fn pairs<'a>(value: &serde_json::Value, alloc: Alloc<'a>) -> Result<GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>, TableError> {
+        let shape = || TableError { at: 0, why: TableWhy::Shape("an object of strings to strings") };
+        let map = value.as_object().ok_or_else(shape)?;
+        let mut pairs = GuardedVec::new(alloc);
+        for (key, value) in map {
+            let text = value.as_str().ok_or_else(shape)?;
+            pairs.push((GuardedString::from_str_in(key, alloc), GuardedString::from_str_in(text, alloc)));
+        }
+        pairs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        Ok(pairs)
+    }
+    let env = pairs(fields.get("env").ok_or_else(|| shape("an object"))?, alloc)?;
+    let files = pairs(fields.get("files").ok_or_else(|| shape("an object"))?, alloc)?;
+    let answer = match fields.get("answer").ok_or_else(|| shape("\"PENDING\" or {code, stdout, stderr}"))? {
+        serde_json::Value::String(pending) if pending == "PENDING" => Answer::Pending,
+        serde_json::Value::Object(value) => {
+            if value.keys().any(|key| !matches!(key.as_str(), "code" | "stdout" | "stderr")) {
+                return Err(shape("an answer key of code, stdout, stderr"));
             }
-            Ok(None) => Err(self.shape("more text")),
-            Err(e) => Err(TableError { at: e.at, why: TableWhy::Json(e.what) }),
-        }
-    }
-
-    fn want(&mut self, event: Event<'t>, wanted: &'static str) -> Result<(), TableError> {
-        if self.next()? == event { Ok(()) } else { Err(self.shape(wanted)) }
-    }
-
-    fn want_map(&mut self) -> Result<(), TableError> {
-        self.want(Event::StartMap, "an object")
-    }
-
-    /// The next key of the open map, or `None` at its end. Keys are plain words.
-    fn key(&mut self) -> Result<Option<&'t str>, TableError> {
-        let event = self.next()?;
-        if event == Event::EndMap {
-            return Ok(None);
-        }
-        let Event::Key(key) = event else { return Err(self.shape("a key")) };
-        key.as_plain().map(Some).ok_or_else(|| self.shape("a key without escapes"))
-    }
-
-    fn own(&self, text: Str<'t>, alloc: Alloc<'a>) -> GuardedString<'a> {
-        if let Some(plain) = text.as_plain() {
-            return GuardedString::from_str(plain, alloc);
-        }
-        GuardedString::from_str(text.to_string_in(alloc).as_str(), alloc)
-    }
-
-    fn text(&mut self, alloc: Alloc<'a>) -> Result<GuardedString<'a>, TableError> {
-        let Event::Text(text) = self.next()? else { return Err(self.shape("a string")) };
-        Ok(self.own(text, alloc))
-    }
-
-    /// An object of strings to strings, its keys once each.
-    fn pairs(&mut self, alloc: Alloc<'a>) -> Result<GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>, TableError> {
-        self.want_map()?;
-        let mut pairs: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::new(alloc);
-        loop {
-            let event = self.next()?;
-            if event == Event::EndMap {
-                pairs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-                if pairs.iter().zip(pairs.iter().skip(1)).any(|(a, b)| a.0 == b.0) {
-                    return Err(self.error(TableWhy::TwoKeys));
-                }
-                return Ok(pairs);
-            }
-            let Event::Key(key) = event else { return Err(self.shape("a key")) };
-            let key = self.own(key, alloc);
-            let value = self.text(alloc)?;
-            pairs.push((key, value));
-        }
-    }
-
-    /// The next row of the open list, or `None` at its end.
-    fn row(&mut self, alloc: Alloc<'a>) -> Result<Option<Row<'a>>, TableError> {
-        let event = self.next()?;
-        if event == Event::EndList {
-            return Ok(None);
-        }
-        if event != Event::StartMap {
-            return Err(self.shape("a row object"));
-        }
-        let (mut clang, mut program, mut args, mut env, mut files, mut answer) = (None, None, None, None, None, None);
-        while let Some(key) = self.key()? {
-            let fresh = match key {
-                "clang" => clang.replace(self.text(alloc)?).is_none(),
-                "program" => program.replace(self.text(alloc)?).is_none(),
-                "args" => {
-                    self.want(Event::StartList, "a list of arguments")?;
-                    let mut list = GuardedVec::new(alloc);
-                    loop {
-                        let event = self.next()?;
-                        if event == Event::EndList {
-                            break;
-                        }
-                        let Event::Text(text) = event else { return Err(self.shape("an argument string")) };
-                        list.push(self.own(text, alloc));
-                    }
-                    args.replace(list).is_none()
-                }
-                "env" => env.replace(self.pairs(alloc)?).is_none(),
-                "files" => files.replace(self.pairs(alloc)?).is_none(),
-                "answer" => answer.replace(self.answer(alloc)?).is_none(),
-                _ => return Err(self.shape("a row key of clang, program, args, env, files, answer")),
-            };
-            if !fresh {
-                return Err(self.error(TableWhy::TwoKeys));
+            let status = value.get("code").and_then(serde_json::Value::as_i64)
+                .ok_or_else(|| shape("an exit status in i32"))?;
+            let code = i32::try_from(status).map_err(|_| TableError { at: 0, why: TableWhy::ExitStatus(status) })?;
+            let stdout = value.get("stdout").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| shape("an answer with code, stdout and stderr"))?;
+            let stderr = value.get("stderr").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| shape("an answer with code, stdout and stderr"))?;
+            Answer::Known {
+                code,
+                stdout: GuardedString::from_str_in(stdout, alloc),
+                stderr: GuardedString::from_str_in(stderr, alloc),
             }
         }
-        let (Some(clang), Some(program), Some(args), Some(env), Some(files), Some(answer)) =
-            (clang, program, args, env, files, answer) else {
-                return Err(self.shape("a row with clang, program, args, env, files and answer"));
-            };
-        Ok(Some(Row { clang, program, args, env, files, answer }))
-    }
-
-    /// `"PENDING"` or `{code, stdout, stderr}`.
-    fn answer(&mut self, alloc: Alloc<'a>) -> Result<Answer<'a>, TableError> {
-        let event = self.next()?;
-        if matches!(event, Event::Text(text) if text.as_plain() == Some("PENDING")) {
-            return Ok(Answer::Pending);
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_)
+        | serde_json::Value::String(_) | serde_json::Value::Array(_) => {
+            return Err(shape("\"PENDING\" or {code, stdout, stderr}"));
         }
-        if event != Event::StartMap {
-            return Err(self.shape("\"PENDING\" or {code, stdout, stderr}"));
-        }
-        let (mut code, mut stdout, mut stderr) = (None, None, None);
-        while let Some(key) = self.key()? {
-            let fresh = match key {
-                "code" => {
-                    let Event::Int(n) = self.next()? else { return Err(self.shape("an exit status")) };
-                    let status = n.as_i64().ok_or_else(|| self.shape("an exit status in i32"))?;
-                    let Ok(status) = i32::try_from(status) else { return Err(self.error(TableWhy::ExitStatus(status))) };
-                    code.replace(status).is_none()
-                }
-                "stdout" => stdout.replace(self.text(alloc)?).is_none(),
-                "stderr" => stderr.replace(self.text(alloc)?).is_none(),
-                _ => return Err(self.shape("an answer key of code, stdout, stderr")),
-            };
-            if !fresh {
-                return Err(self.error(TableWhy::TwoKeys));
-            }
-        }
-        let (Some(code), Some(stdout), Some(stderr)) = (code, stdout, stderr) else {
-            return Err(self.shape("an answer with code, stdout and stderr"));
-        };
-        Ok(Answer::Known { code, stdout, stderr })
-    }
+    };
+    Ok(Row { clang, program, args, env, files, answer })
 }

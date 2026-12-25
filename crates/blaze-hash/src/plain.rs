@@ -380,38 +380,15 @@ use crate::tests::bounded;
         assert_eq!(map.get(bytes), Some(&1));
         assert_eq!(map.remove(bytes), Some(1));
 
-        let heap = blaze_own::testing::heap();
-        { let alloc = heap.alloc();
-            let mut cap = crate::cap::Map::new();
-            assert_eq!(cap.insert(key.clone(), 2, alloc), None);
-            assert_eq!(cap.get(bytes), Some(&2));
-            assert_eq!(cap.remove(bytes), Some(2));
-            cap.free(alloc);
-        }
-
         let mut order: crate::IndexMap<K, u32, Global> = crate::OrderMap::new_in(Global);
         assert_eq!(order.insert(key.clone(), 3), None);
         assert_eq!(order.get(bytes), Some(&3));
         assert_eq!(order.swap_remove(bytes), Some(3));
 
-        let arena = blaze_own::testing::arena();
-        let mut frame = crate::FrameMap::new();
-        assert_eq!(frame.insert(&arena, key.clone(), 4), None);
-        assert_eq!(frame.get(bytes), Some(&4));
-        assert_eq!(frame.remove(bytes), Some(4));
-
-        blaze_own::BrandedAlloc::scope(&Global, |alloc| {
-            let mut unmanaged = crate::UnmanagedMap::new();
-            assert_eq!(unmanaged.insert(alloc, key.clone(), 5), None);
-            assert_eq!(unmanaged.get(bytes), Some(&5));
-            assert_eq!(unmanaged.remove(bytes), Some(5));
-            unmanaged.free(alloc);
-        });
-
         #[cfg(all(feature = "shared", not(blaze_check)))]
         {
             let shared: crate::SharedMap<K, u32, Global, crate::shared::TestLock> =
-                crate::SharedMap::new_in("test.slice_roundtrip", Global);
+                crate::SharedMap::new_in(Global);
             let pin = shared.pin();
             assert_eq!(pin.insert(key, 6), None);
             assert_eq!(pin.get(bytes), Some(&6));

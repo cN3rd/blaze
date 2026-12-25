@@ -3,14 +3,15 @@
 //! runs. An [`Interned`]'s handle is a `Copy` pointer compared by address. A [`Symbol`]'s is a
 //! `u32` ID into the process's symbol table.
 //!
-//! Unsafe code lives in two modules with safe APIs (docs/plan/design/unsafe.md): `space`, the
-//! raw region memory (claims, zeroed tables, placed values, published pointers, the ID column's
-//! words), and `typed`, the typed values of a store (a `T`, a header and items, a table's
-//! record). The symbol table's one view of its bytes as text is `symbol`'s `text` module.
+//! Unsafe code lives in three modules with safe APIs: `space` owns the raw region and ID
+//! column, `arena` certifies that stored pointers remain valid across threads for the process
+//! lifetime, and `typed` initializes and reads typed records. The symbol table's text view is
+//! `symbol`'s `text` module.
 
 #![deny(unsafe_code)]
 #![feature(allocator_api)]
 
+#[expect(unsafe_code, reason = "the arena index holds initialized process-lifetime value pointers across threads")]
 mod arena;
 mod concat;
 mod intern;
@@ -28,7 +29,6 @@ mod typed;
 #[global_allocator]
 static ALLOC: blaze_alloc_count::Counting = blaze_alloc_count::Counting;
 
-pub use blaze_mem::swiss;
 
 pub use self::intern::{InternStorage, Internable, Interned, InternedRef, impl_internable};
 pub use self::intern_slice::{

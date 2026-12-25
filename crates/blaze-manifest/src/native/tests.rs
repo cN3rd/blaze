@@ -2,7 +2,7 @@
 //! why. Each test flips by the one line of the manifest or pin it writes.
 
 use blaze_own::{Alloc, String, format_in, testing::heap};
-use blaze_toml::{Document, Limits};
+use toml_edit::{Document, Item};
 
 use super::{CSafetyMode, GuestPath, NativeInputs, NativePin, PackageNativeC, PackageNativeRefused, TreePin};
 
@@ -10,10 +10,8 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn read(text: &str) -> Result<usize, String<Alloc<'static>>> {
     let alloc = blaze_own::testing::heap().alloc();
-    Document::with_parsed(text, Limits::CARGO, alloc, |doc| {
-        NativeInputs::read(doc, alloc).map(|inputs| inputs.inputs.len()).map_err(|refused| format_in!(alloc, "{refused}"))
-    })
-    .map_err(|error| format_in!(alloc, "invalid TOML: {error}"))?
+    let doc = Document::parse(text).map_err(|error| format_in!(alloc, "invalid TOML: {error}"))?;
+    NativeInputs::read(&doc, alloc).map(|inputs| inputs.inputs.len()).map_err(|refused| format_in!(alloc, "{refused}"))
 }
 
 const TWO: &str = r#"
@@ -31,7 +29,8 @@ packages = ["cef-dll-sys"]
 #[test]
 fn two_inputs_are_read_sorted_with_their_grants() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    let inputs = Document::with_parsed(TWO, Limits::CARGO, alloc, |doc| NativeInputs::read(doc, alloc))??;
+    let doc = Document::parse(TWO)?;
+    let inputs = NativeInputs::read(&doc, alloc)?;
     assert!(inputs.inputs.iter().map(|input| input.name.as_str()).eq(["cef", "llvm"]));
     let llvm = inputs.get("llvm").ok_or("missing llvm input")?;
     assert!(llvm.granted("llvm-sys", |_| false));
@@ -150,14 +149,14 @@ fn a_pin_refuses_unknown_keys_bad_digests_and_insecure_releases() -> TestResult 
 // Keep fixture syntax and edition failures separate from the refusal under test.
 fn read_c(text: &str) -> TestResult<Result<PackageNativeC<'static>, PackageNativeRefused<'static>>> {
     let alloc = blaze_own::testing::heap().alloc();
-    Document::with_parsed(text, Limits::CARGO, alloc, |doc| -> TestResult<_> {
-        let edition = doc.root().get("package").and_then(|package| package.get("edition")).and_then(|item| item.as_str());
-        let edition = match edition {
-            Some(spelling) => edition::PackageEdition::of_manifest(spelling)?,
-            None => edition::PackageEdition::DEFAULT,
-        };
-        Ok(PackageNativeC::read(doc, edition, alloc))
-    })?
+    let doc = Document::parse(text)?;
+    let edition = doc.as_table().get("package").and_then(Item::as_table_like)
+        .and_then(|package| package.get("edition")).and_then(Item::as_str);
+    let edition = match edition {
+        Some(spelling) => edition::PackageEdition::of_manifest(spelling)?,
+        None => edition::PackageEdition::DEFAULT,
+    };
+    Ok(PackageNativeC::read(&doc, edition, alloc))
 }
 
 #[test]

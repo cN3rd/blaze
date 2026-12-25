@@ -17,7 +17,7 @@
 //!   of the old generation is released by the generation's change, never by a count it did not
 //!   join.
 //! - The count and the generation are a sans-IO core, [`BarrierCore`], under the barrier's
-//!   `Lock`, its release told through a `Signal`; the core's tests plant
+//!   `Lock`, its release told through a `Condvar`; the core's tests plant
 //!   [`BarrierPlant::WithdrawKeepsArrival`].
 
 use core::{fmt, num::NonZero};
@@ -27,7 +27,7 @@ use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 use crate::{
     Stopped,
     cx::Cx,
-    sync::{Lock, Signal, wait_ready},
+    sync::{Lock, Condvar, wait_ready},
 };
 
 /// What [`Barrier::new`] takes.
@@ -160,10 +160,11 @@ impl BarrierCore {
 
 /// `parties` tasks wait for each other; see the module.
 pub struct Barrier {
+    name: &'static str,
     /// The core's, kept beside it to name in an error without the lock.
     parties: u32,
     core: Lock<BarrierCore>,
-    released: Signal,
+    released: Condvar,
 }
 
 impl Barrier {
@@ -179,15 +180,16 @@ impl Barrier {
     pub(crate) const fn planted(opts: BarrierOpts, plant: BarrierPlant) -> Barrier {
         let BarrierOpts { name, parties } = opts;
         Barrier {
+            name,
             parties: parties.get(),
-            core: Lock::new(name, BarrierCore::new(parties, plant)),
-            released: Signal::new(name),
+            core: Lock::new(BarrierCore::new(parties, plant)),
+            released: Condvar::new(),
         }
     }
 
     /// Its name.
     pub fn name(&self) -> &'static str {
-        self.core.name()
+        self.name
     }
 
     /// Arrives, and waits under `cx` (its deadline and cancellation, in a span named for the

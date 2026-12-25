@@ -28,14 +28,17 @@
 //! Packages can also opt into declarative C compilation with `[package.metadata.blaze.native]`
 //! or name multiple C units with `[package.metadata.blaze.native.<name>]`.
 
+extern crate alloc;
+
 use core::fmt;
 use core::ops::Range;
+use alloc::string::ToString;
 
 use blaze_c::CDialect;
 use blaze_data::{Cursor, FromValue, ShapeError, Value};
 use blaze_own::cap::BrandedVec;
 use blaze_own::{Alloc, BTreeMap, BrandedAlloc, LinearGuard, String, Vec};
-use blaze_toml::{Document, Item};
+use toml_edit::{Document, Item};
 
 pub use blaze_c::CSafetyMode;
 
@@ -45,6 +48,18 @@ pub const MOUNT: &str = "/native";
 /// The text a pin's `tree` holds before its digest is known: the fetch refuses it, printing the
 /// digest it computed, to be pinned (as base-tools.md's `PENDING`).
 pub const PENDING: &str = "PENDING";
+
+fn item<'i>(parent: &'i Item, key: &str) -> Option<&'i Item> {
+    parent.as_table_like()?.get(key)
+}
+
+fn place(manifest: &Document<&str>, item: &Item) -> (usize, usize, Range<usize>) {
+    let span = item.span().unwrap_or(0..0);
+    let before = manifest.raw().get(..span.start).unwrap_or("");
+    let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
+    let column = before.rsplit('\n').next().map_or(1, |tail| tail.chars().count() + 1);
+    (line, column, span)
+}
 
 /// Variables a script is given by blaze itself, which a native input may not set: an exact name,
 /// or a prefix ending in `_`.
@@ -132,29 +147,32 @@ impl core::error::Error for NativeRefused<'_> {}
 impl<'a> NativeInputs<'a> {
     /// The native inputs `manifest` (the workspace root's, already read) declares; none when it
     /// has no `[workspace.metadata.blaze.native]`.
-    pub fn read(manifest: &Document<'_, '_>, alloc: Alloc<'a>) -> Result<NativeInputs<'a>, NativeRefused<'a>> {
+    pub fn read(manifest: &Document<&str>, alloc: Alloc<'a>) -> Result<NativeInputs<'a>, NativeRefused<'a>> {
         let mut inputs = Vec::new_in(alloc);
-        let root = manifest.root();
-        let Some(table) = root.get("workspace").and_then(|w| w.get("metadata")).and_then(|m| m.get("blaze")).and_then(|b| b.get("native")) else {
+        let root = manifest.as_item();
+        let Some(table) = item(root, "workspace").and_then(|w| item(w, "metadata"))
+            .and_then(|m| item(m, "blaze")).and_then(|b| item(b, "native")) else {
             return Ok(NativeInputs { inputs });
         };
-        let value = table.to_value_in(alloc);
-        let refuse = |at: &blaze_toml::Item<'_, '_, '_>, error: ShapeError<Alloc<'a>>| {
-            let (line, column) = at.line_col();
-            NativeRefused { line, column, span: at.span(), error }
+        let refuse = |at: &Item, error: ShapeError<Alloc<'a>>| {
+            let (line, column, span) = place(manifest, at);
+            NativeRefused { line, column, span, error }
         };
+        let value = blaze_data::toml_value::from_item_in(table, alloc).map_err(|why| {
+            refuse(table, Cursor::root(&Value::<Alloc<'a>>::Null, alloc).invalid("native TOML value", &Says(why)))
+        })?;
         let cursor = Cursor::root(&value, alloc);
         let map = cursor.map().map_err(|error| refuse(&table, error))?;
         let mut variables = BTreeMap::new_in(alloc);
         for (name, _) in map.iter() {
-            let item = table.get(name).unwrap_or(table);
-            let input = cursor.field(name).map_err(|error| refuse(&item, error))?;
-            let read = read_input(name, &input, item).map_err(|error| refuse(&item, error))?;
+            let at = item(table, name).unwrap_or(table);
+            let input = cursor.field(name).map_err(|error| refuse(at, error))?;
+            let read = read_input(name, &input, at).map_err(|error| refuse(at, error))?;
             // One variable is set by one input: two would make the script's view depend on
             // which was laid last.
             if let Some(first) = variables.insert(read.env.clone_in(alloc), name) {
                 let why = Twice { var: read.env.as_str(), first };
-                return Err(refuse(&item, input.invalid("variable set by one native input", &why)));
+                return Err(refuse(at, input.invalid("variable set by one native input", &why)));
             }
             inputs.push(read);
         }
@@ -221,7 +239,7 @@ impl fmt::Display for Says {
     }
 }
 
-fn read_input<'a>(name: &str, c: &Cursor<'_, '_, Alloc<'a>>, table: Item<'_, '_, '_>) -> Result<NativeInput<'a>, ShapeError<Alloc<'a>>> {
+fn read_input<'a>(name: &str, c: &Cursor<'_, '_, Alloc<'a>>, table: &Item) -> Result<NativeInput<'a>, ShapeError<Alloc<'a>>> {
     let alloc = *c.alloc();
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
         return Err(c.invalid("native input name", &Says("a name is lowercase ASCII letters, digits and `-`")));
@@ -229,7 +247,7 @@ fn read_input<'a>(name: &str, c: &Cursor<'_, '_, Alloc<'a>>, table: Item<'_, '_,
     c.fields(|f| {
         let pin = f.cursor("pin")?;
         // A TOML date becomes text during lowering. Only a quoted string denotes a path.
-        if table.get("pin").is_some_and(|item| item.as_datetime().is_some()) {
+        if item(table, "pin").is_some_and(|item| item.as_datetime().is_some()) {
             return Err(pin.invalid("TOML string", &Says("found a datetime")));
         }
         let pin_text = pin.text()?;
@@ -309,6 +327,25 @@ pub struct NativePin<'a> {
     pub targets: Vec<(String<Alloc<'a>>, Archive<'a>), Alloc<'a>>,
 }
 
+/// A malformed native pin preserves JSON syntax and typed shape refusals separately.
+pub enum PinReadError<'a> {
+    TooLarge { len: usize, most: usize },
+    Json(serde_json::Error),
+    Invalid(&'static str),
+    Shape(ShapeError<Alloc<'a>>),
+}
+
+impl fmt::Display for PinReadError<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PinReadError::TooLarge { len, most } => write!(f, "pin is {len} bytes, past the {most}-byte JSON limit"),
+            PinReadError::Json(error) => fmt::Display::fmt(error, f),
+            PinReadError::Invalid(why) => f.write_str(why),
+            PinReadError::Shape(error) => fmt::Display::fmt(error, f),
+        }
+    }
+}
+
 /// One archive of a pin: everything the fetch checks before and after unpacking.
 pub struct Archive<'a> {
     /// The file name under the pin's `release`; its suffix names the format.
@@ -332,8 +369,15 @@ pub enum TreePin {
 impl<'a> NativePin<'a> {
     /// The pin file's `bytes` read, every owner in `alloc`; the caller names the file in its
     /// error.
-    pub fn read(bytes: &[u8], alloc: Alloc<'a>) -> Result<NativePin<'a>, blaze_json::FromJsonError<Alloc<'a>>> {
-        let mut pin: NativePin<'a> = blaze_json::from_slice_in(bytes, blaze_json::Limits::SHIPPED, alloc)?;
+    pub fn read(bytes: &[u8], alloc: Alloc<'a>) -> Result<NativePin<'a>, PinReadError<'a>> {
+        const MOST: usize = 256 << 20;
+        if bytes.len() > MOST {
+            return Err(PinReadError::TooLarge { len: bytes.len(), most: MOST });
+        }
+        serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(PinReadError::Json)?;
+        let parsed: serde_json::Value = serde_json::from_slice(bytes).map_err(PinReadError::Json)?;
+        let value = blaze_data::serde_value::from_json_in(&parsed, alloc).map_err(PinReadError::Invalid)?;
+        let mut pin: NativePin<'a> = Cursor::root(&value, alloc).get().map_err(PinReadError::Shape)?;
         pin.targets.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
         Ok(pin)
     }
@@ -487,25 +531,27 @@ impl core::error::Error for PackageNativeRefused<'_> {}
 impl<'a> PackageNativeC<'a> {
     /// Read the package's C units, with the safety default selected by its edition.
     pub fn read(
-        manifest: &Document<'_, '_>,
+        manifest: &Document<&str>,
         edition: edition::PackageEdition,
         alloc: Alloc<'a>,
     ) -> Result<Self, PackageNativeRefused<'a>> {
         let mut units = Vec::new_in(alloc);
-        let mut table = manifest.root();
+        let mut table = manifest.as_item();
         for key in PACKAGE_NATIVE.split('.') {
-            let Some(child) = table.get(key) else {
+            let Some(child) = item(table, key) else {
                 return Ok(Self { units });
             };
             table = child;
         }
-        let value = table.to_value_in(alloc);
-        let cursor = Cursor::root(&value, alloc);
         let default_safety = CSafetyMode::RawC;
-        let refuse = |at: Item<'_, '_, '_>, error| {
-            let (line, column) = at.line_col();
-            PackageNativeRefused { line, column, span: at.span(), error }
+        let refuse = |at: &Item, error| {
+            let (line, column, span) = place(manifest, at);
+            PackageNativeRefused { line, column, span, error }
         };
+        let value = blaze_data::toml_value::from_item_in(table, alloc).map_err(|why| {
+            refuse(table, Cursor::root(&Value::<Alloc<'a>>::Null, alloc).invalid("native TOML value", &Says(why)))
+        })?;
+        let cursor = Cursor::root(&value, alloc);
         let map = cursor.map().map_err(|error| refuse(table, error))?;
         // A named unit may use a field name, such as `sources`, as its table key.
         let flat_field = map.iter().any(|(key, value)| C_UNIT_FIELDS.contains(&key) && value.as_map().is_none());
@@ -516,7 +562,7 @@ impl<'a> PackageNativeC<'a> {
             units.push(unit);
         } else {
             for (name, _) in map.iter() {
-                let at = table.get(name).unwrap_or(table);
+                let at = item(table, name).unwrap_or(table);
                 let unit = cursor.field(name).map_err(|error| refuse(at, error))?;
                 units.push(read_c_unit(name, &unit, at, default_safety).map_err(|error| refuse(at, error))?);
             }
@@ -537,11 +583,11 @@ impl<'a> PackageNativeC<'a> {
             out.push_str(PACKAGE_NATIVE);
             if self.units.len() != 1 || unit.name.as_str() != DEFAULT_C_UNIT {
                 out.push('.');
-                blaze_toml::write_key(unit.name.as_str(), &mut out);
+                out.push_str(&toml_edit::Key::new(unit.name.as_str()).to_string());
             }
             out.push_str("]\n");
-            write_c_list(&mut out, SOURCES, &unit.sources, |text, out| blaze_toml::write_string(text.as_str(), out));
-            write_c_list(&mut out, INCLUDE_DIRS, &unit.include_dirs, |text, out| blaze_toml::write_string(text.as_str(), out));
+            write_c_list(&mut out, SOURCES, &unit.sources, |text, out| write_toml_string(text.as_str(), out));
+            write_c_list(&mut out, INCLUDE_DIRS, &unit.include_dirs, |text, out| write_toml_string(text.as_str(), out));
             write_c_list(&mut out, DEFINES, &unit.defines, |define, out| {
                 define_text.clear();
                 define_text.push_str(define.name.as_str());
@@ -549,9 +595,9 @@ impl<'a> PackageNativeC<'a> {
                     define_text.push('=');
                     define_text.push_str(value.as_str());
                 }
-                blaze_toml::write_string(define_text.as_str(), out);
+                write_toml_string(define_text.as_str(), out);
             });
-            write_c_list(&mut out, LINK_LIBS, &unit.link_libs, |text, out| blaze_toml::write_string(text.as_str(), out));
+            write_c_list(&mut out, LINK_LIBS, &unit.link_libs, |text, out| write_toml_string(text.as_str(), out));
             write_c_text(&mut out, SAFETY, unit.safety.as_str());
             if let Some(dialect) = unit.dialect {
                 write_c_text(&mut out, DIALECT, dialect.as_str());
@@ -573,7 +619,7 @@ fn check_c_unit_fields<'a>(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<(), ShapeErr
 fn read_c_unit<'a>(
     name: &str,
     c: &Cursor<'_, '_, Alloc<'a>>,
-    table: Item<'_, '_, '_>,
+    table: &Item,
     default_safety: CSafetyMode,
 ) -> Result<NativeCUnit<'a>, ShapeError<Alloc<'a>>> {
     // Validate the shape first so an unknown key is reported even when `sources` is absent.
@@ -595,8 +641,8 @@ fn read_c_unit<'a>(
             None => (text, None),
         };
         let mut chars = name.chars();
-        if !chars.next().is_some_and(|c| c == '_' || blaze_unicode::is_xid_start(c))
-            || !chars.all(blaze_unicode::is_xid_continue)
+        if !chars.next().is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
+            || !chars.all(unicode_ident::is_xid_continue)
         {
             return Err(entry.invalid("C definition", &Says("expected a C identifier as NAME or NAME=VALUE")));
         }
@@ -644,13 +690,13 @@ fn read_c_unit<'a>(
 
 fn read_c_list<'a, T>(
     c: &Cursor<'_, '_, Alloc<'a>>,
-    table: Item<'_, '_, '_>,
+    table: &Item,
     key: &str,
     mut read: impl FnMut(&Cursor<'_, '_, Alloc<'a>>, &str) -> Result<T, ShapeError<Alloc<'a>>>,
 ) -> Result<Vec<T, Alloc<'a>>, ShapeError<Alloc<'a>>> {
     let mut list = Vec::new_in(*c.alloc());
     if let Some(field) = c.field_opt(key)? {
-        let mut items = table.get(key).into_iter().flat_map(|item| item.children());
+        let mut items = item(table, key).and_then(Item::as_array).into_iter().flat_map(|array| array.iter());
         field.each(|entry| {
             // Lowering a TOML datetime produces text, but these lists take only quoted strings.
             if items.next().is_some_and(|item| item.as_datetime().is_some()) {
@@ -686,8 +732,12 @@ fn write_c_list<'a, T>(
 fn write_c_text(out: &mut String<Alloc<'_>>, key: &str, value: &str) {
     out.push_str(key);
     out.push_str(" = ");
-    blaze_toml::write_string(value, out);
+    write_toml_string(value, out);
     out.push('\n');
+}
+
+fn write_toml_string(value: &str, out: &mut String<Alloc<'_>>) {
+    out.push_str(&toml_edit::Value::from(value).to_string());
 }
 
 #[cfg(test)]

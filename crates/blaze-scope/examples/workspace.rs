@@ -198,7 +198,7 @@ struct Folder {
 
 impl Records<'static> for Folder {
     fn record(&mut self, source: &SourceId<'_>) -> Option<&'static [u8]> {
-        let path = self.records.join(blaze_hex::Hex(&source.key().0).to_string());
+        let path = self.records.join(const_hex::display(&source.key().0).to_string());
         // Keep an owned snapshot even if another process rewrites the store.
         match std::fs::read(&path) {
             Ok(bytes) => Some(Box::leak(bytes.into_boxed_slice())),

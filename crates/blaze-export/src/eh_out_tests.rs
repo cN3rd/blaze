@@ -41,6 +41,20 @@ use crate::input::{Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tie
 use crate::layout::{Laid, Member, lay_out};
 use crate::{check, elf, macho};
 
+fn read_u64(bytes: &[u8], at: &mut usize) -> Result<u64, leb128::read::Error> {
+    let mut input = &bytes[*at..];
+    let value = leb128::read::unsigned(&mut input)?;
+    *at = bytes.len() - input.len();
+    Ok(value)
+}
+
+fn read_i64(bytes: &[u8], at: &mut usize) -> Result<i64, leb128::read::Error> {
+    let mut input = &bytes[*at..];
+    let value = leb128::read::signed(&mut input)?;
+    *at = bytes.len() - input.len();
+    Ok(value)
+}
+
 fn members_of<'a>(records: &'a [RecordBytes<'_>; 3]) -> Result<[Member<'a>; 3], FormError> {
     Ok(functions_of(records)?.map(|f| Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) }))
 }
@@ -161,11 +175,11 @@ fn read_cie(b: &[u8], at: usize, section_at: u64) -> crate::TestResult<CieRead> 
     }
     let aug_end = p;
     p += 1;
-    assert_eq!(blaze_leb128::read_u64(b, &mut p), Ok(4), "code alignment factor");
-    assert_eq!(blaze_leb128::read_i64(b, &mut p), Ok(-8), "data alignment factor");
-    assert_eq!(blaze_leb128::read_u64(b, &mut p), Ok(30), "return address register x30");
+    assert_eq!(read_u64(b, &mut p).ok(), Some(4), "code alignment factor");
+    assert_eq!(read_i64(b, &mut p).ok(), Some(-8), "data alignment factor");
+    assert_eq!(read_u64(b, &mut p).ok(), Some(30), "return address register x30");
     assert_eq!(b[aug_at], b'z', "augmentation starts with z");
-    let _len = blaze_leb128::read_u64(b, &mut p)?;
+    let _len = read_u64(b, &mut p)?;
     let mut cie = CieRead { personality: None, lsda: false };
     for k in aug_at + 1..aug_end {
         match b[k] {
@@ -214,7 +228,7 @@ fn read_eh_frame(b: &[u8], section_at: u64) -> crate::TestResult<Vec<FdeRead>> {
             let pc_begin = pcrel(b, at + 8, section_at)?;
             let pc_range = u64::from(get32(b, at + 12));
             let mut p = at + 16;
-            let aug = blaze_leb128::read_u64(b, &mut p)?;
+            let aug = read_u64(b, &mut p)?;
             let lsda = match cie.lsda {
                 true => {
                     assert_eq!(aug, 4, "an FDE with an LSDA has 4 bytes of augmentation");
@@ -238,19 +252,19 @@ fn read_lsda(b: &[u8], at: usize) -> crate::TestResult<Vec<(u32, u32, u32, u64)>
     p += 1;
     if b[p] != 0xff {
         p += 1;
-        let _types = blaze_leb128::read_u64(b, &mut p)?;
+        let _types = read_u64(b, &mut p)?;
     } else {
         p += 1;
     }
     assert_eq!(b[p], 0x03, "call sites in udata4");
     p += 1;
-    let table = usize::try_from(blaze_leb128::read_u64(b, &mut p)?)?;
+    let table = usize::try_from(read_u64(b, &mut p)?)?;
     let end = p + table;
     let mut rows = Vec::new();
     while p < end {
         let (start, len, lpad) = (get32(b, p), get32(b, p + 4), get32(b, p + 8));
         p += 12;
-        let action = blaze_leb128::read_u64(b, &mut p)?;
+        let action = read_u64(b, &mut p)?;
         rows.push((start, len, lpad, action));
     }
     Ok(rows)

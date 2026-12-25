@@ -137,7 +137,7 @@ impl Lz4Limits {
     /// Generous default bounds (64 MiB output, 1,024 concatenated frames).
     pub const USUAL: Self = Self { most_output_bytes: 64 << 20, most_frames: 1_024 };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 

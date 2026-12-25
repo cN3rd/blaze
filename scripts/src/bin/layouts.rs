@@ -49,7 +49,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_script::{
     fail,
     input::{self, Fields, Input, InputError},
-    read_text, toml,
+    read_text,
 };
 
 #[path = "thirdparty/checkout.rs"]
@@ -803,7 +803,7 @@ fn test_roots(
         ("bench", "autobenches", "benches", false),
     ] {
         let folder = krate.join(folder);
-        let targets = doc.get(kind).and_then(toml::Value::as_list).unwrap_or_default();
+        let targets = doc.get(kind).and_then(toml::Value::as_array).unwrap_or_default();
         let discover = enabled(auto, edition != "2015" || targets.is_empty());
         // Written paths claim both their file and name within this kind.
         // A name alone needs inference even when discovery is disabled.
@@ -944,7 +944,7 @@ fn head_from_files(files: &[String], read: impl FnMut(&str) -> Option<String>) -
     while let Some(path) = pending.pop_first() {
         let Some(&name) = sources.tracked.get(&path) else { continue };
         let Some(text) = (sources.read)(name) else { continue };
-        let doc = toml::parse(&text).unwrap_or_else(|error| fail(SCRIPT, &format!("{name}: {}", error.display(&text))));
+        let doc = toml::from_str::<toml::Table>(&text).unwrap_or_else(|error| fail(SCRIPT, &format!("{name}: {error}")));
         let dir = path.with_file_name("");
         let workspace = doc.get("package").and_then(|p| p.get("workspace")).and_then(toml::Value::as_str)
             .map(|root| repository_path(&dir.join(root).join("Cargo.toml"))

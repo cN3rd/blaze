@@ -28,7 +28,6 @@ use blaze_core::{
     sim::{Faults, Sim},
     wait::Deadline,
 };
-use blaze_data::Cursor;
 use blaze_hash::{BuildKeyHasher, Map, MapOpts};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
@@ -289,7 +288,6 @@ fn verify_surviving_roots(store: &Plain<&Frame>, now_ns: u64, model: &Map<[u8; 3
 
 #[test]
 fn settings_budget_defaults_and_watermarks() {
-    let root = test_root();
     assert_eq!(Settings::default().cap_bytes(), DEFAULT_MAX_STORE_BYTES);
     assert_eq!(Settings { max_store_bytes: Some(0), ..Settings::default() }.cap_bytes(), u64::MAX);
     assert_eq!(Settings { cap_mib: Some(0), ..Settings::default() }.cap_bytes(), u64::MAX);
@@ -302,8 +300,7 @@ fn settings_budget_defaults_and_watermarks() {
 
     // JSON round-trip with max_store_bytes.
     let json = br#"{"max_store_bytes": 8589934592, "durable": false}"#;
-    let parsed = must_ok(blaze_json::read_in(json, blaze_json::Limits::DEFAULT, &root), "parse json");
-    let settings = must_ok(Cursor::root(&parsed, &root).get::<Settings>(), "decode Settings");
+    let settings = must_ok(Settings::parse(json), "decode Settings");
     assert_eq!(settings.max_store_bytes, Some(8 << 30));
     assert_eq!(settings.cap_bytes(), 8 << 30);
 

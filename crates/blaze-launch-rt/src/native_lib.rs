@@ -151,7 +151,7 @@ pub fn open_refused(record: RecordId, said: &str) -> NativeError {
 
 impl fmt::Display for NativeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let hex = |f: &mut fmt::Formatter<'_>, record: &RecordId| -> fmt::Result { fmt::Display::fmt(&blaze_hex::Hex(&record.0[..6]), f) };
+        let hex = |f: &mut fmt::Formatter<'_>, record: &RecordId| -> fmt::Result { fmt::Display::fmt(&const_hex::display(&record.0[..6]), f) };
         match self {
             NativeError::Open { record } => {
                 f.write_str("the native library record ")?;
@@ -398,7 +398,8 @@ pub fn record_path(folder: &[u8], id: RecordId, out: &mut [u8; PATH_MOST]) -> Re
         return Err(RunModeError::StorePath { len: len + 1 });
     }
     use std::io::Write as _;
-    let digest = blaze_hex::encode_array::<32, 64>(&id.0);
+    let mut digest = [0u8; 64];
+    const_hex::encode_to_slice(id.0, &mut digest).expect("32 bytes take 64 hex digits");
     let mut dst = out.as_mut_slice();
     for part in [folder, b"/", &digest, b"\0"] {
         dst.write_all(part).map_err(|_| RunModeError::StorePath { len: len + 1 })?;

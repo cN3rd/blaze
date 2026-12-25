@@ -167,7 +167,7 @@ impl<'p> VerifiedTreePath<'p> {
 /// below). Inserting starters can split a sorted run but cannot disorder it,
 /// so the final NFD pass is the identity.
 fn folded_chars(path: &str) -> impl Iterator<Item = char> + '_ {
-    blaze_unicode::nfd_chars(path).flat_map(|ch| {
+    unicode_normalization::UnicodeNormalization::nfd(path).flat_map(|ch| {
         let mapping = casefold_char(ch);
         mapping.is_none().then_some(ch).into_iter().chain(mapping.unwrap_or("").chars())
     })
@@ -349,7 +349,7 @@ pub(crate) fn hash_entry(hasher: &mut blaze_ids::b3::Hasher, entry: &TreeEntry<'
 pub enum ParseProblem {
     NoHeader,
     Line { line: usize, why: &'static str },
-    Blake3 { line: usize, error: blaze_hex::DecodeError },
+    Blake3 { line: usize, error: const_hex::FromHexError },
     Tree(TreeProblem),
 }
 
@@ -396,7 +396,7 @@ pub fn parse_in<'p, 'a>(
             .and_then(Kind::named)
             .ok_or(refused("has no kind of file, exec, link or submodule"))?;
         let hex = parts.next().ok_or(refused("has no BLAKE3"))?;
-        let blake3 = blaze_hex::decode_lower_array::<32>(hex.as_bytes())
+        let blake3 = crate::plan::lower_hex::<32>(hex.as_bytes())
             .map_err(|error| ParseProblem::Blake3 { line: line_no, error })?;
         let rest = parts.next().ok_or(refused("has no length"))?;
         let (len, path) = rest.split_once(' ').ok_or(refused("has no path"))?;
@@ -451,9 +451,10 @@ mod tests {
             assert_ne!(key, '/');
             assert!(!mapping.is_empty() && !mapping.contains('/'));
             let mut buf = [0u8; 4];
-            if blaze_unicode::nfd_chars(key.encode_utf8(&mut buf)).eq(core::iter::once(key)) {
-                assert!(mapping.chars().all(|ch| blaze_unicode::combining_class(ch) == 0));
-                assert!(blaze_unicode::nfd_chars(mapping).eq(mapping.chars()));
+            if unicode_normalization::UnicodeNormalization::nfd(&*key.encode_utf8(&mut buf))
+                .eq(core::iter::once(key)) {
+                assert!(mapping.chars().all(|ch| unicode_normalization::char::canonical_combining_class(ch) == 0));
+                assert!(unicode_normalization::UnicodeNormalization::nfd(mapping).eq(mapping.chars()));
             }
         }
     }

@@ -409,7 +409,7 @@ pub fn record_bypass() {
 
 pub fn cc_object_rel_path(key: CcObjectKey) -> PathBuf {
     let mut encoded = [0; 64];
-    let hex = blaze_hex::encode_array_str(&key.0, &mut encoded);
+    let hex = const_hex::encode_to_str(&key.0, &mut encoded).expect("exact hex output buffer");
     Path::new(CC_OBJECTS_ROOT).join(&hex[..2]).join(format!("{hex}.bzcc"))
 }
 

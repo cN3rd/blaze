@@ -425,7 +425,9 @@ impl UnitKey {
     pub fn symbol(&self, name: &str, out: &mut String) {
         out.push_str("__blaze_c_");
         for &byte in self.0.0.iter().take(SYMBOL_KEY_BYTES) {
-            let [hi, lo] = blaze_hex::byte(byte);
+            let mut digits = [0u8; 2];
+            const_hex::encode_to_slice([byte], &mut digits).expect("one byte takes two hex digits");
+            let [hi, lo] = digits;
             out.push(char::from(hi));
             out.push(char::from(lo));
         }

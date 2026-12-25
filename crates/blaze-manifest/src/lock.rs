@@ -24,7 +24,7 @@ use core::fmt;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, AllocFailure, DropWith, String, Vec, replace_linear};
 use semver::Version;
-use blaze_toml::{Document, Limits};
+use toml_edit::{Document, Item};
 
 /// Text in the caller's allocator.
 pub type Text<'a> = String<Alloc<'a>>;
@@ -167,7 +167,7 @@ pub enum LockRefused<'a> {
     TooBig { bytes: usize },
     TooMany { packages: usize },
     NotUtf8 { at: usize },
-    NotToml(blaze_toml::Error),
+    NotToml(toml_edit::TomlError),
     /// A package or metadata entry at `line` (named `package`, empty when it has no name) is malformed: `why`
     /// says how, `value` the text that was refused (empty when none).
     Bad { line: u32, package: Text<'a>, why: &'static str, value: Text<'a> },
@@ -214,17 +214,17 @@ impl<'a> Lock<'a> {
             Ok(text) => text,
             Err(error) => return Err(LockRefused::NotUtf8 { at: error.valid_up_to() }),
         };
-        Document::with_parsed(text, Limits::CARGO, alloc, |doc| {
-            let root = doc.root();
+        let doc = Document::parse(text).map_err(LockRefused::NotToml)?;
+        let root = doc.as_table();
             let format = match root.get("version") {
                 None => LockFormat(None),
                 Some(item) => match item.as_integer().map(u32::try_from) {
                     Some(Ok(v @ 1..=4)) => LockFormat(Some(v)),
-                    Some(Ok(_)) | Some(Err(_)) | None => return Err(bad(item.line_col().0, "", "expected lock version 1 through 4", "", alloc)),
+                    Some(Ok(_)) | Some(Err(_)) | None => return Err(bad(line_of(text, item.span()), "", "expected lock version 1 through 4", "", alloc)),
                 },
             };
             let listed = root.get("package");
-            let count = listed.map_or(0, |it| it.len());
+            let count = listed.and_then(Item::as_array_of_tables).map_or(0, |it| it.len());
             if count > MOST_PACKAGES {
                 return Err(LockRefused::TooMany { packages: count });
             }
@@ -256,15 +256,12 @@ impl<'a> Lock<'a> {
             // Count forward through packages and then metadata. A line_col per table was quadratic.
             let mut lines = Lines { at: 0, line: 1 };
             if let Some(listed) = listed {
-                if !listed.is_array() {
-                    let (line, _) = listed.line_col();
+                let Some(tables) = listed.as_array_of_tables() else {
+                    let line = line_of(text, listed.span());
                     return Err(bad(line, "", "`package` is not an array of tables", "", alloc));
-                }
-                for table in listed.children() {
-                    let line = lines.at(text, table.span().start);
-                    if !table.is_table() {
-                        return Err(bad(line, "", "is not a table", "", alloc));
-                    }
+                };
+                for table in tables.iter() {
+                    let line = lines.at(text, table.span().map_or(0, |span| span.start));
                     let field = |key: &str| table.get(key).and_then(|it| it.as_str());
                     let Some(name) = field("name") else { return Err(bad(line, "", "has no `name`", "", alloc)) };
                     // A lock selector splits on spaces. Invalid names could alias its
@@ -292,10 +289,10 @@ impl<'a> Lock<'a> {
                     };
                     // Validate in file order, before duplicate and metadata checks.
                     if let Some(list) = table.get("dependencies") {
-                        if !list.is_array() {
+                        let Some(items) = list.as_array() else {
                             return Err(bad(line, name, "has `dependencies` that is not an array", "", alloc));
-                        }
-                        for dep in list.children() {
+                        };
+                        for dep in items.iter() {
                             if dep.as_str().is_none() {
                                 return Err(bad(line, name, "has a dependency that is not a string", "", alloc));
                             }
@@ -344,12 +341,12 @@ impl<'a> Lock<'a> {
             let mut lock = Lock { format, packages, index };
             // Legacy checksums may fill a missing value only for a unique package.
             if let Some(metadata) = root.get("metadata") {
-                if !metadata.is_table() {
-                    return Err(bad(metadata.line_col().0, "", "expected a metadata table", "", alloc));
-                }
-                for entry in metadata.children() {
-                    let Some(rest) = entry.key().strip_prefix("checksum ") else { continue };
-                    let line = lines.at(text, entry.span().start);
+                let Some(table) = metadata.as_table() else {
+                    return Err(bad(line_of(text, metadata.span()), "", "expected a metadata table", "", alloc));
+                };
+                for (key, entry) in table.iter() {
+                    let Some(rest) = key.strip_prefix("checksum ") else { continue };
+                    let line = lines.at(text, entry.span().map_or(0, |span| span.start));
                     match format.0 {
                         Some(v) if v >= 3 => return Err(bad(line, rest, "has a `[metadata]` checksum entry in a v3+ lock", rest, alloc)),
                         Some(_) | None => {}
@@ -378,13 +375,14 @@ impl<'a> Lock<'a> {
             }
             // The parsed document still owns every selector. Walk its tables in package
             // order again now that the indexes are complete, without copying the lists.
-            for (at, table) in listed.into_iter().flat_map(|list| list.children()).enumerate() {
+            for (at, table) in listed.and_then(Item::as_array_of_tables).into_iter().flat_map(|list| list.iter()).enumerate() {
                 let Some(entries) = table.get("dependencies") else { continue };
+                let Some(entries) = entries.as_array() else { continue };
                 let mut found = Vec::with_capacity_in(entries.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
-                for dep in entries.children() {
+                for dep in entries.iter() {
                     let Some(entry) = dep.as_str() else {
                         let package = lock.packages.get(at).ok_or_else(|| bad(1, "", "invalid dependency owner", "", alloc))?;
-                        return Err(bad(table.line_col().0, package.name.as_str(), "has a dependency that is not a string", "", alloc));
+                        return Err(bad(line_of(text, table.span()), package.name.as_str(), "has a dependency that is not a string", "", alloc));
                     };
                     match lock.entry(entry) {
                         Some(id) => found.push(id),
@@ -399,8 +397,6 @@ impl<'a> Lock<'a> {
                 lock.packages.get_mut(at).ok_or_else(|| bad(1, "", "invalid dependency owner", "", alloc))?.deps = found;
             }
             Ok(lock)
-        })
-        .map_err(LockRefused::NotToml)?
     }
 
     /// Every package named `name`, in the file's order.
@@ -472,6 +468,11 @@ impl<'a> Lock<'a> {
 struct Lines {
     at: usize,
     line: usize,
+}
+
+fn line_of(text: &str, span: Option<core::ops::Range<usize>>) -> usize {
+    let offset = span.map_or(0, |span| span.start).min(text.len());
+    1 + text.as_bytes().iter().take(offset).filter(|&&byte| byte == b'\n').count()
 }
 
 impl Lines {

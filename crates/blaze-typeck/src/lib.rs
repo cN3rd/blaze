@@ -396,11 +396,11 @@ pub struct CheckExtras<'s> {
 
 /// Only successfully bound labeled calls need storage. All other calls are
 /// in source order. Neither column includes a method receiver.
-struct CallBindings(blaze_hash::cap::OrderMap<ExprId, ArgBindingPlan>);
+struct CallBindings(blaze_hash::OrderMap<ExprId, ArgBindingPlan>);
 
 impl CallBindings {
     fn new() -> Self {
-        Self(blaze_hash::cap::OrderMap::new())
+        Self(blaze_hash::OrderMap::empty())
     }
 
     fn source_to_param(&self, call: ExprId, source: usize) -> usize {

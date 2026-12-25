@@ -27,7 +27,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 
 const HELP: &str = "
 You can update all snapshot tests by running:
@@ -271,8 +271,8 @@ static HELP_PRINTED: AtomicBool = AtomicBool::new(false);
 
 /// The source files rewritten in this process, each with the patches made to it so far: a
 /// second update in one file finds its literal by the line it had in the original text.
-static FILES: Lock<BTreeMap<&'static str, FileRuntime>> =
-    Lock::new("test_utils::expect.files", BTreeMap::new());
+static FILES: Mutex<BTreeMap<&'static str, FileRuntime>> =
+    Mutex::new(BTreeMap::new());
 
 struct FileRuntime {
     path: PathBuf,

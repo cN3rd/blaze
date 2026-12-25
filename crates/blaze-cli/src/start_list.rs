@@ -83,7 +83,6 @@ pub(crate) use blaze_cli_core::list_name::ListName;
 use blaze_keyed::kind::ReservedTag;
 use blaze_core::Driver;
 use blaze_hash::ByHashSet;
-use blaze_hex::Hex;
 use blaze_ids::ContentId;
 use blaze_ladder::code_records::CodeKey;
 use blaze_ladder::run::special::{EntryForm, EntryLine, StartHead};
@@ -400,7 +399,7 @@ impl fmt::Display for CapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CapError::Full { symbol } => {
-                write!(f, "the start list holds at most {MOST_ROWS} rows, and the group of symbol {} does not fit (run.md stage 7)", Hex(&symbol.0))
+                write!(f, "the start list holds at most {MOST_ROWS} rows, and the group of symbol {} does not fit (run.md stage 7)", const_hex::display(&symbol.0))
             }
         }
     }
@@ -678,14 +677,14 @@ impl fmt::Display for ReadError {
                 write!(f, "{what}'s personality word is {found}: 0 (none, its symbol all zero) or 1 (one) is read, nothing else")
             }
             ReadError::Twice { symbol } => {
-                write!(f, "{what} holds the symbol {} in two code rows", Hex(&symbol.0))
+                write!(f, "{what} holds the symbol {} in two code rows", const_hex::display(&symbol.0))
             }
             ReadError::Kind { row, found } => write!(f, "{what}'s row {row} is of kind {found}: 0 (a code row), 1 (a datum row), 2 (a named row) or 3 (a values row) is read, nothing else"),
             ReadError::Padding { row } => write!(f, "{what}'s row {row} has bytes past its kind's words that are not zero"),
             ReadError::Order { row } => write!(f, "{what}'s row {row} is out of its group's order: data, then the statics named ascending, then the values, then the code row"),
             ReadError::ValuesLength { row, len } => write!(f, "{what}'s values row {row} says {len} bytes: 1 to {VALUES_ROW} is read, nothing else"),
             ReadError::DatumTwice { symbol } => {
-                write!(f, "{what} holds the datum of static {} in two rows: each datum is sent once a run", Hex(&symbol.0))
+                write!(f, "{what} holds the datum of static {} in two rows: each datum is sent once a run", const_hex::display(&symbol.0))
             }
             ReadError::Dangling { rows } => write!(f, "{what} ends with {rows} data or named rows and no code row after them"),
         }

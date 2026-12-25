@@ -36,7 +36,6 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use blaze_leb128::{LebError, read_i64, read_u64};
 use blaze_own::{Alloc, AllocFailure, Int, blaze_int::idx, cap::Vec};
 
 /// One function's unwind row, at image-relative addresses (base 0 is the image's header).
@@ -308,16 +307,21 @@ fn bad(eh_frame_at: u64, at: usize) -> UnwindInfoError {
 
 // The frame index reports the address of the record that cannot be
 // decoded, including when its CIE contains a malformed LEB field.
-fn frame_leb<T>(field: Result<T, LebError>, error: UnwindInfoError) -> Result<T, UnwindInfoError> {
-    match field {
-        Ok(value) => Ok(value),
-        Err(LebError::Truncated | LebError::Overflow | LebError::NotShortest { .. }
-            | LebError::PlaceTooSmall { .. }) => Err(error),
-    }
+fn frame_leb<T>(
+    b: &[u8],
+    at: &mut usize,
+    error: UnwindInfoError,
+    read: impl FnOnce(&mut &[u8]) -> Result<T, leb128::read::Error>,
+) -> Result<T, UnwindInfoError> {
+    let rest = b.get(*at..).ok_or(error)?;
+    let mut input = &rest[..rest.len().min(10)];
+    let value = read(&mut input).map_err(|_| error)?;
+    *at += rest.len().min(10) - input.len();
+    Ok(value)
 }
 
 fn augmentation_len(b: &[u8], at: &mut usize, error: UnwindInfoError) -> Result<usize, UnwindInfoError> {
-    let len = frame_leb(read_u64(b, at), error)?;
+    let len = frame_leb(b, at, error, |input| leb128::read::unsigned(input))?;
     let Ok(len) = usize::try_from(len) else { return Err(error) };
     Ok(len)
 }
@@ -368,8 +372,8 @@ fn pointer(enc: u8, error: UnwindInfoError) -> Result<Pointer, UnwindInfoError> 
 
 fn skip_encoded_pointer(b: &[u8], at: &mut usize, format: Pointer, error: UnwindInfoError) -> Result<(), UnwindInfoError> {
     let width = match format {
-        Pointer::UnsignedLeb => return frame_leb(read_u64(b, at), error).map(|_| ()),
-        Pointer::SignedLeb => return frame_leb(read_i64(b, at), error).map(|_| ()),
+        Pointer::UnsignedLeb => return frame_leb(b, at, error, |input| leb128::read::unsigned(input)).map(|_| ()),
+        Pointer::SignedLeb => return frame_leb(b, at, error, |input| leb128::read::signed(input)).map(|_| ()),
         Pointer::Fixed(width) => width,
     };
     let next = at.checked_add(width).ok_or(error)?;
@@ -417,15 +421,15 @@ fn read_cie(b: &[u8], cie: usize, error: UnwindInfoError) -> Result<Cie, UnwindI
         }
         _ => return Err(error),
     }
-    if frame_leb(read_u64(b, &mut at), error)? == 0 {
+    if frame_leb(b, &mut at, error, |input| leb128::read::unsigned(input))? == 0 {
         return Err(error); // zero code alignment factor
     }
-    let _data_alignment = frame_leb(read_i64(b, &mut at), error)?;
+    let _data_alignment = frame_leb(b, &mut at, error, |input| leb128::read::signed(input))?;
     if version == 1 {
         b.get(at).ok_or(error)?;
         at += 1; // return address register, a byte in version 1
     } else {
-        let _return_register = frame_leb(read_u64(b, &mut at), error)?;
+        let _return_register = frame_leb(b, &mut at, error, |input| leb128::read::unsigned(input))?;
     }
     let Some((&prefix, flags)) = aug.split_first() else {
         return Ok(Cie { encoding: DW_EH_PE_ABSPTR, augmentation: None });

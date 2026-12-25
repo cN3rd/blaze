@@ -86,13 +86,12 @@ pub(crate) fn build_hermetic_test_args(
 }
 
 fn has_library_target(project: &Path) -> Result<bool, String> {
-    use blaze_script::toml;
 
     let manifest = project.join("Cargo.toml");
     let text = std::fs::read_to_string(&manifest)
         .map_err(|e| format!("read {}: {e}", manifest.display()))?;
-    let doc = toml::parse(&text)
-        .map_err(|e| format!("parse {}: {}", manifest.display(), e.display(&text)))?;
+    let doc = toml::from_str::<toml::Table>(&text)
+        .map_err(|e| format!("parse {}: {e}", manifest.display()))?;
     let lib = doc.get("lib");
     let autolib = doc.get("package").and_then(|p| p.get("autolib")).and_then(toml::Value::as_bool);
     if lib.is_none() && autolib == Some(false) {

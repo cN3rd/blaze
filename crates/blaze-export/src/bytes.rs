@@ -28,8 +28,9 @@ pub(crate) fn uleb(out: &mut Vec<u8>, value: u64) {
             return;
         }
     }
-    let (bytes, len) = blaze_leb128::encode_u64(value);
-    out.extend(bytes.iter().copied().take(len));
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+    out.extend_from_slice(&bytes[..len]);
 }
 
 pub(crate) fn sleb(out: &mut Vec<u8>, value: i64) {
@@ -40,8 +41,9 @@ pub(crate) fn sleb(out: &mut Vec<u8>, value: i64) {
             return;
         }
     }
-    let (bytes, len) = blaze_leb128::encode_i64(value);
-    out.extend(bytes.iter().copied().take(len));
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
+    out.extend_from_slice(&bytes[..len]);
 }
 
 /// Refuse invalid alignment and unrepresentable buffer lengths before resizing.

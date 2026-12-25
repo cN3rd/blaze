@@ -45,7 +45,7 @@ use std::format;
 use std::vec::Vec;
 
 use blaze_hash::HashMap;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_own::{Alloc, cap::{String, Vec as CapVec}};
 use blaze_typeck::{self as tc, Checked, ItemKey, PNode, PTy, Shape};
 
@@ -112,8 +112,8 @@ impl Default for Coerced {
     fn default() -> Self {
         let alloc = Alloc::global();
         Self {
-            shapes: Covariant::new(Set::new(), alloc),
-            tables: Covariant::new(Set::new(), alloc),
+            shapes: Covariant::new(Set::empty(), alloc),
+            tables: Covariant::new(Set::empty(), alloc),
             named: HashMap::new_in(Global),
             open: CapVec::new(),
             open_all: false,
@@ -169,9 +169,9 @@ impl Coerced {
                     (PNode::Dynamic(_), PNode::Dynamic(_)) => {}
                     (_, PNode::Dynamic(l)) => match (shape_of(t, from), tc::object_principal(t, *l)) {
                         (Some(s), p) => {
-                            self.shapes.insert(s, alloc);
+                            self.shapes.insert(s);
                             if let Some(p) = p {
-                                self.tables.insert((p, s), alloc);
+                                self.tables.insert((p, s));
                             }
                         },
                         (None, Some(p)) => { self.open.push(p) },
@@ -247,17 +247,17 @@ impl Default for Instances {
     fn default() -> Self {
         let alloc = Alloc::global();
         Self {
-            asked: Covariant::new(Set::new(), alloc),
-            shapes: Covariant::new(Set::new(), alloc),
+            asked: Covariant::new(Set::empty(), alloc),
+            shapes: Covariant::new(Set::empty(), alloc),
             declared: HashMap::new_in(Global),
             key_failures: Vec::new(),
-            decided: Covariant::new(Map::new(), alloc),
+            decided: Covariant::new(Map::empty(), alloc),
             bodies_read: 0,
             first_read: false,
-            by_trait: Map::new(),
+            by_trait: Map::empty(),
             by_trait_of: None,
             unread_shapes: CapVec::new(),
-            at_param: Covariant::new(Map::new(), alloc),
+            at_param: Covariant::new(Map::empty(), alloc),
             coerced: Coerced::default(),
             tables: Tables::default(),
         }
@@ -277,7 +277,7 @@ impl Instances {
         match (*self.decided).get_mut(&k) {
             Some(h) => *h |= how,
             None => { let alloc = Alloc::global();
-                self.decided.insert(k, how, alloc);
+                self.decided.insert(k, how);
             },
         }
     }
@@ -322,14 +322,14 @@ impl Instances {
         let add = |tys: tc::PTys<'_>, shapes: &mut Set<Shape>| {
             for i in (0..=u32::MAX).take(tys.len()) {
                 if let Some(s) = shape_of(tys, PTy(i)) {
-                    shapes.insert(s, alloc);
+                    shapes.insert(s);
                 }
             }
         };
         if !self.first_read {
             self.first_read = true;
             // A type parameter's question is answered by the blanket impls alone.
-            self.shapes.insert(Shape::Param, alloc);
+            self.shapes.insert(Shape::Param);
             for first in firsts {
                 add(first.types.view(), &mut self.shapes);
                 self.coerced.read(first);
@@ -457,7 +457,7 @@ impl Instances {
                 }
             }
             for &shape in shapes.iter() {
-                let new_pair = { self.asked.insert((m.f, shape), alloc) };
+                let new_pair = { self.asked.insert((m.f, shape)) };
                 if !new_pair {
                     continue;
                 }
@@ -591,7 +591,7 @@ impl Instances {
                     }
                 }
             };
-            self.at_param.insert(trait_, state, alloc);
+            self.at_param.insert(trait_, state);
         }
         if matches!((*self.at_param).get(&trait_), Some(AtParam::Gap)) {
             return true;
@@ -610,7 +610,7 @@ impl Instances {
                     None => {
                         let mut v = CapVec::new();
                         v.push(s);
-                        by_trait.insert(t, v, alloc);
+                        by_trait.insert(t, v);
                     }
                 }
             });

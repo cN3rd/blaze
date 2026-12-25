@@ -481,7 +481,7 @@ impl Loaded {
 
 // SAFETY: `LoadedBackend::InProcVerifiedSafe` holds an owned `NativeLib` (`Send + Sync`), an
 // immutable `NativeExpandFn`, and an immutable `decls_ptr` valid for `_lib`'s lifetime;
-// `LoadedBackend::ConfinedWorker` holds a `ConfinedWorkerPool` guarded by `blaze_core::lock::Lock`.
+// `LoadedBackend::ConfinedWorker` holds a `ConfinedWorkerPool` guarded by `parking_lot::Mutex`.
 unsafe impl Send for Loaded {}
 // SAFETY: Concurrent worker threads may safely call `Runtime::expand` in parallel; each call uses
 // its own stack-local `CallContext` / `Server` / `Sandbox` (or checks out an exclusive pooled
@@ -570,7 +570,7 @@ impl Runtime {
         settings.hash(&mut bytes);
         bytes.write(std::env::consts::ARCH.as_bytes());
         bytes.write(std::env::consts::OS.as_bytes());
-        let code_id = blaze_hex::Hex(&bytes.0.finish()).to_string();
+        let code_id = const_hex::display(&bytes.0.finish()).to_string();
         Ok(Runtime {
             code_id,
             slots: AtomicList::new(heap.shared()),
@@ -810,7 +810,7 @@ impl Runtime {
         crate::include_reads::verify_unchanged(&file, &meta)
             .map_err(|error| RuntimeError::Io { path: path.clone(), error })?;
         drop(file);
-        let found = blaze_hex::Hex(&hasher.finish()).to_string();
+        let found = const_hex::display(&hasher.finish()).to_string();
         if found != module.wasm_sha256 {
             return Err(RuntimeError::Wasm(crate::module::ModuleError::Digest {
                 key: module.key.clone(),

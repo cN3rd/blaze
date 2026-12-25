@@ -85,7 +85,9 @@ impl CacheKey {
         h.update(&hashes.key_schema_hash);
         h.update(&hashes.val_schema_hash);
         h.update(key_bytes);
-        Self(blaze_hex::encode_array(&h.finalize()))
+        let mut digits = [0u8; 64];
+        const_hex::encode_to_slice(h.finalize(), &mut digits).expect("32 bytes take 64 hex digits");
+        Self(digits)
     }
 
     pub fn as_str(&self) -> &str {

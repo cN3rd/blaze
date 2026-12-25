@@ -99,7 +99,7 @@ use blaze_core::{
     threads::inline::Inline,
     wait::Deadline,
 };
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ids::ContentId;
 use blaze_int::Int;
 use blaze_own::{Alloc, BTreeSet, DropWith, Erased, Share, cap, replace_linear};
@@ -459,7 +459,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> BlockRows<A> {
             stale_free: cap::Vec::new(),
             trusted_free,
             ops: cap::Vec::new(),
-            op_by_tag: Map::new(),
+            op_by_tag: Map::empty(),
             flips: cap::Vec::new(),
         }
     }
@@ -467,7 +467,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> BlockRows<A> {
     fn submit_op(&mut self, op: Op) {
         let owner = Erased::new(&self.alloc);
         { let alloc = owner.handle();
-            let _ = self.op_by_tag.insert(op.own, self.ops.len(), alloc);
+            let _ = self.op_by_tag.insert(op.own, self.ops.len());
             self.ops.push(op);
         }
     }
@@ -494,7 +494,7 @@ impl<A: Allocator + core::alloc::AllocatorClone> Drop for BlockRows<A> {
         drop(core::mem::replace(&mut self.stale_free, cap::Vec::new()));
         drop(core::mem::replace(&mut self.trusted_free, None));
         drop(core::mem::replace(&mut self.ops, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.op_by_tag, Map::new()));
+        drop(core::mem::replace(&mut self.op_by_tag, Map::empty()));
         drop(core::mem::replace(&mut self.flips, cap::Vec::new()));
     }
 }

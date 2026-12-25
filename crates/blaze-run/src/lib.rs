@@ -97,7 +97,6 @@ mod test_support {
 
 use core::fmt;
 
-use blaze_hex::Hex;
 
 use crate::guarded::GuardedVec;
 
@@ -283,9 +282,9 @@ pub enum Why {
 
 impl fmt::Display for CompileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "function {} in slot {} has no code: ", Hex(self.function.0.get(..8).ok_or(fmt::Error)?), self.slot.0)?;
+        write!(f, "function {} in slot {} has no code: ", const_hex::display(self.function.0.get(..8).ok_or(fmt::Error)?), self.slot.0)?;
         match self.why {
-            Why::Refused(findings) => write!(f, "refused; findings {}", Hex(findings.0.get(..8).ok_or(fmt::Error)?)),
+            Why::Refused(findings) => write!(f, "refused; findings {}", const_hex::display(findings.0.get(..8).ok_or(fmt::Error)?)),
             Why::Panicked => write!(f, "its compile panicked (rule 20: this function alone fails)"),
             Why::NotBuilt { what } => write!(f, "not built yet: {what}"),
             Why::Overran { bound } => {
@@ -294,7 +293,7 @@ impl fmt::Display for CompileError {
             Why::Unresolved { symbol } => write!(
                 f,
                 "its record calls symbol {}, which names no function of the program (rule 21: the record and the manifest disagree)",
-                Hex(symbol.0.get(..8).ok_or(fmt::Error)?)
+                const_hex::display(symbol.0.get(..8).ok_or(fmt::Error)?)
             ),
         }
     }

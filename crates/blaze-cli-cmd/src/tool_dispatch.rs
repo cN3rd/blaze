@@ -120,11 +120,11 @@ pub fn dispatch_external(
     ) {
         Ok(path) => path,
         Err(searched) => {
-            let unknown = bstd::cli::CliError::UnknownSubcommand {
-                name: sub,
-                suggestion: bstd::cli::suggest_subcommand(&blaze_cli_spec::blaze_app::BLAZE_APP, sub),
-            };
-            bstd::cli::write_error(cx, err, env, &blaze_cli_spec::blaze_app::BLAZE_APP, &[sub], &unknown)?;
+            if let Err(error) = blaze_cli_spec::clap_app::command()
+                .try_get_matches_from(["blaze", sub])
+            {
+                err.write_all(cx, error.to_string().as_bytes())?;
+            }
             err.line(cx, format_args!(
                 "`blaze-{sub}` was not found beside `blaze`, in the Blaze home bin directory or on PATH{searched}"
             ))?;
@@ -423,7 +423,7 @@ mod tests {
             let package = match spec.name {
                 "env" | "home" | "os" | "update" => "env",
                 "login" | "logout" | "query" => "query",
-                "man" | "completions" | "__complete" => "shell",
+                "man" | "completions" => "shell",
                 name => name,
             };
             let expected_bin = guarded::format_scratch(alloc, format_args!("blaze-{}", spec.name));

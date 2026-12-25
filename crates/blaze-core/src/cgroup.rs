@@ -27,7 +27,7 @@ use std::{
 
 use blaze_mem::scratch;
 use crossbeam_queue::ArrayQueue;
-use crate::lock::Lock;
+use parking_lot::Mutex;
 
 use crate::wait::{Clock as _, Deadline};
 
@@ -40,7 +40,7 @@ static KERNEL_CHECKED: AtomicBool = AtomicBool::new(false);
 static PARENT: OnceLock<PathBuf> = OnceLock::new();
 
 /// Held while [`PARENT`] is readied, so that one thread readies it.
-static READYING: Lock<()> = Lock::new("core.cgroup.readying", ());
+static READYING: Mutex<()> = Mutex::new(());
 
 /// The paths of cgroups that ended, each taken by one made after: a spawn's cgroup allocates
 /// nothing once as many have ended as run at once.
@@ -285,9 +285,7 @@ impl Drop for Cgroup {
     fn drop(&mut self) {
         if let Err(left) = self.end() {
             LEFT.fetch_add(1, Ordering::Relaxed);
-            // alloc: a cgroup left behind, said once.
-            let said = left.to_string();
-            crate::lock::io_wait("a cgroup its end could not remove", &said, || ());
+            _ = left;
         }
         let mut path = core::mem::take(&mut self.path).into_bytes_with_nul();
         path.clear();
@@ -479,13 +477,6 @@ pub(crate) fn pressure_file() -> io::Result<PathBuf> {
         }
     };
     let source = PRESSURE.get_or_init(|| source);
-    if crate::lock::installed().is_some() {
-        let said = match source {
-            PressureSource::Cgroup(path) => format!("{}", path.display()),
-            PressureSource::System { why } => format!("/proc/pressure/memory, the whole system's: {why}"),
-        };
-        crate::lock::io_wait("memory pressure read from", &said, || ());
-    }
     // alloc: the path, once per watch of memory pressure (one per daemon).
     Ok(source.path().to_path_buf())
 }

@@ -209,7 +209,7 @@ jobs:
           done
 
           # Check 3: Prevent silent crates/blaze-toolchain/PINNED drift whenever a PR touches
-          # library/, pins/answers/{rustc,own_targets}.json, or blaze-std's default closure
+          # toolchain/, pins/answers/{rustc,own_targets}.json, or blaze-std's default closure
           # (mirrors .github/scripts/release-meta.sh so drift is caught on PRs in ~5s instead of
           # breaking release.yaml later).
           pin_drift_files=()
@@ -217,9 +217,9 @@ jobs:
           check_inputs=0
           while IFS= read -r -d '' path; do
             case "$path" in
-              crates/*|library/*|pins/answers/*) check_inputs=1 ;;
+              crates/*|toolchain/*|pins/answers/*) check_inputs=1 ;;
             esac
-            if [ "$path" = "crates/blaze-toolchain/PINNED" ]; then
+            if [ "$path" = "crates/blaze-toolchain/PINNED" ] || [ "$path" = "toolchain/DIGEST" ]; then
               pin_updated=1
               break
             fi
@@ -300,7 +300,7 @@ jobs:
               esac
               is_tc_input=0
               case "$path" in
-                library/*|pins/answers/rustc.json|pins/answers/own_targets.json)
+                toolchain/*|pins/answers/rustc.json|pins/answers/own_targets.json)
                   is_tc_input=1
                   ;;
                 *)
@@ -318,7 +318,7 @@ jobs:
             done < "$changed_list"
 
             if [ "${#pin_drift_files[@]}" -gt 0 ]; then
-              echo "::error file=crates/blaze-toolchain/PINNED::Toolchain input(s) changed (${pin_drift_files[0]}$([ "${#pin_drift_files[@]}" -gt 1 ] && printf ' +%d more' "$(( ${#pin_drift_files[@]} - 1 ))")) without refreshing crates/blaze-toolchain/PINNED; run: blaze run -q -p scripts-release --bin toolchain_cut -- '{\"tree\": \".\", \"shelf\": \"~/.blaze/toolchain\", \"sources\": \"~/.blaze/sources\", \"registry\": \"~/.blaze/registry\", \"write_pin\": true, \"fetch\": true}'"
+              echo "::error file=crates/blaze-toolchain/PINNED::Toolchain input(s) changed (${pin_drift_files[0]}$([ "${#pin_drift_files[@]}" -gt 1 ] && printf ' +%d more' "$(( ${#pin_drift_files[@]} - 1 ))")) without refreshing crates/blaze-toolchain/PINNED or toolchain/DIGEST; verify the cut and regenerate the patch digest"
               hard_fail=1
             fi
           fi

@@ -1,18 +1,13 @@
-//! JSON for the scripts, the one home: blaze-json's strict reader and writer over blaze-data's
+//! JSON for the scripts, read and written by serde_json over blaze-data's
 //! value, named here with the allocator, `Global`, as [`crate::toml`] names it, so a script
-//! names none (D180: no third-party crate; this module is where `serde_json` was).
+//! names none.
 //!
-//! - [`parse`] / [`parse_bytes`]: text to a [`Value`], strict as RFC 8259 is (blaze-json under
-//!   [`Limits::SHIPPED`]): a duplicate key is refused (serde_json kept the last), an integer
-//!   outside `i64` and `u64` is refused (serde_json rounded it to a float); a map keeps the
+//! - [`parse`] / [`parse_bytes`]: text to a [`Value`], strict as RFC 8259 is: duplicate keys
+//!   and integers outside `i64` and `u64` are refused; a map keeps the
 //!   text's key order. A refusal names its line and column ([`ParseError`]).
 //! - [`to_string`] / [`to_string_pretty`]: serde_json's compact form and its two-space pretty
-//!   form (`": "` after a key, `[]` and `{}` when empty), keys in insertion order, byte for
-//!   byte, but for one float form: blaze-json writes a float as Rust's `{:?}`, which is
-//!   serde_json's (ryu's) shortest digits laid out the same everywhere except
-//!   `1e-5 <= |x| < 1e-4`, written `1e-5` where serde_json wrote `0.00001`. A value JSON
-//!   cannot say (a NaN or infinite float, bytes) ends the script naming its path: serde_json
-//!   made such a float `null` quietly.
+//!   form (`": "` after a key, `[]` and `{}` when empty), keys in insertion order.
+//!   A value JSON cannot say (a non-finite float or bytes) ends the script.
 //! - [`json!`](crate::json!): blaze-data's `value!` in `Global`, in place of `serde_json::json!`
 //!   (it takes each value by reference through [`ToValue`]).
 //! - [`text`], [`of`], [`list`], [`object`], [`Put::put`]: a value built from std's types.
@@ -20,10 +15,12 @@
 //! Python's `json.dumps` form is [`crate::pyjson`]'s, over the same [`Value`].
 
 use blaze_own::cap::VecInCompat;
+use blaze_data::serde_value::Insertion;
 use std::alloc::Global;
 
 pub use blaze_data::{Int, Kind, ToValue, value};
-use blaze_json::{BytesAs, KeyOrder, Limits, Style, WriteOptions};
+
+pub const MAX_BYTES: usize = 256 << 20;
 
 /// A JSON value: maps keep their keys' order.
 pub type Value = blaze_data::Value<Global>;
@@ -52,56 +49,48 @@ pub fn alloc() -> Global {
 }
 
 /// Why a text is no JSON: what, at its 1-based line and column (in characters).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct ParseError {
-    pub what: blaze_json::What,
+    pub what: serde_json::Error,
     pub line: usize,
     pub column: usize,
 }
 
 impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} at line {} column {}", self.what, self.line, self.column)
+        write!(f, "{}", self.what)
     }
 }
 
 impl std::error::Error for ParseError {}
 
-/// `text` as one JSON value (blaze-json, [`Limits::SHIPPED`]: duplicate keys refused, at most
-/// 128 lists and maps open, 256 MiB).
+/// `text` as one JSON value: duplicate keys refused, at most 128 lists and maps open, 256 MiB.
 pub fn parse(text: &str) -> Result<Value, ParseError> {
     parse_bytes(text.as_bytes())
 }
 
 /// `bytes` as one JSON value; bytes that are no UTF-8 are refused at the first bad one.
 pub fn parse_bytes(bytes: &[u8]) -> Result<Value, ParseError> {
-    blaze_json::read_in(bytes, Limits::SHIPPED, Global).map_err(|error| {
-        let (line, column) = error.line_col(bytes);
-        ParseError { what: error.what, line, column }
-    })
-}
-
-const COMPACT: WriteOptions = WriteOptions { style: Style::Compact, keys: KeyOrder::Insertion, bytes: BytesAs::Refuse };
-const PRETTY: WriteOptions =
-    WriteOptions { style: Style::Pretty { indent: 2 }, keys: KeyOrder::Insertion, bytes: BytesAs::Refuse };
-
-fn written(value: &Value, options: WriteOptions) -> String {
-    match blaze_json::to_string_in(value, options, Global) {
-        Ok(text) => text.as_str().to_owned(),
-        Err(error) => crate::fail("json", &error.to_string()),
+    let refused = |what: serde_json::Error| ParseError { line: what.line(), column: what.column(), what };
+    if bytes.len() > MAX_BYTES {
+        return Err(refused(<serde_json::Error as serde::de::Error>::custom("JSON input exceeds 256 MiB")));
     }
+    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(refused)?;
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(refused)?;
+    blaze_data::serde_value::from_json_in(&value, Global)
+        .map_err(|message| refused(<serde_json::Error as serde::de::Error>::custom(message)))
 }
 
 /// `serde_json::to_string(value)`: no blanks, keys in insertion order. A NaN or infinite float
 /// ends the script naming its path.
 pub fn to_string(value: &Value) -> String {
-    written(value, COMPACT)
+    serde_json::to_string(&Insertion(value)).unwrap_or_else(|e| crate::fail("json", &e.to_string()))
 }
 
 /// `serde_json::to_string_pretty(value)`: two spaces a level, `": "` after a key, no trailing
 /// newline. A NaN or infinite float ends the script naming its path.
 pub fn to_string_pretty(value: &Value) -> String {
-    written(value, PRETTY)
+    serde_json::to_string_pretty(&Insertion(value)).unwrap_or_else(|e| crate::fail("json", &e.to_string()))
 }
 
 /// A string value.
@@ -178,8 +167,11 @@ use super::*;
         let value = parse("{\"z\": 1, \"a\": [true, 1.5]}").unwrap();
         assert_eq!(to_string(&value), "{\"z\":1,\"a\":[true,1.5]}");
         let refused = parse("{\"a\": 1,\n \"a\": 2}").unwrap_err();
-        assert_eq!((refused.what, refused.line), (blaze_json::What::DuplicateKey, 2));
+        assert!(refused.what.to_string().contains("a key the object already has"));
+        assert_eq!(refused.line, 2);
         assert!(parse("[1,]").is_err());
         assert!(parse("18446744073709551616").is_err());
+        assert!(parse(r#"{"outer":{"key":0,"key":1}}"#).is_err());
+        assert_eq!(to_string(&parse("18446744073709551615").unwrap()), "18446744073709551615");
     }
 }

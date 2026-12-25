@@ -978,7 +978,7 @@ fn unquote(text: &str) -> String {
     let mut out = Vec::new();
     let mut i = 0;
     while let Some(&byte) = bytes.get(i) {
-        let hex = blaze_hex::nibble;
+        let hex = |byte| char::from(byte).to_digit(16).and_then(|n| u8::try_from(n).ok());
         match (byte, bytes.get(i + 1).copied().and_then(hex), bytes.get(i + 2).copied().and_then(hex)) {
             (b'%', Some(high), Some(low)) => {
                 out.push(high << 4 | low);

@@ -419,7 +419,7 @@ pub enum Rule {
     /// ([`Step::levels`]). The lint `blaze::unsafe_disallowed`.
     UnsafeDisallowed = 62,
     /// Hand-rolled hex lookup table, JSON control-character escape, or byte-size/duration unit
-    /// formatter where `blaze-hex` / `blaze-text` already provides it: `blaze::fmt_idiom`,
+    /// formatter where `const-hex` / `blaze-text` already provides it: `blaze::fmt_idiom`,
     /// rules/fmt_idiom.rs.
     FmtIdiom = 63,
     /// `match <expr> { ... }` with `>= 5` string-literal arms (`string_arms * 4 >= total_arms * 3`)
@@ -1718,8 +1718,8 @@ pub struct Scope {
     /// The file belongs to `bstd::procs::hermetic` ([`is_hermetic_path`]), which is allowed to
     /// invoke the OS's `sandbox-exec` binary directly: what `raw-sandbox-exec` reads.
     pub in_hermetic: bool,
-    /// The file belongs to `crates/blaze-text/**` or `crates/blaze-hex/**`
-    /// ([`is_fmt_impl_path`]), the canonical formatting/hex crates exempt from `fmt-idiom`.
+    /// The file belongs to `crates/blaze-text/**`
+    /// ([`is_fmt_impl_path`]), the text formatter exempt from `fmt-idiom`.
     pub in_fmt_impl: bool,
     /// The file marks (rules.rs `FILE_MARKS`: `#![blaze::host_glue]`, ..) the file's own top
     /// carries ([`RootMarks::scope`]): the module rules' named escapes.
@@ -1843,7 +1843,7 @@ impl Scope {
         Scope { in_hermetic: true, ..self }
     }
 
-    /// The same scope inside `crates/blaze-text/**` or `crates/blaze-hex/**`, exempt from
+    /// The same scope inside `crates/blaze-text/**`, exempt from
     /// `Rule::FmtIdiom` ([`is_fmt_impl_path`]).
     pub const fn in_fmt_impl(self) -> Scope {
         Scope { in_fmt_impl: true, ..self }

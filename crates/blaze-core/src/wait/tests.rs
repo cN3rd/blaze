@@ -931,11 +931,11 @@ fn block_on_ends_a_woken_future_and_times_out_one_never_woken() {
 
     use super::{Monotonic, Parker, Unfinished, block_on};
 
-    type Left = Arc<crate::lock::Lock<Option<Waker>>, Global>;
+    type Left = Arc<parking_lot::Mutex<Option<Waker>>, Global>;
     // Ready once `set`; each poll leaves its waker under a lock and unparks `told`, the
     // thread that sets it.
     let set = Arc::new_in(AtomicBool::new(false), Global);
-    let left: Left = Arc::new_in(crate::lock::Lock::new("test.wait.block_on.waker", None), Global);
+    let left: Left = Arc::new_in(parking_lot::Mutex::new(None), Global);
     let told = Arc::new_in(Parker::new(), Global);
     let future = |set: Arc<AtomicBool, Global>, left: Left, told: Arc<Parker, Global>| {
         core::future::poll_fn(move |cx| {

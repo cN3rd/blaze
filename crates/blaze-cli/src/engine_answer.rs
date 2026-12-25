@@ -757,7 +757,7 @@ impl fmt::Display for MissingReachRoot {
 }
 
 /// Why the stored answer is not read: the request answers in full and writes it anew.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Unreadable {
     /// The root names other than one key (its pointer's).
     Names { bytes: usize },
@@ -1018,7 +1018,7 @@ struct StoredMetrics {
 /// global `asks.fetch_add(1)` contention across 128 cores (rule 86).
 struct AskedShard<'a> {
     asks: core::sync::atomic::AtomicUsize,
-    entries: blaze_core::lock::Lock<blaze_own::Vec<(Name, blaze_engine::Ask), SharedAlloc<'a>>>,
+    entries: parking_lot::Mutex<blaze_own::Vec<(Name, blaze_engine::Ask), SharedAlloc<'a>>>,
 }
 
 pub(crate) struct Stored<'a> {
@@ -1181,7 +1181,7 @@ impl<'a> Stored<'a> {
                 core::array::from_fn(|_| {
                     CachePadded::new(AskedShard {
                         asks: AtomicUsize::new(0),
-                        entries: blaze_core::lock::Lock::new("engine.answer: the rows asked by name", blaze_own::Vec::with_capacity_in(0, alloc)),
+                        entries: parking_lot::Mutex::new(blaze_own::Vec::with_capacity_in(0, alloc)),
                     })
                 }),
                 alloc,

@@ -23,7 +23,7 @@
 use core::hash::Hash;
 use std::alloc::Global;
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Alloc;
 use crate::guarded::SharedVec;
@@ -211,7 +211,7 @@ pub struct Digests {
 
 impl Digests {
     pub fn new_in(alloc: Alloc<'static>) -> Digests {
-        Digests { by_owner: Covariant::new(Map::new(), alloc), rows: CapVec::new() }
+        Digests { by_owner: Covariant::new(Map::empty(), alloc), rows: CapVec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -239,7 +239,7 @@ impl Digests {
         } else {
             FiledReads { digest: ReadsDigest::of(list, scratch), count: u32::try_from(count).unwrap_or(u32::MAX), kept: None }
         };
-        { let alloc = self.by_owner.get().1; self.by_owner.insert(owner, filed, alloc); }
+        { self.by_owner.insert(owner, filed); }
         Ok(())
     }
 

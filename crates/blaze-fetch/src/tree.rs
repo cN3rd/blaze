@@ -61,7 +61,7 @@ pub enum TreeRefused {
     /// A listing's line `line` (from 1) has no BLAKE3 of 64 lowercase hex digits.
     Blake3 {
         line: usize,
-        error: blaze_hex::DecodeError,
+        error: const_hex::FromHexError,
     },
     NoHeader,
     Alloc(AllocFailure),

@@ -74,7 +74,7 @@ impl IpText {
         for (at, nibble) in [high >> 4, high & 0xf, low >> 4, low & 0xf].into_iter().enumerate() {
             if nibble != 0 || started || at == 3 {
                 started = true;
-                self.push(blaze_hex::digit(nibble));
+                self.push(const_hex::HEX_CHARS_LOWER[usize::from(nibble & 0xf)]);
             }
         }
     }

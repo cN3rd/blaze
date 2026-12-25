@@ -81,11 +81,6 @@ pub enum Plant {
     None,
     /// A `.crate` is unpacked and stored without its SHA-256 compared to the lock's.
     StoreBeforeChecksum,
-    /// A tar entry outside the crate's folder is kept under its own path.
-    EntryOutside,
-    /// A tar entry's size, as its header says it, is reserved before it is held to a limit
-    /// (and the tar reader is given no limit of its own).
-    SizeFromWire,
     /// An authenticated registry `.crate` request omits the `Authorization` header.
     DropAuth,
 }

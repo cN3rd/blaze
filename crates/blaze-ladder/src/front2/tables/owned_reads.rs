@@ -28,7 +28,7 @@ use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 
 use blaze_id::ItemKey;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_own::{Alloc, cap::Vec};
 use crate::guarded::Covariant;
 use blaze_scope::cell_key::BindingKeys;
@@ -140,9 +140,9 @@ impl<'a> OwnedRecorder<'a> {
         OwnedRecorder {
             alloc: o.alloc,
             owning: o.owning,
-            by_owner: RefCell::new(Covariant::new(Map::new(), o.alloc)),
+            by_owner: RefCell::new(Covariant::new(Map::empty(), o.alloc)),
             slots: RefCell::new(Vec::new()),
-            seen: RefCell::new(Covariant::new(Set::new(), o.alloc)),
+            seen: RefCell::new(Covariant::new(Set::empty(), o.alloc)),
             stack: RefCell::new(Vec::new()),
             last: Cell::new(None),
             offered: Cell::new(0),
@@ -262,7 +262,7 @@ impl<'a> OwnedRecorder<'a> {
         };
         { let alloc = self.alloc;
             slots.push(Slot { reads: Vec::new(), mod_blooms: Vec::new(), full: false });
-            self.by_owner.borrow_mut().insert(key, at, alloc);
+            self.by_owner.borrow_mut().insert(key, at);
         }
         Some(at)
     }
@@ -349,7 +349,7 @@ impl OwnedRecorder<'_> {
                     slot.full = true;
                     return;
                 }
-            } else if seen.insert(one, alloc) {
+            } else if seen.insert(one) {
                 slot.reads.push(read);
             }
         }

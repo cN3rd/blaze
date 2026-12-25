@@ -245,7 +245,7 @@ fn config<'a>(given: &Given<'_, '_>, digits: &'a mut [u8; 16]) -> &'a str {
     }
     let id = hasher.finish();
     let [a, b, c, d, e, f, g, h, ..] = id.0;
-    blaze_hex::encode_array_str(&[a, b, c, d, e, f, g, h], digits)
+    const_hex::encode_to_str(&[a, b, c, d, e, f, g, h], digits).expect("exact hex output buffer")
 }
 
 /// `major.minor.patch[-pre][+build]` split as Cargo's `CARGO_PKG_VERSION_*` give it.

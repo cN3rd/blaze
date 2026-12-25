@@ -16,7 +16,7 @@ doctest = false
 [dependencies]
 blaze-own.workspace = true
 blaze-data.workspace = true
-blaze-toml.workspace = true
+toml_edit.workspace = true
 blaze-manifest.workspace = true
 # The blaze editions and their spellings (`edition = "blaze-2026.11"`).
 edition.workspace = true

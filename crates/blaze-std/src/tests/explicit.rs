@@ -501,7 +501,7 @@ fn a_lock_wait_takes_a_context_and_ends_at_its_deadline() {
     let io = world(23, Plant::None);
     let cx = root(&io);
     let clock = io.need_clock().expect("a clock");
-    let lock = Lock::new("a test's lock", 7u32);
+    let lock = Lock::new(7u32);
     match lock.lock(&cx) {
         Ok(guard) => assert_eq!(*guard, 7),
         Err(stopped) => panic!("a free lock: {stopped}"),

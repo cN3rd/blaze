@@ -203,5 +203,4 @@ sequential model. It is built, not wired: only blaze-check's own tests use it so
 | `intern` | `src/{intern,arena,intern_slice}.rs`, `src/table/model.rs` |
 | `blaze-graph` | `src/pump/model.rs` |
 | `blaze-own` | `src/segs.rs` |
-| `blaze-swiss` | `src/lib.rs` |
 | `blaze-launch-rt` | `src/stub_wait_model.rs`, `src/sample/ring_wait.rs` |

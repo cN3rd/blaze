@@ -170,7 +170,7 @@ fn view_words(view: &RowView<'_>, held: &[bool], into: &mut blaze_own::String<&F
 }
 
 /// Why a lines record was refused, at which byte (rule 19).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct LinesError {
     pub(crate) at: usize,
     pub(crate) what: &'static str,
@@ -193,7 +193,7 @@ impl LinesError {
 
 impl fmt::Display for LinesError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.codec {
+        match &self.codec {
             Some(codec) => write!(f, "the printed lines' record (engine_lines.rs) is refused at byte {}: {}: {codec}", self.at, self.what),
             None => write!(f, "the printed lines' record (engine_lines.rs) is refused at byte {}: {}", self.at, self.what),
         }

@@ -253,7 +253,7 @@ struct Short<'b>(&'b [u8; 32]);
 
 impl fmt::Display for Short<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&blaze_hex::Hex(&self.0[..6]), f)
+        fmt::Display::fmt(&const_hex::display(&self.0[..6]), f)
     }
 }
 
@@ -262,7 +262,7 @@ struct Hex16<'b>(&'b [u8; 16]);
 
 impl fmt::Display for Hex16<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "0x{}", blaze_hex::Hex(self.0))
+        write!(f, "0x{}", const_hex::display(self.0))
     }
 }
 

@@ -155,7 +155,8 @@ enum Sidecar {
 /// Refuses empty paths or paths containing embedded NUL bytes.
 fn hex_path(hex: &str) -> Option<PathBuf> {
     let mut buf = [0u8; 4096];
-    let len = blaze_hex::decode_into(hex.as_bytes(), &mut buf).ok()?;
+    let len = hex.len() / 2;
+    const_hex::decode_to_slice(hex.as_bytes(), buf.get_mut(..len)?).ok()?;
     let bytes = buf.get(..len)?;
     if bytes.is_empty() || bytes.contains(&0) {
         return None;
@@ -502,7 +503,7 @@ fn sidecar(exe: &Path) -> Result<Sidecar, String> {
 /// preserving PID, environment, working directory, stdio, and process group. `blaze jit-exec` opens
 /// the pinned CAS answer and spawns `<self>` with `BLAZE_LAUNCH_FD=3`.
 fn exec_jit_built(blaze: &Path, exe: &Path, raw_manifest: &str) -> ! {
-    let manifest_hex = blaze_hex::Hex(raw_manifest.as_bytes()).to_string().into_bytes();
+    let manifest_hex = const_hex::display(raw_manifest.as_bytes()).to_string().into_bytes();
     let to_cstr = |label: &str, bytes: Vec<u8>| -> CString {
         CString::new(bytes).unwrap_or_else(|_| {
             stop(CANNOT_RUN, &format!("{} cannot boot JIT executable: {label} contains a NUL byte", exe.display()))
@@ -1718,7 +1719,9 @@ fn bundle_marker_cache_dir_for_home<'a>(home: Option<&[u8]>, buf: &'a mut [u8; 4
     }
     let tmp = b"/tmp/blaze-bundle-verified-";
     let uid = blaze_sys::posix::thread::geteuid();
-    let uid_hex = blaze_hex::encode_array::<4, 8>(&uid.to_be_bytes());
+    let mut uid_hex = [0u8; 8];
+    const_hex::encode_to_slice(uid.to_be_bytes(), &mut uid_hex)
+        .expect("four bytes take eight hex digits");
     let end = tmp.len().checked_add(uid_hex.len())?;
     buf.get_mut(..tmp.len())?.copy_from_slice(tmp);
     buf.get_mut(tmp.len()..end)?.copy_from_slice(&uid_hex);

@@ -773,7 +773,7 @@ struct SemanticDepsPut<'a> {
 
 /// Keep the first record failure in each run. The coordinator visits runs in
 /// their original order, independent of worker arrival and dispatch order.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum RecordFailure {
     Columns(blaze_typeck::checked_record::CheckedRecordError),
     Encoding(crate::store::record_codec::RecordCodecError),
@@ -865,11 +865,11 @@ impl<'a> RunOut<'a> {
     }
 
     fn check_records(&self, heap: &'static blaze_own::Heap) -> Result<(), EngineCheckError> {
-        let Some((body, failure)) = self.record_failure else { return Ok(()) };
+        let Some((body, failure)) = self.record_failure.as_ref() else { return Ok(()) };
         Err(match failure {
-            RecordFailure::Columns(why) => EngineCheckError::BodyColumns { body, why: blaze_own::Box::new_in(why, heap.shared()) },
-            RecordFailure::Encoding(why) => EngineCheckError::BodyEncoding { body, what: leak(heap.alloc(), format_args!("{why}")) },
-            RecordFailure::Facts(why) => EngineCheckError::BodyFacts { body, why: crate::engine_body_facts::MakeError::Bytes(why) },
+            RecordFailure::Columns(why) => EngineCheckError::BodyColumns { body: *body, why: blaze_own::Box::new_in(*why, heap.shared()) },
+            RecordFailure::Encoding(why) => EngineCheckError::BodyEncoding { body: *body, what: leak(heap.alloc(), format_args!("{why}")) },
+            RecordFailure::Facts(why) => EngineCheckError::BodyFacts { body: *body, why: crate::engine_body_facts::MakeError::Bytes(*why) },
         })
     }
 }
@@ -1338,7 +1338,7 @@ pub(crate) struct BodyMemLive {
     bodies: CachePadded<core::sync::atomic::AtomicU64>,
     sums: [core::sync::atomic::AtomicU64; MEM_PARTS],
     most: [core::sync::atomic::AtomicU64; MEM_PARTS],
-    largest: blaze_core::lock::Lock<Option<[LargestBody; LARGEST_BODIES]>>,
+    largest: parking_lot::Mutex<Option<[LargestBody; LARGEST_BODIES]>>,
 }
 
 impl BodyMemLive {
@@ -1347,7 +1347,7 @@ impl BodyMemLive {
             bodies: CachePadded::new(core::sync::atomic::AtomicU64::new(0)),
             sums: [const { core::sync::atomic::AtomicU64::new(0) }; MEM_PARTS],
             most: [const { core::sync::atomic::AtomicU64::new(0) }; MEM_PARTS],
-            largest: blaze_core::lock::Lock::new("engine.bodies.largest", None),
+            largest: parking_lot::Mutex::new(None),
         }
     }
 
@@ -6347,7 +6347,7 @@ struct SharedVerifiedTexts {
 impl SharedVerifiedTexts {
     fn new(heap: &'static blaze_own::Heap) -> Self {
         Self {
-            set: SharedSet::new_in("engine.bodies verified fn-text proofs", heap.shared()),
+            set: SharedSet::new_in(heap.shared()),
             count: CachePadded::new(AtomicUsize::new(0)),
         }
     }
@@ -6384,8 +6384,8 @@ struct BodyInFlight {
 }
 
 struct BodyFlightShard {
-    entries: blaze_core::lock::Lock<Vec<BodyInFlight, SharedAlloc<'static>>>,
-    signal: bstd::sync::Signal,
+    entries: parking_lot::Mutex<Vec<BodyInFlight, SharedAlloc<'static>>>,
+    signal: parking_lot::Condvar,
 }
 
 /// Stage-wide bounded, rank-ordered singleflight table for cold dependency head freezes inside
@@ -6452,8 +6452,8 @@ impl BodyDepFlights {
         let mut shards: Vec<CachePadded<BodyFlightShard>, SharedAlloc<'static>> = Vec::with_capacity_in(BODY_FLIGHT_SHARDS, shared);
         for _ in 0..BODY_FLIGHT_SHARDS {
             shards.push(CachePadded::new(BodyFlightShard {
-                entries: blaze_core::lock::Lock::new("engine.bodies dep-head singleflight shard", Vec::new_in(shared)),
-                signal: bstd::sync::Signal::new("engine.bodies dep-head singleflight wait"),
+                entries: parking_lot::Mutex::new(Vec::new_in(shared)),
+                signal: parking_lot::Condvar::new(),
             }));
         }
         Self {
@@ -6546,7 +6546,7 @@ impl BodyDepFlights {
                     BODY_FLIGHT_WAIT_TIMEOUT,
                 );
                 drop(guard);
-                if timed_out {
+                if timed_out.timed_out() {
                     return KnownClaim::Freeze(None);
                 }
                 continue;
@@ -7600,7 +7600,7 @@ impl<'f> BodiesStage<'f> {
         let snapshot: &StoreSnapshot = snapshot_owner.as_ref();
         // In the request's heap through its handle that crosses threads: the body workers insert
         // (a frame is one thread's, and the set's `insert` takes a `'static` allocator).
-        let expansion_keys: SharedSet<Key, SharedAlloc<'static>> = SharedSet::new_in("engine bodies expansion text record keys", heap.shared());
+        let expansion_keys: SharedSet<Key, SharedAlloc<'static>> = SharedSet::new_in(heap.shared());
         let stopped_out = |stage: &mut BodiesStage<'f>, reach, snapshot_owner, expansion_keys| {
             stage.reach = reach;
             let procs = handles.names.and_then(|inputs| inputs.stage().names.as_ref()).and_then(|names| names.procs());
@@ -9718,7 +9718,7 @@ struct ImplBucketWidener<'w> {
     own_tables: Option<Name>,
     own_widened: bool,
     own_buckets: crate::guarded::Scratch<[u8; 16]>,
-    foreign: crate::guarded::Guarded<'w, blaze_hash::cap::Map<Name, ForeignImplState, blaze_hash::BuildKeyHasher>>,
+    foreign: crate::guarded::Guarded<'w, blaze_hash::Map<Name, ForeignImplState, blaze_hash::BuildKeyHasher>>,
     last_widened: Option<Name>,
     collapsed: u64,
 }
@@ -9729,7 +9729,7 @@ impl<'w> ImplBucketWidener<'w> {
             own_tables,
             own_widened: false,
             own_buckets: { crate::guarded::Scratch::new(alloc) },
-            foreign: crate::guarded::guard(blaze_hash::cap::Map::with_hasher(blaze_hash::BuildKeyHasher::default()), alloc),
+            foreign: crate::guarded::guard(blaze_hash::Map::with_hasher(blaze_hash::BuildKeyHasher::default()), alloc),
             last_widened: None,
             collapsed: 0,
         }
@@ -9777,7 +9777,7 @@ impl<'w> ImplBucketWidener<'w> {
             self.own_buckets.clear();
         } else {
             let alloc = self.foreign.1;
-            self.foreign.0.insert(of, ForeignImplState::Widened, alloc);
+            self.foreign.0.insert(of, ForeignImplState::Widened);
             self.last_widened = Some(of);
         }
     }
@@ -9843,7 +9843,7 @@ impl<'w> ImplBucketWidener<'w> {
             None => {
                 let mut buckets = [[0u8; 16]; bstd::int::idx(FOREIGN_IMPL_WIDEN_THRESHOLD)];
                 buckets[0] = bucket;
-                self.foreign.0.insert(of, ForeignImplState::Fine { buckets, len: 1 }, alloc);
+                self.foreign.0.insert(of, ForeignImplState::Fine { buckets, len: 1 });
                 Cell(bucket)
             }
         }
@@ -10214,7 +10214,7 @@ struct RunQueues<'p> {
     cursor: CachePadded<AtomicUsize>,
     // The mutex is invariant. Keep only owned indices behind it so a
     // stretch can shorten the borrow of the phase's priority slice.
-    demand: Option<blaze_core::lock::Lock<BodyDemand<'static>>>,
+    demand: Option<parking_lot::Mutex<BodyDemand<'static>>>,
 }
 
 /// A phase owns only its entered rows. Other phases and standing callers can
@@ -10322,7 +10322,7 @@ impl<'p> RunQueues<'p> {
                 }
             }
         }
-        self.demand = Some(blaze_core::lock::Lock::new("engine.bodies.demand", demand));
+        self.demand = Some(parking_lot::Mutex::new(demand));
         Ok(())
     }
 

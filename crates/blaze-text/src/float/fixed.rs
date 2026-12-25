@@ -82,7 +82,7 @@ fn scaled_out<P: Put + ?Sized>(scaled: u128, places: usize, out: &mut P) {
     let mut d = Decimal::at_end();
     u128_into(scaled, &mut d);
     while d.len() < places + 1 {
-        d.front_digit(blaze_hex::LOWER, 0);
+        d.front_digit(const_hex::HEX_CHARS_LOWER, 0);
     }
     let text = d.as_str();
     let point = text.len() - places;

@@ -38,7 +38,7 @@ use super::must_ok;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ladder::{Covariant, format_covariant};
 use blaze_ladder::front2::borrows::{BorrowRefused, BorrowVerdict};
 use blaze_ladder::front2::keys::MemberKind;
@@ -156,11 +156,11 @@ struct Groups {
 
 impl Groups {
     fn new_in(a: Alloc<'static>) -> Groups {
-        Groups { by: Covariant::new(Map::new(), a) }
+        Groups { by: Covariant::new(Map::empty(), a) }
     }
 
     fn file(&mut self, name: Text, example: impl FnOnce() -> Text, alloc: Alloc<'static>) {
-        let slot = self.by.entry(name, alloc).or_insert_with(|| (0, Vec::new()));
+        let slot = self.by.entry(name).or_insert_with(|| (0, Vec::new()));
         slot.0 += 1;
         if slot.1.len() < EXAMPLES {
             slot.1.push(example());

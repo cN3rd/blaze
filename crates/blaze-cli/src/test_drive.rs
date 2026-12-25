@@ -409,7 +409,7 @@ impl fmt::Display for InstanceName<'_> {
             Named::Path(path) => f.write_str(path)?,
             Named::Item(item) => write!(f, "fn {:#x}", item.0)?,
             Named::NoRow => {
-                write!(f, "symbol {}", blaze_hex::Hex(&self.1))?;
+                write!(f, "symbol {}", const_hex::display(&self.1))?;
             }
         }
         Ok(())
@@ -3199,7 +3199,7 @@ fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> cap::String {
     let seed = ContentId::of("blaze test provider seed 1", &test.0.0).0;
     let mut out = cap::String::with_capacity(2 + 64 + 3);
     out.push_str("1:");
-    out.push_str(blaze_hex::encode_array_str(&seed, &mut [0; 64]));
+    out.push_str(const_hex::encode_to_str(&seed, &mut [0; 64]).expect("exact hex output buffer"));
     out.push_str(":os");
     out
 }
@@ -3578,7 +3578,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
             }
             needs.load_boot_image_head(&image.view).map_err(OneError::Parent)?;
             child_sent.mark_boot_image(&image.view, 0);
-            let digest = blaze_own::text::format(frame, core::format_args!("{}", blaze_hex::Hex(&image.record.0.0)));
+            let digest = blaze_own::text::format(frame, core::format_args!("{}", const_hex::display(&image.record.0.0)));
             boot_path = Some(blaze_own::text::format(frame, core::format_args!("{}/{}", self.boot.path, digest.as_str())));
             boot_digest = Some(digest);
             {  self.boot.roots.borrow_mut().push(image.root); }

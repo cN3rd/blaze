@@ -45,7 +45,7 @@ use core::fmt;
 use core::ops::Range;
 
 use blaze_own::FixedVec;
-use blaze_swiss::sync::Once as OnceLock;
+use spin::Once;
 
 use edition::Edition;
 
@@ -636,13 +636,13 @@ struct Groups {
 }
 
 fn members() -> &'static Members {
-    static MEMBERS: OnceLock<Members> = OnceLock::new();
-    MEMBERS.get_or_init(build_members)
+    static MEMBERS: Once<Members> = Once::new();
+    MEMBERS.call_once(build_members)
 }
 
 fn built_groups() -> &'static Groups {
-    static GROUPS: OnceLock<Groups> = OnceLock::new();
-    GROUPS.get_or_init(|| {
+    static GROUPS: Once<Groups> = Once::new();
+    GROUPS.call_once(|| {
         let members = members();
         let mut all = FixedVec::new();
         for (name, range, alias_of) in members.heads.iter() {

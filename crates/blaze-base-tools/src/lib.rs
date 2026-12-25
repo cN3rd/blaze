@@ -38,7 +38,6 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-#[cfg(test)]
 extern crate alloc;
 
 use blaze_own::{Alloc, DropWith, LinearGuard};

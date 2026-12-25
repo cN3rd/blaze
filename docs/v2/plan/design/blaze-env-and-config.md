@@ -159,7 +159,7 @@ Every `blaze home switch` or `blaze os switch`:
 
 - `BLAZE_NO_UPDATE_CHECK`: when set to `1`, `true`, `TRUE`, or `yes`, suppresses the non-blocking
   0-ms-RTT startup outdated-Blaze freshness warning banner (also suppressed by `-q`/`--quiet` and
-  on machine-consumed commands such as `rpc`, `__complete`, `env apply`, and `env hook`).
+  on machine-consumed commands such as `rpc`, `env apply`, and `env hook`).
 - `BLAZE_ENV_CACHE`: content-addressed `EnvCacheKey` hex digest exported into the interactive shell
   by `blaze env apply <bash|zsh|fish>` so repeated `cd`/prompt hooks short-circuit as an O(1) no-op
   in `<0.3 ms`.

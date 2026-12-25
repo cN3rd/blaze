@@ -23,7 +23,7 @@
 //! An unknown fact is `None`, never a guess (rule 3); what each answer was read from is in the
 //! ADT's frozen head and the reads made while freezing it (rule 21).
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_typeck::borrow_air::FieldRegion;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_own::Alloc;
@@ -1773,10 +1773,10 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             owner_traits: Vec::new(),
             owner_projs: Vec::new(),
             read_adts: Vec::new(),
-            read_impls: Covariant::new(Map::new(), alloc),
+            read_impls: Covariant::new(Map::empty(), alloc),
             read_queries: Vec::new(),
-            impl_no_default: Covariant::new(Map::new(), alloc),
-            alias_memo: Covariant::new(Map::new(), alloc),
+            impl_no_default: Covariant::new(Map::empty(), alloc),
+            alias_memo: Covariant::new(Map::empty(), alloc),
             unread: None,
             alloc,
         }
@@ -2890,7 +2890,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             let res = self.normalize_deep(r, langs, pterm, norm_depth + 1, budget);
             if let (Some(key), Some(val)) = (memo_key, res) {
                 { let alloc = self.alloc;
-                    self.alias_memo.insert(key, val, alloc);
+                    self.alias_memo.insert(key, val);
                 }
             }
             return res;
@@ -2903,7 +2903,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     let res = list.last().copied();
                     if let (Some(key), Some(val)) = (memo_key, res) {
                         { let alloc = self.alloc;
-                            self.alias_memo.insert(key, val, alloc);
+                            self.alias_memo.insert(key, val);
                         }
                     }
                     return res;
@@ -2916,7 +2916,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     let res = self.normalize_deep(r, langs, inst, norm_depth + 1, budget);
                     if let (Some(key), Some(val)) = (memo_key, res) {
                         { let alloc = self.alloc;
-                            self.alias_memo.insert(key, val, alloc);
+                            self.alias_memo.insert(key, val);
                         }
                     }
                     return res;
@@ -2954,7 +2954,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         let res = self.normalize_deep(r, langs, inst, norm_depth + 1, budget);
         if let (Some(key), Some(val)) = (memo_key, res) {
             { let alloc = self.alloc;
-                self.alias_memo.insert(key, val, alloc);
+                self.alias_memo.insert(key, val);
             }
         }
         res
@@ -2998,7 +2998,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             h.tag(0);
         }
         { let alloc = self.alloc;
-            self.read_impls.insert(imp.0, (false, h.finish()), alloc);
+            self.read_impls.insert(imp.0, (false, h.finish()));
         }
     }
 
@@ -3147,7 +3147,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             h.tag(0);
         }
         { let alloc = self.alloc;
-            self.read_impls.insert(imp.0, (true, h.finish()), alloc);
+            self.read_impls.insert(imp.0, (true, h.finish()));
         }
     }
 
@@ -4018,7 +4018,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         }
         let v = Self::compute_impl_has_no_default(r, imp);
         { let alloc = self.alloc;
-            self.impl_no_default.insert(imp, v, alloc);
+            self.impl_no_default.insert(imp, v);
         }
         v
     }

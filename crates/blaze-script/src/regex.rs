@@ -23,7 +23,7 @@
 //! Character classes, chosen to be Python's (the scripts were ported from Python's `re`):
 //! `\w` is [`crate::pystr::is_word`] (`char::is_alphanumeric` or `_`), `\s` is
 //! `char::is_whitespace` (Unicode White_Space), `\d` is Unicode Nd
-//! (`blaze_unicode::is_decimal_number`); `\b` is a change of `\w`. Under `i` a literal matches
+//! (`unicode_general_category::GeneralCategory::DecimalNumber`); `\b` is a change of `\w`. Under `i` a literal matches
 //! a character with the same [`fold`] (its uppercase then lowercase, each where it is one
 //! character), and a class matches `c` when it holds `c`, its one-character lowercase or
 //! uppercase, or its fold: `ſ` and `s`, `K` (Kelvin) and `k` are one.
@@ -217,7 +217,8 @@ enum Perl {
 impl Perl {
     fn holds(self, c: char) -> bool {
         match self {
-            Perl::Digit => blaze_unicode::is_decimal_number(c),
+            Perl::Digit => unicode_general_category::get_general_category(c)
+                == unicode_general_category::GeneralCategory::DecimalNumber,
             Perl::Word => crate::pystr::is_word(c),
             Perl::Space => c.is_whitespace(),
         }

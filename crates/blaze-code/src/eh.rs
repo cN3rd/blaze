@@ -109,7 +109,15 @@ impl fmt::Display for EhError {
 
 impl core::error::Error for EhError {}
 
-fn leb(out: &mut impl ByteSink, (bytes, len): ([u8; blaze_leb128::MAX_LEN], usize)) {
+fn uleb(out: &mut impl ByteSink, value: u64) {
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+    out.extend_from_slice(&bytes[..len]);
+}
+
+fn sleb(out: &mut impl ByteSink, value: i64) {
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
     out.extend_from_slice(&bytes[..len]);
 }
 
@@ -131,10 +139,10 @@ fn offset(out: &mut impl ByteSink, reg: u16, words: u64) {
         true => out.push(CFA_OFFSET | reg.to_le_bytes()[0]),
         false => {
             out.push(CFA_OFFSET_EXTENDED);
-            leb(out, blaze_leb128::encode_u64(u64::from(reg)));
+            uleb(out, u64::from(reg));
         }
     }
-    leb(out, blaze_leb128::encode_u64(words));
+    uleb(out, words);
 }
 
 /// System V AMD64 DWARF register numbers (`rbp`, `rsp`, `rip`) and callee-saved GPRs in prologue
@@ -159,12 +167,12 @@ pub fn frame_program(frame: Frame, out: &mut impl ByteSink) {
     assert!(frame.word().is_ok(), "invalid AArch64 frame bits: {frame:?}");
     out.push(CFA_ADVANCE_LOC | 1);
     out.push(CFA_DEF_CFA_OFFSET);
-    leb(out, blaze_leb128::encode_u64(16));
+    uleb(out, 16);
     offset(out, reg::FP, 2);
     offset(out, reg::LR, 1);
     out.push(CFA_ADVANCE_LOC | 1);
     out.push(CFA_DEF_CFA_REGISTER);
-    leb(out, blaze_leb128::encode_u64(u64::from(reg::FP)));
+    uleb(out, u64::from(reg::FP));
     for (words, (at_lower, at_higher)) in (4u64..).step_by(2).zip(frame.pairs()) {
         out.push(CFA_ADVANCE_LOC | 1);
         offset(out, at_lower, words);
@@ -180,11 +188,11 @@ pub fn x64_frame_program(frame: Frame, out: &mut impl ByteSink) {
     let pushes = x64_pushes(frame);
     out.push(CFA_ADVANCE_LOC | 1);
     out.push(CFA_DEF_CFA_OFFSET);
-    leb(out, blaze_leb128::encode_u64(16));
+    uleb(out, 16);
     offset(out, X64_DWARF_RBP, 2);
     out.push(CFA_ADVANCE_LOC | 3);
     out.push(CFA_DEF_CFA_REGISTER);
-    leb(out, blaze_leb128::encode_u64(u64::from(X64_DWARF_RBP)));
+    uleb(out, u64::from(X64_DWARF_RBP));
     for (words, reg_num) in (3u64..).zip(pushes) {
         out.push(CFA_ADVANCE_LOC | if reg_num == 3 { 1 } else { 2 });
         offset(out, reg_num, words);
@@ -211,30 +219,30 @@ pub fn entry(unwind: &Unwind<'_>, at: Placed, out: &mut impl ByteSink) -> Result
     out.extend_from_slice(&[0; 8]);
     out.push(1);
     out.extend_from_slice(if personality.is_some() { b"zPLR\0" } else { b"zR\0" });
-    leb(out, blaze_leb128::encode_u64(if is_x64 { 1 } else { CODE_ALIGN }));
-    leb(out, blaze_leb128::encode_i64(DATA_ALIGN));
-    leb(out, blaze_leb128::encode_u64(u64::from(if is_x64 { X64_DWARF_RIP } else { reg::LR })));
+    uleb(out, if is_x64 { 1 } else { CODE_ALIGN });
+    sleb(out, DATA_ALIGN);
+    uleb(out, u64::from(if is_x64 { X64_DWARF_RIP } else { reg::LR }));
     match personality {
         Some(routine) => {
-            leb(out, blaze_leb128::encode_u64(1 + 8 + 1 + 1));
+            uleb(out, 1 + 8 + 1 + 1);
             out.push(ABSPTR);
             out.extend_from_slice(&routine.to_le_bytes());
             out.push(ABSPTR);
             out.push(ABSPTR);
         }
         None => {
-            leb(out, blaze_leb128::encode_u64(1));
+            uleb(out, 1);
             out.push(ABSPTR);
         }
     }
     out.push(CFA_DEF_CFA);
     if is_x64 {
-        leb(out, blaze_leb128::encode_u64(u64::from(X64_DWARF_RSP)));
-        leb(out, blaze_leb128::encode_u64(8));
+        uleb(out, u64::from(X64_DWARF_RSP));
+        uleb(out, 8);
         offset(out, X64_DWARF_RIP, 1);
     } else {
-        leb(out, blaze_leb128::encode_u64(u64::from(reg::SP)));
-        leb(out, blaze_leb128::encode_u64(0));
+        uleb(out, u64::from(reg::SP));
+        uleb(out, 0);
     }
     finish(out, 0)?;
     // The FDE: its length, then how far back its CIE begins, counted from this field.
@@ -246,13 +254,13 @@ pub fn entry(unwind: &Unwind<'_>, at: Placed, out: &mut impl ByteSink) -> Result
     out.extend_from_slice(&u64::from(unwind.code_len()).to_le_bytes());
     let lsda_word = match personality {
         Some(_) => {
-            leb(out, blaze_leb128::encode_u64(8));
+            uleb(out, 8);
             let word = out.bytes_mut().len();
             out.extend_from_slice(&[0; 8]);
             Some(word)
         }
         None => {
-            leb(out, blaze_leb128::encode_u64(0));
+            uleb(out, 0);
             None
         }
     };
@@ -312,13 +320,13 @@ pub fn lsda_table(unwind: &Unwind<'_>, out: &mut impl ByteSink) -> Result<(), Eh
     match typed {
         true => {
             out.push(UDATA4);
-            let type_offset = 1 + blaze_leb128::len_u64(table_bytes) + table + actions + types;
-            leb(out, blaze_leb128::encode_u64(Cast::<usize, u64>::widen(type_offset)));
+            let type_offset = 1 + leb128::write::unsigned_len(table_bytes) + table + actions + types;
+            uleb(out, Cast::<usize, u64>::widen(type_offset));
         }
         false => out.push(OMIT),
     }
     out.push(UDATA4);
-    leb(out, blaze_leb128::encode_u64(table_bytes));
+    uleb(out, table_bytes);
     for i in 0..unwind.rows() {
         let row = unwind.row(i);
         let (lpad, entry) = match row.action {
@@ -330,15 +338,15 @@ pub fn lsda_table(unwind: &Unwind<'_>, out: &mut impl ByteSink) -> Result<(), Eh
         out.extend_from_slice(&row.start.to_le_bytes());
         out.extend_from_slice(&row.len.to_le_bytes());
         out.extend_from_slice(&lpad.to_le_bytes());
-        leb(out, blaze_leb128::encode_u64(entry));
+        uleb(out, entry);
     }
     if catch != 0 {
-        leb(out, blaze_leb128::encode_i64(1));
-        leb(out, blaze_leb128::encode_i64(0));
+        sleb(out, 1);
+        sleb(out, 0);
     }
     if terminate != 0 {
-        leb(out, blaze_leb128::encode_i64(-1));
-        leb(out, blaze_leb128::encode_i64(0));
+        sleb(out, -1);
+        sleb(out, 0);
     }
     if typed {
         // Type 1: the catch-all (a null type), the 4 bytes before the base.

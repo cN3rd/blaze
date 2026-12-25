@@ -69,7 +69,7 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 | blaze-unicode | `unicode-ident`, `unicode-width`, `unicode-segmentation` |
 | blaze-spin, blaze-lock | `parking_lot`, `spin` |
 | blaze-queue | `crossbeam-queue` (`ArrayQueue` and `SegQueue`; swapped) |
-| blaze-json, blaze-toml, blaze-cbor | `serde` + `serde_json`, `toml`, `ciborium` |
+| JSON, TOML and deterministic CBOR | `serde` + `serde_json`, `toml` + `toml_edit`, `minicbor` with a canonical check at persisted boundaries |
 | blaze-tar, blaze-deflate, blaze-zstd | `tar`, `flate2`, `zstd` |
 | blaze-regex-dfa, blaze-glob | `regex-syntax` + `regex` (DFA's HIR and capture extraction), `globset` |
 | blaze-http, blaze-h1, blaze-h2, blaze-quic, blaze-tls | `hyper`/`h2`/`http`, `quinn`, `rustls` |

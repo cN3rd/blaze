@@ -258,7 +258,7 @@ struct Short<'b>(&'b [u8; 32]);
 
 impl fmt::Display for Short<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&blaze_hex::Hex(&self.0[..8]), f)
+        fmt::Display::fmt(&const_hex::display(&self.0[..8]), f)
     }
 }
 

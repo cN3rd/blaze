@@ -7,7 +7,7 @@
 //! checker identity comes from its container, kind and name ([`Keys::member`]).
 //! Its source identity is its member-row key ([`Keys::source_member`]).
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::Alloc;
 use blaze_typeck::ItemKey;
@@ -143,7 +143,7 @@ impl Keys {
 
     /// Creates a key map whose backing tables live in `alloc` (e.g. a body's resettable scratch).
     pub fn new_in(alloc: Alloc<'static>) -> Keys {
-        Keys { origins: super::rows::Rows::new_in(alloc), locals: Covariant::new(Map::new(), alloc) }
+        Keys { origins: super::rows::Rows::new_in(alloc), locals: Covariant::new(Map::empty(), alloc) }
     }
 
     /// Resets all filed keys to empty while retaining bounded backing allocations for reuse.
@@ -152,7 +152,7 @@ impl Keys {
         self.locals.clear();
         if self.locals.capacity() > 256 {
             { let alloc = self.locals.get().1;
-                self.locals.shrink_to(64, alloc);
+                self.locals.shrink_to(64);
             }
         }
     }
@@ -160,7 +160,7 @@ impl Keys {
     /// Rebinds the per-body `locals` map to `work` (the body's resettable scratch frame) before
     /// checking a body over a stretch-reused [`Keys`].
     pub(super) fn begin_body_reuse(&mut self, work: Alloc<'static>) {
-        self.locals = Covariant::new(Map::new(), work);
+        self.locals = Covariant::new(Map::empty(), work);
     }
 
     /// Removes every body-local key filed during the body check from `origins` and swaps `locals`
@@ -170,7 +170,7 @@ impl Keys {
         for &ck in self.locals.keys() {
             self.origins.remove(&ck);
         }
-        self.locals = Covariant::new(Map::new(), heads_alloc);
+        self.locals = Covariant::new(Map::empty(), heads_alloc);
     }
 
     /// Every body-local checker key filed by [`Keys::local`] during the current body check.
@@ -241,7 +241,7 @@ impl Keys {
     pub fn local(&mut self, key: LibKey, kind: super::locals::LocalKind) -> Result<ItemKey, KeyClash> {
         let k = self.item(key)?;
         { let alloc = self.locals.get().1;
-            self.locals.insert(k, kind, alloc);
+            self.locals.insert(k, kind);
         }
         Ok(k)
     }

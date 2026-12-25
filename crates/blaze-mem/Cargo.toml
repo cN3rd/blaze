@@ -22,7 +22,6 @@ blaze-reclaim.workspace = true
 # thread-local cells (counted.rs, tag.rs, syscalls.rs).
 blaze-meter.workspace = true
 # `blaze_mem::swiss`, re-exported.
-blaze-swiss.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 blaze-sys.workspace = true

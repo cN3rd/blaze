@@ -47,7 +47,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_build::layout::{IntRepr, ReprAttrs};
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::{ContentId, ItemKey as LibKey};
 use blaze_zir::body::form as lf;
 use crate::guarded::OwnedVec;
@@ -1175,7 +1175,7 @@ impl<'b> EncodeScratch<'b> {
         EncodeScratch {
             terms: RecordBytes::new_in(alloc),
             body: RecordBytes::new_in(alloc),
-            seen: guard(Map::new(), alloc),
+            seen: guard(Map::empty(), alloc),
             stack: CapVec::new(),
             kids: CapVec::new(),
             zero_ranges: CapVec::new(),
@@ -2719,7 +2719,7 @@ impl Out<'_, '_, '_, '_> {
                 let at = self.count;
                 self.count = at.checked_add(1).filter(|&c| c <= MOST_TERMS).ok_or(E::TooBig { what: "a head's terms" })?;
                 { let alloc = self.alloc;
-                    self.seen.insert(t, at, alloc);
+                    self.seen.insert(t, at);
                 }
             } else {
                 { 

@@ -186,7 +186,7 @@ pub enum NativeUnitError {
     /// `host_tools` table does not grant for this host (D71).
     MissingHostTool { package: String, tool: &'static str },
     /// The required shelf is absent, or its folder is not named by a SHA-256.
-    Shelf { shelf: String, error: Option<blaze_hex::DecodeError> },
+    Shelf { shelf: String, error: Option<const_hex::FromHexError> },
     /// The package's or the run's folder could not be made or read.
     Files { package: String, folder: String, why: String },
     /// The run itself: refused, failed, or its outputs.
@@ -1013,7 +1013,7 @@ fn cached_mem_pkg_folder(
         h.update(bytes);
     }
     let digest = h.finish();
-    let cache_hex = blaze_hex::Hex(&digest.0);
+    let cache_hex = const_hex::display(&digest.0);
     let final_rel = format_scratch(alloc, format_args!("pkg-cache/{cache_hex}"));
     let final_dir = format!("{work}/{}", final_rel.as_str());
     let failed = |why: String| NativeUnitError::Files { package: package.to_owned(), folder: final_dir.clone(), why };
@@ -1255,7 +1255,7 @@ pub(crate) fn native_outputs_in<'a>(
     let module_digest = read_file(native.fs_root, &module, "script.bin", crate::sha256)?;
     if setting.producer.is_some() {
         let matches = read_file(native.fs_root, &module, "bin-sha256", |bytes| {
-            core::str::from_utf8(bytes).map(|sha| blaze_hex::is_encoding(sha.trim(), &module_digest))
+            core::str::from_utf8(bytes).map(|sha| crate::native_facts::matches_hex(sha.trim(), &module_digest))
         })?.map_err(|error| NativeUnitError::Read { path: format!("{module}/bin-sha256"), why: error.to_string() })?;
         if !matches {
             return Err(NativeUnitError::Read {
@@ -1315,7 +1315,7 @@ pub(crate) fn native_outputs_in<'a>(
             join_parts(&["linux-host ", native.sdk_version], alloc)
         }
         Sysroot::Pinned { sha256 } => {
-            let hex = blaze_hex::encode(&sha256);
+            let hex = const_hex::encode(&sha256);
             join_parts(&["pinned ", hex.as_str()], alloc)
         }
     };
@@ -1334,7 +1334,12 @@ pub(crate) fn native_outputs_in<'a>(
             .sha256
     } else {
         let digest = native.shelf.rsplit('/').next().unwrap_or("");
-        blaze_hex::decode_array::<32>(digest.as_bytes())
+        let parsed = if digest.len() == 64 {
+            const_hex::decode_to_array::<_, 32>(digest.as_bytes())
+        } else {
+            Err(const_hex::FromHexError::InvalidStringLength)
+        };
+        parsed
             .map_err(|error| NativeUnitError::Shelf { shelf: native.shelf.to_owned(), error: Some(error) })?
     };
     let parts = NativeKeyParts { compiler, target: setting.target, sysroot: sysroot_key.as_str(), host_tools: &tool_keys };
@@ -1422,7 +1427,7 @@ pub(crate) fn native_outputs_in<'a>(
     // unique `run_key` (`<key_hex>-<cmd_id>-<seq>`) from the command's jobserver so concurrent
     // runs of the same build-script key (same command or separate processes) never collide on
     // `pkg/`, `out/`, `facts/`, or `deps/`.
-    let key_hex = blaze_hex::Hex(&base.0);
+    let key_hex = const_hex::display(&base.0);
     let (cmd_id, run_seq) = native.jobs.next_run_id();
     let run_key = format_scratch(alloc, format_args!("{key_hex}-{cmd_id}-{run_seq}"));
     let work_root = subdir_for_abs(native.fs_root, native.work).map_err(|e| NativeUnitError::Files {
@@ -1458,7 +1463,7 @@ pub(crate) fn native_outputs_in<'a>(
         }
         Tree::Mem { files, submodules, .. } => {
             if let Some((sub, commit)) = submodules.first() {
-                let hex = blaze_hex::Hex(commit);
+                let hex = const_hex::display(commit);
                 return Err(NativeUnitError::Files {
                     package: pkg(),
                     folder: sub.as_str().to_owned(),

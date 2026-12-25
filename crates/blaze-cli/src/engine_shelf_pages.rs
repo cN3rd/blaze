@@ -108,7 +108,7 @@ impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
     pub(crate) fn new(stored: &'p Stored<'a>, heap: &'static blaze_own::Heap) -> StoredShelf<'p, 'a> {
         StoredShelf {
             stored,
-            found: blaze_core::SharedMap::new_in("engine.impl tables found on the stored answer's pages", heap.shared()),
+            found: blaze_core::SharedMap::new_in(heap.shared()),
             read: AtomicU32::new(0),
             fault: bstd::sync::PublishOnce::new(),
         }

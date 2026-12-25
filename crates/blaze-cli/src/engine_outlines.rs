@@ -73,7 +73,7 @@ impl PreparsedOutlines {
     pub(crate) fn new(heap: SharedAlloc<'static>) -> Self {
         Self(Arc::new_in(
             PreparsedOutlinesInner {
-                entries: SharedMap::new_in("engine.names: wave-0 preparsed outlines", heap),
+                entries: SharedMap::new_in(heap),
                 preparsed_files: AtomicU64::new(0),
                 preparsed_bytes: AtomicU64::new(0),
                 preparse_ns: AtomicU64::new(0),

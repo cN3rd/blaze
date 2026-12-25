@@ -64,7 +64,10 @@ fn run_native(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status
     let (script_dir, script_name) = script.rsplit_once('/').ok_or("expected an absolute script path")?;
     let module = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&read(&fs_root, if script_dir.is_empty() { "/" } else { script_dir }, script_name)?));
     let digest = shelf.trim_end_matches('/').rsplit('/').next().ok_or("missing shelf name")?;
-    let compiler: [u8; 32] = blaze_hex::decode_array(digest.as_bytes()).map_err(|_| format!("{shelf}: expected a SHA-256 folder name"))?;
+    if digest.len() != 64 {
+        return Err(format!("{shelf}: expected a 64-digit SHA-256 folder name"));
+    }
+    let compiler: [u8; 32] = const_hex::decode_to_array(digest.as_bytes()).map_err(|_| format!("{shelf}: expected a SHA-256 folder name"))?;
     let links = rest.first().map(std::string::String::as_str);
     let package = PackageFacts { name, version, links, ..PackageFacts::default() };
     // The target's cfg as the pinned nightly states it for aarch64-apple-darwin (the real path
@@ -139,9 +142,9 @@ fn run_native(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status
     };
     let mut scratch = GuardedVec::new_in(alloc);
     let key = base(&inputs, &mut scratch);
-    println!("key {} (native, {TARGET}, {sysroot_key}, compiler {}, features {feature_list:?})", blaze_hex::Hex(&key.0), blaze_hex::Hex(&compiler));
+    println!("key {} (native, {TARGET}, {sysroot_key}, compiler {}, features {feature_list:?})", const_hex::display(&key.0), const_hex::display(&compiler));
     for tool in tool_keys.iter() {
-        println!("host tool {} granted (D71), binary sha256 {}; the record is marked {}", tool.name, blaze_hex::Hex(&tool.digest), host_tools::MARK);
+        println!("host tool {} granted (D71), binary sha256 {}; the record is marked {}", tool.name, const_hex::display(&tool.digest), host_tools::MARK);
     }
 
     let mut records = GuardedVec::with_capacity_in(2, alloc);
@@ -186,17 +189,17 @@ fn run_native(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status
             println!("run {pass}:   out file {} {} bytes", file.name.as_str(), file.bytes.len());
         }
         for file in o.stored.iter() {
-            println!("run {pass}:   stored file {} {} bytes {:?} sha256 {}", file.name.as_str(), file.len, file.mode, blaze_hex::Hex(&file.sha256));
+            println!("run {pass}:   stored file {} {} bytes {:?} sha256 {}", file.name.as_str(), file.len, file.mode, const_hex::display(&file.sha256));
         }
         println!(
             "run {pass}: sysroot headers read {} digest {}; reads outside the grant's folders {}",
             ran.headers_read,
-            blaze_hex::Hex(&ran.headers.0),
+            const_hex::display(&ran.headers.0),
             ran.other_reads
         );
         let mut encoded = GuardedVec::new_in(alloc);
         o.encode_into(&mut encoded);
-        println!("run {pass}: record {} bytes, sha256 {}", encoded.len(), blaze_hex::Hex(&<sha2::Sha256 as sha2::Digest>::digest(encoded.as_slice())));
+        println!("run {pass}: record {} bytes, sha256 {}", encoded.len(), const_hex::display(&<sha2::Sha256 as sha2::Digest>::digest(encoded.as_slice())));
         records.push(encoded);
     }
     let equal = records[0] == records[1];

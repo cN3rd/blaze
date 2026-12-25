@@ -1268,7 +1268,7 @@ pub fn linkat(from_dir: Fd, from: Path<'_>, to_dir: Fd, to: Path<'_>, flags: AtF
 }
 
 /// `symlinkat`: the symbolic link `link` (in `dir`) made, naming `target` as it is (never
-/// resolved here). For a checkout's links and an archive's link entries (blaze-tar's reader).
+/// resolved here). For a checkout's links and an archive's link entries (tar at the fetch boundary).
 #[blaze::noalloc]
 #[blaze::nopanic]
 pub fn symlinkat(target: Path<'_>, dir: Fd, link: Path<'_>) -> Result<(), Errno> {

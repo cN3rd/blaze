@@ -175,7 +175,7 @@ fn rwlock_respects_deadlines_and_locks_wake_promptly_on_cancellation() {
     let cx = root(&io);
 
     // 1. `read_lock` and `write_lock` respect finite deadlines.
-    let rw = RwLock::new("test.rw", 10u32);
+    let rw = RwLock::new(10u32);
     {
         let _w = write_lock(&rw, &cx).expect("uncontended write lock");
         let brief = cx.until(io.need_clock().expect("clock").after(Duration::from_millis(5)));
@@ -195,14 +195,14 @@ fn rwlock_respects_deadlines_and_locks_wake_promptly_on_cancellation() {
     std::fs::create_dir_all(&dir).expect("temp dir");
     let native = crate::test::native(&dir).expect("native io");
 
-    let lock = Arc::new(Lock::new("test.cancel.lock", 0u32));
-    let rw_arc = Arc::new(RwLock::new("test.cancel.rw", 0u32));
+    let lock = Arc::new(Lock::new(0u32));
+    let rw_arc = Arc::new(RwLock::new(0u32));
     let _held_lock = lock.try_lock().expect("hold lock");
     let _held_rw = rw_arc.try_write().expect("hold rw");
 
     let entered = Arc::new(AtomicBool::new(false));
-    let lock_res = Arc::new(Lock::new("test.result", None::<Stopped>));
-    let rw_res = Arc::new(Lock::new("test.rw.result", None::<Stopped>));
+    let lock_res = Arc::new(Lock::new(None::<Stopped>));
+    let rw_res = Arc::new(Lock::new(None::<Stopped>));
 
     let elapsed = native.with_test_workers(NonZeroU32::new(3).expect("3 workers"), |ncx| {
         let scope = ncx.scope();

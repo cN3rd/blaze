@@ -150,7 +150,7 @@ pub fn place_shim(work: &str, from: &str) -> Result<std::string::String, NativeF
     let bytes = crate::include_reads::read_artifact(Path::new(from)).map_err(|e| NativeFactsError::NoShim { path: from.to_owned(), why: e.to_string() })?;
     let digest = file_answer(&bytes);
     let mut hex_place = [0u8; 2 * 32];
-    let hex = blaze_hex::encode_array_str(&digest.0, &mut hex_place);
+    let hex = const_hex::encode_to_str(&digest.0, &mut hex_place).expect("exact hex output buffer");
     let folder = format!("{work}/{SHIM_IN_WORK}/{hex}");
     let root = crate::include_reads::open_root(Path::new(work)).map_err(files(work))?;
     let shims = crate::include_reads::ensure_child(&root, SHIM_IN_WORK).map_err(files(&folder))?;
@@ -189,7 +189,7 @@ pub fn placed_shim(work: &str, digest_hex: Option<&str>) -> Result<std::string::
     if real != root.join(SHIM_IN_WORK).join(hex).join(SHIM_NAME) {
         return Err(NativeFactsError::NoShim { path, why: "redirected fact shim".to_owned() });
     }
-    if digest_hex.is_some() && !blaze_hex::is_encoding(hex, &image_digest(&real).map_err(failed)?.0) {
+    if digest_hex.is_some() && !matches_hex(hex, &image_digest(&real).map_err(failed)?.0) {
         return Err(NativeFactsError::NoShim { path, why: "fact shim does not match its digest".to_owned() });
     }
     real.to_str().map(str::to_owned).ok_or(NativeFactsError::NoShim { path, why: "its real path is not UTF-8".to_owned() })
@@ -264,7 +264,7 @@ pub fn prepare_with_probes(
     if let Some(folder) = deployed.parent() {
         if folder.parent().and_then(Path::file_name) == Some(std::ffi::OsStr::new(SHIM_IN_WORK)) {
             let digest = image_digest(Path::new(snapshot.as_str())).map_err(files(snapshot.as_str()))?;
-            if !folder.file_name().and_then(|name| name.to_str()).map_or(false, |hex| blaze_hex::is_encoding(hex, &digest.0)) {
+            if !folder.file_name().and_then(|name| name.to_str()).map_or(false, |hex| matches_hex(hex, &digest.0)) {
                 return Err(NativeFactsError::NoShim { path: shim.to_owned(), why: "copied fact shim does not match its digest".to_owned() });
             }
         }
@@ -707,12 +707,31 @@ pub struct Asked {
     pub probes: std::vec::Vec<ProbeRpcReceipt>,
 }
 
+pub(crate) fn lower32(hex: &[u8]) -> Result<[u8; 32], const_hex::FromHexError> {
+    if hex.len() != 64 {
+        return Err(const_hex::FromHexError::InvalidStringLength);
+    }
+    if let Some((index, &byte)) = hex.iter().enumerate().find(|&(_, &byte)| byte.is_ascii_uppercase()) {
+        return Err(const_hex::FromHexError::InvalidHexCharacter { c: char::from(byte), index });
+    }
+    const_hex::decode_to_array::<_, 32>(hex)
+}
+
+pub(crate) fn matches_hex(text: &str, bytes: &[u8]) -> bool {
+    if bytes.len() != 32 {
+        return false;
+    }
+    let mut encoded = [0u8; 64];
+    const_hex::encode_to_slice(bytes, &mut encoded).expect("32 bytes take 64 hex digits");
+    text.as_bytes() == encoded
+}
+
 fn receipt(text: &str) -> Option<(&str, ContentId)> {
     let (hex, subject) = text.split_once('\n')?;
     if !pkg_config(subject) {
         return None;
     }
-    match blaze_hex::decode_lower_array::<32>(hex.as_bytes()) {
+    match lower32(hex.as_bytes()) {
         Ok(digest) => Some((subject, ContentId(digest))),
         Err(_) => None,
     }
@@ -751,8 +770,8 @@ pub fn reads_with_rpc(
                 Some((key, digest)) => (key, Some(digest)),
                 None => (fields, None),
             };
-            if !answered || blaze_hex::decode_lower_array::<32>(key.as_bytes()).is_err()
-                || digest.is_some_and(|hex| blaze_hex::decode_lower_array::<32>(hex.as_bytes()).is_err())
+            if !answered || lower32(key.as_bytes()).is_err()
+                || digest.is_some_and(|hex| lower32(hex.as_bytes()).is_err())
             {
                 return Err(NativeFactsError::Receipt { path, subject: logged.to_owned() });
             }
@@ -834,7 +853,7 @@ mod rustc_probe_tests {
         std::fs::remove_dir(&outside).required("no digest folder created through the link");
         std::fs::remove_file(linked).required("remove redirection");
         let path = super::place_shim(work, from).required("publish");
-        let digest = format!("{}", blaze_hex::Hex(&super::file_answer(b"abc").0));
+        let digest = format!("{}", const_hex::display(&super::file_answer(b"abc").0));
         std::fs::write(&path, b"xyz").required("mutate");
         assert!(super::placed_shim(work, Some(&digest)).is_err());
         std::fs::remove_file(&path).required("remove");

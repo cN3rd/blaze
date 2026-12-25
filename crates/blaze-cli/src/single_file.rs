@@ -94,7 +94,7 @@ pub(crate) fn prepare<'f>(
         workspace.update(&bstd::int::Cast::<usize, u64>::widen(field.len()).to_le_bytes()).update(field);
     }
     let id = workspace.finish();
-    let rel_ws = blaze_own::text::format(frame, core::format_args!("scripts/{}-{}", synth.package_name.as_str(), blaze_hex::Hex(&id.0[..8])));
+    let rel_ws = blaze_own::text::format(frame, core::format_args!("scripts/{}-{}", synth.package_name.as_str(), const_hex::display(&id.0[..8])));
     let manifest_rel = blaze_own::text::format(frame, core::format_args!("{}/Cargo.toml", rel_ws.as_str()));
     let main_rel = blaze_own::text::format(frame, core::format_args!("{}/src/main.{}", rel_ws.as_str(), synth.extension));
 

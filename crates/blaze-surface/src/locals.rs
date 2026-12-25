@@ -121,7 +121,7 @@ impl<'a, T> LocalTable<'a, T> {
         }
         { let alloc = self.keys.alloc();
             self.keys.push(key);
-            self.locals.0.insert(key, index, alloc);
+            self.locals.0.insert(key, index);
         }
         Ok(Local { index, of: PhantomData })
     }

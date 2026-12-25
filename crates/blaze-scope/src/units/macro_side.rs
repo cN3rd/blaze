@@ -31,7 +31,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_expand::seen::SeenRoot;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_own::blaze_int::idx;

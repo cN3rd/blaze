@@ -23,7 +23,7 @@ use core::fmt;
 
 use blaze_zir::{file_items::Outline, syntax_kind};
 use blaze_hash::HashMap;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::Hasher;
 use blaze_own::blaze_int::idx as wide;
@@ -268,13 +268,11 @@ fn cfg_nfc<'a>(name: &str, alloc: Alloc<'a>) -> Option<GuardedString<'a>> {
     if name.is_ascii() {
         return None;
     }
-    let mut parts = GuardedVec::from_iter_in(blaze_unicode::nfd_chars(name), alloc);
-    let chars = blaze_unicode::compose_nfd(parts.as_mut_slice());
-    if chars.iter().copied().eq(name.chars()) {
+    if unicode_normalization::UnicodeNormalization::nfc(name).eq(name.chars()) {
         return None;
     }
     let mut text = GuardedString::with_capacity_in(name.len(), alloc);
-    for &ch in chars {
+    for ch in unicode_normalization::UnicodeNormalization::nfc(name) {
         text.push(ch);
     }
     Some(text)
@@ -414,7 +412,7 @@ impl<'s, 'a> Cfg<'s, 'a> {
         // Workers share this cfg. Stream both decompositions without touching its allocator.
         // ASCII keys can also match a non-ASCII query (e.g. Kelvin sign normalizes to K).
         atoms.iter().any(|&(key, value)| {
-            key.strip_prefix(prefix).is_some_and(|suffix| blaze_unicode::eq_canonical(suffix, name))
+            key.strip_prefix(prefix).is_some_and(|suffix| unicode_normalization::UnicodeNormalization::nfd(suffix).eq(unicode_normalization::UnicodeNormalization::nfd(name)))
                 && cmp_value(value) == Ordering::Equal
         })
     }
@@ -1506,13 +1504,13 @@ impl<'t> SplitTop<'t> {
         };
         let after_effects = Self::after_effect_row(tail);
         let tail = after_effects.unwrap_or(tail);
-        let clause = if let Some(bounds) = tail.strip_prefix("where").filter(|s| !s.starts_with(blaze_unicode::is_xid_continue)) {
+        let clause = if let Some(bounds) = tail.strip_prefix("where").filter(|s| !s.starts_with(unicode_ident::is_xid_continue)) {
             let next = bounds.get(Self::new(bounds).clause_start(true)?..)?;
             if after_effects.is_none() { Self::after_effect_row(next).unwrap_or(next) } else { next }
         } else {
             tail
         };
-        let rest = clause.strip_prefix("using").filter(|s| !s.starts_with(blaze_unicode::is_xid_continue))?;
+        let rest = clause.strip_prefix("using").filter(|s| !s.starts_with(unicode_ident::is_xid_continue))?;
         let rest = skip_attr_trivia(rest);
         let params = if let Some(inner) = rest.strip_prefix('(') {
             inner.get(..Self::new(inner).top_byte(b')')?)?
@@ -1563,7 +1561,7 @@ impl<'t> SplitTop<'t> {
                 return false;
             }
             after_bang = byte == b'!';
-            let len = rest.find(|c| !blaze_unicode::is_xid_continue(c)).unwrap_or(rest.len());
+            let len = rest.find(|c| !unicode_ident::is_xid_continue(c)).unwrap_or(rest.len());
             let Some((word, suffix)) = rest.split_at_checked(len) else { return false };
             word_end = at + len;
             let clause = can_end_type && (word == "where"
@@ -1620,10 +1618,10 @@ impl<'t> SplitTop<'t> {
 fn ident_prefix(text: &str) -> Option<(&str, &str)> {
     let name = unraw(text);
     let first = name.chars().next()?;
-    if first != '_' && !blaze_unicode::is_xid_start(first) {
+    if first != '_' && !unicode_ident::is_xid_start(first) {
         return None;
     }
-    let len = name.find(|c| !blaze_unicode::is_xid_continue(c)).unwrap_or(name.len());
+    let len = name.find(|c| !unicode_ident::is_xid_continue(c)).unwrap_or(name.len());
     text.split_at_checked(text.len() - name.len() + len)
 }
 
@@ -1631,7 +1629,7 @@ fn ident_prefix(text: &str) -> Option<(&str, &str)> {
 /// end of a shorthand parameter. Comments may separate any two tokens.
 fn capability_name(param: &str, typed: bool) -> Option<&str> {
     let param = skip_attr_trivia(param);
-    let param = param.strip_prefix("mut").filter(|s| !s.starts_with(blaze_unicode::is_xid_continue))
+    let param = param.strip_prefix("mut").filter(|s| !s.starts_with(unicode_ident::is_xid_continue))
         .map(skip_attr_trivia).unwrap_or(param);
     let (name, tail) = ident_prefix(param)?;
     let tail = skip_attr_trivia(tail);
@@ -1782,7 +1780,7 @@ enum PTok<'t> {
 /// Keep the original slice for expansion mark lookup, including on `$crate`.
 fn path_ident(text: &str) -> Option<(&str, &str)> {
     if let Some(tail) = text.strip_prefix("$crate") {
-        if tail.starts_with(blaze_unicode::is_xid_continue) {
+        if tail.starts_with(unicode_ident::is_xid_continue) {
             return None;
         }
         return text.split_at_checked("$crate".len());
@@ -3271,10 +3269,10 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
 ) -> Lowered<'t, 'a, 'o> {
     let alloc = bump.alloc();
     let harness = cx.harness && fragment.items.is_none() && fragment.members_of.is_none();
-    let mut tools = guard(Set::new(), scratch);
+    let mut tools = guard(Set::empty(), scratch);
     { let alloc = scratch;
         for &tool in cx.tools {
-            tools.0.insert(tool, alloc);
+            tools.0.insert(tool);
         }
     }
     let mut low = Lower {
@@ -3304,8 +3302,8 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
         scratch,
         bump,
         stack: GuardedVec::new_in(scratch),
-        seen: guard(Map::new(), scratch),
-        checked: guard(Set::new(), scratch),
+        seen: guard(Map::empty(), scratch),
+        checked: guard(Set::empty(), scratch),
         checks_sent: 0,
         out: Lowered {
             decls: guard(DeclsBuilder::new(), alloc),
@@ -3369,7 +3367,7 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
                     && ModuleOrigin::of_item(child, fragment.synthetic_blocks).is_block()
                 {
                     if let Some(name) = child.name {
-                        low.seen.0.insert((fragment.owner, "mod", child.text(fragment.text, name)), 1, alloc);
+                        low.seen.0.insert((fragment.owner, "mod", child.text(fragment.text, name)), 1);
                     }
                 }
             }
@@ -3472,7 +3470,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
     /// no record that names one changes with it (rule 71: positions are never in a key).
     fn key(&mut self, owner: ItemKey, tag: &'t str, name: &'t str) -> ItemKey {
         { let alloc = self.scratch;
-            let n = self.seen.0.entry((owner, tag, name), alloc).or_insert(0);
+            let n = self.seen.0.entry((owner, tag, name)).or_insert(0);
             let key = key_of(self.krate, owner, tag, name, *n);
             *n += 1;
             key
@@ -3562,7 +3560,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             let d = &self.out.decls.0;
             let span = d.macro_rules.len() + d.mods.len() + d.calls.len() - self.checks_sent;
             let first = { let alloc = self.scratch;
-                self.checked.0.insert((path, span), alloc)
+                self.checked.0.insert((path, span))
             };
             if !first {
                 continue;
@@ -4498,9 +4496,9 @@ pub fn crate_root<'t, 'a>(
             }
         }
         {
-            let mut seen = guard(Set::<&'t str>::new(), alloc);
+            let mut seen = guard(Set::<&'t str>::empty(), alloc);
             for &(name, def, shapes) in input.macro_exports {
-                if seen.0.insert(name, alloc) {
+                if seen.0.insert(name) {
                     cr.macro_exports.push((name, def, shapes));
                 } else {
                     notes.push(RootNote::MacroExportedTwice { name });

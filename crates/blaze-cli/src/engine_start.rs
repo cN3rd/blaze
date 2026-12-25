@@ -2475,7 +2475,6 @@ fn run_program_with(
         pgo_shape: overrides_in.pgo_shape,
         external_blzpgo: overrides_in.external_blzpgo,
         external_blzpgo_digest: overrides_in.external_blzpgo_digest,
-        is_remote: overrides_in.is_remote,
         workspace_root: overrides_in.workspace_root,
         stream_cap_manifest_digest: overrides_in.stream_cap_manifest_digest,
     };
@@ -2565,10 +2564,6 @@ fn run_program_with(
     }
     if overrides.pgo_shape.is_none() {
         overrides.pgo_shape = Some(pgo_shape);
-    }
-    overrides.is_remote = standing.is_remote;
-    if standing.is_remote && overrides.arg0.is_none() {
-        overrides.arg0 = Some(picked.bin);
     }
     if overrides.workspace_root.is_none() {
         overrides.workspace_root = standing.place.served.root_text();
@@ -2726,7 +2721,7 @@ fn run_program_with(
             has_native_ffi: native.send.is_some(),
             has_link_native_libs: native.send.is_some(),
             live_hot_reload: launch.live,
-            has_unhandled_host_io: overrides.is_remote || !launch.args.is_empty()
+            has_unhandled_host_io: !launch.args.is_empty()
                 || !launch.grants.is_empty() || !launch.grants_specs.is_empty()
                 || !launch.raw_grants.is_empty() || caps.allow_all || !caps.allow_read.is_empty()
                 || !caps.allow_write.is_empty() || !caps.allow_env.is_empty()
@@ -2899,7 +2894,7 @@ fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize,
 }
 
 /// Parses both `panic` and `overflow-checks` for `profile` (`[profile.dev]` or
-/// `[profile.release]`) from root `Cargo.toml` text in a single `blaze_toml::Document::parse_in`
+/// `[profile.release]`) from root `Cargo.toml` text in a single `toml_edit::Document::parse`
 /// pass (matching `blaze_manifest::layout::panic::panic_strategy` and
 /// `blaze_manifest::layout::profile::overflow_checks` identically; Rule 30).
 pub(crate) fn parse_profile_settings(
@@ -2910,50 +2905,54 @@ pub(crate) fn parse_profile_settings(
 ) -> Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), CliError> {
     use blaze_manifest::layout::panic::{PanicError, ProfilePanic};
     use blaze_manifest::layout::{LayoutError, ManifestId, Span};
-    use blaze_toml::{Document, Kind, Limits};
+    use toml_edit::Document;
 
     let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
     let id = ManifestId(0);
     let name = profile.name();
-    let span_of = |r: core::ops::Range<usize>| Span {
+    let span_of = |r: Option<core::ops::Range<usize>>| {
+        let r = r.unwrap_or(0..0);
+        Span {
         manifest: id,
         start: u32::try_from(r.start).unwrap_or(u32::MAX),
         end: u32::try_from(r.end).unwrap_or(u32::MAX),
+        }
     };
     let manifest = || blaze_own::String::from_str_in(root_manifest, alloc);
-    Document::with_parsed(text, Limits::CARGO, alloc, |doc| {
+    let doc = Document::parse(text).map_err(|error| refused(&LayoutError::Toml { manifest: manifest(), error }))?;
+    {
         let default_overflow = if profile.default_overflow_checks() {
             blaze_ladder::run::OverflowChecks::On
         } else {
             blaze_ladder::run::OverflowChecks::Off
         };
-        let Some(profiles) = doc.root().get("profile") else {
+        let Some(profiles) = doc.as_table().get("profile") else {
             return Ok((ProfilePanic::Unwind, default_overflow));
         };
-        if profiles.kind() != Kind::Table {
+        let Some(profiles) = profiles.as_table_like() else {
             return Err(refused(&LayoutError::Expected { at: span_of(profiles.span()), key: "profile", kind: "a table" }));
-        }
+        };
         let Some(table) = profiles.get(name) else {
             return Ok((ProfilePanic::Unwind, default_overflow));
         };
-        if table.kind() != Kind::Table {
+        let Some(table) = table.as_table_like() else {
             return Err(refused(&LayoutError::Expected { at: span_of(table.span()), key: "profile.<name>", kind: "a table" }));
-        }
+        };
         if let Some(inherits) = table.get("inherits") {
             return Err(refused(&PanicError::InheritsInRoot { manifest: manifest(), profile: name, at: span_of(inherits.span()) }));
         }
         if let Some(packages) = table.get("package") {
-            if packages.kind() != Kind::Table {
+            let Some(packages) = packages.as_table_like() else {
                 return Err(refused(&LayoutError::Expected { at: span_of(packages.span()), key: "profile.<name>.package", kind: "a table" }));
-            }
-            for package in packages.children() {
-                if let Some(panic) = package.get("panic") {
+            };
+            for (package, value) in packages.iter() {
+                if let Some(panic) = value.as_table_like().and_then(|table| table.get("panic")) {
                     return Err(refused(&PanicError::InPackageOverride {
                         manifest: manifest(),
                         profile: name,
-                        package: blaze_own::String::from_str_in(package.key(), alloc),
+                        package: blaze_own::String::from_str_in(package, alloc),
                         at: span_of(panic.span()),
                     }));
                 }
@@ -2993,8 +2992,7 @@ pub(crate) fn parse_profile_settings(
         };
         let overflow = if overflow_on { blaze_ladder::run::OverflowChecks::On } else { blaze_ladder::run::OverflowChecks::Off };
         Ok((panic, overflow))
-    })
-    .map_err(|error| refused(&LayoutError::Toml { manifest: manifest(), error }))?
+    }
 }
 
 #[cfg(test)]
@@ -3096,18 +3094,17 @@ pub(crate) fn run_tests(
 
 /// Startup disk I/O + digest work prefetched concurrently with test-inventory resolution in
 /// `run_tests_status` (`Max`, never `Sum`, Rule 100): single-pass `[profile.dev]` manifest parse,
-/// `tools_digest`, and remote-checkout sentinel + launch grant wire encoding.
+/// `tools_digest`, and launch grant wire encoding.
 struct TestStartupPrefetch {
     profile_settings: Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), StartupPrefetchError>,
     grants_wire: Result<Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>, StartupPrefetchError>,
     tools_digest: [u8; 32],
 }
 
-#[expect(clippy::too_many_arguments, reason = "the worker needs the command's remote origin and root manifest")]
+#[expect(clippy::too_many_arguments, reason = "the worker needs the command's root manifest")]
 fn prefetch_test_startup(
     cx: &Cx,
     root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
-    is_remote: bool,
     root_manifest: &str,
     launch: &program::Launch<'_>,
     tools: &[Tool; KINDS],
@@ -3116,7 +3113,7 @@ fn prefetch_test_startup(
 ) -> TestStartupPrefetch {
     let profile_settings = dev_profile_settings(cx, root, root_manifest, frame).map_err(StartupPrefetchError::from_cli);
     let erased = blaze_own::Erased::new(frame);
-    let grants_wire = crate::program::encode_launch_grants_wire_for(cx, root, is_remote, launch, erased.handle())
+    let grants_wire = crate::program::encode_launch_grants_wire_for(launch, erased.handle())
         .map(|opt| opt.map(|wire| blaze_own::String::from_str_in(wire.as_str(), heap.shared())))
         .map_err(StartupPrefetchError::from_cli);
     let tools_digest = crate::test_cache::tools_digest(tools);
@@ -3167,12 +3164,11 @@ pub(crate) fn run_tests_status(
     // (`ACTIVE_CLI_SCOPE` is thread-local, so widened-anchor / `--manifest-path` checkouts
     // without a top-level `Cargo.toml` must pass `root_manifest` explicitly; Rule 75).
     let root_manifest = crate::units::active_root_manifest(frame);
-    // Overlap independent test startup I/O (`[profile.dev]` manifest parse, remote-checkout
-    // sentinel + grant encoding, and `tools_digest`) with test-inventory loading (`Max`, never
+    // Overlap independent test startup I/O (`[profile.dev]` manifest parse,
+    // grant encoding, and `tools_digest`) with test-inventory loading (`Max`, never
     // `Sum`, Rule 100). Results are only consumed when `!args.list`, preserving identical error
     // behavior for `--list`.
     let tools_copy = standing.tools;
-    let is_remote = standing.is_remote;
     let (inventory_res, test_prefetch) = if cx.workers() > 1 {
         let scope = cx.scope();
         let tree = crate::source_tree::active_source_tree();
@@ -3181,7 +3177,7 @@ pub(crate) fn run_tests_status(
             2 << 20,
             move |wcx: &Cx| -> Result<TestStartupPrefetch, core::convert::Infallible> {
                 let _tree = crate::source_tree::ActiveSourceTreeGuard::enter(tree);
-                Ok(prefetch_test_startup(wcx, root, is_remote, root_manifest, launch, &tools_copy, heap, wcx.frame()))
+                Ok(prefetch_test_startup(wcx, root, root_manifest, launch, &tools_copy, heap, wcx.frame()))
             },
         );
         let inventory_res = (|| -> Result<_, CliError> {
@@ -3315,10 +3311,10 @@ pub(crate) fn run_tests_status(
         let test_grants_wire = match prefetched_grants {
             Some(Ok(v)) => v,
             Some(Err(err)) => err.into_cli_or(|| {
-                crate::program::encode_launch_grants_wire_for(cx, root, is_remote, launch, alloc)
+                crate::program::encode_launch_grants_wire_for(launch, alloc)
                     .map(|opt| opt.map(|wire| blaze_own::String::from_str_in(wire.as_str(), heap.shared())))
             })?,
-            None => crate::program::encode_launch_grants_wire_for(cx, root, is_remote, launch, alloc)?
+            None => crate::program::encode_launch_grants_wire_for(launch, alloc)?
                 .map(|wire| blaze_own::String::from_str_in(wire.as_str(), heap.shared())),
         };
         let tools_digest = prefetched_tools_digest.unwrap_or_else(|| crate::test_cache::tools_digest(&standing.tools));
@@ -3397,7 +3393,7 @@ pub(crate) fn run_tests_status(
         let checkout_hash = crate::test_cache::CheckoutHash::of_path(checkout_id);
         // A suite's BZSR certificate is the baseline. Check/build may have advanced either
         // RunIds anchor, and separate test invocations may have advanced different suites.
-        let mut suite_changes = crate::guarded::guard(blaze_hash::cap::Map::new(), alloc);
+        let mut suite_changes = crate::guarded::guard(blaze_hash::Map::empty(), alloc);
         for spec in &specs {
             if spec.digests.is_none() {
                 continue;
@@ -3412,7 +3408,7 @@ pub(crate) fn run_tests_status(
                 continue;
             }
             let changed = suite_item_delta(cx, &mut standing, &ids, ids_snap.as_deref(), ContentId(prior), ids_bump)?;
-            suite_changes.0.insert(prior, changed, alloc);
+            suite_changes.0.insert(prior, changed);
         }
         let changed_items = |prior| {
             suite_changes.0.get(&prior).and_then(|items| items.as_ref().map(|v| v.as_slice()))
@@ -4291,10 +4287,8 @@ mod tests {
             args: &[],
         };
 
-        let test_pref = super::prefetch_test_startup(&cx, &root, false, root_manifest, &launch, &tools, heap, &frame);
+        let test_pref = super::prefetch_test_startup(&cx, &root, root_manifest, &launch, &tools, heap, &frame);
         assert!(matches!(test_pref.grants_wire, Ok(None)));
-        let remote = super::prefetch_test_startup(&cx, &root, true, root_manifest, &launch, &tools, heap, &frame);
-        assert!(matches!(remote.grants_wire, Ok(Some(wire)) if wire.as_str() == "1:"));
         let run_pref = super::prefetch_run_startup(&cx, &root, root_manifest, &fs, None, shape, None, heap, &frame);
         let rel_pref = super::release_profile_settings(&cx, &root, root_manifest, &frame);
 

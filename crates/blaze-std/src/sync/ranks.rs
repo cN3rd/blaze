@@ -39,7 +39,7 @@ use core::{
 use crate::{
     Stopped,
     cx::Cx,
-    sync::{Lock, LockGuard},
+    sync::{Lock, MutexGuard},
 };
 
 /// A lock's place in the order: a lock is taken only with a token of a lower `LEVEL`.
@@ -97,13 +97,14 @@ impl<R: Rank> Drop for Order<'_, R> {
 
 /// A lock of rank `R`. See the module's doc.
 pub struct RankedLock<T, R: Rank> {
+    name: &'static str,
     lock: Lock<T>,
     rank: PhantomData<fn() -> R>,
 }
 
 /// A held [`RankedLock`]: the value, and a token of its rank for the locks above it.
 pub struct RankedGuard<'o, T, R: Rank> {
-    guard: LockGuard<'o, T>,
+    guard: MutexGuard<'o, T>,
     order: Order<'o, R>,
 }
 
@@ -114,7 +115,7 @@ impl<T, R: Rank> RankedLock<T, R> {
     #[blaze::noalloc]
     #[blaze::nonblocking]
     pub const fn new(name: &'static str, value: T) -> RankedLock<T, R> {
-        RankedLock { lock: Lock::new(name, value), rank: PhantomData }
+        RankedLock { name, lock: Lock::new(value), rank: PhantomData }
     }
 
     /// The lock, taken with `order`, a token of a rank below `R` (a compile error otherwise),
@@ -141,7 +142,7 @@ impl<T, R: Rank> RankedLock<T, R> {
 
     /// The lock's name.
     pub fn name(&self) -> &'static str {
-        self.lock.name()
+        self.name
     }
 
     /// The value, through the only reference to the lock: no wait, no token.
@@ -178,6 +179,6 @@ impl<R: Rank> fmt::Debug for Order<'_, R> {
 
 impl<T, R: Rank> fmt::Debug for RankedLock<T, R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "RankedLock({}, rank {} {})", self.lock.name(), R::NAME, R::LEVEL)
+        write!(f, "RankedLock({}, rank {} {})", self.name, R::NAME, R::LEVEL)
     }
 }

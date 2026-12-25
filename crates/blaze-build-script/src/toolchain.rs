@@ -24,6 +24,13 @@ mod tests;
 // The pin table's text and path are blaze-pins's: `CLANG_JSON` and `CLANG_PATH`.
 use blaze_pins::CLANG_PATH;
 
+pub(crate) fn decode_sha256(text: &str) -> Result<[u8; 32], const_hex::FromHexError> {
+    if text.len() != 64 {
+        return Err(const_hex::FromHexError::InvalidStringLength);
+    }
+    const_hex::decode_to_array::<_, 32>(text.as_bytes())
+}
+
 /// One target's pinned archive.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ClangPin<'t> {
@@ -36,12 +43,12 @@ pub struct ClangPin<'t> {
 }
 
 /// The specific reason a pin field could not be used.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PinWhy {
     Shape,
     Duplicate { at: usize },
-    Json(blaze_json::Error),
-    Digest(blaze_hex::DecodeError),
+    Json(String),
+    Digest(const_hex::FromHexError),
     SizeOverflow,
 }
 
@@ -68,7 +75,7 @@ impl core::fmt::Display for PinWhy {
 }
 
 /// A pin table that does not say what is asked of it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PinError<'t> {
     /// No row for the target.
     NoRow { target: &'t str },
@@ -102,41 +109,35 @@ impl core::fmt::Display for PinError<'_> {
 /// malformed suffix cannot turn an incomplete lookup into a grant. Key and
 /// scalar strings must be borrowable verbatim (no JSON escapes).
 fn pin_field<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t str, usize)>, PinWhy> {
-    use blaze_json::{Event, Limits, Reader};
-
-    // The reader's inline stack holds 1024 levels. Pin tables use fewer than ten.
-    let scratch = blaze_own::Inline::<0>::new();
-    let limits = Limits { most_depth: 64, ..Limits::SHIPPED };
-    let mut reader = Reader::new_in(text.as_bytes(), limits, &scratch).map_err(PinWhy::Json)?;
-    let mut found = None;
-    while let Some(item) = reader.next().map_err(PinWhy::Json)? {
-        if let Event::Key(field) = item.event {
-            if reader.depth() != 1 || field.as_plain().ok_or(PinWhy::Shape)? != key || item.at < from {
-                continue;
-            }
-            if found.is_some() {
-                return Err(PinWhy::Duplicate { at: item.at });
-            }
-            let value = reader.next().map_err(PinWhy::Json)?.ok_or(PinWhy::Shape)?;
-            let start = value.at;
-            let end = match value.event {
-                Event::StartMap => loop {
-                    let next = reader.next().map_err(PinWhy::Json)?.ok_or(PinWhy::Shape)?;
-                    if reader.depth() == 1 {
-                        break next.at + 1;
-                    }
-                },
-                Event::Text(s) => start + s.as_plain().ok_or(PinWhy::Shape)?.len() + 2,
-                Event::Int(_) if text.as_bytes().get(start).is_some_and(u8::is_ascii_digit) => {
-                    start + text.get(start..).ok_or(PinWhy::Shape)?.bytes().take_while(u8::is_ascii_digit).count()
-                }
-                Event::Null => start + 4,
-                Event::Int(_) | Event::Bool(_) | Event::Float(_) | Event::StartList | Event::EndList | Event::EndMap | Event::Key(_) => return Err(PinWhy::Shape),
-            };
-            found = Some((text.get(start..end).ok_or(PinWhy::Shape)?, start));
-        }
+    if text.len() > 256 << 20 {
+        return Err(PinWhy::Json("pin JSON exceeds 256 MiB".to_owned()));
     }
-    Ok(found)
+    serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(text).map_err(|error| {
+        if error.to_string().starts_with("a key the object already has: ") {
+            PinWhy::Duplicate { at: error.column().saturating_sub(1) }
+        } else {
+            PinWhy::Json(error.to_string())
+        }
+    })?;
+    let fields: std::collections::BTreeMap<&'t str, &'t serde_json::value::RawValue> =
+        serde_json::from_str(text).map_err(|error| PinWhy::Json(error.to_string()))?;
+    let Some(raw) = fields.get(key) else { return Ok(None) };
+    let value = raw.get();
+    let at = value.as_ptr().addr().saturating_sub(text.as_ptr().addr());
+    if at < from {
+        return Ok(None);
+    }
+    let admissible = match value.as_bytes() {
+        [b'{', ..] | b"null" => true,
+        [b'\"', rest @ .., b'\"'] => !rest.contains(&b'\\'),
+        [b'0'..=b'9', ..] => value.bytes().all(|byte| byte.is_ascii_digit())
+            && serde_json::from_str::<u64>(value).is_ok(),
+        _ => false,
+    };
+    if !admissible {
+        return Err(PinWhy::Shape);
+    }
+    Ok(Some((value, at)))
 }
 
 pub(crate) fn object<'t>(text: &'t str, key: &str, from: usize) -> Option<(&'t str, usize)> {
@@ -184,7 +185,7 @@ pub fn clang_pin<'t>(text: &'t str, target: &'t str) -> Result<ClangPin<'t>, Pin
         return Err(malformed("size"));
     }
     let hex = optional_string(row, "sha256").map_err(|why| invalid("sha256", why))?.ok_or(malformed("sha256"))?;
-    let sha256 = blaze_hex::decode_array::<32>(hex.as_bytes()).map_err(|error| invalid("sha256", PinWhy::Digest(error)))?;
+    let sha256 = decode_sha256(hex).map_err(|error| invalid("sha256", PinWhy::Digest(error)))?;
     if !release.starts_with("https://") {
         return Err(malformed("release"));
     }
@@ -424,7 +425,7 @@ pub fn sysroot<'t>(text: &'t str, target: &'t str) -> Result<Sysroot, PinError<'
         Some(("\"linux-host\"", _)) => Ok(Sysroot::LinuxHost),
         Some((raw, _)) => {
             let hex = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).ok_or(malformed)?;
-            let sha256 = blaze_hex::decode_array::<32>(hex.as_bytes()).map_err(|error| invalid(PinWhy::Digest(error)))?;
+            let sha256 = decode_sha256(hex).map_err(|error| invalid(PinWhy::Digest(error)))?;
             Ok(Sysroot::Pinned { sha256 })
         }
     }
@@ -489,7 +490,7 @@ pub fn cross_sysroot_pin<'t>(text: &'t str, target: &'t str) -> Result<CrossSysr
     let sha256 = match string("sha256")? {
         None => None,
         Some(hex) => Some(
-            blaze_hex::decode_array::<32>(hex.as_bytes())
+            decode_sha256(hex)
                 .map_err(|error| invalid("sha256", PinWhy::Digest(error)))?,
         ),
     };
@@ -636,8 +637,8 @@ impl PinnedSysrootError<'_> {
             PinnedSysrootError::DigestMismatch { target, path, want, got } => {
                 let mut got_buf = [0u8; 64];
                 let mut want_buf = [0u8; 64];
-                let got_hex = blaze_hex::encode_array_str::<32, 64>(&got, &mut got_buf);
-                let want_hex = blaze_hex::encode_array_str::<32, 64>(&want, &mut want_buf);
+                let got_hex = const_hex::encode_to_str(&got, &mut got_buf).expect("exact hex output buffer");
+                let want_hex = const_hex::encode_to_str(&want, &mut want_buf).expect("exact hex output buffer");
                 out.push_str("pinned sysroot SHA-256 mismatch for `");
                 out.push_str(target);
                 out.push_str("` at `");

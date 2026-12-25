@@ -10,7 +10,7 @@
 //! - **Compact mode** (`cols < 60 || rows < 14`): handled by [`crate::RunStatus`] via the
 //!   existing inline [`crate::StatusBlock`] without entering the alternate screen.
 //!
-//! Every rendered row strictly obeys `blaze_unicode::str_width(row) <= cols - 1` via
+//! Every rendered row strictly obeys `unicode_width::UnicodeWidthStr::width(row) <= cols - 1` via
 //! [`RowWriter`] and uses EL-only (`\x1b[K` / `\x1b[2K`) inside synchronized updates
 //! (`\x1b[?2026h`..`\x1b[?2026l`), never emitting `\x1b[2J` (tmux-safe).
 
@@ -764,7 +764,7 @@ impl<'a> RowWriter<'a> {
         let has_any = text
             .chars()
             .find(|c| !c.is_control())
-            .is_some_and(|c| blaze_unicode::char_width(c).unwrap_or(0) <= room);
+            .is_some_and(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0) <= room);
         if !has_any {
             return Ok(());
         }
@@ -810,7 +810,7 @@ impl<'a> RowWriter<'a> {
     }
 
     pub(super) fn fill_char(&mut self, terminal: &Terminal, token: Token, ch: char, count: usize) -> fmt::Result {
-        let w = blaze_unicode::char_width(ch).unwrap_or(0);
+        let w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
         if w == 0 || count == 0 {
             return Ok(());
         }

@@ -20,9 +20,9 @@ blaze-own.workspace = true
 # path: the workspace entry turns on its `serde` adapter.
 blaze-ids = { path = "../blaze-ids", default-features = false }
 # LEB128 of the unwind entry's CIE, FDE and LSDA (eh.rs): the one home.
-blaze-leb128.workspace = true
+leb128.workspace = true
 # A symbol's 12 digits through `{}`.
-blaze-hex.workspace = true
+const-hex.workspace = true
 
 [dev-dependencies]
 # `blaze_own::testing::heap()`, the tests' root allocator (D102), in place of `Alloc::global()`.

@@ -1,14 +1,14 @@
 //! The single-owner map, [`Map`], and its entry and iterator types: a
 //! [`hashbrown::HashTable`] on a hasher of this crate's, in the allocator the
-//! type names (AGENTS.md rule 11, bump-allocate). [`HashMap`](crate::HashMap),
+//! type names. [`HashMap`](crate::HashMap),
 //! [`ByHash`](crate::ByHash) and [`KeyedMap`](crate::KeyedMap) are this on
 //! [`FixedState`](crate::FixedState), [`BuildKeyHasher`](crate::BuildKeyHasher) or a
 //! [`SipKey`](crate::SipKey).
 //!
-//! The allocator has no default: a table that lives within one task is in its frame
-//! (`HashMap<K, V, &Frame>`, from `blaze_mem::frame::current`), a longer one in the request,
-//! revision or image allocator, and one on the global heap names `Global`. The hasher is named
-//! too (decision D125), and both are fields of the one constructor's options (D126, rule 83):
+//! `Map<K, V>` defaults to a `FixedState` table on the global heap. A table scoped
+//! to one task can instead name its frame allocator (`HashMap<K, V, &Frame>`), and a
+//! longer-lived one can name its request or image allocator. Explicit constructors
+//! name both the hasher and allocator:
 //! `Map::new(MapOpts { hasher: FixedState, alloc: frame, capacity: None })`, `Some(n)` to
 //! reserve.
 //! A map of an iterator's pairs is `new` then `extend`. The older names (`new_in`,
@@ -20,8 +20,9 @@
 //! the removals and the hasher, the same on every run.
 
 use core::{alloc::Allocator, fmt, iter::FusedIterator, ops::Index};
+use alloc::alloc::Global;
 
-use blaze_own::AllocFailure;
+use blaze_own::{AllocFailure, Refused};
 use hashbrown::{HashTable, TryReserveError, hash_table};
 
 use crate::{
@@ -33,9 +34,38 @@ use crate::{
 /// `BuildHasher`'s `hash_one`, or for `FixedState` and a [`PlainKey`](crate::PlainKey) the
 /// key's bytes.
 #[derive(Clone)]
-pub struct Map<K, V, S, A: Allocator> {
+pub struct Map<K, V, S = crate::FixedState, A: Allocator = Global> {
     pub(crate) table: HashTable<(K, V), A>,
     pub(crate) hasher: S,
+}
+
+impl<K, V> Map<K, V, crate::FixedState, Global> {
+    /// An empty fixed-seed table, allocated lazily on the global heap.
+    pub const fn empty() -> Self {
+        Self::with_hasher(crate::FixedState)
+    }
+}
+
+impl<K: Eq, V> Map<K, V, crate::FixedState, Global>
+where
+    crate::FixedState: crate::KeyHash<K>,
+{
+    /// A fixed-seed global-heap map with room for `capacity` entries.
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self::with_capacity_in(capacity, Global)
+    }
+
+    /// Reserve initial room, returning the allocation failure if refused.
+    pub fn try_with_capacity(capacity: usize) -> Result<Self, AllocFailure> {
+        Self::try_new(MapOpts { hasher: crate::FixedState, alloc: Global, capacity: Some(capacity) })
+    }
+}
+
+impl<K, V, S> Map<K, V, S, Global> {
+    /// An empty global-heap table using the caller's hasher.
+    pub const fn with_hasher(hasher: S) -> Self {
+        Self { table: HashTable::new_in(Global), hasher }
+    }
 }
 
 /// What hashes a held entry when the table is made again: its key, by `hasher`.
@@ -405,6 +435,17 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         }
     }
 
+    /// Inserts without consuming an absent key or value when allocation is refused.
+    pub fn try_insert(&mut self, key: K, value: V) -> Result<Option<V>, Refused<(K, V)>> {
+        if let Some(held) = self.get_mut(&key) {
+            return Ok(Some(core::mem::replace(held, value)));
+        }
+        if let Err(why) = self.try_reserve(1) {
+            return Err(Refused { value: (key, value), why });
+        }
+        Ok(self.insert(key, value))
+    }
+
     #[inline]
     pub fn remove<Q: ?Sized + Equivalent<K>>(&mut self, key: &Q) -> Option<V>
     where
@@ -505,6 +546,16 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
             Some(index) => Entry::Occupied(OccupiedEntry { map: self, index }),
             None => Entry::Vacant(VacantEntry { map: self, hash, key }),
         }
+    }
+
+    /// Reserve before returning a vacant entry, keeping insertion infallible.
+    pub fn try_entry(&mut self, key: K) -> Result<Entry<'_, K, V, S, A>, Refused<K>> {
+        if self.find(&key).is_none() {
+            if let Err(why) = self.try_reserve(1) {
+                return Err(Refused { value: key, why });
+            }
+        }
+        Ok(self.entry(key))
     }
 }
 

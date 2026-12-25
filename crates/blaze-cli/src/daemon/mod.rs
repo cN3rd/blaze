@@ -35,7 +35,7 @@ struct Endpoint {
 }
 
 fn hex(digest: &[u8; 32]) -> String {
-    blaze_hex::encode_array_str(digest, &mut [0; 64]).to_owned()
+    const_hex::encode_to_str(digest, &mut [0; 64]).expect("exact hex output buffer").to_owned()
 }
 
 /// Include the mapped image identity as well as the file generation. A

@@ -37,7 +37,7 @@ use core::marker::PhantomData;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_format::FormatError;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx as wide;
 use blaze_own::cap::Vec;
@@ -365,9 +365,9 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
     let mut emitted = Vec::with_capacity(chain_order.len());
     let mut module_chain_at = Vec::from_iter(core::iter::repeat_n(NONE, modules.len()));
     // Only looked up, never iterated: its hash order reaches no byte of the record.
-    let mut chain_places = guard(Map::with_capacity(chain_order.len(), alloc), alloc);
+    let mut chain_places = guard(Map::with_capacity(chain_order.len()), alloc);
     for &(idx, _) in chain_order.iter() {
-        chain_places.0.insert(modules[idx], idx, alloc);
+        chain_places.0.insert(modules[idx], idx);
     }
     let mut chain_keys = 0usize;
     for &(idx, slice) in chain_order.iter() {
@@ -734,8 +734,8 @@ pub(crate) fn verify_module<T, E>(
     }
     #[cfg(feature = "parallel")]
     let _guard = {
-        use crate::sync_shim::Lock;
-        static GATES: [Lock<()>; 128] = [const { Lock::new("scope module validation", ()) }; 128];
+        use parking_lot::Mutex;
+        static GATES: [Mutex<()>; 128] = [const { Mutex::new(()) }; 128];
         let slot = (core::ptr::from_ref(word).addr() / core::mem::size_of::<AtomicU64>()) ^ index;
         GATES[slot % GATES.len()].lock()
     };
@@ -1325,9 +1325,9 @@ pub(crate) struct RecordCrates<'a> {
 
 impl<'a> RecordCrates<'a> {
     pub(crate) fn new(keys: &[CrateItemKey], alloc: Alloc<'a>) -> Self {
-        let mut by_prefix = guard(Map::with_capacity(keys.len(), alloc), alloc);
+        let mut by_prefix = guard(Map::with_capacity(keys.len()), alloc);
         for (i, k) in keys.iter().enumerate() {
-            let slot = by_prefix.0.entry(k.prefix(), alloc).or_insert(Some(i));
+            let slot = by_prefix.0.entry(k.prefix()).or_insert(Some(i));
             if let Some(prev) = *slot {
                 *slot = (keys[prev] == *k).then_some(i);
             }

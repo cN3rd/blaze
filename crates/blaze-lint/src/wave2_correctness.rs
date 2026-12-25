@@ -4,7 +4,7 @@ use blaze_own::cap::VecCompat;
 use super::Anchor;
 use crate::engine::{K, NO_MATCH_POS};
 use crate::wave1::{CheckSpec, Tokens, check_spec};
-use blaze_hash::{FixedState, cap::Map};
+use blaze_hash::{FixedState, Map};
 use blaze_own::{Alloc, cap::Vec};
 use crate::{LintError, Span, SyntaxFinding};
 
@@ -356,7 +356,7 @@ impl<'a> State<'a> {
         let spelling = v.at(name);
         let key = (parent, blaze_hash::fnv1a_64(spelling.as_bytes()));
         let facts = { let alloc = self.types.allocator();
-            self.types.columns_mut().try_entry(key, alloc)?.or_insert(TypeFacts { name: v.span(name, name), seen: 0 })
+            self.types.columns_mut().try_entry(key)?.or_insert(TypeFacts { name: v.span(name, name), seen: 0 })
         };
         if facts.name.of(v.text) != spelling {
             return Ok(());

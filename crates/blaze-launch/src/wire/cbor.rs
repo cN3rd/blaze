@@ -2,13 +2,13 @@
 //! protocol uses: unsigned integers, byte strings, text, arrays, maps keyed by text, true,
 //! false and null, each head in the shortest form that holds it and every length definite.
 //!
-//! The heads are blaze-cbor's ([`blaze_cbor::Head`], the shortest form), so one home writes
+//! Heads use RFC 8949 shortest form, so one home writes
 //! every head of the encoding. The rest is here: the messages are a dozen fixed shapes,
-//! written onto any [`Bytes`] sink (blaze-cbor's writers take a blaze-own `Vec` alone) in the
+//! written onto any [`Bytes`] sink without allocating a temporary vector in the
 //! order of their keys' encodings, which the caller keeps (a struct is a map keyed by its
 //! field names), and read by expecting exactly that order with [`WireError`]s that name the
-//! field, which blaze-cbor's [`Reader`](blaze_cbor::Reader) does not have. `tests/wire.rs`
-//! holds every message to [`blaze_cbor::check`].
+//! field, which a generic CBOR decoder does not have. `tests/wire.rs`
+//! holds every message to [`blaze_data::cbor::check`].
 
 use super::WireError;
 use crate::sink::Bytes;
@@ -34,10 +34,26 @@ impl<'a, O: Bytes> Writer<'a, O> {
         Writer { out }
     }
 
-    /// The head in its shortest form, blaze-cbor's (the one home of the encoding's heads):
-    /// `Head` is its form for a sink that is not a blaze-own `Vec`, which `O` need not be.
+    /// Write the shortest head directly to an arbitrary byte sink.
     fn head(&mut self, major: u8, value: u64) {
-        self.out.extend_from_slice(blaze_cbor::Head::new(major, value).as_bytes());
+        let prefix = major << 5;
+        let bytes = value.to_be_bytes();
+        match value {
+            0..=23 => self.out.push(prefix | bytes[7]),
+            24..=0xff => self.out.extend_from_slice(&[prefix | 24, bytes[7]]),
+            0x100..=0xffff => {
+                self.out.push(prefix | 25);
+                self.out.extend_from_slice(&bytes[6..]);
+            }
+            0x1_0000..=0xffff_ffff => {
+                self.out.push(prefix | 26);
+                self.out.extend_from_slice(&bytes[4..]);
+            }
+            _ => {
+                self.out.push(prefix | 27);
+                self.out.extend_from_slice(&bytes);
+            }
+        }
     }
 
     pub fn uint(&mut self, value: u64) {

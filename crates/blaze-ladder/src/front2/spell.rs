@@ -6,7 +6,7 @@
 
 use std::boxed::Box;
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{TextAt, ZirBodyView};
 use blaze_zir::body::form::NameIdx;
@@ -90,11 +90,11 @@ impl<'b> Spelling<'b> {
             return Ok(Spelling { entries: Entries::Inline { entries, len } });
         }
         let mut by_name = {
-            Covariant::new(Map::with_capacity(view.names.len(), alloc), alloc)
+            Covariant::new(Map::with_capacity(view.names.len()), alloc)
         };
         for (i, &hash) in view.names.iter().enumerate() {
             let Some(text) = written(i)? else { continue };
-            by_name.insert(Name(hash), text, alloc);
+            by_name.insert(Name(hash), text);
         }
         Ok(Spelling { entries: Entries::Map(by_name) })
     }

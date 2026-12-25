@@ -25,7 +25,7 @@
 use core::fmt;
 
 use blaze_own::{Alloc, String};
-use blaze_toml::{Document, Kind, Limits};
+use toml_edit::Document;
 
 use super::profile::BuiltinProfile;
 use super::{LayoutError, ManifestId, Span, Text};
@@ -97,41 +97,46 @@ impl core::error::Error for PanicError<'_> {}
 /// `inherits` in the root profile, a `panic` in a package override, or a `profile`,
 /// `profile.<name>` or `panic` of the wrong kind is refused naming the manifest and the key.
 pub fn panic_strategy<'a>(text: &str, id: ManifestId, path: &str, profile: BuiltinProfile, alloc: Alloc<'a>) -> Result<ProfilePanic, PanicError<'a>> {
-    Document::with_parsed(text, Limits::CARGO, alloc, |doc| {
-        let at = |span: core::ops::Range<usize>| Span::new(id, span.start, span.end);
+    let doc = Document::parse(text)
+        .map_err(|error| PanicError::Layout(LayoutError::Toml { manifest: String::from_str_in(path, alloc), error }))?;
+    {
+        let at = |span: Option<core::ops::Range<usize>>| {
+            let span = span.unwrap_or(0..0);
+            Span::new(id, span.start, span.end)
+        };
         let manifest = || String::from_str_in(path, alloc);
         let name = profile.name();
-        let Some(profiles) = doc.root().get("profile") else {
+        let Some(profiles) = doc.as_table().get("profile") else {
             return Ok(ProfilePanic::Unwind);
         };
-        if profiles.kind() != Kind::Table {
+        let Some(profiles) = profiles.as_table_like() else {
             return Err(PanicError::Layout(LayoutError::Expected { at: at(profiles.span()), key: "profile", kind: "a table" }));
-        }
+        };
         let Some(table) = profiles.get(name) else {
             return Ok(ProfilePanic::Unwind);
         };
-        if table.kind() != Kind::Table {
+        let Some(table_like) = table.as_table_like() else {
             return Err(PanicError::Layout(LayoutError::Expected { at: at(table.span()), key: "profile.<name>", kind: "a table" }));
-        }
-        if let Some(inherits) = table.get("inherits") {
+        };
+        if let Some(inherits) = table_like.get("inherits") {
             return Err(PanicError::InheritsInRoot { manifest: manifest(), profile: name, at: at(inherits.span()) });
         }
-        if let Some(packages) = table.get("package") {
-            if packages.kind() != Kind::Table {
+        if let Some(packages) = table_like.get("package") {
+            let Some(packages_table) = packages.as_table_like() else {
                 return Err(PanicError::Layout(LayoutError::Expected { at: at(packages.span()), key: "profile.<name>.package", kind: "a table" }));
-            }
-            for package in packages.children() {
-                if let Some(panic) = package.get("panic") {
+            };
+            for (package, spec) in packages_table.iter() {
+                if let Some(panic) = spec.as_table_like().and_then(|table| table.get("panic")) {
                     return Err(PanicError::InPackageOverride {
                         manifest: manifest(),
                         profile: name,
-                        package: String::from_str_in(package.key(), alloc),
+                        package: String::from_str_in(package, alloc),
                         at: at(panic.span()),
                     });
                 }
             }
         }
-        let Some(item) = table.get("panic") else {
+        let Some(item) = table_like.get("panic") else {
             return Ok(ProfilePanic::Unwind);
         };
         match item.as_str() {
@@ -141,6 +146,5 @@ pub fn panic_strategy<'a>(text: &str, id: ManifestId, path: &str, profile: Built
             Some(written) => Err(PanicError::Unknown { manifest: manifest(), profile: name, written: String::from_str_in(written, alloc), at: at(item.span()) }),
             None => Err(PanicError::Layout(LayoutError::Expected { at: at(item.span()), key: "profile.<name>.panic", kind: "a string" })),
         }
-    })
-    .map_err(|error| PanicError::Layout(LayoutError::Toml { manifest: String::from_str_in(path, alloc), error }))?
+    }
 }

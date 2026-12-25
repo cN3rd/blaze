@@ -232,7 +232,7 @@ fn tables(view: &View<'_>, out: &mut impl fmt::Write) -> fmt::Result {
             out,
             "data d{r} = align {} bytes \"{}\" relocs [",
             rec.align,
-            blaze_hex::Hex(view.try_data_bytes_of(id).ok_or(fmt::Error)?)
+            const_hex::display(view.try_data_bytes_of(id).ok_or(fmt::Error)?)
         )?;
         let relocs = view.try_data_relocs_of(id).ok_or(fmt::Error)?;
         for (i, reloc) in relocs.iter().enumerate() {

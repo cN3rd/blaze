@@ -1,8 +1,8 @@
 //! End-to-end verification of the Exokernel `std` PAL (`target_os = "exo"`) and the
 //! host-side `std::os::exo::attach_exo_env` + `HostHooks` stdio bridge.
 //!
-//! Overlays the repository's `library/std` directly on top of the installed toolchain shelf so
-//! changes to `library/std` are resolved, type-checked, borrow-checked, and JIT-executed
+//! Overlays the repository's changed `toolchain/library-overlay/std` files on the toolchain shelf so
+//! changes to pinned std are resolved, type-checked, borrow-checked, and JIT-executed
 //! without needing to recut or publish a toolchain shelf.
 
 #![feature(register_tool)]
@@ -47,11 +47,11 @@ fn walk_std_files(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) {
     }
 }
 
-/// Recursively loads every `.rs` file under `library/std` keyed by its pack path (`std/...`).
+/// Loads tracked changed std files keyed by their pack path (`std/...`).
 fn load_disk_std_files() -> BTreeMap<String, String> {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let std_dir = manifest_dir.join("../../library/std");
-    assert!(std_dir.is_dir(), "expected library/std at {}", std_dir.display());
+    let std_dir = manifest_dir.join("../../toolchain/library-overlay/std");
+    assert!(std_dir.is_dir(), "expected std overlay at {}", std_dir.display());
     let mut out = BTreeMap::new();
     walk_std_files(&std_dir, &std_dir, &mut out);
     out

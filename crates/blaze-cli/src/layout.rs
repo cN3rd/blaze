@@ -162,7 +162,7 @@ pub const LAYOUT: [Row; 25] = [
     ),
     home(
         blaze_paths::home::V2_LIVE,
-        "stateless live-slot records `<pid>.slot` for running Blaze commands monitored by `blaze top` (blaze_tool_rt::monitor)",
+        "stateless live-slot records `<pid>.slot` for running Blaze commands (blaze_tool_rt::monitor)",
         true,
         Scope::Kept(Why::LiveHelper),
     ),

@@ -16,7 +16,7 @@
 //! graph and completed layers. Start without --resume after source edits
 //! to green crates, since the fingerprint covers topology only.
 //!
-//! Where this differed from the Python: a manifest that is not TOML is refused in blaze-toml's
+//! Where this differed from the Python: a manifest that is not TOML is refused in toml_edit's
 //! words (its path, line, column and what), not tomllib's.
 
 #![forbid(unsafe_code)]
@@ -99,8 +99,8 @@ use blaze_script::{
     pyjson::dumps_indent,
     pypath::{fnmatch, glob, join, normpath, relpath},
     run,
-    toml::{Table, Value as Toml},
 };
+use toml::{Table, Value as Toml};
 
 #[path = "thirdparty/checkout.rs"]
 mod checkout;
@@ -173,13 +173,13 @@ struct Package {
 /// Every dependency table of a manifest with its kind: its own and each `[target.*]`'s.
 fn tables(manifest: &Table) -> Vec<(&'static str, &Table)> {
     let mut holders = vec![manifest];
-    if let Some(Toml::Map(targets)) = manifest.get("target") {
+    if let Some(Toml::Table(targets)) = manifest.get("target") {
         holders.extend(targets.iter().map(|(_, it)| it).filter_map(Toml::as_map));
     }
     let mut out = Vec::new();
     for holder in holders {
         for kind in TABLES {
-            if let Some(Toml::Map(table)) = holder.get(kind) {
+            if let Some(Toml::Table(table)) = holder.get(kind) {
                 out.push((kind, table));
             }
         }
@@ -190,13 +190,13 @@ fn tables(manifest: &Table) -> Vec<(&'static str, &Table)> {
 fn read_toml(path: &Path) -> Result<Table, String> {
     let shown = path.display().to_string();
     let text = std::fs::read_to_string(path).map_err(|e| os_error(&e, &shown))?;
-    blaze_script::toml::parse(&text).map_err(|e| format!("{shown}: {}", e.display(&text)))
+    toml::from_str::<toml::Table>(&text).map_err(|e| format!("{shown}: {e}"))
 }
 
 fn strs<'a>(ws: &'a Table, key: &str) -> Result<Vec<&'a str>, String> {
     let Some(value) = ws.get(key) else { return Ok(Vec::new()) };
     let invalid = || format!("Cargo.toml workspace.{key} must be an array of strings");
-    value.as_list().ok_or_else(invalid)?.iter().map(|item| item.as_str().ok_or_else(invalid)).collect()
+    value.as_array().ok_or_else(invalid)?.iter().map(|item| item.as_str().ok_or_else(invalid)).collect()
 }
 
 /// The member the dependency `key = spec` of the member in `directory` is, if it is one.
@@ -209,9 +209,9 @@ fn member<'f>(
     key: &str,
     spec: &Toml,
 ) -> Result<Option<&'f str>, String> {
-    let Some(spec) = spec.as_map() else { return Ok(None) };
+    let Some(spec) = spec.as_table() else { return Ok(None) };
     let (spec, directory) = if spec.get("workspace").and_then(Toml::as_bool) == Some(true) {
-        let inherited = shared.and_then(|table| table.get(key)).and_then(Toml::as_map);
+        let inherited = shared.and_then(|table| table.get(key)).and_then(Toml::as_table);
         let Some(inherited) = inherited else { return Ok(None) };
         (inherited, "")
     } else {
@@ -501,7 +501,7 @@ fn ci_trigger(file: &str) -> Option<String> {
         "Cargo.toml", "Cargo.lock", ".rustfmt.toml", "rust-toolchain", "rust-toolchain.toml",
         ".github/blaze-cli-version", ".github/workflows/blaze.yaml",
     ];
-    const PREFIXES: [&str; 5] = ["pins/", ".cargo/", "library/", "vendor/", ".github/actions/blaze/"];
+    const PREFIXES: [&str; 5] = ["pins/", ".cargo/", "toolchain/", "vendor/", ".github/actions/blaze/"];
     if EXACT.contains(&file) || SELECTOR.contains(&file) {
         Some(format!("core/manifest file changed: {file}"))
     } else if PREFIXES.iter().any(|prefix| file.starts_with(prefix)) {
@@ -902,7 +902,7 @@ fn selftest_ci(packages: &[Package]) -> Result<(), String> {
         "CI reports no affected crate",
     );
     for (file, kind) in [
-        ("library/core/src/lib.rs", "path"),
+        ("toolchain/library-overlay/core/src/lib.rs", "path"),
         (".github/actions/blaze/action.yml", "path"),
         ("scripts/src/bin/changed.rs", "file"),
         ("scripts/src/bin/thirdparty/checkout.rs", "file"),
@@ -917,7 +917,7 @@ fn selftest_ci(packages: &[Package]) -> Result<(), String> {
     }
     args.force_full = "forced\r\nsecond line".to_owned();
     expect(input_files(root, &args)?.is_empty(), "force_full skips file input");
-    let forced = ci_output(root, packages, &["library/DIGEST"], &args)?;
+    let forced = ci_output(root, packages, &["toolchain/UPSTREAM", "toolchain/rust-src.sha256", "toolchain/library-overlay"], &args)?;
     expect(
         forced == "mode=full\nreason=forced  second line\nargs=\npackages=\ndirect=\naffected_count=0\ntotal_count=7\n",
         "force_full takes precedence and removes line breaks",
@@ -1762,7 +1762,7 @@ pub(crate) mod converge {
             let needs = json::list(p.needs.iter().map(|name| json::text(name)));
             json!({"name": p.name, "dir": p.dir, "needs": needs})
         }));
-        blaze_hex::Hex(&blaze_blake3::hash(json::to_string(&graph).as_bytes())).to_string()
+        const_hex::display(&blaze_blake3::hash(json::to_string(&graph).as_bytes())).to_string()
     }
 
     #[derive(Default)]

@@ -63,12 +63,12 @@ use blaze_build_script::outputs::OutputsRef;
 use blaze_drive::Key;
 use blaze_expand::seen::SeenRoot;
 use blaze_hash::BuildKeyHasher;
-use blaze_hash::cap::{Map, OrderMap};
+use blaze_hash::{Map, OrderMap};
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::Covariant;
 use blaze_own::Alloc;
 use blaze_own::cap::String;
-use blaze_proc_macro::clang_shelf::{EnsureClangShelfOpts, ShelfMode, TlsCertPlaces, ensure_clang_shelf};
+use blaze_proc_macro::clang_shelf::{EnsureClangShelfOpts, ShelfMode, ensure_clang_shelf};
 use blaze_proc_macro::native_c::Laid;
 use blaze_proc_macro::native_c_tasks::{self, COMPILE_DEADLINE, CTasksSetting};
 use blaze_proc_macro::native_setting::{LinuxLinkInputs, OwnedNativeSetting, command_native_setting_with_link};
@@ -289,7 +289,6 @@ pub(crate) struct CTasks<'e, 'f> {
     workers: u32,
     heap: &'static blaze_own::Heap,
     shelf_mode: ShelfMode,
-    tls: TlsCertPlaces<'e>,
     setup: Option<Setup<'e>>,
     dirs: PackDirs,
 }
@@ -306,15 +305,14 @@ impl<'e, 'f> CTasks<'e, 'f> {
         workers: u32,
         heap: &'static blaze_own::Heap,
         shelf_mode: ShelfMode,
-        tls: TlsCertPlaces<'e>,
     ) -> CTasks<'e, 'f> {
-        CTasks { home, home_root, checkout_root, target, sdk, fs, workers, heap, shelf_mode, tls, setup: None, dirs: PackDirs::default() }
+        CTasks { home, home_root, checkout_root, target, sdk, fs, workers, heap, shelf_mode, setup: None, dirs: PackDirs::default() }
     }
 
     /// The toolchain, set up once.
     fn setup<'w>(&mut self, cx: &Cx, scratch: &'w Frame) -> Result<&Setup<'e>, CTaskWhy<'w>> {
         if self.setup.is_none() {
-            self.setup = Some(set_up(cx, self.fs, self.home, self.home_root, self.target, self.sdk, self.shelf_mode, self.tls, self.heap, scratch)?);
+            self.setup = Some(set_up(cx, self.fs, self.home, self.home_root, self.target, self.sdk, self.shelf_mode, self.heap, scratch)?);
         }
         self.setup.as_ref().ok_or(CTaskWhy::Setup { words: "C task setup missing" })
     }
@@ -372,7 +370,6 @@ fn set_up<'e, 'w>(
     target: crate::graph::TargetTriple,
     sdk: TargetSdk<'e>,
     shelf_mode: ShelfMode,
-    tls: TlsCertPlaces<'_>,
     heap: &'static blaze_own::Heap,
     scratch: &'w Frame,
 ) -> Result<Setup<'e>, CTaskWhy<'w>> {
@@ -381,7 +378,7 @@ fn set_up<'e, 'w>(
         return Err(CTaskWhy::Setup { words: "HOME is not set, and the shelf and the work folder are beneath it" });
     };
     ensure_clang_shelf(
-        EnsureClangShelfOpts { home, host: crate::graph::TRIPLE, mode: shelf_mode, tls, heap },
+        EnsureClangShelfOpts { home, host: crate::graph::TRIPLE, mode: shelf_mode, heap },
         None,
     )
     .map_err(|e| CTaskWhy::Setup { words: kept_display(scratch, None, &e) })?;
@@ -435,8 +432,7 @@ fn set_up<'e, 'w>(
             };
             let setting = command_native_setting_with_link(home, sdk_folder, link, WORK, crate::graph::TRIPLE, alloc)
                 .map_err(|e| CTaskWhy::Setup { words: kept_display(scratch, None, &e) })?;
-            let bytes = blaze_hex::decode_lower_array::<32>(setting.sdk_version.as_str().as_bytes())
-                .ok()
+            let bytes = blaze_toolchain::parse_hex(setting.sdk_version.as_str().as_bytes())
                 .ok_or_else(|| CTaskWhy::Setup {
                     words: kept_parts(scratch, &["Linux host sysroot digest is malformed: ", setting.sdk_version.as_str()]),
                 })?;
@@ -452,7 +448,6 @@ fn set_up<'e, 'w>(
                         home,
                         target: target.as_str(),
                         mode: shelf_mode,
-                        tls,
                         heap,
                     },
                     None,
@@ -495,8 +490,7 @@ fn set_up<'e, 'w>(
     })?;
     clang.clear();
     clang.push_str(real);
-    let compiler = blaze_hex::decode_lower_array::<32>(setting.shelf.as_str().rsplit('/').next().unwrap_or("").as_bytes())
-        .ok()
+    let compiler = blaze_toolchain::parse_hex(setting.shelf.as_str().rsplit('/').next().unwrap_or("").as_bytes())
         .ok_or_else(|| CTaskWhy::Setup {
             words: kept_parts(scratch, &["the shelf ", setting.shelf.as_str(), " is not named by its digest"]),
         })?;
@@ -654,7 +648,7 @@ impl CStore for OnCStore<'_, '_, '_> {
                 } else {
                     let mut copy = Scratch::with_capacity(bytes.len(), alloc);
                     copy.extend_from_slice(bytes);
-                    let _ = entries.0.insert(key, copy, alloc);
+                    let _ = entries.0.insert(key, copy);
                 }
             }
             return Ok(());
@@ -1098,8 +1092,8 @@ impl<'a, 'p> ProducerIndex<'a, 'p> {
         Self {
             scripts: producers.scripts.iter(),
             done: producers.done.iter(),
-            by_out: guard(Map::new(), alloc),
-            by_crate: guard(Map::new(), alloc),
+            by_out: guard(Map::empty(), alloc),
+            by_crate: guard(Map::empty(), alloc),
         }
     }
 }
@@ -1117,7 +1111,7 @@ fn dep_out<'p>(index: &mut ProducerIndex<'_, 'p>, guest: &str) -> Result<(Script
             for &(at, script) in index.scripts.by_ref() {
                 let Some(opened) = out_dir_of(&script) else { continue };
                 let out = opened.out_dir();
-                index.by_out.0.entry(out, alloc).or_insert(at);
+                index.by_out.0.entry(out).or_insert(at);
                 if out == guest {
                     break;
                 }
@@ -1128,7 +1122,7 @@ fn dep_out<'p>(index: &mut ProducerIndex<'_, 'p>, guest: &str) -> Result<(Script
     if !index.by_crate.0.contains_key(&r) {
         { let alloc = index.by_crate.1;
             for &(at, built) in index.done.by_ref() {
-                index.by_crate.0.entry(at, alloc).or_insert(built);
+                index.by_crate.0.entry(at).or_insert(built);
                 if at == r {
                     break;
                 }
@@ -1173,12 +1167,12 @@ fn dep_tree<'d, 's, 'a>(
     };
     if graph_links.is_none() {
         let decoded = blaze_unit_graph::record::decode(graph, alloc).map_err(|why| lay(format_args!("the unit graph, for `{guest}`: {why:?}")))?;
-        let mut rows: GraphLinks<'a, 's> = guard(Map::new(), alloc);
+        let mut rows: GraphLinks<'a, 's> = guard(Map::empty(), alloc);
         {
             // Preserve the first match even for repeated units.
-            let mut packages = guard(Map::with_capacity(list.len(), alloc), alloc);
+            let mut packages = guard(Map::with_capacity(list.len()), alloc);
             for at in 0..list.len() {
-                packages.0.entry((list.package(at), list.version(at)), alloc).or_insert(at);
+                packages.0.entry((list.package(at), list.version(at))).or_insert(at);
             }
             for unit in decoded.graph.units.iter() {
                 let Some(of) = unit.links.as_ref() else { continue };
@@ -1189,7 +1183,7 @@ fn dep_tree<'d, 's, 'a>(
                 let producer = packages.0.get(&pair).copied().ok_or_else(|| {
                     (crate::work::held_str(pair.0, scratch), crate::work::held_str(pair.1, scratch))
                 });
-                let _ = rows.0.insert(crate::work::held_str(of.as_str(), scratch), producer, alloc);
+                let _ = rows.0.insert(crate::work::held_str(of.as_str(), scratch), producer);
             }
         }
         *graph_links = Some(rows);
@@ -1755,7 +1749,7 @@ mod dep_out_tests {
 
     use super::{
         CTasks, ContentId, DepOut, Frame, OutputsRef, ProducerIndex, Producers, ScriptIn,
-        ShelfMode, TargetSdk, TlsCertPlaces, dep_out,
+        ShelfMode, TargetSdk, dep_out,
     };
 
     const OUT: &str = "/target/debug/build/zstd-sys-1/out";
@@ -1850,7 +1844,6 @@ mod dep_out_tests {
             1,
             blaze_own::testing::heap(),
             ShelfMode::Offline,
-            TlsCertPlaces::default(),
         );
         // Pure-Rust commands construct `CTasks` without invoking the Linux sysroot resolver.
         assert_eq!(calls.load(Ordering::SeqCst), 0, "constructing CTasks must not resolve Linux sysroot");
@@ -1873,7 +1866,7 @@ mod checkout_tests {
     use super::{
         AtomicU64, CStore, CcObjectKey, CheckoutLimits, CliError, CompilerKind, ContentId, Cx,
         Frame, Key, OnCStore, Ordering, OsCcCache, Pinned, Scratch, SdkKey, ShelfMode, Store,
-        TargetSdk, TlsCertPlaces, Toolchain, c_tasks_built, checkout_rel_dir, lay_checkout_snapshot,
+        TargetSdk, Toolchain, c_tasks_built, checkout_rel_dir, lay_checkout_snapshot,
         set_up, validate_rel_path, walk_checkout_pkg,
     };
 
@@ -2170,7 +2163,6 @@ mod checkout_tests {
             crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64UnknownLinuxGnu),
             sdk,
             ShelfMode::Offline,
-            TlsCertPlaces::default(),
             blaze_own::testing::heap(),
             &scratch,
         ) {

@@ -46,7 +46,7 @@ use blaze_own::Int;
 use blaze_script::{
     TempDir, expect, fail,
     input::{self, Fields, Input, InputError},
-    json, run_within, toml, which,
+    json, run_within, which,
 };
 
 const SCRIPT: &str = "cef";
@@ -247,11 +247,11 @@ impl Sha1 {
 fn sha1_hex(data: &[u8]) -> String {
     let mut hasher = Sha1::new();
     hasher.update(data).unwrap_or_else(|why| fail(SCRIPT, why));
-    blaze_hex::Hex(&hasher.finish().unwrap_or_else(|why| fail(SCRIPT, why))).to_string()
+    const_hex::display(&hasher.finish().unwrap_or_else(|why| fail(SCRIPT, why))).to_string()
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string()
+    const_hex::display(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string()
 }
 
 fn hash_file_sha1_sha256(path: &Path) -> Result<(String, String), String> {
@@ -263,8 +263,8 @@ fn hash_file_sha1_sha256(path: &Path) -> Result<(String, String), String> {
         Ok(())
     })?;
     Ok((
-        blaze_hex::Hex(&sha1.finish().map_err(|why| format!("hashing {}: {why}", path.display()))?).to_string(),
-        blaze_hex::Hex(&<[u8; 32]>::from(sha2::Digest::finalize(sha256))).to_string(),
+        const_hex::display(&sha1.finish().map_err(|why| format!("hashing {}: {why}", path.display()))?).to_string(),
+        const_hex::display(&<[u8; 32]>::from(sha2::Digest::finalize(sha256))).to_string(),
     ))
 }
 
@@ -488,10 +488,10 @@ fn plist_has_bundle_id(plist_text: &str, expected_id: &str) -> bool {
 
 fn read_toml_package_version(path: &Path) -> Result<Option<String>, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-    let doc = toml::parse(&text).map_err(|e| format!("parsing {}: {}", path.display(), e.display(&text)))?;
+    let doc = toml::from_str::<toml::Table>(&text).map_err(|e| format!("parsing {}: {e}", path.display()))?;
     if let Some(ver) = doc
         .get("package")
-        .and_then(toml::Value::as_map)
+        .and_then(toml::Value::as_table)
         .and_then(|p| p.get("version"))
         .and_then(toml::Value::as_str)
     {
@@ -499,9 +499,9 @@ fn read_toml_package_version(path: &Path) -> Result<Option<String>, String> {
     }
     if let Some(ver) = doc
         .get("workspace")
-        .and_then(toml::Value::as_map)
+        .and_then(toml::Value::as_table)
         .and_then(|w| w.get("package"))
-        .and_then(toml::Value::as_map)
+        .and_then(toml::Value::as_table)
         .and_then(|p| p.get("version"))
         .and_then(toml::Value::as_str)
     {
@@ -978,7 +978,7 @@ fn selftest() {
     }
     expect(
         SCRIPT,
-        blaze_hex::Hex(&streamed.finish().unwrap_or_else(|why| fail(SCRIPT, why))).to_string() == "84983e441c3bd26ebaae4aa1f95129e5e54670f1",
+        const_hex::display(&streamed.finish().unwrap_or_else(|why| fail(SCRIPT, why))).to_string() == "84983e441c3bd26ebaae4aa1f95129e5e54670f1",
         "streaming SHA-1 matches RFC 3174 multi-block vector across chunk boundaries",
     );
     expect(

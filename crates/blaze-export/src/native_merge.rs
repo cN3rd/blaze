@@ -48,7 +48,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::Symbol;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_native::Platform as NativePlatform;
 use blaze_native::image::{Addr56, FixTo as NativeFix, Image, Placed, Region, TlsReloc};
 use blaze_own::cap::{String, Vec};
@@ -365,14 +365,14 @@ pub fn libraries(image: &Image<'_>, alloc: Alloc<'_>) -> Result<Vec<String>, Mer
         NativePlatform::MacosArm64 => &[macho::LIB_SYSTEM],
         NativePlatform::LinuxArm64 | NativePlatform::LinuxX86_64 => &[elf::LIBC, elf::LIBM, elf::LIBGCC_S],
     };
-    let mut seen = Map::<&str, ()>::new();
+    let mut seen = Map::<&str, ()>::empty();
     let mut paths = Vec::<String>::new();
     for (k, library) in image.libraries.iter().enumerate() {
         if library.platform() != image.platform {
             return Err(MergeError::Library { library: u32_of_usize(k, "a library index")? });
         }
         let install = library.install();
-        if bases.contains(&install) || seen.try_put(install, (), alloc).map_err(|e| MergeError::Alloc(e.why))?.is_some() {
+        if bases.contains(&install) || seen.try_insert(install, ()).map_err(|e| MergeError::Alloc(e.why))?.is_some() {
             continue;
         }
         paths.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
@@ -523,10 +523,14 @@ fn resolve_words(
     // keep their first placement, as in the single-word lookup.
     let multiple = image.words.len() > 1;
     let capacity = if multiple { exports.len() } else { 0 };
-    let mut homes = Map::<Symbol, Option<u64>>::try_with_capacity(capacity, alloc).map_err(MergeError::Alloc)?;
+    let mut homes = Map::<Symbol, Option<u64>>::try_new(blaze_hash::MapOpts {
+        hasher: blaze_hash::FixedState,
+        alloc: alloc::alloc::Global,
+        capacity: Some(capacity),
+    }).map_err(MergeError::Alloc)?;
     if multiple {
         for export in exports {
-            let _ = homes.try_put(export.symbol, None, alloc).map_err(|e| MergeError::Alloc(e.why))?;
+            let _ = homes.try_insert(export.symbol, None).map_err(|e| MergeError::Alloc(e.why))?;
         }
         for p in laid.placed.iter() {
             if let Some(slot) = homes.get_mut(&p.symbol) {

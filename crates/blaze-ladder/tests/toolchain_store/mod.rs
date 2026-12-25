@@ -57,7 +57,7 @@ use std::time::{Duration, Instant};
 
 use blaze_cas::Key;
 use blaze_cas::plain::{Driven, Lent, LentError, Namespace, Settings, Tag};
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::crates::{CratesError, DirShelf, Inputs, Texts, Toolchain, UserCrate};
@@ -93,7 +93,7 @@ const SOLVE_WAIT: Duration = Duration::from_secs(600);
 
 /// The world key this process has seen made (written by it or found with its `done`): the
 /// threads of one test binary make a world once, and a later construction skips the check.
-static MADE: Lock<Option<ContentId>> = Lock::new("blaze-ladder::toolchain_store::MADE", None);
+static MADE: Mutex<Option<ContentId>> = Mutex::new(None);
 
 /// The toolchain shelf this harness reads: `$HOME/.blaze/toolchain`, the installed one,
 /// read-only. The one place a test's shelf is named.
@@ -115,7 +115,7 @@ pub fn store_base() -> Result<PathBuf, TestStoreError> {
 
 /// The store of the world `world`: one directory per key under [`store_base`].
 pub fn store_root(world: ContentId) -> Result<PathBuf, TestStoreError> {
-    Ok(store_base()?.join(blaze_hex::Hex(&world.0).to_string()))
+    Ok(store_base()?.join(const_hex::display(&world.0).to_string()))
 }
 
 /// Why the toolchain's records or the program over them could not be made, each by name.

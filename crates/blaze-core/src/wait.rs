@@ -240,33 +240,11 @@ pub fn until<T>(
     deadline: Option<Deadline>,
     once: impl FnMut(Option<Duration>) -> std::io::Result<Once<T>>,
 ) -> Result<Waited<T>, WaitError> {
-    // The wait-for graph's row for this wait (docs/plan/design/named-locks.md): what this
-    // thread is blocked on, so a convoy whose head sits in a kernel wait names it.
-    let probe = crate::lock::installed();
-    let registered = probe.map(|probe| {
-        let now_ns = probe.now_ns();
-        // The deadline on `clock` said on the probe's clock, by the time left to it; none for
-        // `Deadline::NEVER`, whose wait ends only when what it waits for is ready.
-        let deadline_ns = deadline.filter(|it| *it != Deadline::NEVER).map(|it| {
-            let left = if it == Deadline::PASSED { Duration::ZERO } else { it.left(clock.now()) };
-            now_ns.saturating_add(u64::try_from(left.as_nanos()).unwrap_or(u64::MAX))
-        });
-        crate::lock::graph::register(
-            crate::lock::stall::Blocked::Wait(what),
-            probe.span(),
-            now_ns,
-            deadline_ns,
-            None,
-            None,
-        )
-    });
-    let waited = unlisted(what, clock, deadline, once);
-    drop(registered);
-    waited
+    unlisted(what, clock, deadline, once)
 }
 
 /// [`until`] without the wait-for graph's row: for a wait whose caller is the row already (a
-/// lock's acquire, a [`crate::lock::Signal`]'s wait), so a thread waits on one thing in the
+/// lock's acquire, a [`parking_lot::Condvar`]'s wait), so a thread waits on one thing in the
 /// graph, and so a lock's wait asks nothing of the probe (whose own calls may take locks).
 pub(crate) fn unlisted<T>(
     what: &'static str,
@@ -286,7 +264,7 @@ pub(crate) fn unlisted<T>(
 }
 
 /// Sleeps while `word` holds `expected`, until a [`word_wake`] of it or `deadline` on `clock`
-/// (forever for `None`): the futex of a lock's word ([`crate::lock::raw`]), which any number of
+/// (forever for `None`): the futex of a parking word, which any number of
 /// threads of this process wait on at once. `Ready` when woken, when the word no longer held
 /// `expected` or on a return with nothing (the caller looks at the word again), `Deadline`
 /// once it passed. The kernel compares the word and blocks in one step, so a wake between the
@@ -377,7 +355,7 @@ pub fn wake_shared(word: &core::sync::atomic::AtomicU64) {
 pub struct Parker {
     word: crate::atomic::AtomicU32,
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    thread: crate::lock::Lock<Option<std::thread::Thread>>,
+    thread: parking_lot::Mutex<Option<std::thread::Thread>>,
 }
 
 impl Parker {
@@ -385,7 +363,7 @@ impl Parker {
         Parker {
             word: crate::atomic::AtomicU32::new(parking::EMPTY),
             #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-            thread: crate::lock::Lock::unrecorded("wait.parker.thread", None),
+            thread: parking_lot::Mutex::new(None),
         }
     }
 
@@ -564,7 +542,7 @@ pub fn block_on<F: core::future::Future>(
 /// The park of a system with no wait of this module on an address yet: std's thread park,
 /// the thread recorded before it says it is parked.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-struct ThreadPark<'a>(&'a crate::lock::Lock<Option<std::thread::Thread>>);
+struct ThreadPark<'a>(&'a parking_lot::Mutex<Option<std::thread::Thread>>);
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl parking::Futex for ThreadPark<'_> {

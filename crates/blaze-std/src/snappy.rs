@@ -68,7 +68,7 @@ impl SnappyLimits {
     /// Generous default bounds (64 MiB output, 65,536 chunks).
     pub const USUAL: Self = Self { most_output_bytes: 64 << 20, most_chunks: 65_536 };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 
@@ -195,21 +195,23 @@ fn write_varint_u32<A: Allocator>(
     cur: &mut ByteCursor<'_, A>,
     value: u32,
 ) -> Result<(), SnappyError> {
-    let (bytes, len) = blaze_leb128::encode_u64(u64::from(value));
+    let mut bytes = [0u8; 5];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], u64::from(value))
+        .map_err(|_| SnappyError::InvalidVarint)?;
     cur.try_write_slice(&bytes[..len])?;
     Ok(())
 }
 
-/// The preamble's length: a LEB128 `u32` of at most 5 bytes (blaze-leb128, the one home).
+/// The preamble's length: a LEB128 `u32` of at most 5 bytes.
 fn decode_varint_u32(input: &[u8]) -> Result<(u32, usize), SnappyError> {
-    let mut pos = 0;
-    let value = blaze_leb128::read_u32(input, &mut pos).map_err(|error| match error {
-        blaze_leb128::LebError::Truncated => SnappyError::Truncated,
-        blaze_leb128::LebError::Overflow
-        | blaze_leb128::LebError::NotShortest { .. }
-        | blaze_leb128::LebError::PlaceTooSmall { .. } => SnappyError::InvalidVarint,
+    let bounded = &input[..input.len().min(5)];
+    let mut cursor = bounded;
+    let value = leb128::read::unsigned(&mut cursor).map_err(|error| match error {
+        leb128::read::Error::IoError(_) if input.len() < 5 => SnappyError::Truncated,
+        leb128::read::Error::IoError(_) | leb128::read::Error::Overflow => SnappyError::InvalidVarint,
     })?;
-    Ok((value, pos))
+    let value = u32::try_from(value).map_err(|_| SnappyError::InvalidVarint)?;
+    Ok((value, bounded.len() - cursor.len()))
 }
 
 #[inline]

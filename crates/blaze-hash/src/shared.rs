@@ -103,11 +103,9 @@ mod sync {
 
 use sync::{AtomicPtr, AtomicUsize, Ordering};
 
-/// The blocking lock a shard's writers take, given by the crate that instantiates the map
-/// (decision D64): blaze-core's named lock (`blaze_core::SharedMap`), whose wait is a deadline
-/// wait with a span, which this crate below blaze-core cannot name; blaze-check's lock under the
-/// model. A family rather than one lock type, so the map's private writer state is never named
-/// in a public bound. No reader takes it: only writers of one shard.
+/// The blocking lock a shard's writers take. Production uses parking_lot; model tests
+/// inject blaze-check's lock. A family rather than one lock type keeps private writer state
+/// out of public bounds. No reader takes it: only writers of one shard.
 ///
 /// # Safety
 ///
@@ -121,10 +119,26 @@ pub unsafe trait ShardLock {
     type Lock<T>;
     /// Its hold: lends the value and lets the lock go when it drops.
     type Guard<'a, T: 'a>: core::ops::DerefMut<Target = T>;
-    /// A lock named `name` (what a wait on it is called in the profile) holding `value`.
-    fn new<T>(name: &'static str, value: T) -> Self::Lock<T>;
+    /// A lock holding `value`.
+    fn new<T>(value: T) -> Self::Lock<T>;
     /// The lock, waiting for it while another writer holds it.
     fn lock<T>(lock: &Self::Lock<T>) -> Self::Guard<'_, T>;
+}
+
+pub struct ParkingShardLock;
+
+// SAFETY: parking_lot's Mutex grants one mutable guard at a time and guards release on drop.
+unsafe impl ShardLock for ParkingShardLock {
+    type Lock<T> = parking_lot::Mutex<T>;
+    type Guard<'a, T: 'a> = parking_lot::MutexGuard<'a, T>;
+
+    fn new<T>(value: T) -> Self::Lock<T> {
+        parking_lot::Mutex::new(value)
+    }
+
+    fn lock<T>(lock: &Self::Lock<T>) -> Self::Guard<'_, T> {
+        lock.lock()
+    }
 }
 
 /// A bug a model test plants, to show its model catches it: through the seam
@@ -259,7 +273,7 @@ impl<K, V, A: Allocator> Table<K, V, A> {
     #[inline]
     fn prefetch_slot(&self, hash: u64) {
         if let Some(cell) = self.probe(hash).next() {
-            blaze_swiss::prefetch(cell);
+            core::hint::prefetch_read(cell, core::hint::Locality::L1);
         }
     }
 
@@ -272,7 +286,7 @@ impl<K, V, A: Allocator> Table<K, V, A> {
         let Some(cell) = self.probe(hash).next() else { return };
         let slot = cell.load(Ordering::Relaxed);
         if live(slot) {
-            blaze_swiss::prefetch(slot.cast_const());
+            core::hint::prefetch_read(slot.cast_const(), core::hint::Locality::L1);
         }
     }
 
@@ -348,13 +362,13 @@ struct Shard<K, V, A: Allocator, L: ShardLock> {
 }
 
 impl<K, V, A: Allocator, L: ShardLock> Shard<K, V, A, L> {
-    fn new(name: &'static str) -> Shard<K, V, A, L> {
+    fn new() -> Shard<K, V, A, L> {
         Shard {
             table: AtomicPtr::new(ptr::null_mut()),
             len: Padded(AtomicUsize::new(0)),
             writer_line: Padded(WriterLine {
                 held: AtomicUsize::new(0),
-                writer: L::new(name, Writer { used: 0, pending_delta: 0, limbo: Limbo::new(), detached: None }),
+                writer: L::new(Writer { used: 0, pending_delta: 0, limbo: Limbo::new(), detached: None }),
             }),
         }
     }
@@ -430,7 +444,7 @@ unsafe impl<K: Send + Sync, V: Send + Sync, S: Sync, A: Allocator + Clone + Send
 
 /// What a shared [`Map`] is made from ([`Map::new`], rule 83 options-struct): every field is
 /// written at every use, the hasher too (D125):
-/// `Map::new(MapOpts { name: "cas.packs", hasher: FixedState, alloc: Global, capacity: None })`.
+/// `Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None })`.
 ///
 /// There is no shard count: it is [`SHARDS`], a constant so that a table is laid out the same on
 /// every machine, and the read path finds a key's shard by a shift of that constant; one value
@@ -440,9 +454,6 @@ unsafe impl<K: Send + Sync, V: Send + Sync, S: Sync, A: Allocator + Clone + Send
 #[blaze::args]
 #[derive(Clone, Copy, Debug)]
 pub struct MapOpts<S, A> {
-    /// What a wait on one of the shards' writer locks is called in the profile: say what the
-    /// table holds (`"cas.packs"`).
-    pub name: &'static str,
     /// The hasher, as a value: `FixedState` for ordinary keys, `BuildKeyHasher::default()` for
     /// keys that are hashes already, a `SipKey` for keys an outsider picks.
     pub hasher: S,
@@ -462,8 +473,8 @@ impl<K, V, S, A: Allocator + Clone, L: ShardLock> Map<K, V, S, A, L> {
     /// [`Map::pin`].
     pub fn new(opts: MapOpts<S, A>) -> Map<K, V, S, A, L> {
         let map = Map {
-            shards: boxed_array(SHARDS, opts.alloc.clone(), || Shard::new(opts.name)),
-            small_cap: L::new(opts.name, ()),
+            shards: boxed_array(SHARDS, opts.alloc.clone(), Shard::new),
+            small_cap: L::new(()),
             approx_len: Padded(AtomicUsize::new(0)),
             hasher: opts.hasher,
             alloc: opts.alloc,
@@ -492,20 +503,20 @@ impl<K, V, S, A: Allocator + Clone, L: ShardLock> Map<K, V, S, A, L> {
 }
 
 impl<K, V, S: Default, A: Allocator + Clone, L: ShardLock> Map<K, V, S, A, L> {
-    /// An empty table on `S::default()` in `alloc`, its writer locks named `name`.
+    /// An empty table on `S::default()` in `alloc`.
     ///
-    /// D126: goes at the sweep; write `Map::new(MapOpts { name, hasher, alloc, capacity: None })`.
-    pub fn new_in(name: &'static str, alloc: A) -> Map<K, V, S, A, L> {
-        Map::new(MapOpts { name, hasher: S::default(), alloc, capacity: None })
+    /// D126: goes at the sweep; write `Map::new(MapOpts { hasher, alloc, capacity: None })`.
+    pub fn new_in(alloc: A) -> Map<K, V, S, A, L> {
+        Map::new(MapOpts { hasher: S::default(), alloc, capacity: None })
     }
 }
 
 impl<K, V, S, A: Allocator + Clone, L: ShardLock> Map<K, V, S, A, L> {
-    /// An empty table on `hasher` in `alloc`, its writer locks named `name`.
+    /// An empty table on `hasher` in `alloc`.
     ///
-    /// D126: goes at the sweep; write `Map::new(MapOpts { name, hasher, alloc, capacity: None })`.
-    pub fn with_hasher_in(name: &'static str, hasher: S, alloc: A) -> Map<K, V, S, A, L> {
-        Map::new(MapOpts { name, hasher, alloc, capacity: None })
+    /// D126: goes at the sweep; write `Map::new(MapOpts { hasher, alloc, capacity: None })`.
+    pub fn with_hasher_in(hasher: S, alloc: A) -> Map<K, V, S, A, L> {
+        Map::new(MapOpts { hasher, alloc, capacity: None })
     }
 }
 
@@ -1289,14 +1300,13 @@ fn collect<K, V, A: Allocator, L: ShardLock>(shard: &Shard<K, V, A, L>, writer: 
 pub struct Set<K, S, A: Allocator + Clone, L: ShardLock>(Map<K, (), S, A, L>);
 
 /// What a shared [`Set`] is made from ([`Set::new`]), as [`MapOpts`] for a map:
-/// `Set::new(SetOpts { name: "names.seen", hasher: FixedState, alloc: Global, capacity: None })`.
+/// `Set::new(SetOpts { hasher: FixedState, alloc: Global, capacity: None })`.
 ///
 /// A call's named arguments: write it as a literal in the call that takes it (rule 83).
 #[blaze::args]
 #[derive(Clone, Copy, Debug)]
 pub struct SetOpts<S, A> {
     /// What a wait on one of the shards' writer locks is called: say what the set holds.
-    pub name: &'static str,
     /// The hasher, as a value (D125).
     pub hasher: S,
     /// The allocator, as [`MapOpts::alloc`].
@@ -1309,7 +1319,6 @@ impl<K, S, A: Allocator + Clone, L: ShardLock> Set<K, S, A, L> {
     /// The empty set `opts` describe, as [`Map::new`].
     pub fn new(opts: SetOpts<S, A>) -> Set<K, S, A, L> {
         Set(Map::new(MapOpts {
-            name: opts.name,
             hasher: opts.hasher,
             alloc: opts.alloc,
             capacity: opts.capacity,
@@ -1318,20 +1327,20 @@ impl<K, S, A: Allocator + Clone, L: ShardLock> Set<K, S, A, L> {
 }
 
 impl<K, S: Default, A: Allocator + Clone, L: ShardLock> Set<K, S, A, L> {
-    /// An empty set on `S::default()` in `alloc`, its writer locks named `name`.
+    /// An empty set on `S::default()` in `alloc`.
     ///
-    /// D126: goes at the sweep; write `Set::new(SetOpts { name, hasher, alloc, capacity: None })`.
-    pub fn new_in(name: &'static str, alloc: A) -> Set<K, S, A, L> {
-        Set::new(SetOpts { name, hasher: S::default(), alloc, capacity: None })
+    /// D126: goes at the sweep; write `Set::new(SetOpts { hasher, alloc, capacity: None })`.
+    pub fn new_in(alloc: A) -> Set<K, S, A, L> {
+        Set::new(SetOpts { hasher: S::default(), alloc, capacity: None })
     }
 }
 
 impl<K, S, A: Allocator + Clone, L: ShardLock> Set<K, S, A, L> {
-    /// An empty set on `hasher` in `alloc`, its writer locks named `name`.
+    /// An empty set on `hasher` in `alloc`.
     ///
-    /// D126: goes at the sweep; write `Set::new(SetOpts { name, hasher, alloc, capacity: None })`.
-    pub fn with_hasher_in(name: &'static str, hasher: S, alloc: A) -> Set<K, S, A, L> {
-        Set::new(SetOpts { name, hasher, alloc, capacity: None })
+    /// D126: goes at the sweep; write `Set::new(SetOpts { hasher, alloc, capacity: None })`.
+    pub fn with_hasher_in(hasher: S, alloc: A) -> Set<K, S, A, L> {
+        Set::new(SetOpts { hasher, alloc, capacity: None })
     }
 
     pub fn pin(&self) -> PinnedSet<'_, K, S, A, L> {
@@ -1468,7 +1477,7 @@ fn model_insert_collects_a_large_detached_table_after_its_pin_ends() {
     // The model isolates the epoch domain from concurrent tests.
     blaze_check::model(|| {
         let map: crate::SharedByHash<u64, u64, std::alloc::Global, tests::TestLock> = Map::new(MapOpts {
-            name: "test.clear_then_insert",
+
             hasher: crate::BuildKeyHasher::default(),
             alloc: std::alloc::Global,
             capacity: None,
@@ -1503,7 +1512,7 @@ mod cap_tests {
     fn shard_isolates_table_len_and_writer_on_distinct_128b_lines() {
         type S = Shard<u64, u64, SharedAlloc<'static>, TestLock>;
         assert_eq!(align_of::<S>(), 128);
-        let shard = S::new("test.shard_layout");
+        let shard = S::new();
         let base = addr_of!(shard).addr();
         let len = addr_of!(shard.len).addr() - base;
         let writer = addr_of!(shard.writer_line).addr() - base;
@@ -1517,13 +1526,13 @@ mod cap_tests {
     fn fast_cap_check_and_approx_len_track_inserts_removes_retain_and_clear() {
         let alloc = blaze_own::testing::heap().shared();
         let map: Map<u64, u64, FixedState, SharedAlloc<'static>, TestLock> = Map::new(MapOpts {
-            name: "test.fast_cap",
+
             hasher: FixedState,
             alloc,
             capacity: None,
         });
         let set: Set<u64, FixedState, SharedAlloc<'static>, TestLock> = Set::new(SetOpts {
-            name: "test.fast_cap_set",
+
             hasher: FixedState,
             alloc,
             capacity: None,
@@ -1587,7 +1596,7 @@ mod cap_tests {
 
         // Zero cap refuses every insert.
         let zero: Map<u64, u64, FixedState, SharedAlloc<'static>, TestLock> = Map::new(MapOpts {
-            name: "test.cap_zero",
+
             hasher: FixedState,
             alloc,
             capacity: None,
@@ -1599,7 +1608,7 @@ mod cap_tests {
 
         // Small cap (< SHARDS): exact total cap + Occupied on duplicate even when full.
         let small: Map<u64, u64, FixedState, SharedAlloc<'static>, TestLock> = Map::new(MapOpts {
-            name: "test.cap_small",
+
             hasher: FixedState,
             alloc,
             capacity: None,
@@ -1625,7 +1634,7 @@ mod cap_tests {
 
         // Sharded cap (>= SHARDS, 2 per shard): enforces <= 512 total across all 256 shards.
         let sharded: Map<u64, u64, FixedState, SharedAlloc<'static>, TestLock> = Map::new(MapOpts {
-            name: "test.cap_sharded",
+
             hasher: FixedState,
             alloc,
             capacity: None,

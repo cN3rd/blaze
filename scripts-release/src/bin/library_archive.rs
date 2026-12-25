@@ -2,9 +2,8 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
-//! library_archive: archive `library/` as a deterministic `.tar.xz`, check/update `library/DIGEST`,
-//! and generate release `SHA256SUMS` + `B3SUMS` (pure Rust replacement for `harness/library.py`
-//! archive/digest/check and the inline `release.yaml` blake3 Python snippet).
+//! library_archive: archive the small pinned rust-src patch bundle as a deterministic `.tar.xz`,
+//! check/update `toolchain/DIGEST`, and generate release `SHA256SUMS` + `B3SUMS`.
 //!
 //!     blaze run -q -p scripts-release --bin library_archive -- '{"command": "archive", "out": "/tmp/out"}'
 //!     blaze run -q -p scripts-release --bin library_archive -- '{"command": "sums", "dir": "out"}'
@@ -12,7 +11,7 @@
 //!     blaze run -q -p scripts-release --bin library_archive -- '{"command": "digest"}'
 //!     blaze run -q -p scripts-release --bin library_archive -- selftest
 
-const DOC: &str = r#"library_archive: deterministic library/ archive, library/DIGEST, and release checksums.
+const DOC: &str = r#"library_archive: deterministic toolchain/ patch bundle, toolchain/DIGEST, and release checksums.
 
     blaze run -q -p scripts-release --bin library_archive -- '{"command": "archive", "out": "<dir>"}'
     blaze run -q -p scripts-release --bin library_archive -- '{"command": "sums", "dir": "<dir>"}'
@@ -22,7 +21,7 @@ const DOC: &str = r#"library_archive: deterministic library/ archive, library/DI
 
 The input is one JSON object:
 
-    command   archive  verify library/DIGEST and write <out>/library-<digest>.tar.xz, printing
+    command   archive  verify toolchain/DIGEST and write <out>/library-<digest>.tar.xz, printing
                        `digest=<digest>` and `archive=<path>`
               sums     hash every `blaze-*.gz`, `blaze-launcher-*.gz`, `blaze-fact-shim-*.gz`,
                        `sysroot-*.bzex01` (and historical `blaze-*.tar.{gz,xz}`) in <dir>,
@@ -30,11 +29,10 @@ The input is one JSON object:
                        verifying uncompressed binary `.sha256` sidecars with gzip -dc
                        before merging them into <dir>/SHA256SUMS
                        and writing <dir>/B3SUMS in sorted filename order
-              check    verify library/DIGEST matches the BLAKE3 tree digest of library/
-              digest   recompute and write library/DIGEST
+              check    verify toolchain/DIGEST matches the BLAKE3 tree digest of toolchain/
+              digest   recompute and write toolchain/DIGEST
     out       output directory for `archive` (required for `archive`)
     dir       directory containing release archives for `sums` (required for `sums`)
-    tree      shipped tree name for `archive` ("library")
     root      repository root (".")
 "#;
 
@@ -75,10 +73,9 @@ struct Args {
 }
 
 impl Input for Args {
-    const FIELDS: &'static [&'static str] = &["command", "out", "dir", "tree", "root"];
+    const FIELDS: &'static [&'static str] = &["command", "out", "dir", "root"];
 
     fn parse(f: &Fields<'_>) -> Result<Args, InputError> {
-        f.one_of("tree", &["library"], Some("library"))?;
         Ok(Args {
             command: f.one_of("command", &["archive", "sums", "check", "digest"], None)?,
             out: f.str("out", Some(""))?,
@@ -288,7 +285,7 @@ fn walk_directory(
     }
 
     if prefix.is_empty() && out.is_some() && !entries.iter().any(|entry| entry.0 == "DIGEST") {
-        return Err("library/DIGEST disappeared during archiving".to_owned());
+        return Err("toolchain/DIGEST disappeared during archiving".to_owned());
     }
     entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     for (rel, full, meta, kind) in entries {
@@ -371,7 +368,7 @@ fn read_digest(root: &Path) -> Result<String, String> {
 fn verify_digest(kept: &str, actual: &str) -> Result<(), String> {
     if kept != actual {
         return Err(format!(
-            "library/DIGEST is stale: file says {kept}, computed {actual}: run library_archive with command digest"
+            "toolchain/DIGEST is stale: file says {kept}, computed {actual}: run library_archive with command digest"
         ));
     }
     Ok(())
@@ -415,7 +412,7 @@ fn archive_tree(tree_root: &Path, out_dir: &Path) -> Result<(String, PathBuf), S
     let tree = tree_root.canonicalize().map_err(|e| format!("resolving {}: {e}", tree_root.display()))?;
     let outside_tree = |dest: &Path| {
         if dest.starts_with(&tree) {
-            return Err(format!("{}: output must be outside library/", out_dir.display()));
+            return Err(format!("{}: output must be outside toolchain/", out_dir.display()));
         }
         Ok(())
     };
@@ -658,25 +655,25 @@ fn run_archive(root: &Path, out: &str) -> Result<(), String> {
     if out.chars().any(char::is_control) {
         return Err("field `out` contains control characters in the archive output line".to_owned());
     }
-    let (digest, out_path) = archive_tree(&root.join("library"), Path::new(out))?;
+    let (digest, out_path) = archive_tree(&root.join("toolchain"), Path::new(out))?;
     writeln!(io::stdout().lock(), "digest={digest}\narchive={}", out_path.display())
         .map_err(|e| format!("writing archive details: {e}"))
 }
 
 fn run_check(root: &Path) -> Result<(), String> {
-    let library_root = root.join("library");
+    let library_root = root.join("toolchain");
     let kept = read_digest(&library_root)?;
     let actual = digest_of(&library_root)?;
     verify_digest(&kept, &actual)?;
-    writeln!(io::stdout().lock(), "{SCRIPT}: library/DIGEST is the digest of library/ ({actual})")
+    writeln!(io::stdout().lock(), "{SCRIPT}: toolchain/DIGEST is the digest of toolchain/ ({actual})")
         .map_err(|e| format!("writing digest verification: {e}"))
 }
 
 fn run_digest(root: &Path) -> Result<(), String> {
-    let library_root = root.join("library");
+    let library_root = root.join("toolchain");
     let actual = digest_of(&library_root)?;
     publish_text(&library_root.join("DIGEST"), &format!("{actual}\n"))?;
-    writeln!(io::stdout().lock(), "library/DIGEST: {actual}")
+    writeln!(io::stdout().lock(), "toolchain/DIGEST: {actual}")
         .map_err(|e| format!("writing library digest: {e}"))
 }
 
@@ -775,7 +772,7 @@ fn verify_selftest() -> Result<(), String> {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  blaze-v0.1-z\n",
         "{}  blaze-v0.1-z.gz\n",
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  sysroot-v0.1-a.bzex01\n",
-    ), blaze_hex::Hex(&<sha2::Sha256 as sha2::Digest>::digest(gzip)));
+    ), const_hex::display(&<sha2::Sha256 as sha2::Digest>::digest(gzip)));
     let want_b3 = format!(concat!(
         "{}  blaze-v0.1-z.gz\n",
         "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  sysroot-v0.1-a.bzex01\n",
@@ -859,7 +856,7 @@ mod tests {
         fs::write(tmp.join("blaze-v0.1-z.gz"), b"asset").expect("asset");
         let (sha, b3, count) = write_sums(tmp.path()).expect("sums");
         assert_eq!(count, 2);
-        let expected = format!("{}  {name}", blaze_hex::Hex(&<sha2::Sha256 as sha2::Digest>::digest(b"library")));
+        let expected = format!("{}  {name}", const_hex::display(&<sha2::Sha256 as sha2::Digest>::digest(b"library")));
         assert!(fs::read_to_string(&sha).expect("SHA256SUMS").lines().any(|row| row == expected.as_str()));
         assert!(!fs::read_to_string(b3).expect("B3SUMS").contains(name.as_str()));
         fs::write(tmp.join(format!("{name}.sha256")), format!("{}  {name}\n", "0".repeat(64))).expect("sidecar");
@@ -911,7 +908,7 @@ mod tests {
         std::os::unix::fs::symlink("library", &alias).expect("symlink");
         for base in [&tree, &alias] {
             let error = archive_tree(&tree, &base.join("new/out")).expect_err("nested output");
-            assert!(error.contains("outside library/"));
+            assert!(error.contains("outside toolchain/"));
             assert!(!tree.join("new").try_exists().expect("stat"));
         }
     }

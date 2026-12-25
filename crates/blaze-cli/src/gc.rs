@@ -1219,7 +1219,7 @@ pub(crate) fn parse_pid_prefix(name: &str) -> Option<u32> {
 /// Returns `None` for legacy key-only names without a PID (e.g. `oldkey`).
 pub(crate) fn parse_native_work_pid(name: &str) -> Option<u32> {
     let stem = name.strip_suffix(".lock").unwrap_or(name);
-    if stem.as_bytes().get(64) == Some(&b'-') && blaze_hex::decode_lower_array::<32>(&stem.as_bytes()[..64]).is_ok() {
+    if stem.as_bytes().get(64) == Some(&b'-') && blaze_toolchain::parse_hex(&stem.as_bytes()[..64]).is_some() {
         let parts = stem.get(65..).and_then(|rest| rest.split_once('-'));
         if let Some((pid_str, _)) = parts.filter(|(_, seq)| seq.parse::<u64>().is_ok()) {
             let pid = pid_str.parse::<u32>().ok()?;
@@ -2621,7 +2621,7 @@ fn sweep_toolchain_packs_ctx(cx: &Cx, blaze_dir: &Dir<ReadWrite>, pinned: blaze_
             continue;
         }
         // A 64-lowercase-hex digest file name.
-        let Ok(digest) = blaze_hex::decode_lower_array::<32>(entries.name(i).as_bytes()) else {
+        let Some(digest) = blaze_toolchain::parse_hex(entries.name(i).as_bytes()) else {
             continue;
         };
         if keep.binary_search(&digest).is_ok() {

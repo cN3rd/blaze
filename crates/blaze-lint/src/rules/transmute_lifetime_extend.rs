@@ -1,6 +1,6 @@
 //! A transmute cannot make the storage behind a borrow live for the whole program.
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 use super::scope_track::{is_locally_allowed, matching_angle_close};
 use super::{K, Kind, Module, Sink, View, func_scan};
@@ -255,7 +255,7 @@ pub(crate) struct Stream<'u> {
 
 impl<'u> Stream<'u> {
     pub(crate) const fn new() -> Self {
-        Self { names: Vec::new(), active: Map::new(), functions: Vec::new(), indexed_root: false }
+        Self { names: Vec::new(), active: Map::empty(), functions: Vec::new(), indexed_root: false }
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
@@ -265,7 +265,7 @@ impl<'u> Stream<'u> {
     }
 
     fn bind(&mut self, end: usize, name: &'u str, origin: Origin<'u>, alloc: Alloc<'_>) {
-        let previous = self.active.insert(name, self.names.len(), alloc);
+        let previous = self.active.insert(name, self.names.len());
         self.names.push(Binding { end, name, origin, previous });
     }
 
@@ -355,7 +355,7 @@ impl<'u> Stream<'u> {
             while self.names.last().is_some_and(|n| n.end <= i) {
                 let Some(binding) = self.names.pop() else { break };
                 if let Some(previous) = binding.previous {
-                    let _shadow = self.active.insert(binding.name, previous, alloc);
+                    let _shadow = self.active.insert(binding.name, previous);
                 } else {
                     let _removed = self.active.remove(binding.name);
                 }

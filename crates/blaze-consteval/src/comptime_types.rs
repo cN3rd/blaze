@@ -22,7 +22,7 @@ use blaze_comptime::{
 };
 use blaze_own::cap::Vec;
 use crate::{host_count, host_index};
-use blaze_hash::cap::{Entry, Map};
+use blaze_hash::{Entry, Map};
 use blaze_ids::Hasher;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_ty::{ComptimeArg, ComptimeValue, IntTy, LinearConstExpr, TargetLayout, Ty, UintTy};
@@ -384,8 +384,8 @@ impl ComptimeTypeEvaluator {
     pub const fn new() -> Self {
         Self {
             arena: ComptimeTypeArena::new(),
-            records: Map::new(),
-            enum_records: Map::new(),
+            records: Map::empty(),
+            enum_records: Map::empty(),
             record_cache_hits: 0,
         }
     }
@@ -633,7 +633,7 @@ impl ComptimeTypeEvaluator {
         }
         let key = RecordKey(h.finish());
         let record = CachedEnum { key: entry.key, ty, variants: entry.variants_len };
-        match self.enum_records.try_entry(key, alloc).map_err(|r| TypeSynthesisError::from(r.why))? {
+        match self.enum_records.try_entry(key).map_err(|r| TypeSynthesisError::from(r.why))? {
             Entry::Vacant(slot) => {
                 slot.insert(record);
                 Ok(record.result(key, false))
@@ -858,7 +858,7 @@ impl ComptimeTypeEvaluator {
             .get_synthesized_by_ty(synth_ty)
             .ok_or(TypeSynthesisError::NotAStruct { ty: synth_ty })?;
         let record = CachedStruct { key: entry.key, ty: synth_ty, fields: entry.fields_len };
-        match self.records.try_entry(record_key, alloc).map_err(|r| TypeSynthesisError::from(r.why))? {
+        match self.records.try_entry(record_key).map_err(|r| TypeSynthesisError::from(r.why))? {
             Entry::Vacant(slot) => {
                 slot.insert(record);
             }

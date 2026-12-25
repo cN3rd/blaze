@@ -17,7 +17,6 @@ use core::fmt;
 use blaze_code::record::{Subject, Symbol, Target as CodeTarget, TrapKind, TrapSource};
 use blaze_emit::Isa;
 use blaze_hash::{FixedState, Map};
-use blaze_hex::Hex;
 use blaze_lir::{
     Block, BlockKind, Flags, Layout, Op, Ty, VerifyError,
     func::{FnAttrs, Inline, ParamKind, SigId, SigRec},
@@ -331,10 +330,10 @@ impl fmt::Display for ExportLtoError {
                 f,
                 "export LTO: reached fn {:#x} (symbol {}) has no runnable proof (export_lto.rs)",
                 tabled.0,
-                Hex(symbol)
+                const_hex::display(symbol)
             ),
             ExportLtoError::BuildLir { symbol, error } => {
-                write!(f, "export LTO: building LIR for {}: {error} (export_lto.rs)", Hex(symbol))
+                write!(f, "export LTO: building LIR for {}: {error} (export_lto.rs)", const_hex::display(symbol))
             }
             ExportLtoError::PgoRecord(error) => {
                 write!(f, "export LTO: persisted BPG1 PGO record refused: {error} (export_lto.rs)")
@@ -343,60 +342,60 @@ impl fmt::Display for ExportLtoError {
                 write!(f, "export LTO: module inlining failed: {error} (export_lto.rs)")
             }
             ExportLtoError::Rewrite { symbol, error } => {
-                write!(f, "export LTO: LIR rewrite failed for {}: {error}", Hex(symbol))
+                write!(f, "export LTO: LIR rewrite failed for {}: {error}", const_hex::display(symbol))
             }
             ExportLtoError::Verify { symbol, error } => {
-                write!(f, "export LTO: post-LTO LIR failed verify for {}: {error} (export_lto.rs)", Hex(symbol))
+                write!(f, "export LTO: post-LTO LIR failed verify for {}: {error} (export_lto.rs)", const_hex::display(symbol))
             }
             ExportLtoError::UnresolvedImport { symbol, source } => write!(
                 f,
                 "export LTO: imported ref in {} names unknown source body {} (export_lto.rs)",
-                Hex(symbol),
-                Hex(source)
+                const_hex::display(symbol),
+                const_hex::display(source)
             ),
             ExportLtoError::ImportCycle { symbol } => write!(
                 f,
                 "export LTO: transitive imported ref chain in {} exceeded {MAX_IMPORT_HOPS} hops (export_lto.rs)",
-                Hex(symbol)
+                const_hex::display(symbol)
             ),
             ExportLtoError::BadRef { symbol, what, ref_id } => write!(
                 f,
                 "export LTO: bad {what} (ref {ref_id}) while resolving imports in {} (export_lto.rs)",
-                Hex(symbol)
+                const_hex::display(symbol)
             ),
             ExportLtoError::RefKindMismatch { symbol, ref_id } => write!(
                 f,
                 "export LTO: imported ref {ref_id} in {} disagreed with originating RefRec kind (export_lto.rs)",
-                Hex(symbol)
+                const_hex::display(symbol)
             ),
             ExportLtoError::Record { symbol, error } => {
-                write!(f, "export LTO: emitting code record for {}: {error} (export_lto.rs)", Hex(symbol))
+                write!(f, "export LTO: emitting code record for {}: {error} (export_lto.rs)", const_hex::display(symbol))
             }
             ExportLtoError::CorruptCache { what, key } => {
-                write!(f, "export LTO: corrupt cached {what} under key {} (export_lto.rs)", Hex(key))
+                write!(f, "export LTO: corrupt cached {what} under key {} (export_lto.rs)", const_hex::display(key))
             }
             ExportLtoError::CorruptBuiltLir { key, error } => {
-                write!(f, "export LTO: corrupt cached BuiltLir under key {}: {error} (export_lto.rs)", Hex(key))
+                write!(f, "export LTO: corrupt cached BuiltLir under key {}: {error} (export_lto.rs)", const_hex::display(key))
             }
             ExportLtoError::CacheRecordGone { key } => write!(
                 f,
                 "export LTO: the cached BLZOLT01 record under key {} was found, then gone on its second read (export_lto_all.rs)",
-                Hex(key)
+                const_hex::display(key)
             ),
             ExportLtoError::DecodeRecord { symbol, what } => {
-                write!(f, "export LTO: decoding post-LTO {what} for {} failed (export_lto.rs)", Hex(symbol))
+                write!(f, "export LTO: decoding post-LTO {what} for {} failed (export_lto.rs)", const_hex::display(symbol))
             }
             ExportLtoError::MissingDeclared { from, target } => write!(
                 f,
                 "export LTO: post-LTO function {} references {:?} {} with no declaration in walk or LTO origins (export_lto.rs)",
-                Hex(from),
+                const_hex::display(from),
                 target.space,
                 target.symbol
             ),
             ExportLtoError::MissingBuiltLir { symbol } => write!(
                 f,
                 "export LTO: missing pre-LTO BLZLIR03 payload for {} — export_walk did not persist it (export_lto.rs)",
-                Hex(symbol)
+                const_hex::display(symbol)
             ),
         }
     }

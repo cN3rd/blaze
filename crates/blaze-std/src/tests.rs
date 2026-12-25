@@ -112,6 +112,16 @@ mod explicit;
 mod flat;
 mod flight;
 mod forms;
+
+pub(crate) fn parsed_json<A: core::alloc::Allocator + Clone>(
+    bytes: &[u8],
+    alloc: A,
+) -> blaze_data::Value<A> {
+    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes)
+        .expect("JSON object keys are unique");
+    let raw: serde_json::Value = serde_json::from_slice(bytes).expect("valid JSON fixture");
+    blaze_data::serde_value::from_json_in(&raw, alloc).expect("representable JSON fixture")
+}
 mod freeze;
 mod fast_tests;
 mod hosted;

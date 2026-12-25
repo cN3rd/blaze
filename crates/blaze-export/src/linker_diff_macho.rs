@@ -283,8 +283,18 @@ fn size_symbols(image: &mut BinaryImage) -> Result<(), DiffError> {
 }
 
 fn uleb(bytes: &mut &[u8]) -> Result<u64, DiffError> {
-    let (value, len) = blaze_leb128::decode_u64(bytes).map_err(DiffError::ExportTrieLeb)?;
-    *bytes = bytes.get(len..).ok_or(DiffError::Malformed("Mach-O export ULEB length"))?;
+    let rest = *bytes;
+    let mut bounded = &rest[..rest.len().min(10)];
+    let value = leb128::read::unsigned(&mut bounded).map_err(|error| {
+        let why = match error {
+            leb128::read::Error::Overflow => "integer overflow",
+            leb128::read::Error::IoError(_) if rest.len() < 10 => "truncated encoding",
+            leb128::read::Error::IoError(_) => "encoding exceeds ten bytes",
+        };
+        DiffError::ExportTrieLeb(why)
+    })?;
+    *bytes = rest.get(rest.len().min(10) - bounded.len()..)
+        .ok_or(DiffError::Malformed("Mach-O export ULEB length"))?;
     Ok(value)
 }
 
@@ -445,7 +455,7 @@ fn chained_fixups(
     let count = u64::from(rd_u32(header, 16).ok_or(DiffError::Malformed("Mach-O import count"))?);
     let rows = range(blob, imports_at, count * u64::from(import_stride), "Mach-O chained imports")?;
     let mut imports = Vec::new();
-    let mut seen = blaze_hash::cap::Set::<&str>::new();
+    let mut seen = blaze_hash::Set::<&str>::empty();
     for row in rows.chunks_exact(usize::from(import_stride)) {
         let (offset, addend, lib_ordinal, weak_import) = if import_stride == 16 {
             let bits = rd_u64(row, 0).ok_or(DiffError::Malformed("Mach-O import bits"))?;
@@ -469,7 +479,7 @@ fn chained_fixups(
         let name = zstr(tail(names, offset, "Mach-O chained import name")?)?;
         budget.charge(name.len())?;
         imports.push(Import { name, addend, lib_ordinal, weak_import });
-        if seen.insert(name, alloc) && named_symbols(&image.symbols, symtab_len, name)?
+        if seen.insert(name) && named_symbols(&image.symbols, symtab_len, name)?
             .binary_search_by_key(&SymbolKind::Imported, |sym| sym.kind).is_err()
         {
             image.symbols.push(SymbolInfo { name: String::from(name), addr: 0, size: 0, kind: SymbolKind::Imported, section_index: 0 });
@@ -480,7 +490,7 @@ fn chained_fixups(
         return Err(DiffError::Malformed("Mach-O chained segment count"));
     }
     let offsets = range(starts, 4, seg_count * 4, "Mach-O chained segment offsets")?;
-    let mut occupied = blaze_hash::cap::Set::<u64>::new();
+    let mut occupied = blaze_hash::Set::<u64>::empty();
     for (row, segment) in offsets.chunks_exact(4).zip(segments) {
         let offset = u64::from(rd_u32(row, 0).ok_or(DiffError::Malformed("Mach-O segment offset"))?);
         if offset == 0 {
@@ -529,7 +539,7 @@ fn chained_fixups(
 
 fn walk_chain(
     file: &[u8], segment: &Segment, imports: &[Import<'_>], page_start: u64,
-    page_size: u64, start: u16, kind: u16, occupied: &mut blaze_hash::cap::Set<u64>, image: &mut BinaryImage, budget: &mut NameBudget,
+    page_size: u64, start: u16, kind: u16, occupied: &mut blaze_hash::Set<u64>, image: &mut BinaryImage, budget: &mut NameBudget,
     alloc: Alloc<'_>,
 ) -> Result<(), DiffError> {
     let mut slot = u64::from(start);
@@ -547,7 +557,7 @@ fn walk_chain(
         let word = rd_u64(pointer, 0).ok_or(DiffError::Malformed("Mach-O chained pointer"))?;
         // A pointer occupies two 4-byte strides. Repeated overflow starts
         // must not re-expand a chain or alias half of an earlier pointer.
-        if !occupied.insert(file_offset, alloc) || !occupied.insert(file_offset + 4, alloc) {
+        if !occupied.insert(file_offset) || !occupied.insert(file_offset + 4) {
             return Err(DiffError::Malformed("overlapping Mach-O chained pointers"));
         }
         let is_bind = word >> 63 != 0;

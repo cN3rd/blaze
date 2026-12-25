@@ -500,7 +500,7 @@ use super::{
         let check_elision = side.reflect_patches == blaze_proc_macro::hook::ComptimePatch::On
             && !side.elided_macros.is_empty();
         let alloc = side.heap.alloc();
-        let mut registered = crate::guarded::guard(blaze_hash::cap::Set::new(), alloc);
+        let mut registered = crate::guarded::guard(blaze_hash::Set::empty(), alloc);
         for (at, krate) in world.crates.iter().enumerate() {
             let blaze_world::Origin::Unit(unit) = krate.origin else { continue };
             if !krate.proc_macro {
@@ -514,7 +514,7 @@ use super::{
                 let name = unit.name.as_str();
                 let version = unit.version.as_str();
                 let key = crate::macros::elided_crate_key(name, version);
-                let first = { registered.0.insert(key, alloc) };
+                let first = { registered.0.insert(key) };
                 if first {
                     if !procs.add_elided_crate(key, name, version) {
                         return Err(MakeError::Module {
@@ -554,7 +554,7 @@ use super::{
             }
             procs.add_crate_from_store(&modules, key, &identity.package, &identity.version, module);
             if check_elision {
-                registered.0.insert(key, alloc);
+                registered.0.insert(key);
             }
             keys.0.push((at, key));
             register_name(key, identity.package.as_str())?;

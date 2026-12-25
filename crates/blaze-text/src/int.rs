@@ -8,7 +8,7 @@
 use blaze_int::{Int as _, idx};
 use blaze_own::planted::{NoPlant, Planted};
 
-use blaze_hex::{LOWER, UPPER};
+use const_hex::{HEX_CHARS_LOWER, HEX_CHARS_UPPER};
 
 use crate::ascii::Ascii;
 use crate::parse::{self, IntSyntax, Parse, ParseError, ParseInt};
@@ -78,7 +78,7 @@ pub(crate) fn u64_into_planted<const N: usize, P: Planted<TextPlant>>(mut n: u64
     if m >= 10 {
         out.front_pair(idx(m), plant);
     } else {
-        out.front_digit(LOWER, idx(m));
+        out.front_digit(HEX_CHARS_LOWER, idx(m));
     }
 }
 
@@ -114,7 +114,7 @@ pub(crate) fn u128_into_planted<const N: usize, P: Planted<TextPlant>>(mut n: u1
         u64_into_planted(chunk, out, plant);
         // Each chunk below the top one is exactly 19 digits.
         for _ in out.len() - before..19 {
-            out.front_digit(LOWER, 0);
+            out.front_digit(HEX_CHARS_LOWER, 0);
         }
     }
 }
@@ -140,8 +140,8 @@ pub(crate) fn radix_pow2_into(mut bits: u128, shift: u32, table: &[u8; 16], widt
 
 pub(crate) fn table(upper: bool) -> &'static [u8; 16] {
     match upper {
-        true => UPPER,
-        false => LOWER,
+        true => HEX_CHARS_UPPER,
+        false => HEX_CHARS_LOWER,
     }
 }
 

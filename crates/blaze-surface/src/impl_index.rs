@@ -38,7 +38,7 @@ use core::fmt;
 use core::mem::offset_of;
 
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, Int, LinearGuard};
@@ -79,7 +79,7 @@ impl BucketHash {
 
 impl fmt::Display for BucketHash {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&blaze_hex::Hex(&self.0), f)
+        fmt::Display::fmt(&const_hex::display(&self.0), f)
     }
 }
 
@@ -649,7 +649,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     sorted.sort_unstable();
     let mut kept: ScratchVec<'a, ImplRow> = ScratchVec::with_capacity_in(dirty_rows.len(), alloc);
     let mut refused = Vec::new();
-    let mut reused_keys = Set::<ItemKey>::new();
+    let mut reused_keys = Set::<ItemKey>::empty();
     let mut pending = sorted.iter().peekable();
     while let Some(row) = pending.next() {
         let checked = if pending.next_if(|next| next.impl_ == row.impl_).is_some() {
@@ -664,7 +664,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
                 refused.push(error);
                 // A surviving bucket must never restore a refused dirty key.
                 if !reused.is_empty() {
-                    reused_keys.insert(row.impl_, alloc);
+                    reused_keys.insert(row.impl_);
                 }
             }
         }
@@ -741,7 +741,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
         }
         for stored in view.rows {
             let impl_ = ItemKey(stored.impl_);
-            if !reused_keys.insert(impl_, alloc) {
+            if !reused_keys.insert(impl_) {
                 return Err(ImplIndexError::DuplicateImpl { impl_ });
             }
         }

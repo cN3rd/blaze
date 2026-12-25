@@ -58,7 +58,7 @@ use blaze_build::tls;
 use blaze_code::record::{Space, Symbol, Target, TrapSource};
 use blaze_emit::opt::direct_isel::{DirectIselError, DirectIselOpts, DirectIselOut};
 use blaze_emit::{AddressWord, CallMode, EmitError, EmitProfile, Isa, Os, RecordEmitError, no_address_word};
-use blaze_hash::cap::Map as CapMap;
+use blaze_hash::Map as CapMap;
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_lir::{Op, Verified};
@@ -149,7 +149,7 @@ pub struct CodeKey(pub ContentId);
 impl fmt::Display for CodeKey {
     /// The first 12 hex digits.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&blaze_hex::Hex(self.0.0.get(..6).ok_or(fmt::Error)?), f)
+        fmt::Display::fmt(&const_hex::display(self.0.0.get(..6).ok_or(fmt::Error)?), f)
     }
 }
 
@@ -554,9 +554,9 @@ pub(crate) struct IndexedNames<'a, 'n> {
 impl<'n> Routed<'n> {
     pub(crate) fn indexed<'a>(self, scratch: Alloc<'a>) -> IndexedNames<'a, 'n> {
         let foreign = {
-            let mut index = guard(CapMap::with_capacity(self.names.c_statics.len(), scratch), scratch);
+            let mut index = guard(CapMap::with_capacity(self.names.c_statics.len()), scratch);
             for (at, row) in self.names.c_statics.iter().enumerate() {
-                index.0.entry(row.item, scratch).or_insert(at);
+                index.0.entry(row.item).or_insert(at);
             }
             index
         };
@@ -705,36 +705,36 @@ impl<'a, 'd> EntryDeclares<'a, 'd> {
     fn new(declared: &[Declared<'d>], names: &InstanceNames<'_>, scratch: Alloc<'a>) -> Self {
         {
             let mut index = Self {
-                funcs: guard(CapMap::with_capacity(declared.len() + names.funcs.len(), scratch), scratch),
-                statics: guard(CapMap::with_capacity(names.statics.len(), scratch), scratch),
-                vtables: guard(CapMap::with_capacity(names.vtables.len(), scratch), scratch),
-                tls: guard(CapMap::with_capacity(names.tls.len(), scratch), scratch),
+                funcs: guard(CapMap::with_capacity(declared.len() + names.funcs.len()), scratch),
+                statics: guard(CapMap::with_capacity(names.statics.len()), scratch),
+                vtables: guard(CapMap::with_capacity(names.vtables.len()), scratch),
+                tls: guard(CapMap::with_capacity(names.tls.len()), scratch),
                 tls_getter: tls_getter_symbol(),
                 tls_desc: tls_desc_symbol(),
             };
             // The first nonempty declaration wins over any entry-local callee.
             for d in declared {
                 if !d.name.is_empty() {
-                    index.funcs.0.entry(fn_symbol_of_name(d.name), scratch).or_insert(Declare {
+                    index.funcs.0.entry(fn_symbol_of_name(d.name)).or_insert(Declare {
                         kind: DeclaredKind::Instance, item: d.tabled.0, name: d.name,
                     });
                 }
             }
             for &callee in names.funcs {
                 if let Callee::Symbol(symbol) = callee {
-                    index.funcs.0.entry(symbol, scratch).or_insert(Declare {
+                    index.funcs.0.entry(symbol).or_insert(Declare {
                         kind: DeclaredKind::Instance, item: 0, name: b"synthetic:fn",
                     });
                 }
             }
             for &item in names.statics {
-                index.statics.0.entry(static_symbol(item), scratch).or_insert(item);
+                index.statics.0.entry(static_symbol(item)).or_insert(item);
             }
             for &symbol in names.vtables {
-                index.vtables.0.entry(symbol, scratch).or_insert(());
+                index.vtables.0.entry(symbol).or_insert(());
             }
             for &item in names.tls {
-                index.tls.0.entry(tls_symbol(item), scratch).or_insert(item);
+                index.tls.0.entry(tls_symbol(item)).or_insert(item);
             }
             index
         }
@@ -1328,9 +1328,9 @@ pub(crate) fn local_statics<'a>(
     alloc: Alloc<'a>,
 ) -> CapVec<ItemKey> {
     {
-        let mut excluded = guard(blaze_hash::cap::Set::with_capacity(foreign.len(), alloc), alloc);
+        let mut excluded = guard(blaze_hash::Set::with_capacity(foreign.len()), alloc);
         for entry in foreign {
-            excluded.0.insert(entry.item, alloc);
+            excluded.0.insert(entry.item);
         }
         let mut own = CapVec::with_capacity(statics.len());
         own.extend(statics.iter().copied().filter(|s| !excluded.0.contains(s)));

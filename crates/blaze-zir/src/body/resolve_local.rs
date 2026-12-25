@@ -1,6 +1,6 @@
 //! Lookup through the items declared in a body's own block scopes.
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::Alloc;
 use parser::SyntaxKind::{CONST, FN, STATIC, STRUCT, USE};
 
@@ -79,7 +79,7 @@ pub(super) struct Items<'a> {
 
 impl<'a> Items<'a> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
-        Self { values: guard(Map::new(), alloc), imports: guard(Map::new(), alloc) }
+        Self { values: guard(Map::empty(), alloc), imports: guard(Map::empty(), alloc) }
     }
 
     /// Nearest value and whether any strictly inner block can shadow it by import.
@@ -104,12 +104,12 @@ impl<'a> Items<'a> {
                         if let Some(answer) = value(v, item, n)? {
                             let key = (s.0, v.name(n)?);
                             if !self.values.contains_key(&key) {
-                                self.values.insert(key, answer, alloc);
+                                self.values.insert(key, answer);
                             }
                         }
                     }
                 }
-                self.imports.insert(s.0, found, alloc);
+                self.imports.insert(s.0, found);
                 found
             };
             if let Some(&answer) = self.values.get(&(s.0, name)) {

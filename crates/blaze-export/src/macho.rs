@@ -29,7 +29,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ids::Hasher;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_own::cap::{String, Vec as CapVec};
@@ -1629,7 +1629,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         if sanitized.iter().any(Option::is_none) {
             return Err(ExportError::IncompleteWorker { what: "Mach-O symbol names" });
         }
-        let mut name_map: Map<Symbol, (&str, usize, bool)> = Map::new();
+        let mut name_map: Map<Symbol, (&str, usize, bool)> = Map::empty();
         for (&(sym, name), &(slen, has_nul)) in symbol_names.iter().zip(sanitized.iter().flatten()) {
             if slen == 0 {
                 continue;
@@ -1641,7 +1641,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
                     }
                 }
                 None => {
-                    name_map.insert(sym, (name, slen, has_nul), alloc);
+                    name_map.insert(sym, (name, slen, has_nul));
                 }
             }
         }
@@ -1651,7 +1651,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
                 local_syms.push((name, slen, has_nul, base + p.at));
             }
         }
-        name_map.free(alloc);
+        drop(name_map);
     }
     let n_local = local_syms.len();
     let n_extdef = dylib_exports.len();

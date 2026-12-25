@@ -19,7 +19,7 @@
 
 use core::cell::RefCell;
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::cap::Vec;
 use blaze_scope::body_scope::{BodyScopeRefusal, BodyScopeView, body_scope_scratch};
@@ -92,13 +92,13 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
     /// inside its own use: a body's solve asks the supplier nothing.
     pub fn new(names: &'n Names<'n>, crates: &'n [CrateInput<'n>], sources: &'n S, prepares: &'n Prepares<'n>, stored: &'n T, hook: ScratchHook<'n>, bump: blaze_own::Bump<'n>) -> Supplied<'n, S, T> {
         let alloc = bump.alloc();
-        let mut by_prefix = Covariant::new(Map::new(), alloc);
+        let mut by_prefix = Covariant::new(Map::empty(), alloc);
         for (k, c) in crates.iter().enumerate() {
-            by_prefix.insert(c.key.prefix(), k, alloc);
+            by_prefix.insert(c.key.prefix(), k);
         }
         let memo = Memo {
-            views: Covariant::new(Map::new(), alloc),
-            crates: Covariant::new(Map::new(), alloc),
+            views: Covariant::new(Map::empty(), alloc),
+            crates: Covariant::new(Map::empty(), alloc),
             refusals: Vec::new(),
         };
         Supplied { names, crates, sources, prepares, stored, hook, bump, by_prefix, memo: RefCell::new(memo) }
@@ -136,16 +136,16 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
             Ok(tree) => {
                 let tree: &'n ReadTree<'n> = self.bump.alloc_val(tree);
                 let deps: &'n BodyDeps<'n, 'n> = self.bump.alloc_val(BodyDeps::of_names(self.names, krate, alloc));
-                let mut held = Covariant::new(Map::new(), alloc);
+                let mut held = Covariant::new(Map::empty(), alloc);
                 for h in c.bodies.iter() {
-                    held.insert(h.src.key, *h, alloc);
+                    held.insert(h.src.key, *h);
                 }
                 Ok(CrateParts { tree, deps, held })
             }
             Err(_) => Err(NoBodyScope::NoTreeRecord),
         };
         let answer = made.as_ref().map(|_| ()).map_err(|e| *e);
-        self.memo.borrow_mut().crates.insert(krate, made, alloc);
+        self.memo.borrow_mut().crates.insert(krate, made);
         answer
     }
 
@@ -189,7 +189,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> BodyScopes for Supplied<'n
         }
         let made = self.make(body);
         { let alloc = self.bump.alloc();
-            self.memo.borrow_mut().views.insert(body, made, alloc);
+            self.memo.borrow_mut().views.insert(body, made);
         };
         made
     }

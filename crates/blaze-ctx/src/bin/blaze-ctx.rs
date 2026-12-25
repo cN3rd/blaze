@@ -100,7 +100,7 @@ enum CtxError<'r> {
     CrateName(PathError),
     AnchorPath(PathError),
     NotUtf8(Path, core::str::Utf8Error),
-    Workspace(blaze_toml::Error),
+    Workspace(toml::de::Error),
     Cache { path: &'static str, error: CacheError<'static> },
     InvalidIndex(CacheError<'static>),
     NoIndex { path: &'static str },
@@ -592,18 +592,18 @@ impl Run<'_> {
         }
         let bytes = self.read(frame, &root_toml)?;
         let text = core::str::from_utf8(bytes.as_slice()).map_err(|error| CtxError::NotUtf8(root_toml, error))?;
-        blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, alloc, |doc| {
-            if let Some(ws) = doc.root().get("workspace") {
+        let doc = toml::from_str::<toml::Value>(text).map_err(CtxError::Workspace)?;
+        {
+            if let Some(ws) = doc.get("workspace") {
                 if let Some(exc) = ws.get("exclude") {
-                    for item in exc.children() {
+                    for item in exc.as_array().into_iter().flat_map(|items| items.iter()) {
                         if let Some(s) = item.as_str() {
                             with alloc = alloc { excluded.push(Text::from_str(s)); }
                         }
                     }
                 }
             }
-        })
-        .map_err(CtxError::Workspace)?;
+        }
         Ok(excluded)
     }
 

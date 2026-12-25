@@ -42,7 +42,7 @@ pub struct BaseSet<'t> {
 }
 
 /// Why there is no set to run with.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum BaseSetError<'t> {
     /// Collecting the row's programs exhausted storage.
     Memory(AllocFailure),
@@ -247,7 +247,7 @@ impl<'t> BaseSet<'t> {
     /// The set's folder's name on the toolchain shelf: `base-tools-<digest>`, so two sets never
     /// share one and the name says which bytes are in it.
     pub fn folder_name(&self, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
-        concat(&["base-tools-", blaze_hex::encode_array_str(&self.digest.0, &mut [0; 64])], alloc)
+        concat(&["base-tools-", const_hex::encode_to_str(&self.digest.0, &mut [0; 64]).expect("32 bytes take 64 hex digits")], alloc)
     }
 
     /// A step's use of the set on `os`: refused when `os` is not the set's platform's kind.

@@ -55,7 +55,7 @@ Sizes are guesses: lines of Rust, not counting generated tables.
 | tar | tar | `.crate` files | write: a ustar reader in blaze-tar, about 300 |
 | annotate-snippets, diff | fmt | diagnostic rendering, text diffs | write: into blaze-report, about 400; one Myers diff, about 300 |
 | *dissimilar* | dev in test-utils | text diffs | write: the same Myers diff |
-| *postcard* | dev in ids | test encoding | ours: blaze-cbor |
+| *postcard* | dev in ids | test encoding | minicbor for canonical CBOR |
 | pathdiff | new | path helpers | write: under 100 |
 | ra-ap-rustc_hashes, ra-ap-rustc_index | rustc_abi | rustc's types | write: copy them into crates/, as rustc_abi was |
 | *rustc_apfloat* | dev in syntax | soft floats | write: blaze's const evaluator needs its own soft floats anyway; put them in a crate |
@@ -70,12 +70,17 @@ Sizes are guesses: lines of Rust, not counting generated tables.
 are C code). blaze's own syntax trees already cover Rust (`astlog-sema.md`). Options:
 
 1. Delete astlog's tree-sitter source and keep Rust only, through blaze's own parser.
-2. Read TOML with blaze-toml, and drop Python.
+2. Read TOML with `toml` and `toml_edit`, and drop Python.
 
 The plan is to do both.
 
-**Cargo's formats** (toml, toml_edit, cargo-util-schemas, cargo-platform, semver): ours, in
-blaze-toml and blaze-semver; no crate names those packages.
+**Cargo's formats** (`toml`, `toml_edit`, cargo-util-schemas, cargo-platform, semver):
+read with upstream `toml` and use `toml_edit` for source spans and format-preserving writes.
+
+**CBOR:** use `minicbor`, not `ciborium`: its `no_std` typed decoder borrows payloads from
+the input and writes into caller-owned buffers. `blaze_data::cbor` verifies canonical
+RFC 8949 bytes before a decoded value enters a persisted cache or hash; typed protocols
+check definite lengths, shortest heads and field caps at their read boundaries.
 
 **TLS, QUIC and signatures** (ring in blaze-remote; rustls, rustls-native-certs and quinn-proto
 in blaze-http; rcgen in tests). Locked sources are fetched over HTTPS, and so is the remote

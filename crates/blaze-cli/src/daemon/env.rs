@@ -47,8 +47,6 @@ fn semantic_env(key: &str) -> bool {
         "ACTIONS_ID_TOKEN_REQUEST_URL" | "ACTIONS_ID_TOKEN_REQUEST_TOKEN" | "REQUEST_METHOD"
     ) || ["BLAZE_", "__BLAZE_", "CARGO_", "RUSTC_", "RUSTUP_", "PKG_CONFIG", "OPENSSL_", "XDG_", "SSL_", "LC_", "DYLD_"]
         .iter().any(|prefix| key.starts_with(*prefix))
-        // blaze_http::proxy distinguishes spellings and checks REQUEST_METHOD
-        // for CGI. Fold case for selection only, hash the original key.
         || ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"]
             .iter().any(|name| key.eq_ignore_ascii_case(name))
 }

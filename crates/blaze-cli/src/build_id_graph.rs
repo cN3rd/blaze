@@ -594,7 +594,12 @@ fn embedded_member_file(name: &str) -> Option<&'static str> {
 }
 
 fn embedded_directory(name: &str) -> Option<&'static str> {
-    (name == "blaze-proc-macro").then_some("library/proc_macro/src/bridge")
+    match name {
+        "blaze-proc-macro" => Some("toolchain/bridge"),
+        "blaze-cli-sandbox" => Some("toolchain/library-overlay/std/src/sys/provider"),
+        "blaze-cli-source" => Some("toolchain"),
+        _ => None,
+    }
 }
 
 /// Paths outside a crate's src tree that contribute to its compiled code.

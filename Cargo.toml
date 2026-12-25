@@ -12,8 +12,6 @@ exclude = [
     "crates/intern",
     "crates/syntax",
     "crates/syntax-tree",
-    # The standard library's own workspace (docs/toolchain.md).
-    "library",
 ]
 resolver = "2"
 
@@ -167,7 +165,6 @@ blaze-emit.opt-level = 2
 blaze-enc-a64.opt-level = 2
 blaze-enc-x64.opt-level = 2
 blaze-ra.opt-level = 2
-blaze-zstd.opt-level = 2
 # Generic front-end and engine crates (`blaze-ladder` monomorphizes `blaze-typeck`/`blaze-solve`/
 # `blaze-borrow`/`blaze-build`; `blaze-cli` monomorphizes `blaze-scope::resolve_crate_verified`
 # over `JobTexts`/`FilePar`): without opt-level = 2 here, those generic instantiations compile at
@@ -208,9 +205,7 @@ blaze-launcher.opt-level = 2
 blaze-math.opt-level = 2
 blaze-sim.opt-level = 2
 blaze-columns.opt-level = 2
-blaze-swiss.opt-level = 2
 blaze-kit.opt-level = 2
-blaze-sort.opt-level = 2
 blaze-cond.opt-level = 2
 blaze-format-core.opt-level = 2
 blaze-id.opt-level = 2
@@ -219,8 +214,6 @@ blaze-core.opt-level = 2
 blaze-tier.opt-level = 2
 blaze-run.opt-level = 2
 blaze-ask.opt-level = 2
-blaze-cbor.opt-level = 2
-blaze-unicode.opt-level = 2
 blaze-search.opt-level = 2
 blaze-radix.opt-level = 2
 blaze-hashcons.opt-level = 2
@@ -317,7 +310,6 @@ blaze-c = { path = "crates/blaze-c" }
 blaze-cap = { path = "crates/blaze-cap" }
 blaze-cas = { path = "crates/blaze-cas" }
 blaze-causal = { path = "crates/blaze-causal" }
-blaze-cbor = { path = "crates/blaze-cbor" }
 blaze-cert = { path = "crates/blaze-cert" }
 blaze-cfg-layout = { path = "crates/blaze-cfg-layout" }
 blaze-check = { path = "crates/blaze-check" }
@@ -334,7 +326,10 @@ blaze-cli-records = { path = "crates/blaze-cli-records" }
 blaze-cli-sandbox = { path = "crates/blaze-cli-sandbox" }
 blaze-cli-source = { path = "crates/blaze-cli-source", default-features = false }
 blaze-cli-spec = { path = "crates/blaze-cli-spec" }
-clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "derive"] }
+clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "derive", "string"] }
+clap_complete = "4.6.12"
+clap_complete_nushell = "4.6.3"
+clap_mangen = "0.3.4"
 blaze-cli-store-ops = { path = "crates/blaze-cli-store-ops", default-features = false }
 blaze-cli-test-cone = { path = "crates/blaze-cli-test-cone" }
 blaze-cli-ui = { path = "crates/blaze-cli-ui" }
@@ -373,13 +368,12 @@ blaze-format-core = { path = "crates/blaze-format-core" }
 glob = "0.3.4"
 globset = "0.4.22"
 blaze-hash = { path = "crates/blaze-hash", features = ["shared"] }
-blaze-hex = { path = "crates/blaze-hex" }
+const-hex = { version = "1.20.0", default-features = false, features = ["alloc", "core-error"] }
 blaze-icf = { path = "crates/blaze-icf" }
 blaze-id = { path = "crates/blaze-id" }
 blaze-ids = { path = "crates/blaze-ids", features = ["data", "roots", "radix", "rng", "meter"] }
 blaze-impls = { path = "crates/blaze-impls" }
 blaze-int = { path = "crates/blaze-int" }
-blaze-json = { path = "crates/blaze-json" }
 blaze-keyed = { path = "crates/blaze-keyed" }
 blaze-kit = { path = "crates/blaze-kit" }
 blaze-ladder = { path = "crates/blaze-ladder" }
@@ -387,13 +381,14 @@ blaze-launch = { path = "crates/blaze-launch" }
 blaze-launch-rt = { path = "crates/blaze-launch-rt" }
 blaze-launcher = { path = "crates/blaze-launcher" }
 blaze-lazy-demand = { path = "crates/blaze-lazy-demand" }
-blaze-leb128 = { path = "crates/blaze-leb128" }
+leb128 = "0.2.7"
 blaze-lex = { path = "crates/blaze-lex" }
 blaze-lib-features = { path = "crates/blaze-lib-features" }
 blaze-lint = { path = "crates/blaze-lint" }
 blaze-lint-defs = { path = "crates/blaze-lint-defs", version = "0.0.0" }
 blaze-lir = { path = "crates/blaze-lir" }
-blaze-lock = { path = "crates/blaze-lock" }
+parking_lot = { version = "0.13.0", default-features = false }
+spin = { version = "0.12.3", default-features = false, features = ["once"] }
 blaze-machine = { path = "crates/blaze-machine" }
 blaze-manifest = { path = "crates/blaze-manifest" }
 blaze-mem = { path = "crates/blaze-mem" }
@@ -426,32 +421,31 @@ blaze-script = { path = "crates/blaze-script" }
 blaze-sfi-verify = { path = "crates/blaze-sfi-verify" }
 blaze-sim = { path = "crates/blaze-sim" }
 blaze-solve = { path = "crates/blaze-solve" }
-blaze-sort = { path = "crates/blaze-sort" }
 blaze-spawn = { path = "crates/blaze-spawn" }
-blaze-spin = { path = "crates/blaze-spin" }
 blaze-std = { path = "crates/blaze-std" }
 blaze-surface = { path = "crates/blaze-surface" }
-blaze-swiss = { path = "crates/blaze-swiss" }
 blaze-sys = { path = "crates/blaze-sys" }
 blaze-tab = { path = "crates/blaze-tab" }
-blaze-tar = { path = "crates/blaze-tar" }
 blaze-tbd = { path = "crates/blaze-tbd" }
 blaze-text = { path = "crates/blaze-text" }
 blaze-tier = { path = "crates/blaze-tier" }
 blaze-tokens = { path = "crates/blaze-tokens" }
-blaze-toml = { path = "crates/blaze-toml", features = ["data"] }
 blaze-tool-rt = { path = "crates/blaze-tool-rt" }
 blaze-toolchain = { path = "crates/blaze-toolchain" }
 blaze-trace = { path = "crates/blaze-trace" }
 blaze-ty = { path = "crates/blaze-ty" }
 blaze-typeck = { path = "crates/blaze-typeck", features = ["contracts", "machine-check", "typed-lints", "regex"] }
-blaze-unicode = { path = "crates/blaze-unicode" }
+unicode-ident = "1.0.27"
+unicode-properties = { version = "0.1.5", default-features = false, features = ["emoji"] }
+unicode-general-category = "1.1.0"
+unicode-width = "0.2.3"
+unicode-segmentation = "1.14.0"
+unicode-normalization = "0.1.26"
 blaze-unit-graph = { path = "crates/blaze-unit-graph" }
 blaze-unwind = { path = "crates/blaze-unwind" }
 blaze-verify = { path = "crates/blaze-verify" }
 blaze-world = { path = "crates/blaze-world" }
 blaze-zir = { path = "crates/blaze-zir" }
-blaze-zstd = { path = "crates/blaze-zstd" }
 base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 bzip2 = "0.6.1"
 crossbeam-queue = "0.3.14"
@@ -473,12 +467,19 @@ regex-syntax = "0.8.12"
 rustc_lexer = { path = "crates/rustc_lexer" }
 scripts-release = { path = "scripts-release" }
 semver = "1.0.27"
+serde = { version = "1.0.229", default-features = false, features = ["alloc", "derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order", "arbitrary_precision", "raw_value"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "preserve_order"] }
+toml_edit = { version = "0.25.22", default-features = false, features = ["parse", "display", "serde"] }
+minicbor = { version = "2.3.1", default-features = false, features = ["alloc", "half"] }
+half = { version = "2.7", default-features = false }
 sha1 = { version = "0.10.6", default-features = false }
 sha2 = { version = "0.10.9", default-features = false }
 ed25519-dalek = { version = "2", default-features = false, features = ["alloc", "zeroize"] }
 zeroize = { version = "1", default-features = false }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tar = { version = "0.4.46", default-features = false }
+lzma-rs = "0.3.0"
 target-features = { path = "crates/target-features", version = "0.0.0" }
 test-utils = { path = "crates/test-utils", version = "0.0.0" }
 text-size = "1.1"

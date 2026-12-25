@@ -379,7 +379,7 @@ fn execute_sim_ops<'a, P: Planted<ComptimePlant>>(
         }
     }
 
-    let summary_hex = blaze_hex::Hex(&digest_acc.finish().0).to_string();
+    let summary_hex = const_hex::display(&digest_acc.finish().0).to_string();
     let line = format!("cargo:rustc-env=SIM_DIGEST={summary_hex}\n");
     sys.write(Fd(1), line.as_bytes(), None).required("write stdout");
     if let Err(err) = pump_sys_host(&mut sys, &mut host, &mut driver, &mut now, alloc) {
@@ -1593,7 +1593,7 @@ unsafe extern "C-unwind" fn parity_inproc_entry() -> core::ffi::c_int {
         }
     }
 
-    let summary_hex = blaze_hex::Hex(&digest_acc.finish().0).to_string();
+    let summary_hex = const_hex::display(&digest_acc.finish().0).to_string();
     let line = format!("cargo:rustc-env=SIM_DIGEST={summary_hex}\n");
     sys.write(Fd(1), line.as_bytes(), None).required("write stdout");
     // SAFETY: The runner owns this callback and context through this synchronous invocation.
@@ -1680,7 +1680,7 @@ fn execute_parity_pipe<'a, P: Planted<ComptimePlant>>(
         }
     }
 
-    let summary_hex = blaze_hex::Hex(&digest_acc.finish().0).to_string();
+    let summary_hex = const_hex::display(&digest_acc.finish().0).to_string();
     let line = format!("cargo:rustc-env=SIM_DIGEST={summary_hex}\n");
     sys.write(Fd(1), line.as_bytes(), None).required("write stdout");
     if let Err(err) = pump_sys_host(&mut sys, &mut host, &mut driver, &mut now, alloc) {

@@ -17,7 +17,7 @@ use core::cell::RefCell;
 
 use blaze_build::layout::LayoutFacts;
 use blaze_build::{BuildError, Instance};
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use crate::guarded::{Covariant, guard};
@@ -321,11 +321,11 @@ fn capture_keys(
 ) -> Result<Option<List>, BuildError> {
     let mut captures = None;
     let mut todo = Vec::new();
-    let mut done = guard(Map::<PTy, bool>::new(), alloc);
+    let mut done = guard(Map::<PTy, bool>::empty(), alloc);
     todo.push((me, Some(0usize)));
     while let Some((ty, depth)) = todo.pop() {
         let Some(depth) = depth else {
-            done.0.insert(ty, true, alloc);
+            done.0.insert(ty, true);
             continue;
         };
         match done.0.get(&ty).copied() {
@@ -336,7 +336,7 @@ fn capture_keys(
         if depth >= 256 {
             return Err(BuildError::Malformed { what: "clone field nesting exceeds 256 levels" });
         }
-        done.0.insert(ty, false, alloc);
+        done.0.insert(ty, false);
         todo.push((ty, None));
         let child = Some(depth + 1);
         let view = ground.view();
@@ -457,7 +457,7 @@ impl Clones {
         Ok(Clones {
             clone: program.lang_trait_fn(LangItem::Clone, "clone"),
             copy: program.lang_item(LangItem::Copy)?,
-            copies: RefCell::new(Covariant::new(Map::new(), alloc)),
+            copies: RefCell::new(Covariant::new(Map::empty(), alloc)),
         })
     }
 
@@ -548,7 +548,7 @@ impl Clones {
         })?;
         let mut copies = self.copies.borrow_mut();
         { let alloc = copies.get().1;
-            copies.insert(shim.me, (plan, caller), alloc);
+            copies.insert(shim.me, (plan, caller));
         }
         Ok(())
     }

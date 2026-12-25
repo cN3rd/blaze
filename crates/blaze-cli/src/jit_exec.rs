@@ -42,15 +42,8 @@ pub(crate) fn command(
         argv.extend(args.each().skip(1));
         argv
     };
-    let parsed = match bstd::cli::parse_in(
-        &blaze_cli_spec::blaze_app::BLAZE_APP,
-        argv.as_slice(),
-        frame.arena().alloc(),
-    ) {
-        Ok(bstd::cli::ParseOutcome::Matched(parsed)) => parsed,
-        Ok(bstd::cli::ParseOutcome::Help { .. } | bstd::cli::ParseOutcome::Version { .. }) => return Ok(Status::OK),
-        Err(error) => return Err(crate::parse_error_to_cli(error)),
-    };
+    let parsed = blaze_cli_spec::clap_app::parse(argv.as_slice())
+        .map_err(|error| CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&error)))?;
     let exe = parsed
         .opt("exe")
         .ok_or_else(|| CliError::Usage("`blaze jit-exec` requires --exe <path>"))?;

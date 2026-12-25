@@ -40,7 +40,7 @@ use blaze_tool_rt::sibling::SiblingTool;
 
 use bstd::Cx;
 use bstd::args::Args;
-use bstd::cli::{Matches, ParseOutcome};
+use blaze_cli_spec::clap_app::Parsed;
 use bstd::clock::Clock;
 use bstd::entry::Status;
 use bstd::env::Env;
@@ -88,14 +88,7 @@ pub fn launch(tool: SiblingTool) -> bstd::entry::Exit {
 fn command(cx: &Cx, args: &Args, io: bstd::Io, _heap: &'static Heap) -> Result<Status, CliError> {
     let out = io.need_out()?;
     let erased = Erased::new(cx.frame());
-    let parsed = match blaze_tool_rt::entry::parse(args, erased.handle())? {
-        ParseOutcome::Matched(m) => m,
-        ParseOutcome::Help { .. } => return entry::print_help(cx, args.get(1), &out),
-        ParseOutcome::Version { .. } => {
-            out.line(cx, BLAZE_VERSION.trim())?;
-            return Ok(Status::OK);
-        }
-    };
+    let parsed = blaze_tool_rt::entry::parse(args, erased.handle())?;
     let fs = io.need_fs()?;
     let env = io.env();
     match parsed.active_command().name {
@@ -455,7 +448,7 @@ fn check_global_artifacts(
 /// Top-level `blaze update [--check] [--offline]`.
 fn run_update(
     cx: &Cx,
-    parsed: &Matches<'_, Alloc<'_>>,
+    parsed: &Parsed<'_>,
     fs: &Fs,
     env: Option<&Env>,
     clock: &Clock,
@@ -562,7 +555,7 @@ fn run_update(
 /// Top-level `blaze env <init|lock|update|status|hook|apply> [bash|zsh|fish] [--home] [--json]`.
 fn run_env(
     cx: &Cx,
-    parsed: &Matches<'_, Alloc<'_>>,
+    parsed: &Parsed<'_>,
     fs: &Fs,
     env: Option<&Env>,
     out: &Out,
@@ -1063,7 +1056,7 @@ fn run_home_action(
 /// Top-level `blaze os <init|diff|switch|rollback|generations|status> [gen-id] [--dry-run] [--platform ...]`.
 fn run_os(
     cx: &Cx,
-    parsed: &Matches<'_, Alloc<'_>>,
+    parsed: &Parsed<'_>,
     fs: &Fs,
     env: Option<&Env>,
     out: &Out,

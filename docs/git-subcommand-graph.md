@@ -28,9 +28,13 @@ Expand the root manifest's member globs and apply its exclusions. Read each memb
 
 Start with the CLI's `default` feature (`fetch` and `sandbox`). Propagate requested features, child defaults and optional dependency activations until no edge or feature changes. For inherited edges, [Blaze's manifest reader](../crates/blaze-manifest/src/layout/mod.rs) previously took `default_features` exclusively from the workspace entry and ignored member-level `default-features = false` overrides; this split fixes `layout/mod.rs` to honor `dep.default_features.or(from.default_features).unwrap_or(true)` and disables `blaze-remote` defaults in the workspace. Before the split, `blaze-remote`'s inherited defaults enabled `bucket`, pulling in `blaze-http/h3` and `blaze-quic` even when `blaze-cli` declared `default-features = false` (140 before vs. 129 after; even with CLI defaults disabled, the original bucket feature pulled in HTTP and TLS).
 
-## What stays in the default graph
+## Original default graph (historical snapshot)
 
-Each package appears once, grouped by its role. Some are public exports of the standard library. Their presence here does not imply that every command calls their APIs.
+Each package appears once, grouped by its role at the time of the split. The
+subsequent standard-Rust migration removed the leaf crates `blaze-lock`,
+`blaze-sort`, `blaze-spin`, `blaze-swiss`, `blaze-hex`, `blaze-leb128`,
+`blaze-unicode`, `blaze-tar`, and `blaze-zstd`; this list is not the current
+manifest graph.
 
 - **CLI schema, tool dispatch, compiler requests, diagnostics and progress (5)**  `blaze-api`, `blaze-cli-spec`, `blaze-report`, `blaze-screen`, `blaze-tool-rt`
 - **Workspace planning, dependency sources, SDK and toolchain (15)**  `blaze-apple-sdk`, `blaze-base-tools`, `blaze-c`, `blaze-fetch`, `blaze-git`, `blaze-git-fetch`, `blaze-glob`, `blaze-manifest`, `blaze-pack`, `blaze-paths`, `blaze-pins`, `blaze-semver`, `blaze-toolchain`, `blaze-unit-graph`, `blaze-world`
@@ -82,7 +86,7 @@ The root workspace already includes `crates/*`. Each executable below has its ow
 | `blaze-query`, `blaze-login`, `blaze-logout` | [`crates/blaze-tool-query`](../crates/blaze-tool-query/Cargo.toml) | Added |
 | `blaze-repl` | [`crates/blaze-tool-repl`](../crates/blaze-tool-repl/Cargo.toml) | Existing |
 | `blaze-replay` | [`crates/blaze-tool-replay`](../crates/blaze-tool-replay/Cargo.toml) | Added |
-| `blaze-man`, `blaze-completions`, `blaze-__complete` | [`crates/blaze-tool-shell`](../crates/blaze-tool-shell/Cargo.toml) | Added |
+| `blaze-man`, `blaze-completions` | [`crates/blaze-tool-shell`](../crates/blaze-tool-shell/Cargo.toml) | Added |
 | `blaze-size` | [`crates/blaze-tool-size`](../crates/blaze-tool-size/Cargo.toml) | Added |
 | `blaze-top` | [`crates/blaze-tool-top`](../crates/blaze-tool-top/Cargo.toml) | Added |
 

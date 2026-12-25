@@ -1475,9 +1475,9 @@ impl SplitMix64 {
     }
 }
 
-/// Formats a 32-byte BLAKE3 digest as lowercase hex using `blaze_hex`.
+/// Formats a 32-byte BLAKE3 digest as lowercase hex using `const-hex`.
 pub(crate) fn hex_hash(hash: &[u8; 32]) -> String {
-    blaze_hex::Hex(hash).to_string()
+    const_hex::display(hash).to_string()
 }
 
 impl fmt::Display for TargetIsa {

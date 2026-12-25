@@ -53,7 +53,7 @@ use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith};
@@ -500,7 +500,7 @@ fn intern<'n>(tail: &mut ScratchVec<'_, u8>, interned: &mut Map<&'n str, (u32, u
     }
     let span = (len32(tail.len(), "ModuleLinks tail")?, len32(text.len(), "ModuleLinks name")?);
     tail.extend_from_slice(text.as_bytes());
-    interned.insert(text, span, alloc);
+    interned.insert(text, span);
     Ok(span)
 }
 

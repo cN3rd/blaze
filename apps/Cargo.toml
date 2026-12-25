@@ -45,7 +45,6 @@ rustc_lexer.opt-level = 3
 blaze-fixed.opt-level = 2
 blaze-own.opt-level = 2
 blaze-ids.opt-level = 2
-blaze-zstd.opt-level = 2
 blaze-format.opt-level = 2
 blaze-mem.opt-level = 2
 blaze-std.opt-level = 2
@@ -57,15 +56,11 @@ blaze-cad-print.opt-level = 2
 blaze-math.opt-level = 2
 blaze-sim.opt-level = 2
 blaze-columns.opt-level = 2
-blaze-swiss.opt-level = 2
 blaze-kit.opt-level = 2
-blaze-sort.opt-level = 2
 blaze-cond.opt-level = 2
 blaze-format-core.opt-level = 2
 blaze-int.opt-level = 2
 blaze-core.opt-level = 2
-blaze-cbor.opt-level = 2
-blaze-unicode.opt-level = 2
 blaze-radix.opt-level = 2
 blaze-hashcons.opt-level = 2
 blaze-sys.opt-level = 2
@@ -131,11 +126,15 @@ incremental = false
 blaze-alloc-count = { path = "../crates/blaze-alloc-count" }
 blaze-blake3 = { path = "../crates/blaze-blake3" }
 blaze-bytes = { path = "../crates/blaze-bytes" }
-blaze-cbor = { path = "../crates/blaze-cbor" }
+minicbor = { version = "2.3.1", default-features = false, features = ["half"] }
 blaze-check = { path = "../crates/blaze-check" }
 blaze-cli-spec = { path = "../crates/blaze-cli-spec" }
 blaze-core = { path = "../crates/blaze-core" }
+parking_lot = { version = "0.13.0", default-features = false }
+hashbrown = { version = "0.17.2", default-features = false, features = ["nightly", "inline-more"] }
+smallvec = { version = "1.16.7", default-features = false }
 blaze-ctx = { path = "../crates/blaze-ctx" }
+unicode-ident = "1.0.27"
 blaze-data = { path = "../crates/blaze-data" }
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 crc32fast = "1.5.6"
@@ -143,10 +142,8 @@ adler2 = { version = "2.0.1", default-features = false }
 glob = "0.3.4"
 globset = "0.4.22"
 blaze-hash = { path = "../crates/blaze-hash", features = ["shared"] }
-blaze-hex = { path = "../crates/blaze-hex" }
 blaze-ids = { path = "../crates/blaze-ids" }
 blaze-int = { path = "../crates/blaze-int" }
-blaze-json = { path = "../crates/blaze-json" }
 blaze-lex = { path = "../crates/blaze-lex" }
 blaze-machine = { path = "../crates/blaze-machine" }
 blaze-manifest = { path = "../crates/blaze-manifest" }
@@ -156,14 +153,12 @@ blaze-paths = { path = "../crates/blaze-paths" }
 blaze-phf = { path = "../crates/blaze-phf", version = "0.0.0" }
 blaze-script = { path = "../crates/blaze-script" }
 blaze-sim = { path = "../crates/blaze-sim" }
-blaze-spin = { path = "../crates/blaze-spin" }
 blaze-std = { path = "../crates/blaze-std" }
 blaze-sys = { path = "../crates/blaze-sys" }
 blaze-tab = { path = "../crates/blaze-tab" }
 blaze-text = { path = "../crates/blaze-text" }
-blaze-toml = { path = "../crates/blaze-toml" }
+toml = "1.2.3"
 blaze-trace = { path = "../crates/blaze-trace" }
-blaze-unicode = { path = "../crates/blaze-unicode" }
 base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 block2 = "0.6.2"
 bytemuck = { version = "1.25.2", features = ["derive"] }
@@ -216,6 +211,7 @@ rusqlite = { version = "0.41.1", features = ["bundled"] }
 rustc_apfloat = "0.2.3"
 rustc_lexer = { path = "../crates/rustc_lexer" }
 semver = "1.0.27"
+serde_json = { version = "1.0.154", features = ["preserve_order", "arbitrary_precision", "raw_value"] }
 sha1 = { version = "0.10.6", default-features = false }
 sha2 = { version = "0.10.9", default-features = false }
 syn = "2.0.117"

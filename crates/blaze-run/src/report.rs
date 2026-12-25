@@ -56,7 +56,7 @@ use blaze_own::{Alloc, DropWith, LinearGuard};
 
 use crate::plan::{Basis, Failure, Missed, NotKept, Outcome};
 use crate::result::{Captured, Ended, Failed, Finding, NotKeptWords, Refusal, Why};
-use crate::{Hex, TestId};
+use crate::{TestId};
 
 /// The step trace of a timed-out or failed end-to-end test (test.md C, piece 18's formatter).
 pub mod steps;
@@ -149,9 +149,9 @@ impl fmt::Display for ReportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             ReportError::Write => f.write_str("the test report's writer refused a write"),
-            ReportError::TwoEntries { test } => write!(f, "test {} has two outcomes in one report", Hex(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
+            ReportError::TwoEntries { test } => write!(f, "test {} has two outcomes in one report", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
             ReportError::NoEntry { test } => {
-                write!(f, "a flaky finding names test {}, which has no outcome in this report", Hex(test.0.first_chunk::<8>().ok_or(fmt::Error)?))
+                write!(f, "a flaky finding names test {}, which has no outcome in this report", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?))
             }
             ReportError::TooMany { count } => write!(f, "{count} rows in one test report: more than a u32 counts"),
         }
@@ -620,9 +620,9 @@ fn summary_text(
         writeln!(
             out,
             " {path}: passed on checkout {}, {} on checkout {}",
-            Hex(flaky.passed.0.first_chunk::<8>().ok_or(fmt::Error)?),
+            const_hex::display(flaky.passed.0.first_chunk::<8>().ok_or(fmt::Error)?),
             Why(flaky.why),
-            Hex(flaky.failed.0.first_chunk::<8>().ok_or(fmt::Error)?)
+            const_hex::display(flaky.failed.0.first_chunk::<8>().ok_or(fmt::Error)?)
         )?;
     }
     out.write_str("test result: ")?;
@@ -839,7 +839,7 @@ fn lossy(out: &mut dyn Write, bytes: &[u8]) -> fmt::Result {
 
 /// `bytes`' 64 digits as a JSON string.
 fn hex(out: &mut dyn Write, bytes: &[u8; 32]) -> fmt::Result {
-    write!(out, "\"{}\"", Hex(bytes))
+    write!(out, "\"{}\"", const_hex::display(bytes))
 }
 
 fn opt_str(out: &mut dyn Write, text: Option<&str>) -> fmt::Result {

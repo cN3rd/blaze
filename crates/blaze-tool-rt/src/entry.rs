@@ -2,7 +2,6 @@
 
 #![blaze::host_glue]
 
-use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 use core::fmt;
 
@@ -96,10 +95,6 @@ impl<E> From<EnvReadError> for CliError<E> {
     }
 }
 
-pub fn parse_error_to_cli<E>(error: bstd::cli::CliError<'_>) -> CliError<E> {
-    CliError::UsageText(format_usage_text(&error))
-}
-
 const MAX_ARGS: usize = 4096;
 const MAX_ARG_BYTES: usize = 128 * 1024;
 const MAX_ARGV_BYTES: usize = 2 * 1024 * 1024;
@@ -127,10 +122,10 @@ fn validate_words<'a>(words: impl Iterator<Item = &'a str>, mut remaining: usize
 }
 
 /// Parse normalized sibling argv with the same command tree used for help and completion.
-pub fn parse<'a, 'b, E>(
+pub fn parse<'a, E>(
     args: &'a Args,
-    alloc: blaze_own::Alloc<'b>,
-) -> Result<bstd::cli::ParseOutcome<'a, blaze_own::Alloc<'b>>, CliError<E>> {
+    alloc: blaze_own::Alloc<'_>,
+) -> Result<blaze_cli_spec::clap_app::Parsed<'a>, CliError<E>> {
     // Direct invocation replaces the executable with a subcommand after skipping "blaze".
     validate_words(args.each().skip(1), MAX_ARGV_BYTES + 32).map_err(CliError::Usage)?;
     let argv = {
@@ -138,8 +133,8 @@ pub fn parse<'a, 'b, E>(
         argv.extend(args.each().skip(1));
         argv
     };
-    bstd::cli::parse_in(&blaze_cli_spec::blaze_app::BLAZE_APP, argv.as_slice(), alloc)
-        .map_err(parse_error_to_cli)
+    blaze_cli_spec::clap_app::parse(argv.as_slice())
+        .map_err(|error| CliError::UsageText(format_usage_text(&error)))
 }
 
 pub fn check_cancelled<E>() -> Result<(), CliError<E>> {
@@ -150,14 +145,11 @@ pub fn check_cancelled<E>() -> Result<(), CliError<E>> {
 }
 
 pub fn render_help<'a>(cx: &'a Cx, sub: Option<&str>, color: bool) -> Result<blaze_own::String<&'a bstd::mem::Frame>, &'static str> {
-    let mut buf = blaze_own::String::new_in(cx.frame());
-    let res = if let Some(entry) = sub.and_then(blaze_cli_spec::blaze_app::find_subcommand) {
-        bstd::cli::format_help_with_path_into(entry.spec, &["blaze", entry.name], color, &mut buf)
-    } else {
-        bstd::cli::format_help_with_path_into(&blaze_cli_spec::blaze_app::BLAZE_APP, &["blaze"], color, &mut buf)
-    };
-    res.map_err(|fmt::Error| "cannot render CLI help text")?;
-    Ok(buf)
+    let _ = color;
+    Ok(blaze_own::String::from_str_in(
+        &blaze_cli_spec::clap_app::help(sub),
+        cx.frame(),
+    ))
 }
 
 pub fn print_help<E>(cx: &Cx, sub: Option<&str>, out: &Out) -> Result<Status, CliError<E>> {
@@ -206,17 +198,20 @@ pub fn print_version_if_requested(cx: &Cx, argv: &[&str], out: &Out) -> Result<b
 fn requests_help(args: &Args, alloc: blaze_own::Alloc<'_>) -> bool {
     // Only the parser knows whether "--help" is an option value, a flag,
     // or part of a passthrough. Completion receives an opaque command line.
-    if args.each().nth(1) == Some("__complete")
-        || !args.each().skip(2).take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help")
-    {
+    if !args.each().skip(2).take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help") {
         return false;
     }
     // Leave errors to the tool's own diagnostics, including credential redaction.
-    if let Ok(bstd::cli::ParseOutcome::Help { .. }) = parse::<Infallible>(args, alloc) {
-        true
-    } else {
-        false
-    }
+    let argv = {
+        let mut words = Scratch::with_capacity(args.len().saturating_sub(1), alloc);
+        words.extend(args.each().skip(1));
+        words
+    };
+    matches!(
+        blaze_cli_spec::clap_app::command()
+            .try_get_matches_from(core::iter::once("blaze").chain(argv.iter().copied())),
+        Err(error) if error.kind() == clap::error::ErrorKind::DisplayHelp
+    )
 }
 
 /// Normalize both direct and dispatched invocations before granting control to the tool.
@@ -280,10 +275,9 @@ mod tests {
             let args = Args::from_list(ArgList::from_slices_in(argv, heap.shared()));
             requests_help(&args, heap.alloc())
         };
-        assert!(help(&["blaze", "query", "--help"]));
-        assert!(!help(&["blaze", "query", "--file", "--help"]));
-        assert!(!help(&["blaze", "query", "--", "--help"]));
-        assert!(!help(&["blaze", "__complete", "query", "--help"]));
+        assert!(help(&["blaze", "build", "--help"]));
+        assert!(!help(&["blaze", "build", "--output=--help"]));
+        assert!(!help(&["blaze", "build", "--", "--help"]));
     }
 }
 

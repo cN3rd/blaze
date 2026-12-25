@@ -8,7 +8,7 @@ use core::time::Duration;
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
 
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 use blaze_emit::{TpdeStreamStats, tpde_stream_stats};
 use blaze_own::CachePadded;
 use bstd::clock::{Clock, Instant};
@@ -329,7 +329,7 @@ pub struct BuildTelemetry {
     clock: Clock,
     began: Instant,
     tpde_start: TpdeStreamStats,
-    state: Lock<PhaseState>,
+    state: Mutex<PhaseState>,
 }
 
 impl BuildTelemetry {
@@ -339,7 +339,7 @@ impl BuildTelemetry {
             clock,
             began,
             tpde_start: tpde_stream_stats(),
-            state: Lock::new("build.telemetry", PhaseState::default()),
+            state: Mutex::new(PhaseState::default()),
         }
     }
 
@@ -408,8 +408,8 @@ struct Registration {
 }
 
 static ACTIVE_TELEMETRY_COUNT: CachePadded<AtomicUsize> = CachePadded::new(AtomicUsize::new(0));
-static ACTIVE_BUILD_TELEMETRY: CachePadded<Lock<Vec<Arc<Registration>>>> =
-    CachePadded::new(Lock::new("code_pool.active_build_telemetry", Vec::new()));
+static ACTIVE_BUILD_TELEMETRY: CachePadded<Mutex<Vec<Arc<Registration>>>> =
+    CachePadded::new(Mutex::new(Vec::new()));
 
 /// Each installation has its own identity, even for repeated installs of the
 /// same build. Dropping an older guard never restores a stale registration.

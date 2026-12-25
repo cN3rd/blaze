@@ -3,7 +3,6 @@
 
 use blaze_manifest::native::{Archive, TreePin};
 use blaze_own::{Alloc, String, Vec};
-use blaze_tar::{Make, Writer};
 
 use super::{Format, Limits, NativeError, record_in, url_in, verify};
 use crate::pack::PackView;
@@ -33,19 +32,18 @@ fn tar_bz2(entries: &[(&str, Option<&[u8]>)]) -> std::vec::Vec<u8> {
 }
 
 fn tar_of(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> std::vec::Vec<u8> {
-    let mut tar = std::vec::Vec::new();
-    let mut w = Writer::new();
+    let mut w = tar::Builder::new(std::vec::Vec::new());
     for (path, body) in entries {
         match body {
-            None => w.entry(path, Make::Dir, &[], &mut tar).expect("a folder"),
-            Some(bytes) => w.entry(path, Make::File { exec: false }, bytes, &mut tar).expect("a file"),
+            None => crate::tests::append_entry(&mut w, path, tar::EntryType::Directory, &[], None, 0o755),
+            Some(bytes) => crate::tests::append_entry(&mut w, path, tar::EntryType::Regular, bytes, None, 0o644),
         }
     }
     if let Some((path, target)) = link {
-        w.entry(path, Make::Symlink { target: if target.starts_with("..") { "safe" } else { target } }, &[], &mut tar)
-            .expect("a link");
+        crate::tests::append_entry(&mut w, path, tar::EntryType::Symlink, &[],
+            Some(if target.starts_with("..") { "safe" } else { target }), 0o644);
     }
-    w.finish(&mut tar).expect("the end");
+    let mut tar = w.into_inner().expect("the end");
     if let Some((_, target)) = link.filter(|(_, target)| target.starts_with("..")) {
         let header = tar.chunks_exact_mut(512).find(|header| header[156] == b'2').expect("link header");
         header[157..257].fill(0);
@@ -142,9 +140,7 @@ fn an_escaping_entry_is_refused() {
     let file = std::format!("{TOP}/lib/tool");
     let bytes = tar_gz(&[(TOP, None), (&file, Some(b"x"))], Some((&link, "../lib/tool")));
     let got = record(&bytes, &pin_of(&bytes, TreePin::Pending));
-    assert!(matches!(got, Err(NativeError::Unpack(UnpackError::Tar(blaze_tar::Error {
-        why: blaze_tar::Why::TargetEscapes, ..
-    })))), "{got:?}");
+    assert!(matches!(got, Err(NativeError::Unpack(UnpackError::Outside { .. }))), "{got:?}");
 }
 
 #[test]

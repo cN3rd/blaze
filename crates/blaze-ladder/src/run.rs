@@ -26,7 +26,7 @@ use blaze_build::{Abi, Adts, BuildError, Instance, InstanceKey, Intrinsic, Stati
 pub use blaze_build::OverflowChecks;
 pub use blaze_build::Panic;
 use blaze_emit::{Code, EmitError, Isa, Os, Via};
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_own::{Alloc, LinearGuard};
 use blaze_typeck::{
@@ -1029,11 +1029,11 @@ fn eval_consts<P: FrontEnd>(
         };
         if matches!(function.kind, FnKind::Static) {
             for named in &record.fns {
-                static_instances.insert(named.key, named.instance, alloc);
+                static_instances.insert(named.key, named.instance);
             }
         }
         for named in &record.vtables {
-            static_vtables.insert(named.key, named.vtable, alloc);
+            static_vtables.insert(named.key, named.vtable);
         }
         let mut allocs = Vec::with_capacity_in(record.data.allocs.len(), Global);
         for a in record.data.allocs.iter() {
@@ -2405,7 +2405,7 @@ impl Reached {
         Self {
             instances: Vec::with_capacity_in(fn_count, Global),
             tabled: Vec::with_capacity_in(fn_count, Global),
-            by_key: Covariant::new(Map::new(), alloc),
+            by_key: Covariant::new(Map::empty(), alloc),
             pre: Vec::new_in(Global),
             pre_taken: 0,
         }
@@ -2420,7 +2420,7 @@ impl Reached {
         let slot = u32::try_from(self.instances.len()).map_err(|_| RunError::TooManyInstances)?;
         self.instances.push(callee);
         self.tabled.push(c);
-        { let alloc = self.by_key.get().1; self.by_key.insert(key, slot, alloc) };
+        { self.by_key.insert(key, slot) };
         Ok(slot)
     }
 
@@ -2908,7 +2908,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         let Some(image) = self.image.as_mut() else {
             return Ok(());
         };
-        let mut canonical = guard(Map::new(), self.alloc);
+        let mut canonical = guard(Map::empty(), self.alloc);
         for reloc in &mut image.relocs {
             let ImageTarget::Fn(key) = reloc.target else { continue };
             let reached_key = match canonical.0.get(&key) {
@@ -2932,8 +2932,8 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                         // Only the first occurrence misses `canonical`.
                         let name = {  CapString::from(row.symbol) };
                         let name = name;
-                        { let alloc = self.alloc; self.foreign_static_fns.insert(key, name, alloc) };
-                        { let alloc = self.alloc; canonical.0.insert(key, key, alloc) };
+                        { self.foreign_static_fns.insert(key, name) };
+                        { canonical.0.insert(key, key) };
                         key
                     } else {
                         // A static can reach an already selected clone before any call
@@ -2959,7 +2959,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                             }
                         };
                         self.reached.slot(instance, c, normalized)?;
-                        { let alloc = self.alloc; canonical.0.insert(key, normalized, alloc) };
+                        { canonical.0.insert(key, normalized) };
                         normalized
                     }
                 }
@@ -3813,9 +3813,9 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         // The methods and drop glue of each vtable the body names, and of the tables above
         // it, by a work list.
         let mut todo = { <[_]>::to_vec(&out.table_of) };
-        let mut seen = guard(Set::new(), alloc);
+        let mut seen = guard(Set::empty(), alloc);
         while let Some(t) = todo.pop() {
-            if !({ seen.0.insert(t, alloc) }) {
+            if !({ seen.0.insert(t) }) {
                 continue;
             }
             let image = usize::try_from(t).ok().and_then(|index| self.tables.images.get(index))
@@ -4013,10 +4013,10 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         if let Some(counts) = counts.as_deref_mut() {
             counts.built = self.bodies.len();
             counts.tried = self.reached.instances.len();
-            let mut met = guard(Set::new(), self.alloc);
+            let mut met = guard(Set::empty(), self.alloc);
             { let alloc = self.alloc;
                 for instance in &self.reached.instances {
-                    met.0.insert(instance.item, alloc);
+                    met.0.insert(instance.item);
                 }
             }
             for c in 0..self.program.fn_count() {
@@ -4088,8 +4088,8 @@ fn build_from<P: FrontEnd>(
         let program_mut = &mut *program;
         let program_ref = &*program_mut;
         let mut ground = PortableTys::new_in(alloc);
-        let mut static_instances = guard(Map::new(), alloc);
-        let mut eval_vtables = guard(Map::new(), alloc);
+        let mut static_instances = guard(Map::empty(), alloc);
+        let mut eval_vtables = guard(Map::empty(), alloc);
         // Validate every published pair before constant evaluation or coroutine
         // discovery can consume the same checked rows.
         let closures = ClosureTable::of(program_ref, &checked, alloc)?;
@@ -4141,7 +4141,7 @@ fn build_from<P: FrontEnd>(
             image,
             tls_vars,
             tls_rows,
-            foreign_static_fns: Map::new(),
+            foreign_static_fns: Map::empty(),
             static_vtables: global_slots(),
             bodies: Vec::with_capacity_in(fn_count, g),
             args: Vec::new_in(g),
@@ -4356,10 +4356,10 @@ fn static_fn_slots(
 ) -> Result<GlobalSlots<(InstanceKey, place::StaticFnPlace)>, RunError> {
     let mut out: GlobalSlots<(InstanceKey, place::StaticFnPlace)> = global_slots();
     let alloc = Alloc::global();
-    let mut seen = guard(Set::new(), alloc);
+    let mut seen = guard(Set::empty(), alloc);
     for r in image.relocs.iter() {
         let ImageTarget::Fn(key) = r.target else { continue };
-        if !({ seen.0.insert(key, alloc) }) {
+        if !({ seen.0.insert(key) }) {
             continue;
         }
         let dest = if let Some(sym) = foreign_fns.get(&key) {
@@ -4403,10 +4403,10 @@ fn static_fn_slots_sort_unique_keys_after_assigning_stubs_in_relocation_order() 
         statics: [(ItemKey(1), 0), (ItemKey(2), 16), (ItemKey(3), 16)].to_vec_in(Global),
     };
     let alloc = Alloc::global();
-    let reached = guard(Map::new(), alloc);
-    let mut foreign = guard(Map::new(), alloc);
+    let reached = guard(Map::empty(), alloc);
+    let mut foreign = guard(Map::empty(), alloc);
     let name = { str::to_owned("external") };
-    foreign.0.insert(key(2), name, alloc);
+    foreign.0.insert(key(2), name);
     let mut stubs = Stubs { refused: Vec::new_in(Global), slot: 0, last: None };
     let mut bodies = Vec::new_in(Global);
     let slots = crate::must_ok(static_fn_slots(&image, &reached.0, &foreign.0, &mut stubs, &mut bodies), "static function slots");

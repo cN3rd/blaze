@@ -117,8 +117,8 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
 fn a_pending_set_is_the_named_refusal() {
     let alloc = alloc();
     let apple = guard({ BaseSet::checked_in(Platform::Aarch64AppleDarwin, alloc) }, alloc);
-    let error = *apple.as_ref().expect_err("the set is not built");
-    assert_eq!(error, BaseSetError::NotBuilt { platform: Platform::Aarch64AppleDarwin });
+    let error = apple.as_ref().expect_err("the set is not built");
+    assert_eq!(error, &BaseSetError::NotBuilt { platform: Platform::Aarch64AppleDarwin });
     assert_eq!(error.to_string(), "the base tool set for aarch64-apple-darwin is not built yet: pins/base-tools.json");
     let linux = guard({ BaseSet::checked_in(Platform::Aarch64UnknownLinuxGnu, alloc) }, alloc);
     let linux = linux.as_ref().expect_err("not built");
@@ -159,7 +159,7 @@ fn the_schema_round_trips() {
         assert_eq!(written.as_str(), rewritten.as_str());
     }
     let file = PinsFile::parse(&pinned, alloc).unwrap_or_else(|e| panic!("{e}"));
-    assert!(file.comment.has_escapes());
+    assert!(file.comment.contains('\\'));
     let row = file.row(Platform::Aarch64AppleDarwin).expect("the row");
     assert_eq!(row.size, Pinned::Is(1000));
     assert_eq!(row.digest, Pinned::Is([0xaa; 32]));
@@ -430,7 +430,7 @@ fn the_reader_refuses_what_is_not_the_schema() {
     assert_eq!(refused(&no_answers), Err((PinsWhy::Missing("answers"), StdString::new())));
     // A digest of the wrong form.
     let short = fake(&Fake { digest: "abc", ..FAKE_A });
-    let length = blaze_hex::DecodeError::Length { expected: 64, actual: 3 };
+    let length = const_hex::FromHexError::InvalidStringLength;
     assert_eq!(refused(&short), Err((PinsWhy::Digest(length), "abc".to_owned())));
     // A program name with a folder in it.
     let slash = fake(&Fake { shell: r#""sh", "bin/cat""#, ..FAKE_A });

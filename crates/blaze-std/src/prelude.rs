@@ -18,7 +18,7 @@ pub mod blaze_2026_11 {
         option_env, stringify, test, test_case, todo, r#try, unimplemented, unreachable, write, writeln,
     };
 
-    pub use blaze_hash::cap::{Map, OrderMap, OrderSet, Set};
+    pub use blaze_hash::{Map, OrderMap, OrderSet, Set};
     pub use blaze_own::cap::{BitCol, Buckets, Lists, Soa, String, Vec, VecCompat};
     pub use blaze_own::{AllocFailure, DropWith, Provide};
 
@@ -80,7 +80,7 @@ pub mod v2026_11 {
         size_of, size_of_val,
     };
 
-    pub use blaze_hash::cap::{Map, OrderMap, OrderSet, Set};
+    pub use blaze_hash::{Map, OrderMap, OrderSet, Set};
     pub use blaze_own::cap::{BitCol, Box, Buckets, Lists, Soa, String, Vec};
     pub use blaze_own::{AllocFailure, DropWith, Provide};
 

@@ -2436,7 +2436,7 @@ mod tests {
     };
 
     use blaze_ids::rng::SplitMix64;
-    use blaze_core::lock::Lock;
+    use parking_lot::Mutex;
 
     use super::{keeps, wide, Expand, FlatTree, Splice, HUGE, LONG};
     use crate::{
@@ -2520,8 +2520,8 @@ mod tests {
 
     /// The parts of the lazy nodes of every outline the tests build, by the number in their
     /// first token.
-    static PARTS: Lock<BTreeMap<usize, FlatTree>> =
-        Lock::new("test.syntax.flat_parts", BTreeMap::new());
+    static PARTS: Mutex<BTreeMap<usize, FlatTree>> =
+        Mutex::new(BTreeMap::new());
     static NEXT_PART: AtomicUsize = AtomicUsize::new(0);
     const DATA: u32 = 0x5eed;
 
@@ -3218,7 +3218,10 @@ mod tests {
             data: u32,
         ) -> (FlatTree, Vec<(TextRange, Box<str>)>) {
             CALLS.fetch_add(1, Ordering::SeqCst);
-            blaze_spin::busy(std::time::Duration::from_millis(20));
+            let started = std::time::Instant::now();
+            while started.elapsed() < std::time::Duration::from_millis(20) {
+                std::hint::black_box(());
+            }
             expand(kind, source, range, data)
         }
         let body = vec![

@@ -455,7 +455,10 @@ impl<A: Allocator + Clone> Row<A> {
                 hasher.update(bytes);
                 let found: [u8; 32] = sha2::Digest::finalize(hasher).into();
                 let pinned = self.digests.iter().any(|pin| {
-                    pin.version.as_str() == version && pin.file.as_str() == file && blaze_hex::is_encoding(&pin.sha256, &found)
+                    let mut digits = [0u8; 64];
+                    const_hex::encode_to_slice(found, &mut digits).expect("32 bytes take 64 hex digits");
+                    pin.version.as_str() == version && pin.file.as_str() == file
+                        && pin.sha256.as_bytes() == digits
                 });
                 if !pinned {
                     return Err(Refused::Changed { name, version, file, decision, found });
@@ -479,8 +482,14 @@ impl<A: Allocator + Clone> Row<A> {
 impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
     /// The table from its JSON text; unknown fields are refused, every row's shape checked.
     pub fn read(text: &str, cpu: Cpu, alloc: A) -> Result<Table<A>, TableError<A>> {
-        let table: Table<A> =
-            blaze_json::from_slice_in(text.as_bytes(), blaze_json::Limits::DEFAULT, alloc).map_err(TableError::Json)?;
+        const MOST: usize = 256 << 20;
+        if text.len() > MOST {
+            return Err(TableError::TooLarge { len: text.len(), most: MOST });
+        }
+        serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(text).map_err(TableError::Json)?;
+        let raw: serde_json::Value = serde_json::from_str(text).map_err(TableError::Json)?;
+        let value = blaze_data::serde_value::from_json_in(&raw, alloc.clone()).map_err(TableError::Invalid)?;
+        let table: Table<A> = Cursor::root(&value, alloc).get().map_err(TableError::Shape)?;
         for (at, row) in table.rows.iter().enumerate() {
             if let Err(why) = row.check(cpu) {
                 return Err(TableError::Row { at, why: blaze_own::format_in!(table.rows.allocator().clone(), "{why}") });
@@ -518,8 +527,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
         if let Some(row) = self.find_text(name, version) {
             out.push_str(" corrected ");
             for byte in row.digest() {
-                out.push(char::from(blaze_hex::digit(byte >> 4)));
-                out.push(char::from(blaze_hex::digit(byte & 0x0f)));
+                out.push(char::from(const_hex::HEX_CHARS_LOWER[usize::from(byte >> 4)]));
+                out.push(char::from(const_hex::HEX_CHARS_LOWER[usize::from(byte & 0x0f)]));
             }
         }
         out
@@ -553,7 +562,10 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
 
 /// Why the table could not be read.
 pub enum TableError<A: Allocator> {
-    Json(blaze_json::FromJsonError<A>),
+    Json(serde_json::Error),
+    TooLarge { len: usize, most: usize },
+    Invalid(&'static str),
+    Shape(ShapeError<A>),
     Row { at: usize, why: String<A> },
 }
 
@@ -561,6 +573,9 @@ impl<A: Allocator> fmt::Display for TableError<A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TableError::Json(error) => write!(f, "crates/blaze-fetch/corrections.json: {error}"),
+            TableError::TooLarge { len, most } => write!(f, "crates/blaze-fetch/corrections.json: {len} bytes exceeds {most}"),
+            TableError::Invalid(why) => write!(f, "crates/blaze-fetch/corrections.json: {why}"),
+            TableError::Shape(error) => write!(f, "crates/blaze-fetch/corrections.json: {error}"),
             TableError::Row { at, why } => write!(f, "crates/blaze-fetch/corrections.json row {at}: {}", why.as_str()),
         }
     }

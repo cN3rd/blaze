@@ -798,7 +798,7 @@ impl<'a> LastAnswer for Answer<'a> {
                 }
             }
         }
-        crate::readers::canonicalize(&mut out, alloc, |&name| crate::readers::name_order(name))?;
+        crate::readers::canonicalize(&mut out);
         out.dedup();
         if let Some(delta) = self.work.as_ref().and_then(|work| work.readers.edits_of(cell)) {
             crate::readers::merge_readers(&mut out, delta.iter())?;
@@ -892,7 +892,7 @@ impl<'a> LastAnswer for Answer<'a> {
                 let tasks = self.task_table()?;
                 let _ = page.try_file_members(file, Some(tasks)).map_err(|error| self.page_refusal(error))?;
                 out.extend(page.file_tasks_with_tasks(file, tasks));
-                crate::readers::canonicalize(&mut out, alloc, |&name| crate::readers::name_order(name))?;
+                crate::readers::canonicalize(&mut out);
             } else {
                 out.extend(page.file_tasks(file));
             }
@@ -927,7 +927,7 @@ impl<'a> LastAnswer for Answer<'a> {
                     };
                     out.push((name, key));
                 }
-                crate::readers::canonicalize(&mut out, alloc, |&(name, _)| crate::readers::name_order(name))?;
+                crate::readers::canonicalize(&mut out);
             } else {
                 let members = page.file_member_keys(file);
                 out.try_reserve(members.len()).map_err(blaze_own::AllocFailure::from)?;

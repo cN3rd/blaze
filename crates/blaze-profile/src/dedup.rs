@@ -21,7 +21,7 @@ use core::alloc::Allocator;
 use core::hash::{Hash, Hasher as CoreHasher};
 
 use blaze_blake3::{Engine, Hasher as Blake3Hasher, Mode};
-use blaze_hash::{BuildKeyHasher, UnmanagedMap};
+use blaze_hash::{BuildKeyHasher, Map};
 use blaze_ids::extent::{ExtentEntry, ExtentGraphManifest, ExtentId, ExtentKind, ExtentRef, ManifestError, STORE_EXTENT_ALIGNMENT};
 use blaze_own::{
     Alloc, AllocFailure, Brand, BrandedAlloc, DropWith, Erased, LinearGuard, Refused,
@@ -641,9 +641,9 @@ pub struct SharedCodeRegistry<'id> {
     free_slots: CompactVec<SharedPageId>,
     payload_slab: CompactVec<u8>,
     key_slab: CompactVec<u8>,
-    by_hash: UnmanagedMap<'id, CodeRecordHash, SharedPageId, BuildKeyHasher>,
+    by_hash: Map<CodeRecordHash, SharedPageId, BuildKeyHasher>,
     apps: CompactVec<AppManifest<'id>>,
-    app_index: UnmanagedMap<'id, AppHash, usize, BuildKeyHasher>,
+    app_index: Map<AppHash, usize, BuildKeyHasher>,
     install_verifications: u64,
     dedup_hits: u64,
 }
@@ -659,9 +659,9 @@ impl<'id> SharedCodeRegistry<'id> {
             free_slots: CompactVec::new(),
             payload_slab: CompactVec::new(),
             key_slab: CompactVec::new(),
-            by_hash: UnmanagedMap::with_hasher(BuildKeyHasher::new()),
+            by_hash: Map::with_hasher(BuildKeyHasher::new()),
             apps: CompactVec::new(),
-            app_index: UnmanagedMap::with_hasher(BuildKeyHasher::new()),
+            app_index: Map::with_hasher(BuildKeyHasher::new()),
             install_verifications: 0,
             dedup_hits: 0,
         }
@@ -860,11 +860,7 @@ impl<'id> SharedCodeRegistry<'id> {
 
         // Phase 1: Pure validation & verify-once BLAKE3 digest checking (zero logical mutation).
         let mut refs = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(records.len()).map_err(blaze_own::AllocFailure::from)?;
-        let mut seen = UnmanagedMap::try_with_capacity_and_hasher_in(
-            brand,
-            records.len(),
-            BuildKeyHasher::new(),
-        )?;
+        let mut seen = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(records.len()) })?;
 
         let mut new_page_count = 0usize;
         let mut new_payload_bytes = 0usize;
@@ -878,7 +874,7 @@ impl<'id> SharedCodeRegistry<'id> {
             if seen.contains_key(&record_hash) {
                 return Err(ProfileError::DuplicateRecordInManifest { record_hash });
             }
-            seen.try_insert(brand, record_hash, ())?;
+            seen.try_insert(record_hash, ())?;
 
             // Verify-once cryptographic integrity check.
             let actual_digest = record_payload_digest(identity.target_chip, input.payload);
@@ -976,9 +972,9 @@ impl<'id> SharedCodeRegistry<'id> {
         self.pages.try_reserve(append_count, alloc)?;
         self.payload_slab.try_reserve(new_payload_bytes).map_err(blaze_own::AllocFailure::from)?;
         self.key_slab.try_reserve(new_key_bytes).map_err(blaze_own::AllocFailure::from)?;
-        self.by_hash.try_reserve(brand, new_page_count)?;
+        self.by_hash.try_reserve(new_page_count)?;
         self.apps.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-        self.app_index.try_reserve(brand, 1)?;
+        self.app_index.try_reserve(1)?;
 
         // Phase 3: Commit with complete rollback on any unexpected allocation refusal.
         let prev_pages_len = self.pages.len();
@@ -1104,7 +1100,7 @@ impl<'id> SharedCodeRegistry<'id> {
                 };
                 if let Some(slot_id) = self.free_slots.pop() {
                     let idx = slot_id.index();
-                    if let Err(refused) = self.by_hash.try_insert(brand, rec_ref.record_hash, slot_id) {
+                    if let Err(refused) = self.by_hash.try_insert(rec_ref.record_hash, slot_id) {
                         self.free_slots.push(slot_id);
                         self.rollback_partial_install(
                             prev_pages_len,
@@ -1135,7 +1131,7 @@ impl<'id> SharedCodeRegistry<'id> {
                     let page_id = SharedPageId::new(raw_id, 1);
                     if let Err(cause) = self.pages.try_push(make_row(page_id.epoch()), alloc).map_err(|e| e.why)
                         .and_then(|()| self.live.try_push(true))
-                        .and_then(|()| self.by_hash.try_insert(brand, rec_ref.record_hash, page_id).map_err(|e| e.why))
+                        .and_then(|()| self.by_hash.try_insert(rec_ref.record_hash, page_id).map_err(|e| e.why))
                     {
                         self.rollback_partial_install(
                             prev_pages_len,
@@ -1160,7 +1156,7 @@ impl<'id> SharedCodeRegistry<'id> {
 
         let app_slot = self.apps.len();
         self.apps.push(manifest);
-        if let Err(refused) = self.app_index.try_insert(brand, root_hash, app_slot) {
+        if let Err(refused) = self.app_index.try_insert(root_hash, app_slot) {
             if let Some(m) = self.apps.pop() {
                 drop(m);
             }
@@ -1283,7 +1279,7 @@ impl<'id> SharedCodeRegistry<'id> {
         self.payload_slab.try_reserve(payload.len()).map_err(blaze_own::AllocFailure::from)?;
         self.key_slab
             .try_reserve(mono_args.len() + target_chip.len()).map_err(blaze_own::AllocFailure::from)?;
-        self.by_hash.try_reserve(brand, 1)?;
+        self.by_hash.try_reserve(1)?;
 
         let prev_pages = self.pages.len();
         let prev_slab = self.payload_slab.len();
@@ -1306,7 +1302,7 @@ impl<'id> SharedCodeRegistry<'id> {
             .and_then(|()| self.key_slab.try_extend_from_slice(target_chip.as_bytes()))
             .and_then(|()| self.pages.try_push(row, alloc).map_err(|e| e.why))
             .and_then(|()| self.live.try_push(true))
-            .and_then(|()| self.by_hash.try_insert(brand, record_hash, page_id).map_err(|e| e.why))
+            .and_then(|()| self.by_hash.try_insert(record_hash, page_id).map_err(|e| e.why))
         {
             let _ = self.by_hash.remove(&record_hash);
             self.pages.truncate(prev_pages);
@@ -1348,18 +1344,14 @@ impl<'id> SharedCodeRegistry<'id> {
             return Err(ProfileError::WireDuplicateApp { app_hash: actual_root });
         }
 
-        let mut seen = UnmanagedMap::try_with_capacity_and_hasher_in(
-            brand,
-            records.len(),
-            BuildKeyHasher::new(),
-        )?;
+        let mut seen = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(records.len()) })?;
         for rec in records.as_slice() {
             if seen.contains_key(&rec.record_hash) {
                 return Err(ProfileError::DuplicateRecordInManifest {
                     record_hash: rec.record_hash,
                 });
             }
-            seen.try_insert(brand, rec.record_hash, ())?;
+            seen.try_insert(rec.record_hash, ())?;
             let Some(page_id) = self.by_hash.get(&rec.record_hash).copied() else {
                 return Err(ProfileError::WireMissingReferencedRecord {
                     record_hash: rec.record_hash,
@@ -1380,7 +1372,7 @@ impl<'id> SharedCodeRegistry<'id> {
         let triple_str = blaze_own::cap::try_to_owned(target_triple)?;
 
         self.apps.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-        self.app_index.try_reserve(brand, 1)?;
+        self.app_index.try_reserve(1)?;
 
         let manifest = AppManifest {
             _brand: brand.brand(),
@@ -1392,7 +1384,7 @@ impl<'id> SharedCodeRegistry<'id> {
 
         let app_slot = self.apps.len();
         self.apps.push(manifest);
-        if let Err(refused) = self.app_index.try_insert(brand, actual_root, app_slot) {
+        if let Err(refused) = self.app_index.try_insert(actual_root, app_slot) {
             if let Some(m) = self.apps.pop() {
                 drop(m);
             }
@@ -1490,38 +1482,26 @@ impl<'id> SharedCodeRegistry<'id> {
 
         // Count how many references each dead app will drop (deduplicated by AppHash).
         let record_capacity = dead_records.len().min(self.live_page_count());
-        let mut seen_dead_apps = UnmanagedMap::try_with_capacity_and_hasher_in(
-            brand,
-            dead_apps.len().min(self.app_count()),
-            BuildKeyHasher::new(),
-        )?;
-        let mut dropped_refs = UnmanagedMap::<CodeRecordHash, u32, BuildKeyHasher>::try_with_capacity_and_hasher_in(
-            brand,
-            record_capacity,
-            BuildKeyHasher::new(),
-        )?;
+        let mut seen_dead_apps = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(dead_apps.len().min(self.app_count())) })?;
+        let mut dropped_refs = Map::<CodeRecordHash, u32, BuildKeyHasher>::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(record_capacity) })?;
         for &app_hash in dead_apps {
             if seen_dead_apps.contains_key(&app_hash) {
                 continue;
             }
-            seen_dead_apps.try_insert(brand, app_hash, ())?;
+            seen_dead_apps.try_insert(app_hash, ())?;
             if let Some(manifest) = self.resolve_app(&app_hash) {
                 for rec in manifest.code_records {
                     if let Some(cnt) = dropped_refs.get_mut(&rec.record_hash) {
                         *cnt = cnt.saturating_add(1);
                     } else {
-                        dropped_refs.try_insert(brand, rec.record_hash, 1u32)?;
+                        dropped_refs.try_insert(rec.record_hash, 1u32)?;
                     }
                 }
             }
         }
 
         // Validate & deduplicate dead_records against post-dead_apps reference counts.
-        let mut dead_map = UnmanagedMap::try_with_capacity_and_hasher_in(
-            brand,
-            record_capacity,
-            BuildKeyHasher::new(),
-        )?;
+        let mut dead_map = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(record_capacity) })?;
         let mut dead_slots = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record_capacity).map_err(blaze_own::AllocFailure::from)?;
         let mut reclaimed_bytes = 0u64;
 
@@ -1536,7 +1516,7 @@ impl<'id> SharedCodeRegistry<'id> {
                 if meta.app_ref_count != drop_cnt {
                     return Err(ProfileError::CannotReclaimLiveRecord { record_hash: rec_hash });
                 }
-                dead_map.try_insert(brand, rec_hash, ())?;
+                dead_map.try_insert(rec_hash, ())?;
                 dead_slots.push((page_id, rec_hash));
                 reclaimed_bytes = reclaimed_bytes.saturating_add(u64::from(meta.payload.len));
             }
@@ -1702,9 +1682,9 @@ impl<'id> SharedCodeRegistry<'id> {
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        self.app_index.free(alloc);
+        drop(self.app_index);
         drop(self.apps);
-        self.by_hash.free(alloc);
+        drop(self.by_hash);
         drop(self.key_slab);
         drop(self.payload_slab);
         drop(self.free_slots);

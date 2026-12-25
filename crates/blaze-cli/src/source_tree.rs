@@ -423,7 +423,7 @@ impl SourceTree {
         Self {
             heap,
             base: index,
-            overlay: RwLock::new("checkout source overlay", OverlayHolder {
+            overlay: RwLock::new(OverlayHolder {
                 overlay,
                 entries: BTreeMap::new(),
             }),

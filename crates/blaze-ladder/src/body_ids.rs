@@ -70,7 +70,7 @@ use core::fmt;
 use blaze_code::datum::DatumView;
 use blaze_code::record::Symbol;
 use blaze_tier::record::FormError;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Alloc;
@@ -533,7 +533,7 @@ impl<'a> WalkEdgeCache<'a> {
             statics: CapVec::new(),
             vtables: CapVec::new(),
             thread_locals: CapVec::new(),
-            index: Covariant::new(Map::new(), alloc),
+            index: Covariant::new(Map::empty(), alloc),
         }
     }
 
@@ -656,7 +656,7 @@ impl<'a> WalkEdgeCache<'a> {
                 thread_locals: (tls_start, tls_len),
             });
             let alloc = self.index.get().1;
-            self.index.insert(key, entry_idx, alloc);
+            self.index.insert(key, entry_idx);
         }
         Ok(true)
     }
@@ -849,7 +849,7 @@ impl<'a> WalkEdgeCache<'a> {
                 vtables: (vtable_start, vtable_len),
                 thread_locals: (tls_start, tls_len),
             });
-            cache.index.insert(key, entry_idx, alloc);
+            cache.index.insert(key, entry_idx);
         }
 
         if c.at != bytes.len() {
@@ -1501,7 +1501,7 @@ impl<E: fmt::Display> fmt::Display for WalkError<E> {
             WalkError::NoCrateFact { tabled, item } => write!(f, "an instance of fn {:#x} names item {:#x}, whose crate has no fact (body_ids.rs `BodyIds::crate_fact`): its record's key would miss that crate (rule 21)", tabled.0, item.0),
             WalkError::Name { tabled, why } => write!(f, "an instance of fn {:#x}: {why}", tabled.0),
             WalkError::TwoTabled { symbol, first, second } => {
-                write!(f, "the instance of symbol {} is declared as tabled under fn {:#x} and under fn {:#x}: one instance is built from one fn (body_ids.rs `Walk`)", blaze_hex::Hex(symbol.0.get(..6).ok_or(fmt::Error)?), first.0, second.0)
+                write!(f, "the instance of symbol {} is declared as tabled under fn {:#x} and under fn {:#x}: one instance is built from one fn (body_ids.rs `Walk`)", const_hex::display(symbol.0.get(..6).ok_or(fmt::Error)?), first.0, second.0)
             }
             WalkError::Store(why) => why.fmt(f),
             WalkError::Entry { tabled, found: true, why } => write!(f, "the stored entry of an instance of fn {:#x}: {why}", tabled.0),

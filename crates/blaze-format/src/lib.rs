@@ -4,7 +4,7 @@
 //! The format itself (records, their views, [`Writer`], [`record!`]) is blaze-format-core's,
 //! on `core` alone so a `#![no_std]` crate defines and reads records; this crate re-exports all
 //! of it at the paths it always had, and adds the [`cursor`] codec and the
-//! span side table ([`Spans`]). LEB128 is blaze-leb128's and hex blaze-hex's, the one homes. It
+//! span side table ([`Spans`]). LEB128 uses crates.io `leb128`; hex uses `const-hex`. It
 //! brings no third-party package. See blaze-format-core's crate docs for the format.
 //!
 //! Spans are never in a record that is hashed: they sit in a side table ([`Spans`]), and a

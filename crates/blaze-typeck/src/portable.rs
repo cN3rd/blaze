@@ -1918,7 +1918,7 @@ impl<'a> PortableTys<'a> {
         &mut self, src: PTys<'_>, root: PTy, args: Option<&[PTy]>, remaining: &mut usize,
     ) -> Result<PTy, CheckError> {
         let alloc = self.alloc();
-        let mut mapped = crate::zir::Guarded::new(blaze_hash::cap::Map::new(), alloc);
+        let mut mapped = crate::zir::Guarded::new(blaze_hash::Map::empty(), alloc);
         let mut stack = scratch_vec::<(PTy, bool)>(alloc);
         let mut children = scratch_vec::<PTy>(alloc);
         stack.push((root, false));
@@ -1936,7 +1936,7 @@ impl<'a> PortableTys<'a> {
                     site,
                 }))?;
                 self.view().node(arg)?;
-                let _previous = { mapped.value_mut().try_put(at, arg, alloc) }
+                let _previous = { mapped.value_mut().try_insert(at, arg) }
                     .map_err(|r| table_alloc(r.why))?;
                 continue;
             }
@@ -1958,7 +1958,7 @@ impl<'a> PortableTys<'a> {
                 *child = replacement;
             }
             let value = self.rebuild(node, &children, src.record_defaults_tag(at))?;
-            let _previous = { mapped.value_mut().try_put(at, value, alloc) }
+            let _previous = { mapped.value_mut().try_insert(at, value) }
                 .map_err(|r| table_alloc(r.why))?;
         }
         mapped.get(&root).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }))

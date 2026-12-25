@@ -68,7 +68,7 @@ pub(crate) fn findings(c: &CrateNames<'_>, kept: SharedAlloc<'static>) -> std::v
                 message.extend_from_slice(file.path.trim_start_matches("/0/").as_bytes());
                 message.push(0x1F);
                 let chain = crate::work::item_chain(&file.outline, item, file.text);
-                message.extend_from_slice(&blaze_hex::encode_u64(chain));
+                message.extend_from_slice(&super::chain_hex(chain));
             }
             None => message.push(0x1F),
         }

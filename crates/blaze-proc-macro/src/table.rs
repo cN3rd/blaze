@@ -908,7 +908,7 @@ pub fn open(store: &DirStore, krate: ContentId, alloc: SharedAlloc<'static>) -> 
     Ok(CrateResults {
         krate,
         table,
-        pending: Lock::new("a crate's proc-macro results of this command", Pending {
+        pending: Lock::new(Pending {
             rows: rows,
             index: std::collections::BTreeMap::new(),
             written: 0,
@@ -957,7 +957,7 @@ impl CrateResults {
         }
     }
 
-    fn pending(&self, store: &DirStore) -> Result<bstd::sync::LockGuard<'_, Pending>, RecordError> {
+    fn pending(&self, store: &DirStore) -> Result<parking_lot::MutexGuard<'_, Pending>, RecordError> {
         let name = table_file(&self.krate);
         let cx = store.files.cx(&name).map_err(RecordError::Files)?;
         self.pending.lock(&cx).map_err(|cause| RecordError::Files(FilesError::Stopped { name, cause: RecordStop::Task(cause) }))

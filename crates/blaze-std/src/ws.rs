@@ -135,7 +135,7 @@ impl WsLimits {
         most_fragments: 4096,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 

@@ -50,7 +50,7 @@ pub trait Input: Sized {
 pub fn read(text: &str) -> Result<Value, InputError> {
     // Read one byte past the parser's limit so a valid prefix cannot hide a longer input.
     // Apply the bound before buffering, even for a pipe or a file with no reported size.
-    let limit = blaze_json::Limits::SHIPPED.most_bytes;
+    let limit = json::MAX_BYTES;
     let probe = u64::try_from(limit).map_err(|e| InputError(format!("JSON byte limit: {e}")))?
         .checked_add(1).ok_or_else(|| InputError("JSON byte limit leaves no room for lookahead".to_owned()))?;
     let mut held = Vec::new();
@@ -70,7 +70,7 @@ pub fn read(text: &str) -> Result<Value, InputError> {
     if bytes.len() > limit {
         return Err(InputError(format!("the input exceeds the JSON limit of {limit} bytes")));
     }
-    // Strict (blaze-json): a key given twice is refused (`json::parse`).
+    // The JSON boundary refuses repeated keys before typed decoding.
     json::parse_bytes(bytes).map_err(|e| InputError(format!("the input is not JSON: {e}")))
 }
 
@@ -373,7 +373,7 @@ use super::*;
     fn a_text_is_read_strictly() {
         assert_eq!(of::<Run>(&read(r#"{"suite": "uv"}"#).unwrap(), "").unwrap().suite, "uv");
         let twice = read(r#"{"suite": "uv", "suite": "pip"}"#).unwrap_err().0;
-        assert!(twice.starts_with("the input is not JSON: a key the object already has at line 1 column "), "{twice}");
+        assert!(twice.starts_with("the input is not JSON: a key the object already has: \"suite\" at line 1 column "), "{twice}");
         assert!(read("{\"suite\": \"uv\",}").is_err());
     }
 }

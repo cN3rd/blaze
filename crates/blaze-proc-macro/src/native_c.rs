@@ -38,7 +38,7 @@ use blaze_build_script::c_tasks::{Area, CCompiler, Compile, CompilerKind, Compil
 use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_build_script::outputs::{FileLimits, Outputs};
 use blaze_build_script::toolchain::{self, Sysroot};
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 use blaze_core::wait::Deadline;
 use blaze_ids::ContentId;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
@@ -140,13 +140,13 @@ enum Fact {
 /// snapshot after compilation so the lookup memo cannot mask changed inputs.
 pub struct DiskFacts<'a> {
     fs_root: &'a bstd::fs::Dir<bstd::fs::ReadWrite>,
-    memo: Lock<CapVec<(ContentId, Fact)>>,
+    memo: Mutex<CapVec<(ContentId, Fact)>>,
     alloc: Alloc<'a>,
 }
 
 impl<'a> DiskFacts<'a> {
     pub fn new(fs_root: &'a bstd::fs::Dir<bstd::fs::ReadWrite>, alloc: Alloc<'a>) -> DiskFacts<'a> {
-        DiskFacts { fs_root, memo: Lock::new("native_c.facts", CapVec::new()), alloc }
+        DiskFacts { fs_root, memo: Mutex::new(CapVec::new()), alloc }
     }
 
     fn held(&self, key: ContentId) -> Result<(Option<Fact>, Alloc<'a>), u16> {
@@ -277,7 +277,7 @@ impl FileArea<'_> {
     fn open(&self, file: FileRef) -> Result<std::fs::File, StoreFailed> {
         let root = crate::include_reads::open_root(self.folder.as_ref()).map_err(|_| StoreFailed)?;
         let mut digits = [0u8; 64];
-        let name = blaze_hex::encode_into(&file.sha256, &mut digits).map_err(|_| StoreFailed)?;
+        let name = const_hex::encode_to_str(&file.sha256, &mut digits).map_err(|_| StoreFailed)?;
         let opened = crate::include_reads::open_relative(&root, name).map_err(|_| StoreFailed)?.ok_or(StoreFailed)?;
         if opened.metadata().map_err(|_| StoreFailed)?.len() != file.len {
             return Err(StoreFailed);
@@ -295,7 +295,7 @@ impl Area for FileArea<'_> {
         let root = crate::include_reads::open_root(self.folder.as_ref()).map_err(|_| StoreFailed)?;
         crate::include_reads::stage_file(&root, std::convert::identity, |temp| {
             temp.write_all(bytes)?;
-            Ok((Some(blaze_hex::Hex(&file.sha256).to_string()), ()))
+            Ok((Some(const_hex::display(&file.sha256).to_string()), ()))
         }).map_err(|_| StoreFailed)?;
         Ok(file)
     }
@@ -964,7 +964,7 @@ mod tests {
         let root = root.canonicalize().required("canonical area");
         let mut area = super::FileArea { folder: root.to_str().required("UTF-8 area") };
         let file = area.put(b"object").required("store object");
-        let path = &root.join(blaze_hex::Hex(&file.sha256).to_string());
+        let path = &root.join(const_hex::display(&file.sha256).to_string());
         let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = super::CapVec::new();
         area.read(file, &mut bytes).required("read object");

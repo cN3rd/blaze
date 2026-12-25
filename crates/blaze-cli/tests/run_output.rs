@@ -713,7 +713,9 @@ pub extern "C" fn main(argc: i32, _: *const *const u8) -> i32 {
     let cold = run_with_deadline(call_cold, "standalone hot bundle / cold path", secs(15));
     assert_eq!(cold.status.code(), Some(127), "stderr: {}", utf8(&cold.stderr));
     assert!(cold.stdout.is_empty());
-    let symbol_hex = blaze_hex::encode_array::<32, 64>(&cold_symbol);
+    let mut symbol_hex = [0u8; 64];
+    const_hex::encode_to_slice(cold_symbol, &mut symbol_hex)
+        .expect("32 bytes take 64 hex digits");
     let diagnostic = format!("blaze: hot bundle called unbundled function {}; rebuild with --bundle=all", utf8(&symbol_hex));
     assert!(utf8(&cold.stderr).lines().any(|line| line == diagnostic), "stderr: {}", utf8(&cold.stderr));
     assert!(!isolated.join(blaze_paths::home::names::STORE).try_exists()?);

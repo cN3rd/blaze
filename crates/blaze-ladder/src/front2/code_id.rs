@@ -33,7 +33,7 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_consteval::code_id::DeferredReads;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::fixed::FixedString;
@@ -532,7 +532,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
     max_nodes: usize,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], CodeIdError> {
-    let mut visited = guard(Set::new(), alloc);
+    let mut visited = guard(Set::empty(), alloc);
     let mut worklist = Vec::new();
     let mut reached = Vec::new();
 
@@ -675,9 +675,9 @@ fn enqueue_symbol(
     if visited.len() >= max_nodes {
         return Err(CodeIdError::NodeLimitExceeded { limit: max_nodes });
     }
-    visited.try_reserve(1, alloc).map_err(|_| CodeIdError::Alloc)?;
+    visited.try_reserve(1).map_err(|_| CodeIdError::Alloc)?;
     worklist.push(symbol);
-    visited.try_insert(symbol, alloc).map_err(|_| CodeIdError::Alloc)?;
+    visited.try_insert(symbol).map_err(|_| CodeIdError::Alloc)?;
     Ok(())
 }
 
@@ -716,7 +716,7 @@ fn fixed_symbol_name(name: &str) -> FixedString<96> {
 #[cfg(test)]
 mod tests {
     use blaze_own::BoxCompat;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
     use blaze_own::{Alloc, Erased};
 
     use crate::guarded::Covariant;
@@ -752,26 +752,26 @@ use blaze_hash::cap::{Map, Set};
     impl<'a> MockGraph<'a> {
         fn new(alloc: Alloc<'a>) -> Self {
             MockGraph {
-                nodes: Covariant::new(Map::new(), alloc),
-                active_consts: Covariant::new(Set::new(), alloc),
+                nodes: Covariant::new(Map::empty(), alloc),
+                active_consts: Covariant::new(Set::empty(), alloc),
             }
         }
 
         fn insert(&mut self, node: CodeNode<'a>) {
             { let alloc = self.nodes.get().1;
-                self.nodes.insert(node.canonical_symbol, Ok(node), alloc);
+                self.nodes.insert(node.canonical_symbol, Ok(node));
             }
         }
 
         fn insert_err(&mut self, symbol: [u8; 32], err: CodeIdError) {
             { let alloc = self.nodes.get().1;
-                self.nodes.insert(symbol, Err(err), alloc);
+                self.nodes.insert(symbol, Err(err));
             }
         }
 
         fn mark_active_const(&mut self, symbol: [u8; 32]) {
             { let alloc = self.active_consts.get().1;
-                self.active_consts.insert(symbol, alloc);
+                self.active_consts.insert(symbol);
             }
         }
     }

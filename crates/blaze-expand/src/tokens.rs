@@ -383,7 +383,7 @@ pub(crate) struct Ident<'a>(pub(crate) &'a str);
 
 impl PartialEq for Ident<'_> {
     fn eq(&self, other: &Self) -> bool {
-        blaze_unicode::eq_canonical(self.0, other.0)
+        unicode_normalization::UnicodeNormalization::nfd(self.0).eq(unicode_normalization::UnicodeNormalization::nfd(other.0))
     }
 }
 
@@ -393,20 +393,11 @@ impl<'a> Ident<'a> {
         if self.0.is_ascii() {
             return Ok(self.0);
         }
-        let arena = scratch.allocator();
-        let mut parts = CapVec::<char>::new();
-        { 
-            for c in blaze_unicode::nfd_chars(self.0) {
-                reserve_table(&mut parts, 1, Table::Text)?;
-                parts.push(c);
-            }
-        }
         scratch.clear();
-        let composed = blaze_unicode::compose_nfd(parts.as_mut_slice());
-        // Composition only contracts the char table. Its byte budget also
-        // bounds the UTF-8 encoding, even for four-byte scalars.
-        scratch.check_output(composed.iter().map(|c| c.len_utf8()).sum())?;
-        for &c in composed.iter() {
+        let bytes = unicode_normalization::UnicodeNormalization::nfc(self.0)
+            .map(|ch| ch.len_utf8()).sum();
+        scratch.check_output(bytes)?;
+        for c in unicode_normalization::UnicodeNormalization::nfc(self.0) {
             scratch.push_char(c);
         }
         Ok(scratch.as_str())
@@ -425,7 +416,7 @@ impl<'a> Ident<'a> {
         if self.0.is_ascii() {
             self.0.bytes().map(u64::from).fold(seed, step)
         } else {
-            blaze_unicode::nfd_chars(self.0).map(|c| u64::from(u32::from(c))).fold(seed, step)
+            unicode_normalization::UnicodeNormalization::nfd(self.0).map(|c| u64::from(u32::from(c))).fold(seed, step)
         }
     }
 

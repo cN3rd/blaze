@@ -401,7 +401,7 @@ fn key_of<P: Planted<SdkPlant>>(env: &XcrunEnv<'_>, plant: P, frame: &Frame) -> 
 pub fn record_name(key: ContentId) -> Result<Path, PathError> {
     let mut first = [0; 16];
     first.copy_from_slice(&key.0[..16]);
-    Path::new(blaze_hex::encode_array_str(&first, &mut [0; 32]))
+    Path::new(const_hex::encode_to_str(&first, &mut [0; 32]).expect("exact hex output buffer"))
 }
 
 /// The folder of xcrun's recorded answers, `<HOME>/.blaze/sdk-answers`, through bstd: a
@@ -1122,12 +1122,11 @@ pub fn resolve_darwin_sdk_on<'f, M: Machine>(
 
 /// Host entry point for [`resolve_darwin_sdk_on`]: uses `cfg!(target_os = "macos")`,
 /// [`blaze_proc_macro::clang_shelf::ensure_cross_sysroot`], and `Host`.
-#[expect(clippy::too_many_arguments, reason = "explicit edge capabilities: shelf_mode, TLS cert places, heap, clock, frame (rule 75)")]
+#[expect(clippy::too_many_arguments, reason = "explicit edge capabilities: shelf mode, heap, clock, frame")]
 pub fn resolve_darwin_sdk_for_target<'f>(
     darwin_sysroot_env: Option<&str>,
     home: Option<&str>,
     shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
-    tls: blaze_proc_macro::clang_shelf::TlsCertPlaces<'_>,
     heap: &'static blaze_own::Heap,
     wall_ns: u64,
     frame: &'f Frame,
@@ -1145,7 +1144,6 @@ pub fn resolve_darwin_sdk_for_target<'f>(
                     home: home_dir,
                     target: "aarch64-apple-darwin",
                     mode: shelf_mode,
-                    tls,
                     heap,
                 },
                 None,
@@ -1853,7 +1851,7 @@ struct AsyncSdkDone {
     pending_record: Option<(ContentId, SharedBytes)>,
 }
 
-/// State machine guarded by [`blaze_core::lock::Lock`] inside [`AsyncSdkShared`].
+/// State machine guarded by [`parking_lot::Mutex`] inside [`AsyncSdkShared`].
 enum AsyncSdkState {
     Pending,
     Ready(AsyncSdkDone),
@@ -1861,7 +1859,7 @@ enum AsyncSdkState {
 
 /// Shared synchronization cell between the coordinator and the background `xcrun` thread.
 struct AsyncSdkShared {
-    state: blaze_core::lock::Lock<AsyncSdkState>,
+    state: parking_lot::Mutex<AsyncSdkState>,
     parker: blaze_core::wait::Parker,
 }
 
@@ -2089,7 +2087,7 @@ impl AsyncSdk {
         let owned_env = OwnedXcrunEnv::from_env(env, shared_alloc);
         let shared = blaze_own::Arc::new_in(
             AsyncSdkShared {
-                state: blaze_core::lock::Lock::new("sdk.async.state", AsyncSdkState::Pending),
+                state: parking_lot::Mutex::new(AsyncSdkState::Pending),
                 parker: blaze_core::wait::Parker::new(),
             },
             shared_alloc,

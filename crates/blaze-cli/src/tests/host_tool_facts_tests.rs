@@ -437,7 +437,7 @@ exit 1
         assert_eq!(rejected.first_rejected().1, SUBJECT);
 
         let digest = read.digest.unwrap();
-        let hex = blaze_hex::Hex(&digest.0);
+        let hex = const_hex::display(&digest.0);
         fs::write(&log, format!("apkg-config-reply-v1\n{hex}\n{SUBJECT}\0")).unwrap();
         let receipt = native_facts::reads(&run, Some(&pins), alloc).unwrap();
         cells.clear();
@@ -496,8 +496,8 @@ exit 1
         //    shim logs `a` + `rustc-probe\n<key_hex>\n<digest_hex>`.
         let probe_key = ContentId([0x42; 32]);
         let reply_digest = ContentId([0x99; 32]);
-        let key_hex = blaze_hex::Hex(&probe_key.0);
-        let dig_hex = blaze_hex::Hex(&reply_digest.0);
+        let key_hex = const_hex::display(&probe_key.0);
+        let dig_hex = const_hex::display(&reply_digest.0);
         fs::write(&log, format!("a{RUSTC_PROBE_PREFIX}{key_hex}\n{dig_hex}\0")).unwrap();
         let ok_report = ProbeRpcReport {
             answered: vec![ProbeRpcReceipt { key: probe_key, digest: reply_digest, code: 0 }],

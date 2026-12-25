@@ -26,7 +26,7 @@ use blaze_build_script::outputs::OutputsRef;
 use blaze_build_script::toolchain::Mode;
 use blaze_code::datum::{DatumView, OWN_DATUM, Place as DatumPlace};
 use blaze_code::record::{Space, Symbol as CodeSymbol, Target};
-use blaze_core::lock::Lock as BlazeLock;
+use parking_lot::Mutex;
 use blaze_driver::edition::FileEdition;
 use blaze_export::{
     Data, DataPlace, DataWord, Entry, ExportRunner, MaterializeRecordError, MaterializedRecord,
@@ -167,10 +167,10 @@ struct SharedNativeCodeInner {
 /// A wave owns one pure toolchain cache and one overlay per mode. Only bytes and
 /// pointers cross compile boundaries. The walk verifies reads against the current maker.
 struct SharedNativeCodeCache {
-    inner: BlazeLock<SharedNativeCodeInner>,
+    inner: Mutex<SharedNativeCodeInner>,
     /// Serializes disk loads and snapshots per partition so a loader cannot race a concurrent
     /// save and an older snapshot can never rename over a newer one.
-    save_lock: BlazeLock<()>,
+    save_lock: Mutex<()>,
     shared: SharedAlloc<'static>,
     /// Count of [`CodeRecord`] entry fetches served from this shared cache (Rule 23 telemetry).
     hits: core::sync::atomic::AtomicUsize,
@@ -183,9 +183,7 @@ struct SharedNativeCodeCache {
 impl SharedNativeCodeCache {
     fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            inner: BlazeLock::new(
-                "native_compile.wave.shared_code",
-                SharedNativeCodeInner {
+            inner: Mutex::new(SharedNativeCodeInner {
                     entries: Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
                     pointers: Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
                     loaded_paths: std::vec::Vec::new(),
@@ -193,7 +191,7 @@ impl SharedNativeCodeCache {
                     saved_path_gens: std::vec::Vec::new(),
                 },
             ),
-            save_lock: BlazeLock::new("native_compile.wave.shared_code.save", ()),
+            save_lock: Mutex::new(()),
             shared,
             hits: core::sync::atomic::AtomicUsize::new(0),
             disk_loaded_entries: core::sync::atomic::AtomicUsize::new(0),
@@ -714,7 +712,7 @@ struct CompileGateInner {
 }
 
 struct CompileGate {
-    state: BlazeLock<CompileGateInner>,
+    state: Mutex<CompileGateInner>,
     shared: SharedAlloc<'static>,
 }
 
@@ -773,9 +771,7 @@ pub(crate) fn steady_worker_budget(total_workers: usize) -> usize {
 impl CompileGate {
     fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            state: BlazeLock::new(
-                "native_compile.wave.compile_gate",
-                CompileGateInner {
+            state: Mutex::new(CompileGateInner {
                     active_workers: 0,
                     warmed: false,
                     waiters: OwnVec::new_in(shared),
@@ -1049,10 +1045,6 @@ fn open_dep_linux_native_run(
             shelf_root_str,
             host,
             host_env.shelf_mode,
-            blaze_proc_macro::clang_shelf::TlsCertPlaces {
-                cert_file: host_env.cert_file,
-                cert_dir: host_env.cert_dir,
-            },
             heap,
             None,
         )
@@ -1330,7 +1322,7 @@ fn save_cached_dep_scope_to_disk(
 /// edition, features, dependency build-script outputs, and transitive dependency keys), backed
 /// across commands by immutable BLAKE3-verified files under `<store>/native-code-v2/scopes/`.
 struct WaveDepScopeCache {
-    inner: BlazeLock<
+    inner: Mutex<
         Map<
             CrateItemKey,
             OwnArc<CachedDepScope, SharedAlloc<'static>>,
@@ -1343,9 +1335,7 @@ struct WaveDepScopeCache {
 impl WaveDepScopeCache {
     fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            inner: BlazeLock::new(
-                "native_compile.wave.dep_scopes",
-                Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
+            inner: Mutex::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
             ),
         }
     }
@@ -1367,7 +1357,7 @@ impl WaveDepScopeCache {
 struct WaveResolveKept<'a, 's> {
     sysroot: crate::native_sysroot::ResolvedHostSysrootKept<'s>,
     hits: OwnVec<Option<OwnArc<CachedDepScope, SharedAlloc<'static>>>, SharedAlloc<'static>>,
-    made_blobs: BlazeLock<
+    made_blobs: Mutex<
         OwnVec<Option<(SharedEntryBytes, SharedEntryBytes, SharedEntryBytes)>, SharedAlloc<'static>>,
     >,
     shareable_deps: &'a [bool],
@@ -1410,7 +1400,7 @@ impl<'a, 's> WaveResolveKept<'a, 's> {
         Self {
             sysroot,
             hits,
-            made_blobs: BlazeLock::new("native_compile.wave.resolve_kept_made", made_blobs),
+            made_blobs: Mutex::new(made_blobs),
             shareable_deps,
             shared,
         }
@@ -1479,7 +1469,7 @@ struct NativeWaveCache {
     _sysroot_lease: crate::native_sysroot::HostSysrootLease,
     /// Lazily initialized [`ScriptRuntime`] reused across all dependency build-script runs in this
     /// active command wave (dropped when the wave ends; zero cross-command state, Rule 51).
-    script_runtime: BlazeLock<Option<(PathBuf, Arc<ScriptRuntime>)>>,
+    script_runtime: Mutex<Option<(PathBuf, Arc<ScriptRuntime>)>>,
     /// Lazily initialized wave-scoped Linux host native runner used ONLY when a cold proc-macro
     /// dependency build script runs on Linux and the command deferred `env.linux_sysroot` (Rule 51).
     linux_native_run: bstd::sync::Once<
@@ -1518,7 +1508,7 @@ impl NativeWaveCache {
             compile_gate: CompileGate::new_in(shared),
             sysroot: crate::native_sysroot::HostSysrootSingleflight::new_in(shared),
             _sysroot_lease: crate::native_sysroot::acquire_command_lease(),
-            script_runtime: BlazeLock::new("native_compile.wave.script_runtime", None),
+            script_runtime: Mutex::new(None),
             linux_native_run: bstd::sync::Once::new("native_compile.wave.linux_native_run"),
             safe_linux_native_run: bstd::sync::Once::new("native_compile.wave.safe_linux_native_run"),
             host_feature_rows: bstd::sync::Once::new("native_compile.wave.host_feature_rows"),
@@ -1674,9 +1664,7 @@ struct ActiveWaveState {
     stage_seq: u64,
 }
 
-static ACTIVE_WAVE: BlazeLock<ActiveWaveState> = BlazeLock::new(
-    "native_compile.active_wave",
-    ActiveWaveState { active: None, stage_seq: 0 },
+static ACTIVE_WAVE: Mutex<ActiveWaveState> = Mutex::new(ActiveWaveState { active: None, stage_seq: 0 },
 );
 
 fn next_stage_seq() -> u64 {
@@ -2090,8 +2078,6 @@ impl PublishedSafety {
 pub(crate) struct NativeHostEnv<'a> {
     pub exe_dir: Result<&'a str, crate::fetch::ExeDirWhy>,
     pub shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
-    pub cert_file: Option<&'a str>,
-    pub cert_dir: Option<&'a str>,
     pub linux_sysroot_env: crate::sdk::LinuxSysrootEnv<'a>,
 }
 
@@ -2100,8 +2086,6 @@ impl Default for NativeHostEnv<'_> {
         Self {
             exe_dir: Err(crate::fetch::ExeDirWhy::NotRead),
             shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
-            cert_file: None,
-            cert_dir: None,
             linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
         }
     }
@@ -2597,7 +2581,7 @@ struct NativeReads {
     package: Option<PathBuf>,
     workspace: PathBuf,
     external: OnceLock<PathBuf>,
-    set: BlazeLock<ReadSet>,
+    set: Mutex<ReadSet>,
     // SourceTexts returns Option, so keep the first failure across all epochs.
     failure: OnceLock<std::string::String>,
 }
@@ -2611,7 +2595,7 @@ impl NativeReads {
             package: package.map(canonical).transpose()?,
             workspace: canonical(workspace)?,
             external: OnceLock::new(),
-            set: BlazeLock::new("native_compile.include_reads", seed),
+            set: Mutex::new(seed),
             failure: OnceLock::new(),
         })
     }
@@ -6790,7 +6774,7 @@ impl core::fmt::Display for PositionError {
 /// function of immutable `FrozenKeptRecords`, keeping output 100% deterministic; Rule 25).
 struct SharedNativePosCache {
     shared: SharedAlloc<'static>,
-    shards: [BlazeLock<Map<NativePositionKey, NativePositionSlot, FixedState, SharedAlloc<'static>>>;
+    shards: [Mutex<Map<NativePositionKey, NativePositionSlot, FixedState, SharedAlloc<'static>>>;
         NATIVE_POS_CACHE_SHARDS],
 }
 
@@ -6799,9 +6783,7 @@ impl SharedNativePosCache {
         Self {
             shared,
             shards: core::array::from_fn(|_| {
-                BlazeLock::new(
-                    "native_compile.assemble.pos_cache",
-                    Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
+                Mutex::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
                 )
             }),
         }
@@ -10132,8 +10114,6 @@ use crate::own_process::TestValue;
         let env = NativeHostEnv {
             exe_dir: Ok(bin_dir.to_str().must("utf8 bin dir")),
             shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
-            cert_file: None,
-            cert_dir: None,
             linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
         };
         let run1 = wave

@@ -9,7 +9,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 
-use blaze_hash::cap::{Entry, Map};
+use blaze_hash::{Entry, Map};
 use blaze_own::{Alloc, AllocFailure, DropWith, cap::Vec, replace_linear};
 
 use crate::digest::{BLAKE3_LEN, Blake3};
@@ -151,7 +151,7 @@ pub struct ArenaQueryStore<V> {
 
 impl<V> ArenaQueryStore<V> {
     pub const fn new() -> Self {
-        Self { entries: Map::new() }
+        Self { entries: Map::empty() }
     }
 
     pub fn reads_of(&self, key: QueryKey) -> Option<&[QueryKey]> {
@@ -167,7 +167,7 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
     fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey], alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         // Reserve the slot before allocating reads so insertion is infallible.
-        match self.entries.try_entry(key, alloc).map_err(|refused| refused.why)? {
+        match self.entries.try_entry(key).map_err(|refused| refused.why)? {
             Entry::Occupied(entry) => {
                 let previous = entry.into_mut();
                 // Growth reserves before changing the length. Shrinking retains
@@ -319,7 +319,7 @@ impl<In, Out> Memo<In, Out> {
 
 /// A cache keyed by equality. Hits require only a table lookup.
 ///
-/// Like `blaze_hash::cap::Map`, this cell stores no allocator. Pass the same
+/// Like `blaze_hash::Map`, this cell stores no allocator. Pass the same
 /// backing `Alloc<'_>` to every growing operation and to `drop_with` or `free`.
 /// The cell must not outlive that allocator. Both `K` and `V` must be ordinary
 /// drop values, with no linear obligations.
@@ -332,7 +332,7 @@ pub struct MemoCell<K, V> {
 
 impl<K, V> MemoCell<K, V> {
     pub const fn new(compute: PureCompute<K, V>) -> Self {
-        Self { compute, entries: Map::new(), hits: 0, recomputations: 0 }
+        Self { compute, entries: Map::empty(), hits: 0, recomputations: 0 }
     }
 
     pub fn clear(&mut self) {
@@ -343,7 +343,7 @@ impl<K, V> MemoCell<K, V> {
         self.entries.len()
     }
 
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
@@ -366,7 +366,7 @@ impl<K: Eq + Hash, V> MemoCell<K, V> {
     where
         V: Hash,
     {
-        match self.entries.try_entry(key, alloc).map_err(|refused| refused.why)? {
+        match self.entries.try_entry(key).map_err(|refused| refused.why)? {
             Entry::Occupied(entry) => {
                 self.hits = self.hits.saturating_add(1);
                 Ok(&entry.into_mut().value)
@@ -460,7 +460,7 @@ struct Frame {
 /// A demand-driven graph. Redefinitions preserve the last output so equal
 /// results stop invalidation at that node.
 ///
-/// Like `blaze_own::cap::Vec` and `blaze_hash::cap::Map`, the graph stores no
+/// Like `blaze_own::cap::Vec` and `blaze_hash::Map`, the graph stores no
 /// allocator. Pass the same backing `Alloc<'_>` to every growing operation,
 /// including evaluation, and to `drop_with` or `free`. The graph must not
 /// outlive that allocator. Both `K` and `V` must be ordinary drop values,
@@ -473,7 +473,7 @@ pub struct MemoGraph<K, V> {
 
 impl<K, V> MemoGraph<K, V> {
     pub const fn new() -> Self {
-        Self { revision: Revision(0), index: Map::new(), nodes: Vec::new() }
+        Self { revision: Revision(0), index: Map::empty(), nodes: Vec::new() }
     }
 
     pub const fn revision(&self) -> Revision {
@@ -529,7 +529,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
             Some((value, fp)) => (Some(value), Some(fp), revision),
             None => (None, None, Revision(0)),
         };
-        match self.index.try_entry(key, alloc) {
+        match self.index.try_entry(key) {
             Err(refused) => {
                 drop(kind);
                 return Err(refused.why.into());

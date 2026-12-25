@@ -21,7 +21,7 @@
 //! filed by [`file_borrow_reads`] into the verdict of [`super::project::ProjectWorld::check_borrows`];
 //! a body whose types were not checked clean was not borrow checked and lists none.
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_typeck as tc;
 use blaze_typeck::StableHasher;
@@ -514,7 +514,7 @@ fn hash_clause_ty(
             h.u32(ord);
             continue;
         }
-        seen.insert(ty.0, next_ord, alloc);
+        seen.insert(ty.0, next_ord);
         next_ord = next_ord.wrapping_add(1);
         match tys.node(ty) {
             Ok(tc::PNode::Bool) => h.tag(1),
@@ -686,7 +686,7 @@ pub fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFa
             h.tag(1);
             h.u32(u32::try_from(cls.len()).unwrap_or(u32::MAX));
             let mut stack = Vec::new();
-            let mut seen = guard(Map::new(), alloc);
+            let mut seen = guard(Map::empty(), alloc);
             for cv in cls {
                 h.u32(cv.nth);
                 h.u32(cv.binders);

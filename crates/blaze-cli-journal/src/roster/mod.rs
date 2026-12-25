@@ -364,13 +364,16 @@ fn read_head(cx: &Cx, fs: &Fs, entry: [u8; 16], exe: &str, into: &mut Bytes<'_>)
 fn entry_name(exe: &str) -> [u8; 16] {
     let digest = blake3(exe.as_bytes());
     let [a, b, c, d, e, f, g, h, ..] = digest;
-    blaze_hex::encode_array(&[a, b, c, d, e, f, g, h])
+    let mut digits = [0u8; 16];
+    const_hex::encode_to_slice([a, b, c, d, e, f, g, h], &mut digits)
+        .expect("eight bytes take 16 hex digits");
+    digits
 }
 
 /// `file` as an entry's name, when it is 16 lowercase hex digits.
 fn parse_name(file: &str) -> Option<[u8; 16]> {
     let bytes: [u8; 16] = file.as_bytes().try_into().ok()?;
-    bytes.iter().all(|&b| blaze_hex::nibble_lower(b).is_some()).then_some(bytes)
+    bytes.iter().all(|&b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)).then_some(bytes)
 }
 
 fn entry_path(name: &[u8; 16]) -> Result<Path, RosterError> {

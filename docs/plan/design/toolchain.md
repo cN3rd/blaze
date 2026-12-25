@@ -10,7 +10,9 @@ workspace or registry dependency on `blaze-std`; bstd is not in the shelf.
 ## 1. Identity
 
 - **A pack per crate.** Each crate's files are one blaze-fetch pack (`BLZFPK03`, fetch.md), read
-  in place by `PackView`. A crate cut from blaze's tree (library/, library/vendor, crates/) is
+  in place by `PackView`. At cut time, `toolchain/UPSTREAM` and the complete file manifests
+  select a verified rust-src tree; `toolchain/library-overlay/` changes only Blaze's files.
+  A crate cut from that materialized library (including rust-src's `vendor/`) is
   kind 3, *a tree of blaze's toolchain*: its source digest is its own listing digest. Its pack
   holds its folder and what its sources reach outside it by `#[path]` (the package folder: core
   takes stdarch's `core_arch`, std takes `backtrace`) or by `include*!` (the one file), at paths

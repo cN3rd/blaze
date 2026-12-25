@@ -44,7 +44,7 @@ use super::once::Wake;
 use crate::{
     Stopped,
     cx::Cx,
-    sync::{Lock, PublishOnce, Signal, wait_ready},
+    sync::{Lock, PublishOnce, Condvar, wait_ready},
 };
 
 /// A planted bug for the simulation's control (rule 53).
@@ -132,8 +132,9 @@ impl<T> PublishedCore<T> {
 /// Where readers that need the value wait: a lock over nothing, held only to look and to wake,
 /// and the signal a publish (or an abandonment) notifies. The same as `Once`'s park.
 struct Park {
+    name: &'static str,
     lock: Lock<()>,
-    ended: Signal,
+    ended: Condvar,
 }
 
 impl Wake for Park {
@@ -186,11 +187,11 @@ impl<T> Published<T> {
     }
 
     pub(crate) fn planted(name: &'static str, plant: PublishedPlant) -> Published<T> {
-        Published { core: PublishedCore::new(plant), park: Park { lock: Lock::new(name, ()), ended: Signal::new(name) } }
+        Published { core: PublishedCore::new(plant), park: Park { name, lock: Lock::new(()), ended: Condvar::new() } }
     }
 
     pub fn name(&self) -> &'static str {
-        self.park.lock.name()
+        self.park.name
     }
 
     /// Its one publisher; a second ask is [`PublishedError::PublisherTaken`].

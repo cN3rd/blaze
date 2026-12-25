@@ -110,12 +110,12 @@ fn build_synthetic_macos_pin_table(
     ar_bytes: &[u8],
     nm_bytes: &[u8],
 ) -> std::string::String {
-    let archive_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(archive_bytes)));
-    let clang_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(clang23_bytes)));
-    let libclang_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(libclang_bytes)));
-    let lld_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(lld_bytes)));
-    let ar_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(ar_bytes)));
-    let nm_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(nm_bytes)));
+    let archive_sha = std::format!("{}", const_hex::display(&crate::sha256(archive_bytes)));
+    let clang_sha = std::format!("{}", const_hex::display(&crate::sha256(clang23_bytes)));
+    let libclang_sha = std::format!("{}", const_hex::display(&crate::sha256(libclang_bytes)));
+    let lld_sha = std::format!("{}", const_hex::display(&crate::sha256(lld_bytes)));
+    let ar_sha = std::format!("{}", const_hex::display(&crate::sha256(ar_bytes)));
+    let nm_sha = std::format!("{}", const_hex::display(&crate::sha256(nm_bytes)));
     let size = archive_bytes.len();
     std::format!(
         r#"{{
@@ -662,11 +662,11 @@ fn build_synthetic_linux_pin_table(
     ar_bytes: &[u8],
     nm_bytes: &[u8],
 ) -> std::string::String {
-    let archive_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(archive_bytes)));
-    let clang_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(clang23_bytes)));
-    let lld_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(lld_bytes)));
-    let ar_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(ar_bytes)));
-    let nm_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(nm_bytes)));
+    let archive_sha = std::format!("{}", const_hex::display(&crate::sha256(archive_bytes)));
+    let clang_sha = std::format!("{}", const_hex::display(&crate::sha256(clang23_bytes)));
+    let lld_sha = std::format!("{}", const_hex::display(&crate::sha256(lld_bytes)));
+    let ar_sha = std::format!("{}", const_hex::display(&crate::sha256(ar_bytes)));
+    let nm_sha = std::format!("{}", const_hex::display(&crate::sha256(nm_bytes)));
     let size = archive_bytes.len();
     std::format!(
         r#"{{
@@ -1047,7 +1047,7 @@ fn cross_sysroot_fetches_verifies_sha256_before_unpack_and_hits_fast_path() {
     let archive_bytes = fs::read(&archive_path).required("read archive");
     let archive_sha = <[u8; 32]>::from(crate::sha256(&archive_bytes));
     let mut hex_buf = [0u8; 64];
-    let archive_hex = blaze_hex::encode_array_str::<32, 64>(&archive_sha, &mut hex_buf);
+    let archive_hex = const_hex::encode_to_str(&archive_sha, &mut hex_buf).expect("exact hex output buffer");
     let table = format!(
         r#"{{"cross_sysroots": {{"aarch64-apple-darwin": {{"env_var": "BLAZE_SYSROOT_AARCH64_APPLE_DARWIN", "rel_dir": ".blaze/sysroots/aarch64-apple-darwin", "format": "mach-o", "marker": "SDKSettings.json", "url": "https://example.invalid/sysroot.tar.xz", "size": {}, "sha256": "{archive_hex}"}}}}}}"#,
         archive_bytes.len()
@@ -1138,7 +1138,7 @@ fn cross_sysroot_fetches_verifies_sha256_before_unpack_and_hits_fast_path() {
     changed[0] ^= 1;
     fs::write(&library, &changed).required("same-length edit");
     let forged = crate::native_setting::installed_digest(&paths.dir, paths.marker).required("hash altered tree");
-    fs::write(&stamp, std::format!("{}", blaze_hex::Hex(&forged))).required("forge payload stamp");
+    fs::write(&stamp, std::format!("{}", const_hex::display(&forged))).required("forge payload stamp");
     assert!(matches!(
         ensure_cross_sysroot_with(&paths, ShelfMode::Offline, &mut offline_fetcher, &mut offline_unpacker),
         Err(ClangShelfError::Offline { .. })
@@ -1199,7 +1199,7 @@ fn default_sysroot_uses_live_contents_until_any_install_evidence_exists() {
     let digest = installed_digest(&paths.dir, paths.marker).required("digest");
     let stamp = dir.join(SYSROOT_TREE_STAMP);
     let receipt = dir.with_file_name(std::format!(".{}.tree.sha256", paths.digest));
-    let hex = std::format!("{}", blaze_hex::Hex(&digest));
+    let hex = std::format!("{}", const_hex::display(&digest));
     fs::write(&stamp, &hex).required("tree stamp");
     assert!(resolve(None).is_err());
     fs::write(&receipt, &hex).required("installer receipt");

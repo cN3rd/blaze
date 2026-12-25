@@ -24,6 +24,9 @@ use blaze_toolchain::side::{SideTriple, TargetSide, cut_triples};
 use blaze_toolchain::{ToolchainId, ToolchainView};
 use blaze_unit_graph::{Ask, CfgAtom, Package, Pass, Resolution, Resolver, TargetDesc, UnitGraph, UnitKind as GraphKind};
 
+#[path = "library.rs"]
+mod library;
+
 /// Recorded rustc answers path relative to a Blaze repository root.
 pub(super) const ANSWERS_PATH: &str = "pins/answers/rustc.json";
 /// Recorded Blaze-own target answers path relative to a Blaze repository root.
@@ -339,10 +342,17 @@ fn resolve_layout<'f>(files: &Files<'_>, start: &str, alloc: Alloc<'f>) -> Resul
     Err(CutError::new(format!("{start}: no layout after 64 passes")))
 }
 
-/// Parses one JSON file under `tree` with `bstd::json::read_in`.
+/// Parses one JSON file under `tree` with serde_json.
 fn read_json<'f>(path: &Path, alloc: Alloc<'f>) -> Result<blaze_data::Value<Alloc<'f>>, CutError> {
     let bytes = std::fs::read(path).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
-    bstd::json::read_in(&bytes, bstd::json::Limits::SHIPPED, alloc)
+    if bytes.len() > 256 << 20 {
+        return Err(CutError::new(format!("{}: JSON exceeds 256 MiB", path.display())));
+    }
+    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(&bytes)
+        .map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
+    let data: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
+    blaze_data::serde_value::from_json_in(&data, alloc)
         .map_err(|e| CutError::new(format!("{}: {e}", path.display())))
 }
 
@@ -487,18 +497,17 @@ fn member_named<'f>(units: &Units<'f>, name: &str, alloc: Alloc<'f>) -> Option<P
     units.members.iter().find(|m| m.name.as_str() == name).map(|m| Package::from_member(m, alloc))
 }
 
-fn patched(root: &Path, name: &str, alloc: Alloc<'_>) -> Result<Option<String>, CutError> {
+fn patched(root: &Path, name: &str) -> Result<Option<String>, CutError> {
     let path = root.join("Cargo.toml");
     let text = std::fs::read_to_string(&path).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
-    let found = blaze_toml::Document::with_parsed(&text, blaze_toml::Limits::CARGO, alloc, |doc| {
-        let patches = doc.root().get("patch")?;
-        patches.children().find_map(|source| source.get(name)?.get("path")?.as_str().map(str::to_owned))
-    })
-    .map_err(|e| CutError::new(format!("{}: {}", path.display(), e.display(&text))))?;
+    let doc: toml::Value = toml::from_str(&text).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
+    let found = doc.get("patch").and_then(toml::Value::as_table).and_then(|patches| {
+        patches.values().find_map(|source| source.get(name)?.get("path")?.as_str().map(str::to_owned))
+    });
     Ok(found.map(|dir| dir.trim_start_matches("./").trim_end_matches('/').to_owned()))
 }
 
-fn package_folder(root: &Path, name: &str, alloc: Alloc<'_>) -> Result<Option<String>, CutError> {
+fn package_folder(root: &Path, name: &str) -> Result<Option<String>, CutError> {
     let mut found = Vec::new();
     let mut stack = vec![String::new()];
     while let Some(dir) = stack.pop() {
@@ -506,9 +515,8 @@ fn package_folder(root: &Path, name: &str, alloc: Alloc<'_>) -> Result<Option<St
         let manifest = at.join("Cargo.toml");
         match std::fs::read_to_string(&manifest) {
             Ok(text) => {
-                match blaze_toml::Document::with_parsed(&text, blaze_toml::Limits::CARGO, alloc, |doc| {
-                    doc.root().get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()) == Some(name)
-                }) {
+                match toml::from_str::<toml::Value>(&text)
+                    .map(|doc| doc.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()) == Some(name)) {
                     Ok(true) => found.push(dir.clone()),
                     Ok(false) => {}
                     Err(err) => bstd::error::ignored(err, CutIgnore::TomlPackageScan),
@@ -570,8 +578,8 @@ fn answer_need<'f>(
             let Checksum::Sha256(hex) = &p.checksum else {
                 return Err(CutError::new(format!("{what}: the lock has no checksum")));
             };
-            let sha256 = blaze_hex::decode_lower_array::<32>(hex.as_str().as_bytes())
-                .map_err(|_| CutError::new(format!("{what}: checksum is not 64 hex digits")))?;
+            let sha256 = blaze_toolchain::parse_hex(hex.as_str().as_bytes())
+                .ok_or_else(|| CutError::new(format!("{what}: checksum is not 64 lowercase hex digits")))?;
             let source_id = SourceId::Crate { name, version: &version, sha256 };
 
             let existing_source_pack = match req.sources_dir {
@@ -629,9 +637,9 @@ fn answer_need<'f>(
             "{what}: a git package beneath the toolchain; the toolchain takes registry and path packages only"
         ))),
         (LockSource::Path, _) => {
-            let dir = match patched(&side.dir, name, alloc)? {
+            let dir = match patched(&side.dir, name)? {
                 Some(d) => d,
-                None => package_folder(&side.dir, name, alloc)?.ok_or_else(|| {
+                None => package_folder(&side.dir, name)?.ok_or_else(|| {
                     CutError::new(format!(
                         "{what}: path package outside its workspace layout, `[patch]` tables, and folders"
                     ))
@@ -738,7 +746,7 @@ fn is_executable(meta: &std::fs::Metadata) -> bool {
 
 /// Iterative directory walk under `top/start_dir`, matching `toolchain_cut.rs`'s sorted traversal
 /// without recursion (respecting `tools/ratchets/recursion.txt`).
-fn walk_dir_iterative(top: &Path, start_dir: &str, out: &mut Vec<(String, Vec<u8>, Mode)>) -> Result<(), CutError> {
+fn walk_dir_iterative(top: &Path, start_dir: &str, origin: Origin, out: &mut Vec<(String, Vec<u8>, Mode)>) -> Result<(), CutError> {
     let mut stack = vec![start_dir.to_owned()];
     while let Some(dir) = stack.pop() {
         let at = top.join(&dir);
@@ -757,8 +765,19 @@ fn walk_dir_iterative(top: &Path, start_dir: &str, out: &mut Vec<(String, Vec<u8
                 .file_type()
                 .map_err(|e| CutError::new(format!("{}: {e}", entry.path().display())))?;
             if kind.is_dir() {
-                if name.starts_with('.') || name == "target" {
+                if name.starts_with('.') {
                     continue;
+                }
+                if name == "target" {
+                    let manifest = at.join("Cargo.toml");
+                    let has_manifest = match std::fs::symlink_metadata(&manifest) {
+                        Ok(_) => true,
+                        Err(e) if e.kind() == ErrorKind::NotFound => false,
+                        Err(e) => return Err(CutError::new(format!("{}: {e}", manifest.display()))),
+                    };
+                    if dir == start_dir || has_manifest {
+                        continue;
+                    }
                 }
                 subdirs.push(path);
             } else if kind.is_symlink() {
@@ -773,7 +792,10 @@ fn walk_dir_iterative(top: &Path, start_dir: &str, out: &mut Vec<(String, Vec<u8
                 let meta = entry
                     .metadata()
                     .map_err(|e| CutError::new(format!("{}: {e}", entry.path().display())))?;
-                let exec = is_executable(&meta);
+                let exec = match origin {
+                    Origin::Library => library::pinned_executable(&path),
+                    Origin::Workspace => is_executable(&meta),
+                };
                 out.push((path, bytes, if exec { Mode::Exec } else { Mode::File }));
             } else {
                 return Err(CutError::new(format!("{path}: special file in toolchain source tree")));
@@ -845,7 +867,7 @@ fn reaches(text: &str) -> Vec<(bool, &str)> {
     out
 }
 
-fn crate_files(top: &Path, dir: &str, alloc: Alloc<'_>) -> Result<Vec<(String, Vec<u8>, Mode)>, CutError> {
+fn crate_files(top: &Path, dir: &str, origin: Origin, alloc: Alloc<'_>) -> Result<Vec<(String, Vec<u8>, Mode)>, CutError> {
     let mut files: BTreeMap<String, (Vec<u8>, Mode)> = BTreeMap::new();
     let mut folders = vec![dir.to_owned()];
     let mut singles: Vec<String> = Vec::new();
@@ -858,7 +880,7 @@ fn crate_files(top: &Path, dir: &str, alloc: Alloc<'_>) -> Result<Vec<(String, V
             }
             done_folders.insert(folder.clone());
             let mut found = Vec::new();
-            walk_dir_iterative(top, &folder, &mut found)?;
+            walk_dir_iterative(top, &folder, origin, &mut found)?;
             for (path, bytes, mode) in found {
                 fresh.push(path.clone());
                 let _prev = files.insert(path, (bytes, mode));
@@ -1098,7 +1120,9 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
 
     let answers = AnswerDocs::load(req.tree, alloc)?;
     let mut http = CrateHttpClient::new();
-    let mut library = load_side(Origin::Library, &req.tree.join("library"), frame_ref, alloc)?;
+    let sources = req.sources_dir.ok_or_else(|| CutError::new(String::from("toolchain cut needs a source cache")))?;
+    let library_path = library::materialize(req.tree, sources, req.offline).map_err(CutError::new)?;
+    let mut library = load_side(Origin::Library, &library_path, frame_ref, alloc)?;
     let workspace = load_side(Origin::Workspace, req.tree, frame_ref, alloc)?;
 
     let mut facts: BTreeMap<CrateKey, CrateFacts> = BTreeMap::new();
@@ -1162,7 +1186,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
             Origin::Library => library.dir.as_path(),
             Origin::Workspace => req.tree,
         };
-        let files = crate_files(top, &row.dir, alloc)?;
+        let files = crate_files(top, &row.dir, key.0, alloc)?;
         let label = format!("{} {} ({})", row.name, row.version, row.dir);
         let packed = tree_pack(&label, &files, frame_ref, alloc)?;
         let _prev = tree_packs.insert(*key, packed);
@@ -1353,4 +1377,53 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
         manifest: manifest_bytes,
         packs,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CutWorkspaceRequest, Origin, cut_workspace_toolchain, walk_dir_iterative};
+    use std::path::Path;
+
+    #[test]
+    fn pinned_rust_src_cut_matches_binary_pin() -> Result<(), String> {
+        let tree = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .ok_or("missing Blaze checkout root")?;
+        let cache = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| tree.join("target"))
+            .join("test-rust-src-cache");
+        let req = CutWorkspaceRequest {
+            tree,
+            sources_dir: Some(&cache),
+            cargo_home: None,
+            offline: false,
+        };
+        let output = cut_workspace_toolchain(&req).map_err(|err| err.to_string())?;
+        assert_eq!(output.id, blaze_toolchain::PINNED);
+        Ok(())
+    }
+
+    #[test]
+    fn package_walk_keeps_nested_target_modules() -> Result<(), String> {
+        let root = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
+            .join(format!("test-rust-src-walk-{}", std::process::id()));
+        let run = (|| -> Result<Vec<String>, String> {
+            for dir in ["pkg/src/target", "pkg/target"] {
+                std::fs::create_dir_all(root.join(dir)).map_err(|err| err.to_string())?;
+                std::fs::write(root.join(dir).join("mod.rs"), b"pub fn target() {}")
+                    .map_err(|err| err.to_string())?;
+            }
+            let mut files = Vec::new();
+            walk_dir_iterative(&root, "pkg", Origin::Workspace, &mut files).map_err(|err| err.to_string())?;
+            Ok(files.into_iter().map(|(path, _, _)| path).collect())
+        })();
+        std::fs::remove_dir_all(&root).map_err(|err| format!("cleaning {}: {err}", root.display()))?;
+        let files = run?;
+        assert_eq!(files, ["pkg/src/target/mod.rs"]);
+        Ok(())
+    }
 }

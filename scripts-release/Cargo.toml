@@ -10,10 +10,17 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 
+[features]
+default = ["fetch"]
+fetch = ["dep:ureq"]
+
 [dependencies]
+ureq = { workspace = true, optional = true }
+lzma-rs.workspace = true
+tar.workspace = true
 # `toolchain_cut` & `library_archive`: archive digests and fetch-store packs.
 blaze-fetch.workspace = true
-blaze-hex.workspace = true
+const-hex.workspace = true
 blaze-manifest = { workspace = true, default-features = false }
 # A plain `fn main`'s one frame (memory from the OS), handed down in place of a heap from nowhere.
 blaze-mem.workspace = true
@@ -26,7 +33,7 @@ sha2.workspace = true
 hmac.workspace = true
 # A refused pack's reason as words (`Shown`).
 blaze-text.workspace = true
-blaze-toml.workspace = true
+toml.workspace = true
 # `toolchain_cut`: the toolchain record it writes and the reader it checks against; the sysroot's
 # units (`blaze-unit-graph`), the layouts and lockfiles it resolves (`blaze-manifest`), pins, and editions.
 blaze-toolchain.workspace = true

@@ -19,7 +19,7 @@
 use core::num::NonZeroU32;
 
 use blaze_own::{Alloc, BTreeMap, String};
-use blaze_toml::{Document, Item, Kind, Limits};
+use toml_edit::{Document, Item};
 
 use super::{LayoutError, ManifestId, Span, Text};
 
@@ -334,23 +334,25 @@ pub struct Profiles<'a> {
 impl<'a> Profiles<'a> {
     /// Parses and validates all `[profile.*]` tables in the workspace root manifest `text`.
     pub fn parse(text: &str, id: ManifestId, path: &str, alloc: Alloc<'a>) -> Result<Profiles<'a>, ProfileError<'a>> {
-        Document::with_parsed(text, Limits::CARGO, alloc, |doc| {
+        let doc = Document::parse(text)
+            .map_err(|error| ProfileError::Layout(LayoutError::Toml { manifest: String::from_str_in(path, alloc), error }))?;
+        {
             let parser = ProfileParser { id, path, alloc };
             let mut tables: BTreeMap<Text<'a>, ProfileTable<'a>, Alloc<'a>> = BTreeMap::new_in(alloc);
             let mut inherits_spans: BTreeMap<Text<'a>, Span, Alloc<'a>> = BTreeMap::new_in(alloc);
 
-            let Some(profiles) = doc.root().get("profile") else {
+            let Some(profiles) = doc.as_table().get("profile") else {
                 return Ok(Profiles { tables });
             };
-            if profiles.kind() != Kind::Table {
+            let Some(profile_table) = profiles.as_table_like() else {
                 return Err(ProfileError::Layout(LayoutError::Expected {
                     at: parser.span(profiles.span()),
                     key: "profile",
                     kind: "a table",
                 }));
-            }
-            for entry in profiles.children() {
-                let (table, inherits_span) = parser.parse_profile_table(entry)?;
+            };
+            for (entry_name, entry) in profile_table.iter() {
+                let (table, inherits_span) = parser.parse_profile_table(entry_name, entry)?;
                 let name = table.name.clone_in(alloc);
                 if let Some(span) = inherits_span {
                     inherits_spans.insert(name.clone_in(alloc), span);
@@ -393,8 +395,7 @@ impl<'a> Profiles<'a> {
             }
             drop(visited);
             Ok(parsed)
-        })
-        .map_err(|error| ProfileError::Layout(LayoutError::Toml { manifest: String::from_str_in(path, alloc), error }))?
+        }
     }
 
     /// Returns the parsed `[profile.<name>]` table if explicitly written in the manifest.
@@ -582,7 +583,8 @@ struct ProfileParser<'p, 'a> {
 }
 
 impl<'p, 'a> ProfileParser<'p, 'a> {
-    fn span(&self, range: core::ops::Range<usize>) -> Span {
+    fn span(&self, range: Option<core::ops::Range<usize>>) -> Span {
+        let range = range.unwrap_or(0..0);
         Span::new(self.id, range.start, range.end)
     }
 
@@ -594,21 +596,20 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
         String::from_str_in(s, self.alloc)
     }
 
-    fn parse_profile_table(&self, entry: Item<'_, '_, '_>) -> Result<(ProfileTable<'a>, Option<Span>), ProfileError<'a>> {
-        let name = entry.key();
+    fn parse_profile_table(&self, name: &str, entry: &Item) -> Result<(ProfileTable<'a>, Option<Span>), ProfileError<'a>> {
         let table_span = self.span(entry.span());
-        if entry.kind() != Kind::Table {
+        let Some(table_like) = entry.as_table_like() else {
             return Err(ProfileError::Layout(LayoutError::Expected {
                 at: table_span,
                 key: "profile.<name>",
                 kind: "a table",
             }));
-        }
+        };
         let is_root = matches!(name, "dev" | "release");
         let is_builtin = is_root || matches!(name, "test" | "bench");
 
         let mut inherits_span = None;
-        let inherits = match entry.get("inherits") {
+        let inherits = match table_like.get("inherits") {
             None => {
                 if !is_builtin {
                     return Err(ProfileError::MissingInherits {
@@ -640,19 +641,19 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
             }
         };
 
-        let opt_level = match entry.get("opt-level") {
+        let opt_level = match table_like.get("opt-level") {
             Some(item) => Some(self.parse_opt_level(item, name, None)?),
             None => None,
         };
-        let debug = match entry.get("debug") {
+        let debug = match table_like.get("debug") {
             Some(item) => Some(self.parse_debug(item, name, None)?),
             None => None,
         };
-        let lto = match entry.get("lto") {
+        let lto = match table_like.get("lto") {
             Some(item) => Some(self.parse_lto(item, name)?),
             None => None,
         };
-        let overflow_checks = match entry.get("overflow-checks") {
+        let overflow_checks = match table_like.get("overflow-checks") {
             Some(item) => match item.as_bool() {
                 Some(on) => Some(on),
                 None => {
@@ -665,23 +666,22 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
             },
             None => None,
         };
-        let codegen_units = match entry.get("codegen-units") {
+        let codegen_units = match table_like.get("codegen-units") {
             Some(item) => Some(self.parse_codegen_units(item, name, None)?),
             None => None,
         };
 
         let mut wildcard_package = None;
         let mut packages: BTreeMap<Text<'a>, PackageProfile, Alloc<'a>> = BTreeMap::new_in(self.alloc);
-        if let Some(pkg_table) = entry.get("package") {
-            if pkg_table.kind() != Kind::Table {
+        if let Some(pkg_table) = table_like.get("package") {
+            let Some(pkg_table_like) = pkg_table.as_table_like() else {
                 return Err(ProfileError::Layout(LayoutError::Expected {
                     at: self.span(pkg_table.span()),
                     key: "profile.<name>.package",
                     kind: "a table",
                 }));
-            }
-            for pkg_entry in pkg_table.children() {
-                let pkg_spec = pkg_entry.key();
+            };
+            for (pkg_spec, pkg_entry) in pkg_table_like.iter() {
                 if pkg_spec.is_empty() {
                     return Err(ProfileError::EmptyPackageSpec {
                         manifest: self.manifest(),
@@ -717,18 +717,18 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
 
     fn parse_package_override(
         &self,
-        entry: Item<'_, '_, '_>,
+        entry: &Item,
         profile: &str,
         package: &str,
     ) -> Result<PackageProfile, ProfileError<'a>> {
-        if entry.kind() != Kind::Table {
+        let Some(table) = entry.as_table_like() else {
             return Err(ProfileError::Layout(LayoutError::Expected {
                 at: self.span(entry.span()),
                 key: "profile.<name>.package.<spec>",
                 kind: "a table",
             }));
-        }
-        if let Some(item) = entry.get("lto") {
+        };
+        if let Some(item) = table.get("lto") {
             return Err(ProfileError::ForbiddenInPackageOverride {
                 manifest: self.manifest(),
                 profile: self.text(profile),
@@ -737,7 +737,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
                 at: self.span(item.span()),
             });
         }
-        if let Some(item) = entry.get("inherits") {
+        if let Some(item) = table.get("inherits") {
             return Err(ProfileError::ForbiddenInPackageOverride {
                 manifest: self.manifest(),
                 profile: self.text(profile),
@@ -746,15 +746,15 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
                 at: self.span(item.span()),
             });
         }
-        let opt_level = match entry.get("opt-level") {
+        let opt_level = match table.get("opt-level") {
             Some(item) => Some(self.parse_opt_level(item, profile, Some(package))?),
             None => None,
         };
-        let debug = match entry.get("debug") {
+        let debug = match table.get("debug") {
             Some(item) => Some(self.parse_debug(item, profile, Some(package))?),
             None => None,
         };
-        let overflow_checks = match entry.get("overflow-checks") {
+        let overflow_checks = match table.get("overflow-checks") {
             Some(item) => match item.as_bool() {
                 Some(on) => Some(on),
                 None => {
@@ -767,7 +767,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
             },
             None => None,
         };
-        let codegen_units = match entry.get("codegen-units") {
+        let codegen_units = match table.get("codegen-units") {
             Some(item) => Some(self.parse_codegen_units(item, profile, Some(package))?),
             None => None,
         };
@@ -776,7 +776,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
 
     fn parse_opt_level(
         &self,
-        item: Item<'_, '_, '_>,
+        item: &Item,
         profile: &str,
         package: Option<&str>,
     ) -> Result<OptLevel, ProfileError<'a>> {
@@ -812,7 +812,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
 
     fn parse_debug(
         &self,
-        item: Item<'_, '_, '_>,
+        item: &Item,
         profile: &str,
         package: Option<&str>,
     ) -> Result<DebugInfo, ProfileError<'a>> {
@@ -861,7 +861,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
         }))
     }
 
-    fn parse_lto(&self, item: Item<'_, '_, '_>, profile: &str) -> Result<Lto, ProfileError<'a>> {
+    fn parse_lto(&self, item: &Item, profile: &str) -> Result<Lto, ProfileError<'a>> {
         let at = self.span(item.span());
         if let Some(b) = item.as_bool() {
             return Ok(if b { Lto::Fat } else { Lto::ThinLocal });
@@ -888,7 +888,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
 
     fn parse_codegen_units(
         &self,
-        item: Item<'_, '_, '_>,
+        item: &Item,
         profile: &str,
         package: Option<&str>,
     ) -> Result<NonZeroU32, ProfileError<'a>> {
@@ -924,20 +924,25 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
 /// is there, else the profile's built-in value. A value that is not a bool, or a `profile` or
 /// `profile.<name>` that is not a table, is refused naming its line.
 pub fn overflow_checks<'a>(text: &str, id: ManifestId, path: &str, profile: BuiltinProfile, alloc: Alloc<'a>) -> Result<bool, LayoutError<'a>> {
-    Document::with_parsed(text, Limits::CARGO, alloc, |doc| {
-        let at = |span: core::ops::Range<usize>| Span::new(id, span.start, span.end);
-        let Some(profiles) = doc.root().get("profile") else {
+    let doc = Document::parse(text)
+        .map_err(|error| LayoutError::Toml { manifest: String::from_str_in(path, alloc), error })?;
+    {
+        let at = |span: Option<core::ops::Range<usize>>| {
+            let span = span.unwrap_or(0..0);
+            Span::new(id, span.start, span.end)
+        };
+        let Some(profiles) = doc.as_table().get("profile") else {
             return Ok(profile.default_overflow_checks());
         };
-        if profiles.kind() != Kind::Table {
+        let Some(profiles) = profiles.as_table_like() else {
             return Err(LayoutError::Expected { at: at(profiles.span()), key: "profile", kind: "a table" });
-        }
+        };
         let Some(table) = profiles.get(profile.name()) else {
             return Ok(profile.default_overflow_checks());
         };
-        if table.kind() != Kind::Table {
+        let Some(table) = table.as_table_like() else {
             return Err(LayoutError::Expected { at: at(table.span()), key: "profile.<name>", kind: "a table" });
-        }
+        };
         match table.get("overflow-checks") {
             None => Ok(profile.default_overflow_checks()),
             Some(item) => match item.as_bool() {
@@ -945,6 +950,5 @@ pub fn overflow_checks<'a>(text: &str, id: ManifestId, path: &str, profile: Buil
                 None => Err(LayoutError::Expected { at: at(item.span()), key: "profile.<name>.overflow-checks", kind: "a bool" }),
             },
         }
-    })
-    .map_err(|error| LayoutError::Toml { manifest: String::from_str_in(path, alloc), error })?
+    }
 }

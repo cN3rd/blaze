@@ -2,7 +2,7 @@
 //! place ([`PackView`]). Little-endian:
 //!
 //! ```text
-//! 0..8     b"BLZFPK05"
+//! 0..8     b"BLZFPK07"
 //! 8        kind: 1 a registry crate, 2 a git commit, 3 a tree of blaze's toolchain
 //! 9..12    zero
 //! 12..16   files n
@@ -21,7 +21,7 @@
 //! Header, paths, and the sorted 64-byte row table stay uncompressed so metadata queries
 //! are zero-copy. Open checks rows once, lookup is logarithmic, and indexing is constant time.
 //! Each file's payload is compressed independently with RFC 8878 Zstandard
-//! (`blaze-zstd`) as it closes — using the `BLZFPK04` pinned Rust source dictionary for
+//! (`zstd` 0.13, pinned by Cargo.lock) as it closes — using the `BLZFPK07` Rust source dictionary for
 //! files up to 32 KiB and plain Zstandard above — or kept raw (`Codec::Raw`) above the
 //! decoder's output budget or when compression does not shrink it. Reads decompress only the
 //! requested file.
@@ -40,14 +40,13 @@ use core::alloc::Allocator;
 use core::fmt;
 use core::ops::Deref;
 use alloc::vec::Vec as StdVec;
+use alloc::string::ToString;
 
 use blaze_ids::LtHash16;
 use blaze_own::{Alloc, AllocFailure, Bump, DropWith, Int as _, Vec, cap, replace_linear};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
-use blaze_zstd::{
-    CompressOpts, Level, ZstdDict, ZstdEncoder, ZstdError, ZstdLimits, decompress,
-    decompress_with_dict, frame_content_size,
-};
+use std::io::{self, Read};
+use zstd::zstd_safe;
 
 use crate::{
     Blake3, Cut,
@@ -55,25 +54,41 @@ use crate::{
 };
 pub use crate::tree::Kind as Mode;
 
-pub const MAGIC: &[u8; 8] = b"BLZFPK05";
+pub const MAGIC: &[u8; 8] = b"BLZFPK07";
 pub const HEADER: usize = 96;
 pub const ROW: usize = 64;
 pub const FOOTER: usize = 32;
 
 /// Maximum shipped reservation from a size hint.
 const MAX_HINT: usize = 1 << 20;
-/// Exceed blaze-fetch's 4 MiB simulation bound without requesting arbitrary wire sizes.
-const PLANTED_HINT: usize = 8 << 20;
 
 /// Minimum raw file size considered for Zstandard compression.
 const MIN_COMPRESS_LEN: usize = 64;
 /// Files up to this size compress with [`RUST_DICT`] (`Codec::ZstdRustDict`); larger files use
 /// plain Zstandard (`Codec::Zstd`) so large payloads pay zero dictionary-prepend copy cost.
 const MAX_DICT_FILE_LEN: usize = 32 << 10;
+const MAX_DECODED_FILE: usize = 64 << 20;
+const MAX_WINDOW_LOG: u32 = 23;
 
-/// Pinned raw-content RFC 8878 dictionary for `BLZFPK04` (`Codec::ZstdRustDict`).
+fn decode_file(input: &[u8], dict: &[u8], most: usize) -> io::Result<StdVec<u8>> {
+    let frame = zstd_safe::find_frame_compressed_size(input)
+        .map_err(|code| io::Error::other(zstd_safe::get_error_name(code)))?;
+    if frame != input.len() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "file must contain exactly one zstd frame"));
+    }
+    let mut decoder = zstd::stream::read::Decoder::with_dictionary(input, dict)?;
+    decoder.window_log_max(MAX_WINDOW_LOG)?;
+    let mut out = StdVec::new();
+    decoder.take(u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1)).read_to_end(&mut out)?;
+    if out.len() > most {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "zstd file exceeds decoded size limit"));
+    }
+    Ok(out)
+}
+
+/// Pinned raw-content RFC 8878 dictionary for `BLZFPK07` (`Codec::ZstdRustDict`).
 ///
-/// Immutable for `BLZFPK04`: changing these bytes requires bumping `MAGIC`. Holds high-frequency
+/// Immutable for `BLZFPK07`: changing these bytes requires bumping `MAGIC`. Holds high-frequency
 /// Rust, Cargo.toml, doc-comment, and license boilerplate shared across small crate files.
 const RUST_DICT: &[u8] = concat!(
     "// Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or\n",
@@ -148,21 +163,21 @@ const RUST_DICT: &[u8] = concat!(
 )
 .as_bytes();
 
-/// How one file's payload is stored in a `BLZFPK05` record.
+/// How one file's payload is stored in a `BLZFPK07` record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Codec {
     /// Stored uncompressed; read zero-copy straight from the mapped record.
     Raw,
     /// Stored as one RFC 8878 Zstandard frame.
     Zstd,
-    /// Stored as one RFC 8878 Zstandard frame using the `BLZFPK04` pinned Rust dictionary.
+    /// Stored as one RFC 8878 Zstandard frame using the `BLZFPK07` pinned Rust dictionary.
     ZstdRustDict,
 }
 
 impl Codec {
     // A row cannot raise the decoder's output budget. Larger files stay zero-copy.
     fn compression_for(len: usize) -> Codec {
-        if !(MIN_COMPRESS_LEN..=ZstdLimits::SHIPPED.most_output_bytes).contains(&len) {
+        if !(MIN_COMPRESS_LEN..=MAX_DECODED_FILE).contains(&len) {
             Codec::Raw
         } else if len <= MAX_DICT_FILE_LEN {
             Codec::ZstdRustDict
@@ -179,7 +194,7 @@ impl Codec {
             return Err(PackRefused::PathOver { most: u16::MAX });
         }
         // Enforce the decoder budget independently of the writer's codec selection.
-        let most = ZstdLimits::SHIPPED.most_output_bytes.widen_to::<u64>();
+        let most = MAX_DECODED_FILE.widen_to::<u64>();
         if self != Codec::Raw && raw > most {
             return Err(PackRefused::BytesOver { most });
         }
@@ -262,7 +277,7 @@ pub enum PackRefused {
     Integer { field: &'static str, cause: core::num::TryFromIntError },
     PathEncoding(core::str::Utf8Error),
     FileEncoding(core::str::Utf8Error),
-    Zstd { operation: &'static str, cause: ZstdError },
+    Zstd { operation: &'static str, cause: alloc::string::String },
     /// The record's BLAKE3 is not its bytes'.
     Digest,
     /// A record of other sources than the ones asked for (its kind, SHA-256 or commit).
@@ -277,8 +292,8 @@ pub enum PackRefused {
 }
 
 impl PackRefused {
-    fn zstd(operation: &'static str, error: ZstdError) -> Self {
-        Self::Zstd { operation, cause: error }
+    fn zstd(operation: &'static str, error: impl core::fmt::Display) -> Self {
+        Self::Zstd { operation, cause: error.to_string() }
     }
 }
 
@@ -486,14 +501,11 @@ pub struct Builder<'a, S: Sink = Vec<u8, Alloc<'a>>> {
     index: IndexBuffers<'a>,
     /// Total uncompressed bytes across all files added so far (enforced against `limits.most_bytes`).
     raw_total: u64,
-    encoder: Option<ZstdEncoder>,
-    dict: Option<ZstdDict>,
+    encoder: Option<zstd::bulk::Compressor<'static>>,
     comp_buf: StdVec<u8>,
     kind: Kind,
     tail: Tail,
     source: [u8; 32],
-    /// Control plant: when `true`, trust wire-declared sizes without clamping to `limits.most_bytes`.
-    size_from_wire_plant: bool,
     /// The record: its header's room, then the stored data so far.
     out: S,
 }
@@ -515,20 +527,7 @@ impl<'a, S: Sink> Builder<'a, S> {
     /// The rows and paths are kept in `alloc` until
     /// [`Builder::finish`] writes them after the data.
     pub fn with_sink(kind: Kind, source: [u8; 32], limits: Limits, data: u64, out: S, alloc: Alloc<'a>) -> Result<Builder<'a, S>, PackRefused> {
-        Builder::with_sink_planted(kind, source, limits, data, out, alloc, false)
-    }
-
-    /// [`Builder::with_sink`] with an explicit control switch for the `SizeFromWire` planted-bug
-    /// test (`false` in shipped code).
-    pub fn with_sink_planted(
-        kind: Kind,
-        source: [u8; 32],
-        limits: Limits,
-        data: u64,
-        mut out: S,
-        alloc: Alloc<'a>,
-        size_from_wire_plant: bool,
-    ) -> Result<Builder<'a, S>, PackRefused> {
+        let mut out = out;
         if out.len() != 0 {
             return Err(PackRefused::Form { why: "pack sink is not empty" });
         }
@@ -536,11 +535,10 @@ impl<'a, S: Sink> Builder<'a, S> {
         if kind == Kind::Git {
             source.get_mut(20..).ok_or(PackRefused::Form { why: "short git source" })?.fill(0);
         }
-        let requested = if size_from_wire_plant { data } else { data.min(limits.most_bytes) };
+        let requested = data.min(limits.most_bytes);
         let room = usize::try_from(requested).map_err(|cause| PackRefused::Integer { field: "pack reservation", cause })?;
         let reservation = HEADER.checked_add(room).ok_or(PackRefused::Form { why: "pack reservation overflow" })?;
-        let hint = if size_from_wire_plant { PLANTED_HINT } else { MAX_HINT };
-        out.room(reservation.min(HEADER + hint), true)?;
+        out.room(reservation.min(HEADER + MAX_HINT), true)?;
         out.zeros(HEADER)?;
         Ok(Builder {
             kind,
@@ -550,9 +548,7 @@ impl<'a, S: Sink> Builder<'a, S> {
             raw_total: 0,
             tail: Tail::Sealed,
             encoder: None,
-            dict: None,
             comp_buf: StdVec::new(),
-            size_from_wire_plant,
             out,
         })
     }
@@ -596,33 +592,22 @@ impl<'a, S: Sink> Builder<'a, S> {
             let enc = match self.encoder.as_mut() {
                 Some(enc) => enc,
                 None => {
-                    let built = ZstdEncoder::new()
+                    let built = zstd::bulk::Compressor::new(3)
                         .map_err(|cause| PackRefused::zstd("pack encoder init failed", cause))?;
                     self.encoder.insert(built)
                 }
             };
-            let opts = CompressOpts { level: Level::Default, checksum: false };
             self.comp_buf.clear();
             let raw = self.out.bytes().get(start..end).ok_or(PackRefused::Form { why: "file range outside buffer" })?;
-            let compressed = if candidate == Codec::ZstdRustDict {
-                let dict = match self.dict.as_ref() {
-                    Some(d) => d,
-                    None => {
-                        let built = ZstdDict::new(RUST_DICT)
-                            .map_err(|cause| PackRefused::zstd("pack dictionary init failed", cause))?;
-                        self.dict.insert(built)
-                    }
-                };
-                enc.compress_with_dict_into(raw, dict, opts, &mut self.comp_buf)
-            } else {
-                enc.compress_into(raw, opts, &mut self.comp_buf)
-            };
+            let dictionary = if candidate == Codec::ZstdRustDict { RUST_DICT } else { &[] };
+            let compressed = enc.set_dictionary(3, dictionary).and_then(|()| enc.compress(raw));
             if let Err(cause) = compressed {
                 // Discard the interrupted frame and its encoder. The raw row is still open.
                 self.encoder = None;
                 self.comp_buf.clear();
                 return Err(PackRefused::zstd("compressing file payload", cause));
             }
+            self.comp_buf = compressed.map_err(|cause| PackRefused::zstd("compressing file payload", cause))?;
             if self.comp_buf.len() < raw_usize {
                 let comp_len = self.comp_buf.len();
                 let dst_end = start.checked_add(comp_len).ok_or(PackRefused::Form { why: "compressed end overflow" })?;
@@ -666,7 +651,7 @@ impl<'a, S: Sink> Builder<'a, S> {
         }
         let left = self.limits.most_bytes.saturating_sub(self.raw_total);
         let stored_len = room.widen_to::<u64>();
-        if stored_len > left || (size > left && !self.size_from_wire_plant) {
+        if stored_len > left || size > left {
             return Err(PackRefused::BytesOver { most: self.limits.most_bytes });
         }
         let verified = tree::VerifiedTreePath::check(path)
@@ -678,10 +663,7 @@ impl<'a, S: Sink> Builder<'a, S> {
         paths_before.checked_add(path.len()).ok_or(PackRefused::Form { why: "path table overflow" })?;
         let at = self.out.len();
         let end = at.checked_add(room).ok_or(PackRefused::Form { why: "payload overflow" })?;
-        if self.size_from_wire_plant {
-            let file_size = usize::try_from(size).map_err(|cause| PackRefused::Integer { field: "file size", cause })?;
-            self.out.room(file_size.min(PLANTED_HINT).max(room), false)?;
-        } else if room != 0 {
+        if room != 0 {
             self.out.room(room, false)?;
         }
         { 
@@ -1002,7 +984,7 @@ pub struct File<'b, A: Allocator = Alloc<'b>> {
 
 impl<'b> FileEntry<'b> {
     fn check_frame_size(&self) -> Result<(), PackRefused> {
-        let declared = frame_content_size(self.stored)
+        let declared = zstd_safe::get_frame_content_size(self.stored)
             .map_err(|cause| PackRefused::zstd("reading file frame size", cause))?;
         if declared != Some(self.raw_len) {
             return Err(PackRefused::Form { why: "frame size does not match row" });
@@ -1086,16 +1068,8 @@ impl<'b> VerifiedPayloadSlice<'b> {
         let bytes = match entry.codec {
             Codec::Raw => FileBytes::Borrowed(entry.stored),
             Codec::Zstd | Codec::ZstdRustDict => {
-                let limits = ZstdLimits {
-                    most_output_bytes: raw_usize.min(ZstdLimits::SHIPPED.most_output_bytes),
-                    most_frames: 1,
-                    ..ZstdLimits::SHIPPED
-                };
-                let out = if entry.codec == Codec::ZstdRustDict {
-                    decompress_with_dict(entry.stored, RUST_DICT, limits)
-                } else {
-                    decompress(entry.stored, limits)
-                }
+                let dict = if entry.codec == Codec::ZstdRustDict { RUST_DICT } else { &[] };
+                let out = decode_file(entry.stored, dict, raw_usize.min(MAX_DECODED_FILE))
                 .map_err(|cause| PackRefused::zstd("decompressing file payload", cause))?;
                 if out.len() != raw_usize {
                     return Err(PackRefused::Form { why: "decompressed length does not match row" });
@@ -1749,7 +1723,7 @@ mod bl_source_tests {
         entry.raw_len = 256;
         entry.blake3.0[0] ^= 1;
         assert!(matches!(entry.read_in(alloc), Err(PackRefused::Digest)));
-        let cap = blaze_zstd::ZstdLimits::SHIPPED.most_output_bytes.widen_to::<u64>();
+        let cap = super::MAX_DECODED_FILE.widen_to::<u64>();
         entry.raw_len = cap + 1;
         for codec in [super::Codec::Zstd, super::Codec::ZstdRustDict] {
             entry.codec = codec;

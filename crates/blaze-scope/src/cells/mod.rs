@@ -866,7 +866,7 @@ impl<N: PartialEq + AsRef<str>> MacroUseSlot<'_, N> {
     fn allows(&self, name: N) -> bool {
         match &self.only {
             None => true,
-            Some(names) => names.iter().any(|n| blaze_unicode::eq_canonical(n.as_ref(), name.as_ref())),
+            Some(names) => names.iter().any(|n| unicode_normalization::UnicodeNormalization::nfd(n.as_ref()).eq(unicode_normalization::UnicodeNormalization::nfd(name.as_ref()))),
         }
     }
 

@@ -46,11 +46,11 @@ fn part_fault(part: &str) -> Result<(), NameFault> {
     if first.is_ascii_digit() {
         return Err(NameFault::Digit(first));
     }
-    if !(blaze_unicode::is_xid_start(first) || first == '_') {
+    if !(unicode_ident::is_xid_start(first) || first == '_') {
         return Err(NameFault::Start(first));
     }
     for ch in chars {
-        if !(blaze_unicode::is_xid_continue(ch) || ch == '-') {
+        if !(unicode_ident::is_xid_continue(ch) || ch == '-') {
             return Err(NameFault::Continue(ch));
         }
     }

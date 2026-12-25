@@ -15,7 +15,7 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{BuildKeyHasher, UnmanagedMap};
+use blaze_hash::{BuildKeyHasher, Map};
 use blaze_own::{Brand, BrandedAlloc, DropWith, Erased, LinearGuard, cap::Vec};
 
 use crate::dedup::{AppHash, CodeRecordHash, ProfileError, SharedCodeRegistry};
@@ -97,7 +97,7 @@ fn mark_protected_generations<'id, A: Allocator>(
     alloc: &BrandedAlloc<'id, A>,
     log: &GenerationLog<'id>,
     policy: GcPolicy,
-    live_gens: &mut UnmanagedMap<'id, GenerationId, (), BuildKeyHasher>,
+    live_gens: &mut Map<GenerationId, (), BuildKeyHasher>,
 ) -> Result<(), ProfileError> {
     if let Some(mut cur_id) = log.active_generation_id() {
         let mut remaining = policy.keep_recent_ancestors;
@@ -105,7 +105,7 @@ fn mark_protected_generations<'id, A: Allocator>(
             if log.get_generation(cur_id).is_none() {
                 break;
             }
-            live_gens.try_insert(alloc, cur_id, ())?;
+            live_gens.try_insert(cur_id, ())?;
             if remaining == 0 {
                 break;
             }
@@ -119,7 +119,7 @@ fn mark_protected_generations<'id, A: Allocator>(
 
     for g in log.generations() {
         if g.pinned {
-            live_gens.try_insert(alloc, g.id, ())?;
+            live_gens.try_insert(g.id, ())?;
         }
     }
     Ok(())
@@ -132,32 +132,20 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
     log: &GenerationLog<'id>,
     policy: GcPolicy,
 ) -> Result<ReclaimPlan<'id>, ProfileError> {
-    let mut live_gens = UnmanagedMap::try_with_capacity_and_hasher_in(
-        alloc,
-        log.generation_count(),
-        BuildKeyHasher::new(),
-    )?;
+    let mut live_gens = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(log.generation_count()) })?;
     mark_protected_generations(alloc, log, policy, &mut live_gens)?;
 
-    let mut live_apps = UnmanagedMap::try_with_capacity_and_hasher_in(
-        alloc,
-        registry.app_count(),
-        BuildKeyHasher::new(),
-    )?;
+    let mut live_apps = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(registry.app_count()) })?;
     log.visit_apps(alloc, |id| live_gens.contains_key(&id), |app_hash| {
-        live_apps.try_insert(alloc, app_hash, ())?;
+        live_apps.try_insert(app_hash, ())?;
         Ok(())
     })?;
 
-    let mut live_records = UnmanagedMap::try_with_capacity_and_hasher_in(
-        alloc,
-        registry.live_page_count(),
-        BuildKeyHasher::new(),
-    )?;
+    let mut live_records = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(registry.live_page_count()) })?;
     for manifest in registry.installed_apps() {
         if live_apps.contains_key(&manifest.root_hash) {
             for rec in manifest.view().code_records {
-                live_records.try_insert(alloc, rec.record_hash, ())?;
+                live_records.try_insert(rec.record_hash, ())?;
             }
         }
     }
@@ -227,33 +215,21 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     plan: &ReclaimPlan<'id>,
 ) -> Result<ReclaimReport, ProfileError> {
     // 1. Re-compute protected generations under `plan.policy` and refuse deleting any protected gen.
-    let mut protected_gens = UnmanagedMap::try_with_capacity_and_hasher_in(
-        alloc,
-        log.generation_count(),
-        BuildKeyHasher::new(),
-    )?;
+    let mut protected_gens = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(log.generation_count()) })?;
     mark_protected_generations(alloc, log, plan.policy, &mut protected_gens)?;
 
-    let mut dead_gen_set = UnmanagedMap::try_with_capacity_and_hasher_in(
-        alloc,
-        plan.dead_generations.len().min(log.generation_count()),
-        BuildKeyHasher::new(),
-    )?;
+    let mut dead_gen_set = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(plan.dead_generations.len().min(log.generation_count())) })?;
     for &gid in plan.dead_generations.as_slice() {
         if protected_gens.contains_key(&gid) {
             return Err(ProfileError::CannotReclaimLiveGeneration { id: gid });
         }
-        dead_gen_set.try_insert(alloc, gid, ())?;
+        dead_gen_set.try_insert(gid, ())?;
     }
 
     // 2. Validate dead_apps does not touch any app referenced by surviving generations or dir pins.
-    let mut dead_app_set = UnmanagedMap::try_with_capacity_and_hasher_in(
-        alloc,
-        plan.dead_apps.len().min(registry.app_count()),
-        BuildKeyHasher::new(),
-    )?;
+    let mut dead_app_set = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(plan.dead_apps.len().min(registry.app_count())) })?;
     for &ah in plan.dead_apps.as_slice() {
-        dead_app_set.try_insert(alloc, ah, ())?;
+        dead_app_set.try_insert(ah, ())?;
     }
 
     log.visit_apps(alloc, |id| !dead_gen_set.contains_key(&id), |app_hash| {
@@ -264,13 +240,9 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     })?;
 
     // 3. Validate dead_records does not touch any CodeRecord used by any surviving app.
-    let mut dead_rec_set = UnmanagedMap::try_with_capacity_and_hasher_in(
-        alloc,
-        plan.dead_records.len().min(registry.live_page_count()),
-        BuildKeyHasher::new(),
-    )?;
+    let mut dead_rec_set = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(plan.dead_records.len().min(registry.live_page_count())) })?;
     for &rh in plan.dead_records.as_slice() {
-        dead_rec_set.try_insert(alloc, rh, ())?;
+        dead_rec_set.try_insert(rh, ())?;
     }
     for manifest in registry.installed_apps() {
         if !dead_app_set.contains_key(&manifest.root_hash) {

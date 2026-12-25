@@ -246,7 +246,7 @@ fn decide<'a, 's, W: World>(
     let record = checked.types.view();
     // Rows store IDs into both tables. Equal root nodes can still name different
     // children through the list column. Check only the reachable graph, once.
-    let mut verified = blaze_hash::cap::Set::<PTy>::new();
+    let mut verified = blaze_hash::Set::<PTy>::empty();
     let mut pending = crate::scratch_vec::<PTy>(alloc);
     let mut children = crate::scratch_vec::<PTy>(alloc);
     let mut remaining = MAX_TYPE_STEPS;
@@ -274,7 +274,7 @@ fn decide<'a, 's, W: World>(
         }
         while let Some(t) = pending.pop() {
             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-            let first = { verified.try_insert(t, alloc) }.map_err(|r| table_alloc(r.why))?;
+            let first = { verified.try_insert(t) }.map_err(|r| table_alloc(r.why))?;
             if !first {
                 continue;
             }
@@ -583,7 +583,7 @@ fn drop_implied_projections(
         return Ok(());
     }
     let alloc = *out.allocator();
-    let mut trait_head = blaze_hash::cap::Map::<(crate::ids::Range, ItemKey), usize>::new();
+    let mut trait_head = blaze_hash::Map::<(crate::ids::Range, ItemKey), usize>::empty();
     let mut trait_entries = crate::scratch_vec::<(crate::ids::List, usize)>(alloc);
     for o in out.iter() {
         if let (
@@ -592,7 +592,7 @@ fn drop_implied_projections(
         ) = (o.code, o.because)
         {
             let idx = trait_entries.len();
-            let prev = { trait_head.try_put((o.at, trait_), idx, alloc) }
+            let prev = { trait_head.try_insert((o.at, trait_), idx) }
                 .map_err(|r| table_alloc(r.why))?.unwrap_or(usize::MAX);
             trait_entries.push((args, prev));
         }
@@ -872,12 +872,12 @@ fn projection_found<W: World>(
         // also normalizes cleanly; otherwise the failure is an unmet nested trait bound (E0277),
         // not a type mismatch (E0271).
         let mut work = crate::scratch_vec::<Ty>(alloc);
-        let mut seen = blaze_hash::cap::Set::<Ty>::new();
+        let mut seen = blaze_hash::Set::<Ty>::empty();
         work.push(value);
         let mut steps = 0u32;
         while let Some(t) = work.pop() {
             let t = probe.0.shallow_resolve(t);
-            if !seen.try_insert(t, alloc).map_err(|r| table_alloc(r.why))? {
+            if !seen.try_insert(t).map_err(|r| table_alloc(r.why))? {
                 continue;
             }
             steps += 1;

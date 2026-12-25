@@ -70,7 +70,7 @@ impl Drop for TestStore {
 }
 
 fn hex_of(id: &[u8; 32]) -> String {
-    blaze_hex::Hex(id).to_string()
+    const_hex::display(id).to_string()
 }
 
 /// Spawns `blaze-launcher` with its run-mode socket on fd 3 and `store` / `entry` configured.
@@ -282,7 +282,7 @@ fn hello_world_runs_from_first_calls() {
     let mut parent = Parent::new(&[]);
     for line in index.lines().filter(|line| !line.is_empty()) {
         let (symbol, record) = line.split_once(' ').expect("`<symbol hex> <record hex>`");
-        let hex32 = |text: &str| blaze_hex::decode_array::<32>(text.as_bytes()).unwrap_or_else(|e| panic!("`{text}`: {e}"));
+        let hex32 = |text: &str| const_hex::decode_to_array::<_, 32>(text.as_bytes()).unwrap_or_else(|e| panic!("`{text}`: {e}"));
         parent.records.insert(hex32(symbol), hex32(record));
     }
 

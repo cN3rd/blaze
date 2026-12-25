@@ -22,7 +22,7 @@ use core::time::Duration;
 use blaze_cli_core::env::{EnvError, env_var};
 use blaze_cli_core::telemetry::{ActiveTelemetryGuard, BuildPhase, BuildTelemetry, format_heartbeat_line};
 use blaze_cli_sandbox::grant_spec::TryStringWriter;
-use blaze_core::lock::{Lock, Signal};
+use parking_lot::{Mutex, Condvar};
 use blaze_report::frame::Choice;
 use blaze_report::frame::plain::View;
 use blaze_report::terminal::{self, Color, Config, Terminal};
@@ -436,9 +436,9 @@ fn put(
 /// The line: the core and the error stream behind one lock, the ticker's signal, the erase
 /// acknowledgement signal, and the clock the times are read from (milliseconds since `began`).
 struct Line<'a> {
-    shared: Lock<Shared<'a>>,
-    woken: Signal,
-    erased: Signal,
+    shared: Mutex<Shared<'a>>,
+    woken: Condvar,
+    erased: Condvar,
     clock: &'a Clock,
     began: Instant,
 }
@@ -814,8 +814,8 @@ struct PlainBuildSink<'l, 'a> {
     began: Instant,
     every_ms: u64,
     telemetry: std::sync::Arc<BuildTelemetry>,
-    state: Lock<PlainBuildState>,
-    stop_signal: Signal,
+    state: Mutex<PlainBuildState>,
+    stop_signal: Condvar,
 }
 
 const _: () = {
@@ -838,9 +838,7 @@ impl<'l, 'a> PlainBuildSink<'l, 'a> {
             began: clock.now(),
             every_ms: every_ms.max(1),
             telemetry,
-            state: Lock::new(
-                "run.line.plain_build",
-                PlainBuildState {
+            state: Mutex::new(PlainBuildState {
                     stage: None,
                     check_reported: false,
                     stage_started_ms: 0,
@@ -849,7 +847,7 @@ impl<'l, 'a> PlainBuildSink<'l, 'a> {
                     failed: None,
                 },
             ),
-            stop_signal: Signal::new("run.line.plain_build.stop"),
+            stop_signal: Condvar::new(),
         }
     }
 
@@ -1153,9 +1151,7 @@ pub fn watched_run<R>(
         RunStatus::new(RunStatusOpts { caps, command: opts.command })
     };
     let line = Line {
-        shared: Lock::new(
-            "run.line",
-            Shared {
+        shared: Mutex::new(Shared {
                 core,
                 err,
                 terminal: opts.terminal,
@@ -1168,8 +1164,8 @@ pub fn watched_run<R>(
                 failed: None,
             },
         ),
-        woken: Signal::new("run.line.due"),
-        erased: Signal::new("run.line.erased"),
+        woken: Condvar::new(),
+        erased: Condvar::new(),
         clock,
         began: clock.now(),
     };
@@ -1549,7 +1545,7 @@ mod tests {
             assert!(mid.contains("\x1b[?1049h"), "expected EnterAltScreen sequence:\n{mid:?}");
             assert!(!mid.contains("\x1b[?1049l"), "must remain in alt-screen before Step::Started:\n{mid:?}");
 
-            // Signal child handoff: must leave alt-screen BEFORE returning and BEFORE Running line.
+            // Condvar child handoff: must leave alt-screen BEFORE returning and BEFORE Running line.
             watch.see(Step::Started);
             let at_handoff = expect_ok(io
                 .script(|host| std::string::String::from_utf8_lossy(&host.err).into_owned()).ok_or("sim host"));

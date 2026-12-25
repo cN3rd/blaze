@@ -24,7 +24,10 @@
 use core::{alloc::Allocator, fmt, hash, iter::FusedIterator, marker::PhantomData, ops::Range};
 
 use blaze_int::Int;
-use blaze_swiss::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(blaze_check))]
+use core::sync::atomic::{AtomicU64, Ordering};
+#[cfg(blaze_check)]
+use blaze_check::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(test)]
 mod tests;

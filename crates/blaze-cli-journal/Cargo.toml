@@ -14,8 +14,9 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-hex.workspace = true
+const-hex.workspace = true
 blaze-own.workspace = true
+minicbor.workspace = true
 blaze-paths.workspace = true
 blaze-std = { path = "../blaze-std", default-features = false }
 blaze-tool-rt.workspace = true

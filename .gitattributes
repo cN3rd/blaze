@@ -7,8 +7,9 @@ crates/hir-def/src/nameres/tests/imports.rs -text
 crates/proc-macro-srv/src/bridge.rs -text
 crates/test-utils/bench_data/** binary
 
-# The standard library is upstream's bytes with blaze's changes (harness/library.py), not blaze's code.
-library/** -text linguist-vendored
+# Tracked upstream bridge and modified library files retain their original bytes.
+toolchain/library-overlay/** -text linguist-vendored
+toolchain/bridge/** -text linguist-vendored
 
 # Native Blaze source files (syntax-highlighted as Rust on GitHub until upstream Linguist)
 *.bl linguist-language=Rust

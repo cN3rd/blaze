@@ -18,7 +18,7 @@ use blaze_own::Alloc;
 
 use crate::guarded::GuardedVec;
 use crate::head::le32;
-use crate::{Hex, TestId};
+use crate::{TestId};
 
 /// A function instance by its stable name: its item and type arguments, never its code. An edit
 /// of the body leaves the name and moves the code identity it is answered by. Becomes the front
@@ -193,8 +193,8 @@ impl<'r> Postings<'r> {
 impl fmt::Display for Ask {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Ask::Fn(FnName(name)) => write!(f, "function {}", Hex(name.first_chunk::<8>().ok_or(fmt::Error)?)),
-            Ask::Read(ReadName(name)) => write!(f, "read {}", Hex(name.first_chunk::<8>().ok_or(fmt::Error)?)),
+            Ask::Fn(FnName(name)) => write!(f, "function {}", const_hex::display(name.first_chunk::<8>().ok_or(fmt::Error)?)),
+            Ask::Read(ReadName(name)) => write!(f, "read {}", const_hex::display(name.first_chunk::<8>().ok_or(fmt::Error)?)),
         }
     }
 }

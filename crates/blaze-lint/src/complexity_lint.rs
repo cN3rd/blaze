@@ -22,7 +22,7 @@
 //! Pure, deterministic, `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::{Alloc, cap::{BTreeMap, BTreeSet, Vec}, replace_linear, swap_linear};
 use bstd::int::Int as _;
@@ -527,7 +527,7 @@ impl Locals<'_> {
     }
 
     fn push(&mut self, mut var: LocalVar, alloc: Alloc<'_>) {
-        var.previous = self.active.insert(text_slice(self.text, var.name_span), self.stack.len(), alloc);
+        var.previous = self.active.insert(text_slice(self.text, var.name_span), self.stack.len());
         self.stack.push(var);
     }
 
@@ -536,7 +536,7 @@ impl Locals<'_> {
             let Some(var) = self.stack.pop() else { break };
             let name = text_slice(self.text, var.name_span);
             if let Some(previous) = var.previous {
-                let _previous = self.active.insert(name, previous, alloc);
+                let _previous = self.active.insert(name, previous);
             } else {
                 let _removed = self.active.remove(name);
             }
@@ -1209,7 +1209,7 @@ fn analyze_function(
     let body_open = item.body_open.widen_to::<usize>();
     let body_close = item.body_close.widen_to::<usize>();
 
-    let mut locals = Locals { text, stack: Vec::with_capacity(32), active: Map::new() };
+    let mut locals = Locals { text, stack: Vec::with_capacity(32), active: Map::empty() };
     let mut using_stack = Vec::<UsingAllocFrame>::with_capacity(4);
     let mut loops = Vec::<LoopFrame>::with_capacity(8);
     let mut pushes = PushWalk::new();
@@ -1539,7 +1539,7 @@ fn analyze_function(
     drop(loops);
     drop(using_stack);
     drop(locals.stack);
-    locals.active.free(alloc);
+    drop(locals.active);
     drop(exits);
 }
 
@@ -3485,7 +3485,7 @@ use bstd::int::Int as _;
         let src = "fn f(xs: &[u32]) using alloc: Bump<'_> {
             let mut a = Vec::new(); let mut b = Vec::new();
             let mut s = String::new(); let mut p = PathBuf::new();
-            let mut m = Map::new(); let mut log = Log::new();
+            let mut m = Map::empty(); let mut log = Log::new();
             for &x in xs { a.push(x); a.push(x); }
             for &x in xs {
                 a.push(x); s.push('x'); s.push_str(\"abc\"); p.push(\"dir\");
@@ -3577,7 +3577,7 @@ use bstd::int::Int as _;
         let src = "fn f(xs: &[u32], sink: &impl LocalCasRecordSink, bits: &BitSet,
                         opt: Option<u32>, cursor: Cursor, text: &str, obj: Obj,
                         ids: &mut Map<u32, u32>, log: &[u32]) {
-            let mut keys = Set::new();
+            let mut keys = Set::empty();
             for &x in xs {
                 sink.contains(&x); bits.contains(x); keys.contains(&x); keys.insert(x);
                 ids.insert(0, x); ids.remove(0); opt.iter().find(pred);

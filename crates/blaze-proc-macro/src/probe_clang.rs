@@ -478,8 +478,6 @@ pub struct HermeticClangProbe {
     shelf_dir: SharedStr,
     shelf_digest: [u8; 32],
     shelf_mode: crate::clang_shelf::ShelfMode,
-    cert_file: Option<SharedStr>,
-    cert_dir: Option<SharedStr>,
     heap: &'static blaze_own::Heap,
     sdk_dir: Option<SharedStr>,
     sdk_digest: Option<[u8; 32]>,
@@ -627,7 +625,7 @@ impl HermeticClangProbe {
             return Ok(None);
         };
         let mut shelf_hex = [0; 64];
-        let shelf_hex = blaze_hex::encode_array_str(&pin.sha256, &mut shelf_hex);
+        let shelf_hex = const_hex::encode_to_str(&pin.sha256, &mut shelf_hex).expect("exact hex output buffer");
         let clang_path = Path::new(home)
             .join(crate::native_setting::SHELF_DIR)
             .join(shelf_hex)
@@ -649,7 +647,6 @@ impl HermeticClangProbe {
         host: &str,
         sdk: Option<(&str, &str)>,
         shelf_mode: crate::clang_shelf::ShelfMode,
-        tls: crate::clang_shelf::TlsCertPlaces<'_>,
         heap: &'static blaze_own::Heap,
         io: bstd::io::Io,
         shelf_dir_cap: bstd::fs::Dir<bstd::fs::ReadWrite>,
@@ -666,7 +663,6 @@ impl HermeticClangProbe {
             host,
             sdk,
             shelf_mode,
-            tls,
             heap,
             io,
             shelf_dir_cap,
@@ -687,7 +683,6 @@ impl HermeticClangProbe {
         host: &str,
         sdk: Option<(&str, &str)>,
         shelf_mode: crate::clang_shelf::ShelfMode,
-        tls: crate::clang_shelf::TlsCertPlaces<'_>,
         heap: &'static blaze_own::Heap,
         io: bstd::io::Io,
         shelf_dir_cap: bstd::fs::Dir<bstd::fs::ReadWrite>,
@@ -700,7 +695,7 @@ impl HermeticClangProbe {
     ) -> Result<(HermeticClangProbe, [u8; 32]), GuardedString<'a>> {
         let pin = toolchain::clang_pin(CLANG_JSON, host).map_err(|e| own_fmt(format_args!("{e}"), alloc))?;
         let mut shelf_hex = [0; 64];
-        let shelf_hex = blaze_hex::encode_array_str(&pin.sha256, &mut shelf_hex);
+        let shelf_hex = const_hex::encode_to_str(&pin.sha256, &mut shelf_hex).expect("exact hex output buffer");
         let shelf_path = shelf_root.join(shelf_hex);
         let prog = shelf_pins::shelf_program(CLANG_JSON, host, "clang-23").map_err(|e| own_fmt(format_args!("{e}"), alloc))?;
         let clang_candidate = shelf_path.join(prog.shelf_path);
@@ -723,8 +718,6 @@ impl HermeticClangProbe {
             shelf_dir: shelf_str,
             shelf_digest: pin.sha256,
             shelf_mode,
-            cert_file: tls.cert_file.map(|s| OwnString::from_str_in(s, shared)),
-            cert_dir: tls.cert_dir.map(|s| OwnString::from_str_in(s, shared)),
             heap,
             sdk_dir,
             sdk_digest,
@@ -782,8 +775,6 @@ impl HermeticClangProbe {
             shelf_dir: shelf_str,
             shelf_digest: pin.sha256,
             shelf_mode: crate::clang_shelf::ShelfMode::Offline,
-            cert_file: None,
-            cert_dir: None,
             heap: blaze_own::Heap::process(),
             sdk_dir,
             sdk_digest,
@@ -824,7 +815,7 @@ impl HermeticClangProbe {
     /// Verifies `clang-23`'s presence and SHA-256 against `pins/clang.json` lazily on the first
     /// cache miss via single-flight [`bstd::sync::Flight`] strictly bounded by `self.deadline`:
     /// - No lock is ever held across filesystem waits: `Flight` drops its table lock before
-    ///   running verification and parks concurrent askers on a scheduler `Signal` under their own
+    ///   running verification and parks concurrent askers on a scheduler `Condvar` under their own
     ///   `&Cx` deadline.
     /// - Opens `clang-23` ONCE as a kernel-sealed `MFD_EXEC` [`bstd::procs::hermetic::VerifiedExec`]
     ///   (`F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE`), hashes/validates that exact
@@ -845,7 +836,7 @@ impl HermeticClangProbe {
                 let prog = shelf_pins::shelf_program(CLANG_JSON, self.host.as_str(), "clang-23")
                     .map_err(|e| fail(own_fmt(format_args!("{e}"), alloc)))?;
                 let mut shelf_hex = [0; 64];
-                let shelf_hex = blaze_hex::encode_array_str(&self.shelf_digest, &mut shelf_hex);
+                let shelf_hex = const_hex::encode_to_str(&self.shelf_digest, &mut shelf_hex).expect("exact hex output buffer");
                 // On-demand SHA-256-verified fetch & atomic unpack when the shelf directory is
                 // absent (respecting `--offline` and never touching the network under simulation).
                 let shelf_missing = if vcx.is_simulated() {
@@ -860,15 +851,10 @@ impl HermeticClangProbe {
                 if shelf_missing {
                     let shelf_root = Path::new(self.shelf_dir.as_str()).parent().and_then(Path::to_str)
                         .ok_or_else(|| fail(GuardedString::from_str_in("invalid clang shelf parent", alloc)))?;
-                    let tls = crate::clang_shelf::TlsCertPlaces {
-                        cert_file: self.cert_file.as_ref().map(|s| s.as_str()),
-                        cert_dir: self.cert_dir.as_ref().map(|s| s.as_str()),
-                    };
                     crate::clang_shelf::ensure_clang_shelf_at_root(
                         shelf_root,
                         self.host.as_str(),
                         self.shelf_mode,
-                        tls,
                         self.heap,
                         None,
                     )
@@ -948,15 +934,14 @@ pub fn open_command_c_probes_in<'a>(
         host,
         sdk,
         crate::clang_shelf::ShelfMode::Offline,
-        crate::clang_shelf::TlsCertPlaces::default(),
         blaze_own::Heap::process(),
         shared,
         alloc,
     )
 }
 
-/// [`open_command_c_probes_in`] with explicit [`crate::clang_shelf::ShelfMode`], TLS certificate
-/// overrides, and heap handle for on-demand SHA-256-verified clang shelf population on cache miss.
+/// [`open_command_c_probes_in`] with explicit [`crate::clang_shelf::ShelfMode`] and
+/// heap handle for on-demand SHA-256-verified clang shelf population on cache miss.
 #[expect(clippy::too_many_arguments, reason = "command-edge capability bundle passed explicitly without ambient globals")]
 pub fn open_command_c_probes_with_shelf<'a>(
     cx: &bstd::cx::Cx,
@@ -965,7 +950,6 @@ pub fn open_command_c_probes_with_shelf<'a>(
     host: &str,
     sdk: Option<(&str, &str)>,
     shelf_mode: crate::clang_shelf::ShelfMode,
-    tls: crate::clang_shelf::TlsCertPlaces<'_>,
     heap: &'static blaze_own::Heap,
     shared: SharedAlloc<'static>,
     alloc: Alloc<'a>,
@@ -980,7 +964,6 @@ pub fn open_command_c_probes_with_shelf<'a>(
         host,
         sdk,
         shelf_mode,
-        tls,
         heap,
         shared,
         alloc,
@@ -1000,14 +983,13 @@ pub fn open_command_c_probes_at_root<'a>(
     host: &str,
     sdk: Option<(&str, &str)>,
     shelf_mode: crate::clang_shelf::ShelfMode,
-    tls: crate::clang_shelf::TlsCertPlaces<'_>,
     heap: &'static blaze_own::Heap,
     shared: SharedAlloc<'static>,
     alloc: Alloc<'a>,
 ) -> CProbeSetting {
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (cx, fs, home_parent, home_leaf, store_dir, host, sdk, shelf_mode, tls, heap, alloc);
+        let _ = (cx, fs, home_parent, home_leaf, store_dir, host, sdk, shelf_mode, heap, alloc);
         CProbeSetting::Unavailable(OwnArc::from_str_in(
             "hermetic live C compiler probes require Linux kernel-sealed execveat (MFD_EXEC); non-Linux hosts use pins/answers/clang.json",
             shared,
@@ -1052,7 +1034,7 @@ pub fn open_command_c_probes_at_root<'a>(
         let records: OwnArc<dyn CProbeStore, SharedAlloc<'static>> =
             OwnArc::new_in(DirStore::build_scripts(io.spawner(), io.boot().ok(), &blaze_v2), shared);
         let mut shelf_hex = [0; 64];
-        let shelf_hex = blaze_hex::encode_array_str(&pin.sha256, &mut shelf_hex);
+        let shelf_hex = const_hex::encode_to_str(&pin.sha256, &mut shelf_hex).expect("exact hex output buffer");
         let shelf_sub_str = format_scratch(alloc, format_args!("toolchain/clang/{shelf_hex}"));
         let Ok(shelf_sub) = bstd::path::Path::new(shelf_sub_str.as_str()) else {
             return CProbeSetting::Unavailable(OwnArc::from_str_in("invalid c-probe shelf path", shared));
@@ -1083,7 +1065,6 @@ pub fn open_command_c_probes_at_root<'a>(
             host,
             sdk,
             effective_mode,
-            tls,
             heap,
             io,
             shelf_dir_cap,
@@ -1865,7 +1846,7 @@ use crate::TestValue as _;
         let alloc = blaze_own::testing::heap().alloc();
         let pin = clang_pin(CLANG_JSON, host).required("linux arm64 pin");
         let mut pin_hex = [0; 64];
-        let pin_hex = blaze_hex::encode_array_str(&pin.sha256, &mut pin_hex);
+        let pin_hex: &str = const_hex::encode_to_str(&pin.sha256, &mut pin_hex).expect("exact hex output buffer");
         let shelf = Path::new(&home).join(crate::native_setting::SHELF_DIR).join(pin_hex);
         assert!(shelf.join("bin/clang-23").is_file(), "expected unpacked shelf binary at {}", shelf.join("bin/clang-23").display());
         let work_name = format!("blaze-cprobe-diff-{}", std::process::id());
@@ -1897,11 +1878,11 @@ use crate::TestValue as _;
         let flag_src: &[u8] = b"int main(void) { return 0; }";
         let flag_sha = <[u8; 32]>::from(crate::sha256(flag_src));
         let mut flag_hex = [0; 64];
-        let flag_hex = blaze_hex::encode_array_str(&flag_sha, &mut flag_hex);
+        let flag_hex = const_hex::encode_to_str(&flag_sha, &mut flag_hex).expect("exact hex output buffer");
         let family_src: &[u8] = b"#ifdef __clang__\n#pragma message \"clang\"\n#endif\n\n#ifdef __GNUC__\n#pragma message \"gcc\"\n#endif\n\n#ifdef __EMSCRIPTEN__\n#pragma message \"emscripten\"\n#endif\n\n#ifdef __VXWORKS__\n#pragma message \"VxWorks\"\n#endif\n";
         let family_sha = <[u8; 32]>::from(crate::sha256(family_src));
         let mut family_hex = [0; 64];
-        let family_hex = blaze_hex::encode_array_str(&family_sha, &mut family_hex);
+        let family_hex = const_hex::encode_to_str(&family_sha, &mut family_hex).expect("exact hex output buffer");
 
         let mut checked = 0usize;
         for row in table.rows() {
@@ -2222,7 +2203,7 @@ use crate::TestValue as _;
             let expected_path = empty_home
                 .join(blaze_paths::home::BUILD_SCRIPT)
                 .join("records/c-probe")
-                .join(blaze_hex::encode_array_str(&sample_key.0.0, &mut [0; 64]));
+                .join(const_hex::encode_to_str(&sample_key.0.0, &mut [0; 64]).expect("exact hex output buffer"));
             assert!(
                 expected_path.is_file(),
                 "c-probe store must write directly under {}/records/c-probe/, missing {}",
@@ -2471,7 +2452,7 @@ use crate::TestValue as _;
         }
 
         // Lazy verification runs through `bstd::sync::Flight` without holding any lock across
-        // filesystem waits; concurrent waiters park on its Signal and honor their own deadline.
+        // filesystem waits; concurrent waiters park on its Condvar and honor their own deadline.
         #[cfg(target_os = "linux")]
         {
             let dummy = Arc::new(HermeticClangProbe {
@@ -2480,8 +2461,6 @@ use crate::TestValue as _;
                 shelf_dir: OwnString::from_str_in("/nonexistent", blaze_own::testing::heap().shared()),
                 shelf_digest: [0u8; 32],
                 shelf_mode: crate::clang_shelf::ShelfMode::Offline,
-                cert_file: None,
-                cert_dir: None,
                 heap: blaze_own::testing::heap(),
                 sdk_dir: None,
                 sdk_digest: None,
@@ -3251,7 +3230,7 @@ use crate::TestValue as _;
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn run_lock_runtime_dst(plant: bstd::procs::hermetic::LockPlant) -> Result<u64, &'static str> {
-        use blaze_core::lock::Lock;
+        use parking_lot::Mutex;
         use bstd::procs::hermetic::{AttemptSignal, LockBackend, LockFault, LockRuntime, LockRuntimeOpts};
         use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
         use std::collections::VecDeque;
@@ -3301,7 +3280,7 @@ use crate::TestValue as _;
         /// production `LockRuntime<TrackedHandle>` seam with zero `std::thread::spawn` and zero
         /// `thread::sleep`. Any `u64` seed replays the exact same interleaving bit-for-bit.
         struct SimLockBackend {
-            state: Lock<SimState>,
+            state: Mutex<SimState>,
             in_worker: StdArc<AtomicBool>,
             acquired_count: StdArc<AtomicUsize>,
             unlocked_count: StdArc<AtomicUsize>,
@@ -3434,9 +3413,7 @@ use crate::TestValue as _;
             });
             let backend = blaze_own::Arc::new_in(
                 SimLockBackend {
-                    state: Lock::new(
-                        "c_probe.dst.sim_state",
-                        SimState {
+                    state: Mutex::new(SimState {
                             rng: seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(17),
                             fail_spawn_mask: 7,
                             ready_queue: VecDeque::new(),
@@ -3727,7 +3704,7 @@ use crate::TestValue as _;
         let mut is_clang = false;
         if let (Ok(home), Ok(pin)) = (std::env::var("HOME"), clang_pin(CLANG_JSON, host)) {
             let mut pin_hex = [0; 64];
-            let pin_hex = blaze_hex::encode_array_str(&pin.sha256, &mut pin_hex);
+            let pin_hex: &str = const_hex::encode_to_str(&pin.sha256, &mut pin_hex).expect("exact hex output buffer");
             let candidate = Path::new(&home)
                 .join(crate::native_setting::SHELF_DIR)
                 .join(pin_hex)

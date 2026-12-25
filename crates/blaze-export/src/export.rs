@@ -6,7 +6,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::{PositionPart, PositionRow, Space, Symbol, Target};
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ids::Hasher;
 #[cfg(feature = "native")]
 use blaze_native::Platform as NativePlatform;
@@ -106,7 +106,7 @@ impl Exported {
         match self.profile {
             None => writeln!(f, "profile: none; functions in call-graph order from the entry")?,
             Some(digest) => {
-                writeln!(f, "profile: {}; its hot functions first", blaze_hex::Hex(digest.get(..6).ok_or(fmt::Error)?))?;
+                writeln!(f, "profile: {}; its hot functions first", const_hex::display(digest.get(..6).ok_or(fmt::Error)?))?;
             }
         }
         let form = match self.platform {
@@ -121,7 +121,7 @@ impl Exported {
             "wrote {} bytes ({form}), {} C names bound at start, identity {}",
             self.len,
             self.imports,
-            blaze_hex::Hex(&self.identity)
+            const_hex::display(&self.identity)
         )
     }
 }
@@ -286,10 +286,10 @@ fn count_macho_custom_sections(
     if sections.is_empty() {
         return Ok((0, 0));
     }
-    let mut writable_by_symbol = Map::<Symbol, bool>::try_with_capacity(sections.len(), alloc)
+    let mut writable_by_symbol = Map::<Symbol, bool>::try_new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: alloc::alloc::Global, capacity: Some(sections.len()) })
         .map_err(|cause| ExportError::Allocation { what: "Mach-O section symbols", cause })?;
     for sec in sections {
-        writable_by_symbol.insert(sec.symbol, false, alloc);
+        writable_by_symbol.insert(sec.symbol, false);
     }
     for datum in data.iter().rev() {
         if datum.target.space == Space::Static {
@@ -1198,10 +1198,14 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     let text_plan = text_plan;
 
     // Resolve every requested `(c_name, Symbol)` to its placed function or static/vtable address.
-    let mut fn_homes = Map::<Symbol, Option<u64>>::try_with_capacity(exported_symbols.len(), alloc)
+    let mut fn_homes = Map::<Symbol, Option<u64>>::try_new(blaze_hash::MapOpts {
+        hasher: blaze_hash::FixedState,
+        alloc: alloc::alloc::Global,
+        capacity: Some(exported_symbols.len()),
+    })
         .map_err(|cause| ExportError::Allocation { what: "export addresses", cause })?;
     for &(_, sym) in exported_symbols {
-        fn_homes.insert(sym, None, alloc);
+        fn_homes.insert(sym, None);
     }
     if !exported_symbols.is_empty() {
         for p in laid.placed.iter() {
@@ -2046,8 +2050,8 @@ impl fmt::Display for DeltaRefusal {
                 write!(f, "changed function {symbol} has invalid instruction alignment, relocation, or duplicate entry")
             }
             DeltaRefusal::AbiMismatch { symbol, expected, actual } => {
-                let exp_s = blaze_hex::Hex(expected.get(..8).ok_or(fmt::Error)?);
-                let act_s = blaze_hex::Hex(actual.get(..8).ok_or(fmt::Error)?);
+                let exp_s = const_hex::display(expected.get(..8).ok_or(fmt::Error)?);
+                let act_s = const_hex::display(actual.get(..8).ok_or(fmt::Error)?);
                 write!(f, "function {symbol} ABI hash mismatch (baseline {exp_s}.., new {act_s}..)")
             }
             DeltaRefusal::MachoPatchRefused(reason) => write!(f, "Mach-O in-place patch refused: {reason}"),

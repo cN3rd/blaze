@@ -368,7 +368,7 @@ fn a_model_executor_answers_and_its_files_land_in_out_dir() {
     }
     assert!(sandbox.stdout.windows(26).any(|w| w == b"cargo:rustc-cfg=from_child"), "the child's inherited stdout is the script's");
     let Some(key) = *model.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) else { panic!("the model was not asked") };
-    let subject = format!("spawn:{}", blaze_hex::Hex(&key.0));
+    let subject = format!("spawn:{}", const_hex::display(&key.0));
     assert!(sandbox.reads.iter().any(|read: &Read| read.subject == subject && read.digest.is_some()), "the read list holds {subject}: {:?}", sandbox.reads);
 }
 

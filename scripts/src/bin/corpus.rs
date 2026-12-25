@@ -1157,7 +1157,7 @@ impl Checkpoint {
                     field(2, key.as_bytes());
                     field(3, value.as_encoded_bytes());
                 }
-                format!("{} flagship={}", driver::execution_profile(args), blaze_hex::Hex(&<[u8; 32]>::from(sha2::Digest::finalize(hash))))
+                format!("{} flagship={}", driver::execution_profile(args), const_hex::display(&<[u8; 32]>::from(sha2::Digest::finalize(hash))))
             }
             // Mutable local files and archives have no content proof.
             Some(Project::Ui(_) | Project::Glacier(_) | Project::Perf(_)) => String::new(),
@@ -6455,7 +6455,7 @@ fn run_selftest_cases() {
     let path = binary.to_str().unwrap_or_else(|| fail(SCRIPT, "non-UTF8 fixture path"));
     let digest = rerun::compute_blaze_binary_digest(path).unwrap_or_else(|e| fail(SCRIPT, &e));
     check(
-        digest == blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes))).to_string(),
+        digest == const_hex::display(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes))).to_string(),
         "compiler digest includes every chunk and the final partial read",
     );
     let small = tmp.path().join("tiny.crate");

@@ -15,6 +15,8 @@ name = "bstd"
 doctest = false
 
 [dependencies]
+minicbor.workspace = true
+parking_lot.workspace = true
 blaze-core.workspace = true
 blaze-machine.workspace = true
 blaze-mem.workspace = true
@@ -41,17 +43,17 @@ blaze-hash.workspace = true
 blaze-sim = { workspace = true, optional = true }
 blaze-ids.workspace = true
 # The run spec (`spec`): a strict data model, and JSON with sorted keys.
-blaze-data.workspace = true
-blaze-json.workspace = true
+blaze-data = { workspace = true, features = ["serde-json", "cbor"] }
+serde_json.workspace = true
+serde.workspace = true
 # The hosted wire's escape (`guest::codec`): deterministic CBOR, the tree's strict format.
-blaze-cbor.workspace = true
 # `sync`'s new primitives and `par`: Vec, VecDeque, Box, Arc with an allocator always named.
 blaze-own.workspace = true
 # `id::Table`, `bits::ChunkedBitSet`, `vec::InlineVec` and the rest of the forms (D120). blaze-kit
-# sits on blaze-own, blaze-hash, blaze-int and blaze-leb128 alone, none of which depends on bstd.
+# sits on blaze-own, blaze-hash, blaze-int and crates.io leb128, none of which depends on bstd.
 blaze-kit.workspace = true
 # `snappy`'s preamble length: LEB128's one home, on blaze-own alone.
-blaze-leb128.workspace = true
+leb128.workspace = true
 # `out::Held` is a `blaze_text::Put`: `Out::line_with` takes a chain of typed writers.
 blaze-text.workspace = true
 blaze-phf.workspace = true
@@ -63,16 +65,14 @@ sha2.workspace = true
 # `otp`'s HMAC-SHA-1.
 hmac.workspace = true
 sha1.workspace = true
-blaze-spin.workspace = true
 # Pure `#![no_std]` leaf battery crates re-exported under `bstd::*` (zero third-party deps):
-# `bstd::toml`, `bstd::semver`, `bstd::tar`, `bstd::search`, `bstd::bitflags`,
+# `bstd::semver`, `bstd::search`, `bstd::bitflags`,
 # `bstd::tab`, `bstd::crypto::ed25519`, `bstd::crypto::pqc`, `bstd::digest::sha512`, `bstd::digest::sha3_256`,
-# `bstd::glob`, `bstd::unicode`, `bstd::int`, `bstd::columns`,
-# `bstd::sort` (`blaze-sort` + `blaze-radix`), `bstd::hex`, and `bstd::compress` /
+# `bstd::glob`, `bstd::int`, `bstd::columns`,
+# `bstd::sort` (`blaze-radix`), and `bstd::compress` /
 # `bstd::digest::{Crc32, Adler32}`.
 base64.workspace = true
-blaze-hex.workspace = true
-blaze-zstd.workspace = true
+const-hex.workspace = true
 bzip2.workspace = true
 bitflags.workspace = true
 blaze-columns.workspace = true
@@ -85,13 +85,11 @@ blaze-int.workspace = true
 blaze-lex.workspace = true
 memchr.workspace = true
 semver.workspace = true
-blaze-sort.workspace = true
 blaze-tab.workspace = true
-blaze-tar.workspace = true
-blaze-toml.workspace = true
 # `error::ignored` records each ignored error (why, file, line) on the profile ring.
 blaze-trace.workspace = true
-blaze-unicode.workspace = true
+unicode-normalization.workspace = true
+unicode-width.workspace = true
 
 # The runtime's own system calls and pure kernel ABI layouts (`blaze-sys`: zero deps, core-only).
 blaze-sys.workspace = true
@@ -123,6 +121,9 @@ testing = ["blaze-core/testing", "blaze-own/testing"]
 std-bridge = ["blaze-own/std"]
 
 [dev-dependencies]
+toml.workspace = true
+tar.workspace = true
+zstd.workspace = true
 # newtype.rs and tests/forms.rs exercise these even with defaults disabled.
 blaze-sim.workspace = true
 # `blaze_own::testing::heap()`: a test's root allocator capability (D102).

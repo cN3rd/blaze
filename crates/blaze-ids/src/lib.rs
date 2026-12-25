@@ -19,15 +19,19 @@
 
 use core::{alloc::Allocator, fmt, hash, marker::PhantomData, num::NonZeroUsize};
 
-// The once-cell, the spin lock and the atomics are blaze-swiss's: `core`'s atomics, or the
-// model checker's in a model build (docs/plan/design/model-checker.md, "The switch").
-use blaze_swiss::{
-    Index,
-    sync::{
-        Backoff, Once, Spin,
-        atomic::{AtomicU32, Ordering},
-    },
-};
+#[cfg(not(blaze_check))]
+use std::sync::OnceLock as Once;
+#[cfg(blaze_check)]
+use blaze_check::sync::OnceLock as Once;
+#[cfg(not(blaze_check))]
+use core::sync::atomic::{AtomicU32, Ordering};
+#[cfg(blaze_check)]
+use blaze_check::sync::atomic::{AtomicU32, Ordering};
+use hashbrown::HashTable;
+#[cfg(not(blaze_check))]
+use parking_lot::{Mutex, RwLock};
+#[cfg(blaze_check)]
+use blaze_check::sync::lot::{Mutex, RwLock};
 
 use blaze_int::Int;
 use crate::b3::ContextKey;
@@ -155,14 +159,14 @@ impl fmt::Debug for ContentId {
 impl fmt::Display for ContentId {
     /// The first 12 hex digits, as git shows a short id.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&blaze_hex::Hex(self.0.split_at(6).0), f)
+        fmt::Display::fmt(&const_hex::display(self.0.split_at(6).0), f)
     }
 }
 
 impl fmt::LowerHex for ContentId {
     /// All 64 hex digits.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&blaze_hex::Hex(&self.0), f)
+        fmt::Display::fmt(&const_hex::display(&self.0), f)
     }
 }
 
@@ -464,16 +468,14 @@ pub trait Interner<T>: Sync {
 }
 
 /// The [`Interner`] of blaze v2: values in an append-only arena of chunks that never move,
-/// found by content ID in one of its [`Shards`]' [`blaze_swiss::Index`]es.
+/// found by content ID in one of its [`Shards`]' hashbrown tables.
 ///
-/// [`Interner::get`], [`Interner::content`] and [`Interner::find`] take no lock. Interning a
+/// [`Interner::get`] and [`Interner::content`] take no lock; [`Interner::find`] takes its
+/// shard's read lock. Interning a
 /// new value computes it first, then locks the one shard its content ID falls in only to look
 /// again and insert (a racing loser's value is dropped): O(1) under the lock. A shard's index
-/// grows into one twice its size, built by the writer that filled it to three quarters after
-/// it unlocks, while others go on inserting, and swapped in under the lock with what they
-/// inserted meanwhile ([`blaze_swiss::Grow`]); the tables it outgrew are kept until the
-/// interner is dropped, as a reader may be probing one, so the tables cost at most twice the
-/// last one.
+/// grows in its allocator under the shard's write lock. Readers take a shard read lock, so
+/// no table outlives a growth and no previously allocated table must be retained.
 ///
 /// Not `intern`'s interners: those key a value by its own bytes and live for the process;
 /// this one is keyed by a content ID its caller computed (so it hashes nothing), owns values
@@ -546,21 +548,15 @@ struct Claimed {
 struct Line<T>(T);
 
 /// Lines of its own per shard, so writers to neighbouring shards don't share a line, and the
-/// lock on a line apart from the index's level, which every find reads.
+/// lock on a line apart from the index, which every find reads.
 #[cfg_attr(all(target_arch = "aarch64", target_vendor = "apple"), repr(C, align(128)))]
 #[cfg_attr(not(all(target_arch = "aarch64", target_vendor = "apple")), repr(C, align(64)))]
 struct Shard<A: Allocator + Clone> {
     /// The one lock of `Sharded`, held only to probe again, insert into the index and claim a
-    /// block of indices: O(1), never the copy of a growth, never across a call
-    /// (docs/plan/design/end-state.md D179), and a find never takes it. A spin lock, as
-        /// nothing below this crate parks a thread.
-    lock: Line<Spin<Claimed>>,
-    /// How many values the shard has, written under `lock`.
-    len: AtomicU32,
-    /// The shard's values by [`probe_hash`]: a find is one control word and one slot, then
-    /// the slot's ID compared only on a tag match. In the interner's allocator, as its chunks
-    /// are.
-    index: Index<A>,
+    /// block of indices; the table's own write lock serializes inserts and growth.
+    lock: Line<Mutex<Claimed>>,
+    /// Dense indices of the shard's values by [`probe_hash`], in the interner's allocator.
+    index: RwLock<HashTable<u32, A>>,
 }
 
 /// Bits 64..128 of the ID: its probe's start (the low bits) and tag (the top seven). The shard
@@ -595,9 +591,8 @@ impl<T: Send + Sync, A: Allocator + Clone> Sharded<T, A> {
         let count = shards.count();
         // alloc: once per interner made, its shards
         let shards = boxed_table(count, alloc.clone(), || Shard {
-            lock: Line(Spin::new("ids.sharded.claim", Claimed { next: 0, end: 0 })),
-            len: AtomicU32::new(0),
-            index: Index::new_in(alloc.clone()),
+            lock: Line(Mutex::new(Claimed { next: 0, end: 0 })),
+            index: RwLock::new(HashTable::new_in(alloc.clone())),
         });
         Sharded {
             slots: core::array::from_fn(|_| Once::new()),
@@ -637,35 +632,9 @@ impl<T: Send + Sync, A: Allocator + Clone> Sharded<T, A> {
         shard
     }
 
-    /// The index of `id` in `shard`, taking no lock.
+    /// The index of `id` in `shard`, under its read lock.
     fn probe(&self, shard: &Shard<A>, id: &ContentId) -> Option<Idx<T>> {
-        let is = |raw: u32| self.slot(raw).0 == *id;
-        shard.index.find(probe_hash(id), is).map(Idx::from_raw)
-    }
-}
-
-impl<A: Allocator + Clone> Shard<A> {
-    /// Outside the writer lock, do one round before retrying the insertion.
-    fn on_full(
-        &self,
-        full: blaze_swiss::Full<'_, A>,
-        hash_of: impl Fn(u32) -> u64,
-        wait: &mut Backoff,
-    ) {
-        match full.grow {
-            Some(grow) => {
-                let built = grow.build(&hash_of);
-                let _claimed = self.lock.0.lock();
-                built.publish(hash_of);
-            }
-            None => {
-                // An unpublished Grow clears the claim without advancing the level.
-                // Only vacancy under the lock can observe and reclaim it.
-                if self.index.level() <= full.level {
-                    wait.snooze();
-                }
-            }
-        }
+        shard.index.read().find(probe_hash(id), |raw| self.slot(*raw).0 == *id).copied().map(Idx::from_raw)
     }
 }
 
@@ -677,56 +646,34 @@ impl<T: Send + Sync, A: Allocator + Clone + Send + Sync> Interner<T> for Sharded
         let value = value();
         let shard = self.shard(&id);
         let hash_of = |raw: u32| probe_hash(&self.slot(raw).0);
-        // The wait for a growth another writer is building, once the table is seven eighths
-        // full: rare, as the growth starts at three quarters.
-        let mut grown = Backoff::new("ids.sharded.growth");
-        loop {
-            let mut claimed = shard.lock.0.lock();
-            if let Some(found) = self.probe(shard, &id) {
-                return found;
-            }
-            let len = shard.len.load(Ordering::Relaxed);
-            let vacancy = match shard.index.vacancy(len.widen_to::<usize>()) {
-                Ok(vacancy) => vacancy,
-                Err(full) => {
-                    drop(claimed);
-                    shard.on_full(full, hash_of, &mut grown);
-                    continue;
-                }
-            };
-            if claimed.next == claimed.end {
-                let start = match self.next.try_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
-                    n.checked_add(BLOCK)
-                }) {
-                    Ok(start) => start,
-                    Err(at) => panic!("interner exhausted its u32 index blocks: {at}"),
-                };
-                *claimed = Claimed { next: start, end: start + BLOCK };
-            }
-            let raw = claimed.next;
-            let (chunk, at) = chunk_of(raw);
-            let Some(cell) = self.slots.get(chunk) else {
-                panic!("interner chunk outside u32 space");
-            };
-            // alloc: once per chunk of slots, each twice the last: amortized, never per intern
-            let slots = cell.get_or_init(|| boxed_table(FIRST << chunk, self.alloc.clone(), Once::new));
-            let Some(slot) = slots.get(at) else {
-                panic!("index outside allocated interner chunk");
-            };
-            assert!(slot.set((id, value)).is_ok(), "index {raw} handed out twice");
-            claimed.next += 1;
-            let grow = vacancy.fill(probe_hash(&id), raw);
-            shard.len.store(len + 1, Ordering::Relaxed);
-            drop(claimed);
-            // The O(n) copy, with the lock free: others insert into the old table meanwhile
-            // and the publish copies what they logged.
-            if let Some(grow) = grow {
-                let built = grow.build(hash_of);
-                let _claimed = shard.lock.0.lock();
-                built.publish(hash_of);
-            }
-            return Idx::from_raw(raw);
+        let mut claimed = shard.lock.0.lock();
+        let mut index = shard.index.write();
+        if let Some(found) = index.find(probe_hash(&id), |raw| self.slot(*raw).0 == id) {
+            return Idx::from_raw(*found);
         }
+        if claimed.next == claimed.end {
+            let start = match self.next.try_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
+                n.checked_add(BLOCK)
+            }) {
+                Ok(start) => start,
+                Err(at) => panic!("interner exhausted its u32 index blocks: {at}"),
+            };
+            *claimed = Claimed { next: start, end: start + BLOCK };
+        }
+        let raw = claimed.next;
+        let (chunk, at) = chunk_of(raw);
+        let Some(cell) = self.slots.get(chunk) else {
+            panic!("interner chunk outside u32 space");
+        };
+        // alloc: once per chunk of slots, each twice the last: amortized, never per intern
+        let slots = cell.get_or_init(|| boxed_table(FIRST << chunk, self.alloc.clone(), Once::new));
+        let Some(slot) = slots.get(at) else {
+            panic!("index outside allocated interner chunk");
+        };
+        assert!(slot.set((id, value)).is_ok(), "index {raw} handed out twice");
+        claimed.next += 1;
+        index.insert_unique(probe_hash(&id), raw, |raw| hash_of(*raw));
+        Idx::from_raw(raw)
     }
 
     fn get(&self, idx: Idx<T>) -> &T {
@@ -737,13 +684,13 @@ impl<T: Send + Sync, A: Allocator + Clone + Send + Sync> Interner<T> for Sharded
         self.slot(idx.raw()).0
     }
 
-    /// No lock, no write and no allocation: a shard with no table yet holds nothing.
+    /// No write or allocation: a shard with no table yet holds nothing.
     fn find(&self, id: &ContentId) -> Option<Idx<T>> {
         self.probe(self.shard(id), id)
     }
 
     fn len(&self) -> usize {
-        self.shards.iter().map(|shard| shard.len.load(Ordering::Relaxed).widen_to::<usize>()).sum()
+        self.shards.iter().map(|shard| shard.index.read().len()).sum()
     }
 }
 
@@ -933,7 +880,7 @@ mod tests {
     fn a_find_in_an_empty_shard_makes_no_table() {
         let interner = sharded::<u8>();
         assert_eq!(interner.find(&id(3)), None);
-        assert!(interner.shards.iter().all(|shard| shard.index.capacity() == 0));
+        assert!(interner.shards.iter().all(|shard| shard.index.read().capacity() == 0));
     }
 
     #[cfg(not(blaze_check))]
@@ -982,8 +929,8 @@ mod tests {
         let line = if cfg!(all(target_arch = "aarch64", target_vendor = "apple")) { 128 } else { 64 };
         assert_eq!(align_of::<Shard<TestHeap>>(), line);
         assert_eq!(size_of::<Shard<TestHeap>>() % line, 0);
-        assert_eq!(size_of::<Line<Spin<Claimed>>>(), line);
-        assert_eq!(core::mem::offset_of!(Shard<TestHeap>, len), line);
+        assert_eq!(size_of::<Line<Mutex<Claimed>>>(), line);
+        assert_eq!(core::mem::offset_of!(Shard<TestHeap>, index), line);
     }
 
     /// Real threads, 8 and as many as the machine has, interning overlapping keys into few
@@ -1128,47 +1075,6 @@ mod tests {
 
     #[cfg(not(blaze_check))]
     #[test]
-    fn a_waiter_reclaims_abandoned_growth_without_a_level_change() {
-        use blaze_swiss::sync::BackoffLimits;
-
-        let interner = sharded::<u32>();
-        let shard = &interner.shards[0];
-        let mut wait = Backoff::limited(
-            "ids.sharded.growth",
-            BackoffLimits { spin_steps: 0, most_rounds: 2 },
-        );
-        // Stop the owner at the first growth, when five of six slots are full.
-        let (owner, waiting) = {
-            let _claimed = shard.lock.0.lock();
-            for raw in 0..4u32 {
-                let room = shard.index.vacancy(blaze_int::idx(raw)).expect("initial room");
-                assert!(room.fill(u64::from(raw), raw).is_none());
-            }
-            let fifth = shard.index.vacancy(4).expect("last room");
-            let owner = fifth.fill(4, 4).expect("starts growth");
-            let waiting = shard.index.vacancy(5).expect_err("another writer owns growth");
-            assert!(waiting.grow.is_none());
-            (owner, waiting)
-        };
-        let level = waiting.level;
-        drop(owner);
-        // A level-only wait would exhaust the two-round budget here.
-        shard.on_full(waiting, u64::from, &mut wait);
-        assert_eq!(shard.index.level(), level);
-        let takeover = {
-            let _claimed = shard.lock.0.lock();
-            shard.index.vacancy(5).expect_err("still full")
-        };
-        assert!(takeover.grow.is_some());
-        shard.on_full(takeover, u64::from, &mut wait);
-        assert_eq!(shard.index.level(), level + 1);
-        for raw in 0..5u32 {
-            assert_eq!(shard.index.find(u64::from(raw), |at| at == raw), Some(raw));
-        }
-    }
-
-    #[cfg(not(blaze_check))]
-    #[test]
     fn an_interner_maps_both_ways() {
         // Under Miri, enough for each shard's index to grow four times and three slot chunks.
         const COUNT: u64 = if cfg!(miri) { 300 } else { 20_000 };
@@ -1235,7 +1141,7 @@ mod tests {
 }
 
 /// Under the model checker (`RUSTFLAGS="--cfg blaze_check" blaze test -p blaze-ids --release
-/// model_`): racing interns and lock-free finds on a [`Sharded`] interner (in one shard with
+/// model_`): racing interns and read-locked finds on a [`Sharded`] interner (in one shard with
 /// colliding tags, in two shards claiming blocks, across a table growth) against a set: an
 /// intern keeps its value exactly when the ID was not there, a find sees every intern that
 /// returned before it, an index reads back its value and ID and is below `end`, and every value
@@ -1258,7 +1164,7 @@ mod model {
     const SHARDS: Shards = Shards::for_workers(NonZeroUsize::MIN);
 
     /// An ID in shard `shard` (bits 0..32) whose probe starts from `tag` (bits 64..96; bits
-    /// 96..128 are 0, so every key has one SwissTable tag), told apart by `key`.
+    /// 96..128 are 0, so every key has one hashbrown probe tag), told apart by `key`.
     fn id(shard: u32, tag: u32, key: u8) -> ContentId {
         let mut bytes = [0; 32];
         bytes[..4].copy_from_slice(&shard.to_le_bytes());
@@ -1311,7 +1217,7 @@ mod model {
     struct Model {
         interner: Sharded<Counted, blaze_own::testing::TestHeap>,
         ids: Vec<ContentId>,
-        made: Spin<Vec<Arc<AtomicBool>>>,
+        made: blaze_check::sync::lot::Mutex<Vec<Arc<AtomicBool>>>,
         history: History<Set>,
     }
 
@@ -1323,7 +1229,7 @@ mod model {
             Arc::new(Model {
                 interner: Sharded::new_in(SHARDS, blaze_own::testing::TestHeap),
                 ids,
-                made: Spin::new("ids.test.made", Vec::new()),
+                made: blaze_check::sync::lot::Mutex::new(Vec::new()),
                 history: History::new(),
             })
         }
@@ -1435,7 +1341,7 @@ mod model {
     /// unlocking, while the other thread finds a key from before the growth. The other key,
     /// the eleventh value, would pass seven eighths of the old table: its writer meets `Full`,
     /// unlocks and waits for the swap, then inserts into the new table. (Inserts logged during
-    /// a build are blaze-swiss's `model_swiss_swap_keeps_an_insert_during_the_build`.)
+    /// a build are the interner's concurrent insertion tests.)
     #[test]
     fn model_growth_keeps_every_index() {
         blaze_check::model(|| {

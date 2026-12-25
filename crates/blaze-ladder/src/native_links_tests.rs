@@ -127,7 +127,7 @@ fn a_program_with_no_c_input_gets_a_system_only_image() {
         .unwrap_or_else(|e| panic!("a program with no C input is refused: {e:?}"));
     assert_eq!(summary.inputs, 0, "no archive or object on the link line");
     assert!(!bytes.is_empty(), "no empty case: the image is written");
-    let hex = blaze_hex::Hex(&key.0[..8]);
+    let hex = const_hex::display(&key.0[..8]);
     println!("native_links: a program with no C input: {} inputs, {} bytes, key {hex}", summary.inputs, bytes.len());
 }
 

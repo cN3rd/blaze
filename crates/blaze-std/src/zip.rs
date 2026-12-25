@@ -94,7 +94,7 @@ impl ZipLimits {
         most_name_bytes: 4_096,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 

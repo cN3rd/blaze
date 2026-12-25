@@ -6,6 +6,7 @@ use blaze_core::temp::TempDir;
 
 use super::{
     BootstrapProvenance, BootstrapSelector, BootstrapTagError, BootstrapTagStore, PublishBootstrapRequest,
+    MAX_INDEX_BYTES,
 };
 
 type TestResult = Result<(), std::boxed::Box<dyn core::error::Error>>;
@@ -201,7 +202,7 @@ fn rejects_oversized_index_before_parsing() -> TestResult {
     let store = BootstrapTagStore::from_blaze_dir(base.path());
     fs::create_dir_all(store.tags_root())?;
     fs::File::create(store.tags_root().join(".lock"))?;
-    let limit = u64::try_from(bstd::json::Limits::SHIPPED.most_bytes)?;
+    let limit = u64::try_from(MAX_INDEX_BYTES)?;
     fs::File::create(store.index_path())?.set_len(limit + 1)?;
     assert!(matches!(store.list(alloc), Err(BootstrapTagError::InvalidIndex(..))));
     Ok(())

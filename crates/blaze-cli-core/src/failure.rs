@@ -9,7 +9,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 use blaze_own::{CachePadded, SharedAlloc, String, Vec};
 use blaze_tool_rt::guarded::Scratch;
 use blaze_typeck::ItemKey;
@@ -88,7 +88,7 @@ pub struct WalkFailureCollector {
     total_failures: CachePadded<AtomicUsize>,
     overflow_dropped: CachePadded<AtomicUsize>,
     allocation_dropped: AtomicUsize,
-    entries: CachePadded<Lock<Vec<WalkFailureEntry, SharedAlloc<'static>>>>,
+    entries: CachePadded<Mutex<Vec<WalkFailureEntry, SharedAlloc<'static>>>>,
     alloc: SharedAlloc<'static>,
 }
 
@@ -98,7 +98,7 @@ impl WalkFailureCollector {
             total_failures: CachePadded::new(AtomicUsize::new(0)),
             overflow_dropped: CachePadded::new(AtomicUsize::new(0)),
             allocation_dropped: AtomicUsize::new(0),
-            entries: CachePadded::new(Lock::new("code_pool.walk_failures", Vec::new_in(alloc))),
+            entries: CachePadded::new(Mutex::new(Vec::new_in(alloc))),
             alloc,
         }
     }
@@ -222,7 +222,7 @@ impl WalkFailureCollector {
                         out,
                         "    - item {:032x} (sym {})",
                         item.0,
-                        blaze_hex::Hex(&sym[..8])
+                        const_hex::display(&sym[..8])
                     )?;
                 } else {
                     writeln!(out, "    - {name} (item {:032x})", item.0)?;

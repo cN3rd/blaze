@@ -266,20 +266,20 @@ fn collect_bstd_dirs(root: &Path) -> Vec<String> {
         if exists {
             let text = std::fs::read_to_string(&manifest)
                 .unwrap_or_else(|e| blaze_script::fail("toolchain_pin", &format!("{}: {e}", manifest.display())));
-            let doc = blaze_script::toml::parse(&text)
-                .unwrap_or_else(|e| blaze_script::fail("toolchain_pin", &format!("{}: {}", manifest.display(), e.display(&text))));
+            let doc = toml::from_str::<toml::Table>(&text)
+                .unwrap_or_else(|e| blaze_script::fail("toolchain_pin", &format!("{}: {e}", manifest.display())));
             if let Some(pkg_name) = doc
                 .get("package")
-                .and_then(blaze_script::toml::Value::as_map)
+                .and_then(toml::Value::as_table)
                 .and_then(|p| p.get("name"))
-                .and_then(blaze_script::toml::Value::as_str)
+                .and_then(toml::Value::as_str)
             {
                 pkg_dir.insert(pkg_name.to_owned(), rel.clone());
                 // toolchain_cut resolves blaze-std with default features, including
                 // optional dependencies activated through named feature groups.
                 let mut enabled = BTreeSet::new();
                 if pkg_name == "blaze-std" {
-                    if let Some(features) = doc.get("features").and_then(blaze_script::toml::Value::as_map) {
+                    if let Some(features) = doc.get("features").and_then(toml::Value::as_table) {
                         // A dependency and a feature can share a name. Activating
                         // dep:x must not suppress traversal of a later feature x.
                         let mut visited = BTreeSet::new();
@@ -288,7 +288,7 @@ fn collect_bstd_dirs(root: &Path) -> Vec<String> {
                             if !visited.insert(feature) {
                                 continue;
                             }
-                            if let Some(items) = features.get(feature).and_then(blaze_script::toml::Value::as_list) {
+                            if let Some(items) = features.get(feature).and_then(toml::Value::as_array) {
                                 for item in items {
                                     let name = item.as_str().unwrap_or_else(|| blaze_script::fail("toolchain_pin", "invalid blaze-std feature"));
                                     if let Some(dep) = name.strip_prefix("dep:") {
@@ -309,28 +309,28 @@ fn collect_bstd_dirs(root: &Path) -> Vec<String> {
                     }
                 }
                 let entry = deps.entry(pkg_name.to_owned()).or_default();
-                let mut push_deps = |table: &blaze_script::toml::Table| {
+                let mut push_deps = |table: &toml::Table| {
                     for (k, v) in table.iter() {
-                        if let Some(m) = v.as_map() {
-                            if m.get("optional").and_then(blaze_script::toml::Value::as_bool) == Some(true) && !enabled.contains(k) {
+                        if let Some(m) = v.as_table() {
+                            if m.get("optional").and_then(toml::Value::as_bool) == Some(true) && !enabled.contains(k) {
                                 continue;
                             }
-                            let dep_name = m.get("package").and_then(blaze_script::toml::Value::as_str).unwrap_or(k);
+                            let dep_name = m.get("package").and_then(toml::Value::as_str).unwrap_or(k);
                             entry.push(dep_name.to_owned());
                         } else {
                             entry.push(k.to_owned());
                         }
                     }
                 };
-                if let Some(d) = doc.get("dependencies").and_then(blaze_script::toml::Value::as_map) {
+                if let Some(d) = doc.get("dependencies").and_then(toml::Value::as_table) {
                     push_deps(d);
                 }
-                if let Some(targets) = doc.get("target").and_then(blaze_script::toml::Value::as_map) {
+                if let Some(targets) = doc.get("target").and_then(toml::Value::as_table) {
                     for (_, cfg_val) in targets.iter() {
                         if let Some(d) = cfg_val
-                            .as_map()
+                            .as_table()
                             .and_then(|t| t.get("dependencies"))
-                            .and_then(blaze_script::toml::Value::as_map)
+                            .and_then(toml::Value::as_table)
                         {
                             push_deps(d);
                         }
@@ -384,14 +384,14 @@ fn is_toolchain_input(path: &str, bstd_dirs: &[String]) -> bool {
     if path.split('/').any(|seg| seg.starts_with('.') || seg == "target") {
         return false;
     }
-    if path.starts_with("library/") || path == "pins/answers/rustc.json" || path == "pins/answers/own_targets.json" {
+    if path.starts_with("toolchain/") || path == "pins/answers/rustc.json" || path == "pins/answers/own_targets.json" {
         return true;
     }
     bstd_dirs.iter().any(|dir| path.strip_prefix(dir.as_str()).is_some_and(|rest| rest.starts_with('/')))
 }
 
 fn pin_refresh_range(root: &Path) -> String {
-    let log = checkout::git(root, &["log", "-n", "1", "--format=%H", "--", "crates/blaze-toolchain/PINNED"])
+    let log = checkout::git(root, &["log", "-n", "1", "--format=%H", "--", "crates/blaze-toolchain/PINNED", "toolchain/DIGEST"])
         .unwrap_or_else(|e| blaze_script::fail("toolchain_pin", &e));
     let pin_commit = log.trim();
     if pin_commit.is_empty() {
@@ -421,7 +421,7 @@ fn check_toolchain_pin(root: &Path, base: Option<&str>) {
     };
 
     let mut changed = diff_changed_paths(root, &range);
-    if base.is_some() && changed.iter().any(|p| p == "crates/blaze-toolchain/PINNED") {
+    if base.is_some() && changed.iter().any(|p| p == "crates/blaze-toolchain/PINNED" || p == "toolchain/DIGEST") {
         // A refresh covers changes through its commit. Check for input changes after it.
         range = pin_refresh_range(root);
         changed = diff_changed_paths(root, &range);
@@ -437,7 +437,7 @@ fn check_toolchain_pin(root: &Path, base: Option<&str>) {
         blaze_script::fail(
             "toolchain_pin",
             &format!(
-                "crates/blaze-toolchain/PINNED ({:.12}) is stale: {} toolchain input file(s) changed in {range} without refreshing PINNED:\n  {}\nrefresh via: blaze run -q -p scripts-release --bin toolchain_cut -- '{{\"tree\": \".\", \"shelf\": \"/tmp/tc-shelf\", \"registry\": \"/tmp/tc-registry\", \"write_pin\": true, \"fetch\": true}}'",
+                "crates/blaze-toolchain/PINNED ({:.12}) is stale: {} toolchain input file(s) changed in {range} without refreshing PINNED or toolchain/DIGEST:\n  {}\nverify the cut with scripts-release toolchain_cut and refresh toolchain/DIGEST for a byte-identical pin",
                 pinned,
                 stale.len(),
                 preview.join("\n  "),

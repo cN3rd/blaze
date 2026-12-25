@@ -804,13 +804,18 @@ impl HitProgramAirLane {
                     if let Err(unused) = cell.set(chunk) {
                         drop(unused);
                     }
-                    let mut spin = bstd::sync::SpinWait::new();
+                    let mut spins = 0u32;
                     loop {
                         if let Some(slots) = cell.get() {
                             break slots;
                         }
-                        if !spin.spin() {
-                            spin = bstd::sync::SpinWait::new();
+                        if spins < 6 {
+                            for _ in 0..1 << spins {
+                                core::hint::spin_loop();
+                            }
+                            spins += 1;
+                        } else {
+                            std::thread::yield_now();
                         }
                     }
                 }
@@ -1168,7 +1173,7 @@ impl<'a, J, K, D> WorkerInbox<'a, J, K, D> {
     // In particular join_and_drain joins BEFORE reading. Never wait on a Cx
     // or close the shared channel. Retain the exact reply across backpressure.
     fn publish(&self, mut reply: D) -> bool {
-        let mut spin = bstd::sync::SpinWait::new();
+        let mut spins = 0u32;
         loop {
             match self.done.try_send(reply) {
                 Ok(()) => {
@@ -1183,8 +1188,13 @@ impl<'a, J, K, D> WorkerInbox<'a, J, K, D> {
                     if let Some(wake) = self.wake {
                         wake.notify();
                     }
-                    if !spin.spin() {
-                        spin = bstd::sync::SpinWait::new();
+                    if spins < 6 {
+                        for _ in 0..1 << spins {
+                            core::hint::spin_loop();
+                        }
+                        spins += 1;
+                    } else {
+                        std::thread::yield_now();
                     }
                 }
             }
@@ -2166,7 +2176,7 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
 ///
 /// Freed automatically once every worker evicts or drops its makers for that suite (Rule 50).
 pub(crate) struct SuiteFront {
-    live: CachePadded<blaze_core::lock::Lock<Option<std::sync::Weak<SharedLazyFront, SharedAlloc<'static>>>>>,
+    live: CachePadded<parking_lot::Mutex<Option<std::sync::Weak<SharedLazyFront, SharedAlloc<'static>>>>>,
     alloc: SharedAlloc<'static>,
     backing_heads: Option<BackingHeadsHandle>,
     backing_poly_code: Option<BackingPolyCodeHandle>,
@@ -2179,9 +2189,7 @@ impl SuiteFront {
         backing_poly_code: Option<BackingPolyCodeHandle>,
     ) -> Self {
         Self {
-            live: CachePadded::new(blaze_core::lock::Lock::new(
-                "blaze code_pool: suite shared lazy front",
-                None,
+            live: CachePadded::new(parking_lot::Mutex::new(None,
             )),
             alloc,
             backing_heads,

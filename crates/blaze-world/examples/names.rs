@@ -416,7 +416,7 @@ struct Folder {
 
 impl Records<'static> for Folder {
     fn record(&mut self, source: &SourceId<'_>) -> Option<&'static [u8]> {
-        let path = self.records.join(blaze_hex::Hex(&source.key().0).to_string());
+        let path = self.records.join(const_hex::display(&source.key().0).to_string());
         match snapshot(&path) {
             Ok(bytes) => Some(bytes),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -936,7 +936,7 @@ impl KeptDir<'_> {
 
     fn path(&self, krate: usize) -> PathBuf {
         let key = self.inputs[krate].key.0.0;
-        self.dir.join(blaze_hex::Hex(&key).to_string())
+        self.dir.join(const_hex::display(&key).to_string())
     }
 
     /// A checkout file's stamp: its length, change time and inode (`stat`, one call, no read);
@@ -1882,7 +1882,7 @@ fn run_names(cx: &blaze_proc_macro::bstd::cx::Cx, io: blaze_proc_macro::bstd::io
         missing,
         ms(tc_time),
         ms(world_time),
-        blaze_hex::Hex(&digest.0[..4])
+        const_hex::display(&digest.0[..4])
     );
     if records.is_some() {
         for c in world.crates.iter().filter(|c| matches!(c.script, Script::Read { .. }) && given(c).is_none()) {

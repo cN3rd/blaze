@@ -27,7 +27,7 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{Range, RowIdx, ScopeId, ZirBodyView};
 use blaze_mem::Frame;
@@ -574,12 +574,12 @@ impl<'n> Locals<'n> {
     pub fn new(frame: &'n Frame, alloc: Alloc<'static>) -> Locals<'n> {
         Locals {
             frame,
-            bodies: Covariant::new(Map::new(), alloc),
-            heads: Covariant::new(Map::new(), alloc),
-            foreign: Covariant::new(Map::new(), alloc),
-            anons: Covariant::new(Map::new(), alloc),
-            head_anons: Covariant::new(Map::new(), alloc),
-            block_owners: Covariant::new(Map::new(), alloc),
+            bodies: Covariant::new(Map::empty(), alloc),
+            heads: Covariant::new(Map::empty(), alloc),
+            foreign: Covariant::new(Map::empty(), alloc),
+            anons: Covariant::new(Map::empty(), alloc),
+            head_anons: Covariant::new(Map::empty(), alloc),
+            block_owners: Covariant::new(Map::empty(), alloc),
             copies: Copies::Direct,
             planted: super::scope_table::Planted::None,
             body_scopes: None,
@@ -600,12 +600,12 @@ impl<'n> Locals<'n> {
 
     /// Keep map capacity in body scratch. Only data exposed for 'n goes in the frame.
     pub(super) fn begin_body_reuse(&mut self, work: Alloc<'static>) {
-        self.bodies = Covariant::new(Map::new(), work);
-        self.heads = Covariant::new(Map::new(), work);
-        self.foreign = Covariant::new(Map::new(), work);
-        self.anons = Covariant::new(Map::new(), work);
-        self.head_anons = Covariant::new(Map::new(), work);
-        self.block_owners = Covariant::new(Map::new(), work);
+        self.bodies = Covariant::new(Map::empty(), work);
+        self.heads = Covariant::new(Map::empty(), work);
+        self.foreign = Covariant::new(Map::empty(), work);
+        self.anons = Covariant::new(Map::empty(), work);
+        self.head_anons = Covariant::new(Map::empty(), work);
+        self.block_owners = Covariant::new(Map::empty(), work);
         if let Copies::Direct = self.copies {
             self.copies = Copies::Paged(None);
         }
@@ -615,12 +615,12 @@ impl<'n> Locals<'n> {
 
     /// Detach scratch maps before the body allocator resets.
     pub(super) fn end_body_reuse(&mut self, heads_alloc: Alloc<'static>) {
-        self.bodies = Covariant::new(Map::new(), heads_alloc);
-        self.heads = Covariant::new(Map::new(), heads_alloc);
-        self.foreign = Covariant::new(Map::new(), heads_alloc);
-        self.anons = Covariant::new(Map::new(), heads_alloc);
-        self.head_anons = Covariant::new(Map::new(), heads_alloc);
-        self.block_owners = Covariant::new(Map::new(), heads_alloc);
+        self.bodies = Covariant::new(Map::empty(), heads_alloc);
+        self.heads = Covariant::new(Map::empty(), heads_alloc);
+        self.foreign = Covariant::new(Map::empty(), heads_alloc);
+        self.anons = Covariant::new(Map::empty(), heads_alloc);
+        self.head_anons = Covariant::new(Map::empty(), heads_alloc);
+        self.block_owners = Covariant::new(Map::empty(), heads_alloc);
         self.planted = super::scope_table::Planted::None;
         self.body_scopes = None;
     }
@@ -665,7 +665,7 @@ impl<'n> Locals<'n> {
     pub(super) fn file_anon(&mut self, key: ItemKey, owner: ItemKey, scope: u32) {
         let maps = self.anons.get().1;
         { let alloc = maps;
-            self.anons.insert(key, (owner, scope), alloc);
+            self.anons.insert(key, (owner, scope));
         }
     }
 
@@ -712,7 +712,7 @@ impl<'n> Locals<'n> {
         };
         let maps = self.head_anons.get().1;
         { let alloc = maps;
-            self.head_anons.insert(key, HeadAnon { owner_item: owner.item, expr_offset: owner.offset, expr_len: owner.len, prefix, expansion, edits }, alloc);
+            self.head_anons.insert(key, HeadAnon { owner_item: owner.item, expr_offset: owner.offset, expr_len: owner.len, prefix, expansion, edits });
         }
     }
 
@@ -974,10 +974,10 @@ impl<'n> Locals<'n> {
                         rows.push(Row { scope: s, kind, name: d.name, key, range, path: &[], abs: false, first_mark: None, module: None });
                         let ck = keys.local(key, kind).map_err(HeadError::key)?;
                         { let alloc = maps;
-                            self.heads.insert(ck, LocalHead { lib: key, kind, text: d.text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied: from.is_none(), marks }, alloc);
+                            self.heads.insert(ck, LocalHead { lib: key, kind, text: d.text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied: from.is_none(), marks });
                         }
                         { let alloc = maps;
-                            self.foreign.insert(ck, LocalForeign { kind: d.kind, abi, safe: d.safe, wasm_import: d.wasm_import }, alloc);
+                            self.foreign.insert(ck, LocalForeign { kind: d.kind, abi, safe: d.safe, wasm_import: d.wasm_import });
                         }
                     }
                     continue;
@@ -1029,7 +1029,7 @@ impl<'n> Locals<'n> {
                 rows.push(Row { scope: s, kind, name, key, range, path: &[], abs: false, first_mark: None, module: in_module });
                 let ck = keys.local(key, kind).map_err(HeadError::key)?;
                 { let alloc = maps;
-                    self.heads.insert(ck, LocalHead { lib: key, kind, text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied, marks }, alloc);
+                    self.heads.insert(ck, LocalHead { lib: key, kind, text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied, marks });
                 }
             }
         }
@@ -1047,13 +1047,13 @@ impl<'n> Locals<'n> {
         for scope in scopes.iter() {
             if let Some(m) = scope.own() {
                 { let alloc = maps;
-                    self.block_owners.insert(m, at.owner, alloc);
+                    self.block_owners.insert(m, at.owner);
                 }
             }
         }
         for block in blocks.iter() {
             { let alloc = maps;
-                self.block_owners.insert(block.module, at.owner, alloc);
+                self.block_owners.insert(block.module, at.owner);
             }
         }
         let names_of_blocks = match self.body_scopes {
@@ -1070,7 +1070,7 @@ impl<'n> Locals<'n> {
             },
         };
         { let alloc = maps;
-            self.bodies.insert(at.owner, BodyLocals { parents, rows, blocks, scopes, names_of_blocks }, alloc);
+            self.bodies.insert(at.owner, BodyLocals { parents, rows, blocks, scopes, names_of_blocks });
         }
         Ok(())
     }

@@ -1,5 +1,5 @@
 //! `pins/base-tools.json`, form 1: the pinned base tool set of each platform (D192), read with
-//! the tree's no_std pull reader ([`blaze_json::Reader`]) and written with its event writer.
+//! with serde_json's borrowed raw-value reader and deterministic writer.
 //!
 //! The schema (every key once, each required, nothing else; an unknown key is refused):
 //!
@@ -29,16 +29,14 @@
 //! [`crate::answers_file`]). A digest still `PENDING` reads here (the file is whole); it is the
 //! set ([`crate::BaseSet::from_row`]) that refuses it by name.
 
-use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_data::Int;
-use blaze_json::{Event, Limits, Reader, Str, StreamError, Writer};
-use blaze_own::cap::{BTreeSet, Vec};
-use blaze_own::{Alloc, AllocFailure, FixedVec, LinearGuard};
+use serde_json::Value as JsonValue;
+use blaze_own::cap::Vec;
+use blaze_own::{Alloc, AllocFailure, FixedVec};
 
-use crate::guard;
+mod serde_reader;
 
 /// The file's path in a checkout, for messages.
 pub const PATH: &str = blaze_pins::BASE_TOOLS_PATH;
@@ -162,15 +160,15 @@ impl<'t> Row<'t, '_> {
 /// The whole file, read.
 #[derive(PartialEq, Eq, Debug)]
 pub struct PinsFile<'t, 'a> {
-    /// As written, escapes and all.
-    pub comment: Str<'t>,
+    /// The raw contents of the JSON string, escapes and all, without its quotes.
+    pub comment: &'t str,
     pub release: Pinned<&'t str>,
     /// In file order, with at most one row for each platform.
     pub rows: FixedVec<Row<'t, 'a>, { Platform::ALL.len() }>,
 }
 
 /// Why the file was refused: where in it, what was found there, and what was wrong.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PinsError<'t> {
     /// 1-based.
     pub line: usize,
@@ -180,12 +178,12 @@ pub struct PinsError<'t> {
     pub why: PinsWhy,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PinsWhy {
     /// A program or group, or the index of names, could not grow.
     Memory(AllocFailure),
     /// The text is no JSON.
-    Json(blaze_json::What),
+    Json(alloc::string::String),
     /// `form` is not [`FORM`].
     Form,
     /// Not the schema's shape: what was wanted.
@@ -205,7 +203,7 @@ pub enum PinsWhy {
     /// More than [`MOST_PROGRAMS`] programs in a row.
     TooMany,
     /// A digest neither `PENDING` nor 64 lower-case hex digits.
-    Digest(blaze_hex::DecodeError),
+    Digest(const_hex::FromHexError),
     /// `digest` and `size` not both pending or both pinned.
     HalfPinned,
 }
@@ -214,7 +212,7 @@ impl fmt::Display for PinsError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{PATH}:{}:{}: ", self.line, self.column)?;
         let found = self.found.escape_debug();
-        match self.why {
+        match &self.why {
             PinsWhy::Memory(why) => write!(f, "could not store `{found}`: {why}")?,
             PinsWhy::Json(what) => write!(f, "{what}")?,
             PinsWhy::Form => write!(f, "`form` is not {FORM}")?,
@@ -238,14 +236,7 @@ impl core::error::Error for PinsError<'_> {}
 impl<'t, 'a> PinsFile<'t, 'a> {
     /// The file in `text`, every row checked against the schema; held in `alloc`.
     pub fn parse(text: &'t str, alloc: Alloc<'a>) -> Result<PinsFile<'t, 'a>, PinsError<'t>> {
-        let reader = Reader::new_in(text.as_bytes(), Limits::SHIPPED, alloc).map_err(|e| error_at(text, e.at, "", PinsWhy::Json(e.what)))?;
-        let mut parse = Parse { reader, text, at: 0 };
-        let file = { parse.file(alloc) }?;
-        match parse.reader.next() {
-            Ok(None) => Ok(file),
-            Ok(Some(item)) => Err(error_at(text, item.at, "", PinsWhy::Shape("the end of the text"))),
-            Err(e) => Err(error_at(text, e.at, "", PinsWhy::Json(e.what))),
-        }
+        serde_reader::read(text, alloc)
     }
 
     /// The row of `platform`, if the file has one.
@@ -255,62 +246,68 @@ impl<'t, 'a> PinsFile<'t, 'a> {
 
     /// The file as compact JSON in the schema's key order: what [`PinsFile::parse`] reads back
     /// equal (the round trip), and what a tool that pins a built archive writes.
-    pub fn write<'b>(&self, alloc: Alloc<'b>) -> Result<blaze_own::String<Alloc<'b>>, StreamError> {
-        // blaze_json::Writer borrows a blaze_own::String<Alloc<'_>> directly.
-        let mut out = blaze_own::String::new_in(alloc);
-        let mut w = Writer::new_in(&mut out, alloc);
-        // A function, not a binding of `Str::plain`: each text gets its own lifetime.
-        fn plain(text: &str) -> Str<'_> {
-            Str::plain(text)
+    pub fn write<'b>(&self, alloc: Alloc<'b>) -> Result<blaze_own::String<Alloc<'b>>, serde_json::Error> {
+        use serde::ser::{SerializeMap, Serializer};
+
+        fn object<const N: usize>(fields: [(&str, JsonValue); N]) -> JsonValue {
+            let mut map = serde_json::Map::new();
+            for (name, value) in fields {
+                map.insert(alloc::string::String::from(name), value);
+            }
+            JsonValue::Object(map)
         }
-        put(&mut w, &[Event::StartMap, Event::Key(plain("comment")), Event::Text(self.comment)])?;
-        put(&mut w, &[Event::Key(plain("form")), Event::Int(Int::from_u64(FORM)), Event::Key(plain("release"))])?;
+
+        let mut platforms = serde_json::Map::new();
+        for row in self.rows.iter() {
+            let mut groups = serde_json::Map::new();
+            for group in row.groups.iter() {
+                groups.insert(alloc::string::String::from(group.name), JsonValue::Array(
+                    group.programs.iter().map(|program| JsonValue::from(*program)).collect()
+                ));
+            }
+            let mut hex = [0u8; 64];
+            let digest = match row.digest {
+                Pinned::Pending => PENDING,
+                Pinned::Is(bytes) => const_hex::encode_to_str(bytes, &mut hex).expect("32 bytes take 64 hex digits"),
+            };
+            let size = match row.size {
+                Pinned::Pending => JsonValue::from(PENDING),
+                Pinned::Is(bytes) => JsonValue::from(bytes),
+            };
+            let uname = &row.answers.uname;
+            let answers = object([
+                ("hostname", JsonValue::from(row.answers.hostname)),
+                ("uname", object([
+                    ("m", JsonValue::from(uname.m)), ("o", JsonValue::from(uname.o)),
+                    ("p", JsonValue::from(uname.p)), ("r", JsonValue::from(uname.r)),
+                    ("s", JsonValue::from(uname.s)), ("v", JsonValue::from(uname.v)),
+                ])),
+            ]);
+            platforms.insert(alloc::string::String::from(row.platform.triple()), object([
+                ("archive", JsonValue::from(row.archive)),
+                ("digest", JsonValue::from(digest)),
+                ("size", size),
+                ("programs", JsonValue::Object(groups)),
+                ("answers", answers),
+            ]));
+        }
         let release = match self.release {
             Pinned::Pending => PENDING,
             Pinned::Is(url) => url,
         };
-        put(&mut w, &[Event::Text(plain(release)), Event::Key(plain("platforms")), Event::StartMap])?;
-        for row in self.rows.iter() {
-            let mut hex = [0u8; 64];
-            let digest = match &row.digest {
-                Pinned::Pending => PENDING,
-                Pinned::Is(digest) => blaze_hex::encode_array_str(digest, &mut hex),
-            };
-            let size = match row.size {
-                Pinned::Pending => Event::Text(plain(PENDING)),
-                Pinned::Is(bytes) => Event::Int(Int::from_u64(bytes)),
-            };
-            put(&mut w, &[Event::Key(plain(row.platform.triple())), Event::StartMap])?;
-            put(&mut w, &[Event::Key(plain("archive")), Event::Text(plain(row.archive))])?;
-            put(&mut w, &[Event::Key(plain("digest")), Event::Text(plain(digest)), Event::Key(plain("size")), size])?;
-            put(&mut w, &[Event::Key(plain("programs")), Event::StartMap])?;
-            for group in row.groups.iter() {
-                put(&mut w, &[Event::Key(plain(group.name)), Event::StartList])?;
-                for program in group.programs.iter() {
-                    w.event(&Event::Text(plain(program)))?;
-                }
-                w.event(&Event::EndList)?;
-            }
-            let answers = &row.answers;
-            let uname = &answers.uname;
-            put(&mut w, &[Event::EndMap, Event::Key(plain("answers")), Event::StartMap])?;
-            put(&mut w, &[Event::Key(plain("hostname")), Event::Text(plain(answers.hostname)), Event::Key(plain("uname")), Event::StartMap])?;
-            for (flag, value) in [("m", uname.m), ("o", uname.o), ("p", uname.p), ("r", uname.r), ("s", uname.s), ("v", uname.v)] {
-                put(&mut w, &[Event::Key(plain(flag)), Event::Text(plain(value))])?;
-            }
-            put(&mut w, &[Event::EndMap, Event::EndMap, Event::EndMap])?;
-        }
-        put(&mut w, &[Event::EndMap, Event::EndMap])?;
-        w.finish()?;
-        Ok(out)
+        let raw_comment = serde_json::value::RawValue::from_string(alloc::format!("\"{}\"", self.comment))?;
+        let mut bytes = alloc::vec::Vec::new();
+        let mut serializer = serde_json::Serializer::new(&mut bytes);
+        let mut root = serializer.serialize_map(Some(4))?;
+        root.serialize_entry("comment", &raw_comment)?;
+        root.serialize_entry("form", &FORM)?;
+        root.serialize_entry("release", release)?;
+        root.serialize_entry("platforms", &JsonValue::Object(platforms))?;
+        root.end()?;
+        let text = alloc::string::String::from_utf8(bytes)
+            .map_err(|error| <serde_json::Error as serde::ser::Error>::custom(error))?;
+        Ok(blaze_own::String::from_str_in(&text, alloc))
     }
-}
-
-fn put(w: &mut Writer<'_, Alloc<'_>, Alloc<'_>>, events: &[Event<'_>]) -> Result<(), StreamError> {
-    for event in events {
-        w.event(event)?;
-    }
-    Ok(())
 }
 
 
@@ -374,254 +371,8 @@ fn release_ok(url: &str) -> bool {
 }
 
 fn error_at<'t>(text: &'t str, at: usize, found: &'t str, why: PinsWhy) -> PinsError<'t> {
-    let (line, column) = blaze_json::line_col(text.as_bytes(), at);
+    let prefix = text.get(..at).unwrap_or(text);
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+    let column = prefix.rsplit('\n').next().map_or(1, |tail| tail.chars().count() + 1);
     PinsError { line, column, found, why }
-}
-
-/// Which of an object's keys were seen: a bit per key of its schema.
-struct Seen {
-    keys: &'static [&'static str],
-    bits: u32,
-}
-
-impl Seen {
-    const fn of(keys: &'static [&'static str]) -> Seen {
-        Seen { keys, bits: 0 }
-    }
-
-    /// The first key of the schema not seen.
-    fn missing(&self) -> Option<&'static str> {
-        self.keys.iter().enumerate().find(|(at, _)| self.bits & (1 << at) == 0).map(|(_, key)| *key)
-    }
-}
-
-struct Parse<'t, 'a> {
-    reader: Reader<'t, Alloc<'a>>,
-    text: &'t str,
-    /// The offset of the last event read.
-    at: usize,
-}
-
-impl<'t, 'a> Parse<'t, 'a> {
-    fn error(&self, found: &'t str, why: PinsWhy) -> PinsError<'t> {
-        error_at(self.text, self.at, found, why)
-    }
-
-    fn shape(&self, wanted: &'static str) -> PinsError<'t> {
-        self.error("", PinsWhy::Shape(wanted))
-    }
-
-    fn next(&mut self) -> Result<Event<'t>, PinsError<'t>> {
-        match self.reader.next() {
-            Ok(Some(item)) => {
-                self.at = item.at;
-                Ok(item.event)
-            }
-            Ok(None) => Err(self.shape("more text")),
-            Err(e) => Err(error_at(self.text, e.at, "", PinsWhy::Json(e.what))),
-        }
-    }
-
-    fn want_map(&mut self) -> Result<(), PinsError<'t>> {
-        let Event::StartMap = self.next()? else { return Err(self.shape("an object")) };
-        Ok(())
-    }
-
-    /// The next key of the open map, or `None` at its end. Keys are written without escapes.
-    fn key(&mut self) -> Result<Option<&'t str>, PinsError<'t>> {
-        match self.next()? {
-            Event::Key(key) => key.as_plain().map(Some).ok_or_else(|| self.shape("a key without escapes")),
-            Event::EndMap => Ok(None),
-            Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_)
-            | Event::StartList | Event::EndList | Event::StartMap => Err(self.shape("a key")),
-        }
-    }
-
-    /// The next key of the open map, marked seen in `seen` (refused when it is no key of the
-    /// schema or given twice), or `None` at the map's end (refused when a key is missing).
-    fn schema_key(&mut self, seen: &mut Seen) -> Result<Option<&'static str>, PinsError<'t>> {
-        let Some(key) = self.key()? else {
-            return match seen.missing() {
-                Some(missing) => Err(self.error("", PinsWhy::Missing(missing))),
-                None => Ok(None),
-            };
-        };
-        let Some((slot, known)) = seen.keys.iter().copied().enumerate().find(|(_, have)| *have == key) else {
-            return Err(self.error(key, PinsWhy::UnknownKey));
-        };
-        if seen.bits & (1 << slot) != 0 {
-            return Err(self.error(key, PinsWhy::TwoKeys));
-        }
-        seen.bits |= 1 << slot;
-        Ok(Some(known))
-    }
-
-    /// A string written without escapes.
-    fn plain(&mut self, wanted: &'static str) -> Result<&'t str, PinsError<'t>> {
-        let Event::Text(text) = self.next()? else { return Err(self.shape(wanted)) };
-        text.as_plain().ok_or_else(|| self.shape(wanted))
-    }
-
-    fn file(&mut self, alloc: Alloc<'a>) -> Result<PinsFile<'t, 'a>, PinsError<'t>> {
-        self.want_map()?;
-        let mut seen = Seen::of(&["comment", "form", "release", "platforms"]);
-        let mut comment = Str::plain("");
-        let mut release = Pinned::Pending;
-        let mut rows = FixedVec::new();
-        while let Some(key) = self.schema_key(&mut seen)? {
-            match key {
-                "comment" => {
-                    let Event::Text(text) = self.next()? else { return Err(self.shape("a string")) };
-                    comment = text;
-                }
-                "form" => {
-                    if !matches!(self.next()?, Event::Int(n) if n.as_u64() == Some(FORM)) {
-                        return Err(self.error("", PinsWhy::Form));
-                    }
-                }
-                "release" => {
-                    let url = self.plain("a URL or PENDING")?;
-                    release = match url {
-                        PENDING => Pinned::Pending,
-                        url if release_ok(url) => Pinned::Is(url),
-                        _ => return Err(self.error(url, PinsWhy::Shape("an https URL or PENDING"))),
-                    };
-                }
-                _ => {
-                    self.want_map()?;
-                    while let Some(triple) = self.key()? {
-                        let Some(platform) = Platform::from_triple(triple) else {
-                            return Err(self.error(triple, PinsWhy::UnknownPlatform));
-                        };
-                        if rows.iter().any(|row: &Row<'t, 'a>| row.platform == platform) {
-                            return Err(self.error(triple, PinsWhy::TwoKeys));
-                        }
-                        let row = self.row(platform, alloc)?;
-                        rows.push(row).map_err(|full| {
-                            self.error(full.value.platform.triple(), PinsWhy::Shape("at most one row per platform"))
-                        })?;
-                    }
-                }
-            }
-        }
-        Ok(PinsFile { comment, release, rows })
-    }
-
-    fn row(&mut self, platform: Platform, alloc: Alloc<'a>) -> Result<Row<'t, 'a>, PinsError<'t>> {
-        self.want_map()?;
-        let mut seen = Seen::of(&["archive", "digest", "size", "programs", "answers"]);
-        let (mut archive, mut digest, mut size) = ("", Pinned::Pending, Pinned::Pending);
-        let mut groups = blaze_own::Vec::new_in(alloc);
-        let mut answers = Answers { hostname: "", uname: Uname { m: "", o: "", p: "", r: "", s: "", v: "" } };
-        let mut digest_at = 0;
-        while let Some(key) = self.schema_key(&mut seen)? {
-            match key {
-                "archive" => {
-                    archive = self.plain("the archive's file name")?;
-                    if !name_ok(archive) {
-                        return Err(self.error(archive, PinsWhy::BadName));
-                    }
-                }
-                "digest" => {
-                    let text = self.plain("a digest or PENDING")?;
-                    digest_at = self.at;
-                    digest = match text {
-                        PENDING => Pinned::Pending,
-                        hex => Pinned::Is(blaze_hex::decode_lower_array::<32>(hex.as_bytes())
-                            .map_err(|why| self.error(hex, PinsWhy::Digest(why)))?),
-                    };
-                }
-                "size" => {
-                    size = match self.next()? {
-                        Event::Text(text) if text.as_plain() == Some(PENDING) => Pinned::Pending,
-                        Event::Int(n) => match n.as_u64() {
-                            Some(bytes) if bytes > 0 => Pinned::Is(bytes),
-                            Some(_) | None => return Err(self.shape("a size of at least one byte")),
-                        },
-                        Event::Null | Event::Bool(_) | Event::Float(_) | Event::Text(_) | Event::Key(_)
-                        | Event::StartList | Event::EndList | Event::StartMap | Event::EndMap => return Err(self.shape("a size in bytes or PENDING")),
-                    };
-                }
-                "programs" => self.groups(&mut groups, alloc)?,
-                _ => answers = self.answers()?,
-            }
-        }
-        if matches!(digest, Pinned::Pending) != matches!(size, Pinned::Pending) {
-            return Err(error_at(self.text, digest_at, "", PinsWhy::HalfPinned));
-        }
-        Ok(Row { platform, archive, digest, size, groups, answers })
-    }
-
-    fn groups(&mut self, groups: &mut blaze_own::Vec<Group<'t, 'a>, Alloc<'a>>, alloc: Alloc<'a>) -> Result<(), PinsError<'t>> {
-        self.want_map()?;
-        // Keep the public arrays in file order without rescanning earlier groups.
-        let mut group_names = BTreeSet::<&str>::new();
-        let mut program_names = BTreeSet::<&str>::new();
-        while let Some(name) = self.key()? {
-            if !group_ok(name) {
-                return Err(self.error(name, PinsWhy::BadName));
-            }
-            if !group_names.insert(name) {
-                return Err(self.error(name, PinsWhy::TwoKeys));
-            }
-            let Event::StartList = self.next()? else { return Err(self.shape("a list of program names")) };
-            let mut programs = blaze_own::Vec::new_in(alloc);
-            loop {
-                let program = match self.next()? {
-                    Event::EndList => break,
-                    Event::Text(text) => text.as_plain().ok_or_else(|| self.shape("a program name without escapes"))?,
-                    Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Key(_)
-                    | Event::StartList | Event::StartMap | Event::EndMap => return Err(self.shape("a program name")),
-                };
-                if !name_ok(program) {
-                    return Err(self.error(program, PinsWhy::BadName));
-                }
-                if !program_names.insert(program) {
-                    return Err(self.error(program, PinsWhy::TwoPrograms));
-                }
-                if program_names.len() > MOST_PROGRAMS {
-                    return Err(self.error(program, PinsWhy::TooMany));
-                }
-                programs.push(program);
-            }
-            groups.push(Group { name, programs });
-        }
-        Ok(())
-    }
-
-    fn answers(&mut self) -> Result<Answers<'t>, PinsError<'t>> {
-        self.want_map()?;
-        let mut seen = Seen::of(&["hostname", "uname"]);
-        let mut answers = Answers { hostname: "", uname: Uname { m: "", o: "", p: "", r: "", s: "", v: "" } };
-        while let Some(key) = self.schema_key(&mut seen)? {
-            match key {
-                "hostname" => answers.hostname = self.answer()?,
-                _ => {
-                    self.want_map()?;
-                    let mut flags = Seen::of(&["m", "o", "p", "r", "s", "v"]);
-                    while let Some(flag) = self.schema_key(&mut flags)? {
-                        let value = self.answer()?;
-                        let uname = &mut answers.uname;
-                        match flag {
-                            "m" => uname.m = value,
-                            "o" => uname.o = value,
-                            "p" => uname.p = value,
-                            "r" => uname.r = value,
-                            "s" => uname.s = value,
-                            _ => uname.v = value,
-                        }
-                    }
-                }
-            }
-        }
-        Ok(answers)
-    }
-
-    fn answer(&mut self) -> Result<&'t str, PinsError<'t>> {
-        let text = self.plain("an answer without escapes")?;
-        if !answer_ok(text) {
-            return Err(self.error(text, PinsWhy::BadName));
-        }
-        Ok(text)
-    }
 }

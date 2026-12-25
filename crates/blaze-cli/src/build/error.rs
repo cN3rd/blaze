@@ -191,22 +191,11 @@ pub(crate) enum LtoCacheFault {
 impl fmt::Display for LtoCacheFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LtoCacheFault::Tag { key, tag } => write!(f, "local LTO cache key {} has unexpected tag {tag:?}", Hex(key)),
-            LtoCacheFault::Read { key, why } => write!(f, "reading local LTO cache key {}: {why}", Hex(key)),
+            LtoCacheFault::Tag { key, tag } => write!(f, "local LTO cache key {} has unexpected tag {tag:?}", const_hex::display(key)),
+            LtoCacheFault::Read { key, why } => write!(f, "reading local LTO cache key {}: {why}", const_hex::display(key)),
             LtoCacheFault::Commit { why } => write!(f, "committing local LTO cache arena: {why}"),
-            LtoCacheFault::Write { key, why } => write!(f, "writing local LTO cache key {}: {why}", Hex(key)),
+            LtoCacheFault::Write { key, why } => write!(f, "writing local LTO cache key {}: {why}", const_hex::display(key)),
         }
-    }
-}
-
-pub(super) struct Hex<'a>(pub(super) &'a [u8; 32]);
-
-impl fmt::Display for Hex<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0.iter() {
-            write!(f, "{byte:02x}")?;
-        }
-        Ok(())
     }
 }
 
@@ -240,9 +229,9 @@ impl fmt::Display for ExportCliError {
                 "blaze build: reached fn {:#x} in crate `{}` (symbol {}; row {row}/{reached}, {compiled} compiled, {cached} cached) may not be built: {why} (engine_export.rs)",
                 function.0,
                 krate.as_str(),
-                Hex(symbol)
+                const_hex::display(symbol)
             ),
-            ExportCliError::Walk { symbol, shown } => write!(f, "blaze build: compiling symbol {}: {} (engine_export.rs)", Hex(symbol), shown.as_str()),
+            ExportCliError::Walk { symbol, shown } => write!(f, "blaze build: compiling symbol {}: {} (engine_export.rs)", const_hex::display(symbol), shown.as_str()),
             ExportCliError::WalkFailures { total, unique_signatures, policy } => write!(
                 f,
                 "blaze build: {total} symbol(s) failed/panicked across {unique_signatures} unique signature(s) (on-failure={})",
@@ -258,13 +247,13 @@ impl fmt::Display for ExportCliError {
             ExportCliError::Lto { shown } => write!(f, "blaze build: {} (engine_export.rs)", shown.as_str()),
             ExportCliError::LtoCache(fault) => write!(f, "blaze build: {fault} (engine_export.rs `HomeLtoCache`)"),
             ExportCliError::Special { what, shown } => write!(f, "blaze build: building {what}: {} (engine_export.rs)", shown.as_str()),
-            ExportCliError::Store { symbol, shown } => write!(f, "blaze build: reading code entry {}: {} (engine_export.rs)", Hex(symbol), shown.as_str()),
-            ExportCliError::StoreRead { symbol, why } => write!(f, "blaze build: reading the post-LTO record of {}: {why} (engine_export.rs)", Hex(symbol)),
+            ExportCliError::Store { symbol, shown } => write!(f, "blaze build: reading code entry {}: {} (engine_export.rs)", const_hex::display(symbol), shown.as_str()),
+            ExportCliError::StoreRead { symbol, why } => write!(f, "blaze build: reading the post-LTO record of {}: {why} (engine_export.rs)", const_hex::display(symbol)),
             ExportCliError::VerifiedCache { at, why } => write!(f, "blaze build: {at} of the verified-body cache failed: {why} (engine_export.rs)"),
-            ExportCliError::MissingEntry { symbol } => write!(f, "blaze build: code entry {} missing from store after step (engine_export.rs)", Hex(symbol)),
-            ExportCliError::Decode { symbol, what, shown } => write!(f, "blaze build: decoding {what} {}: {} (engine_export.rs)", Hex(symbol), shown.as_str()),
-            ExportCliError::Position { symbol, shown } => write!(f, "blaze build: resolving source position in {}: {} (engine_export.rs)", Hex(symbol), shown.as_str()),
-            ExportCliError::Materialize { symbol, shown } => write!(f, "blaze build: materializing position-free record {}: {} (engine_export.rs)", Hex(symbol), shown.as_str()),
+            ExportCliError::MissingEntry { symbol } => write!(f, "blaze build: code entry {} missing from store after step (engine_export.rs)", const_hex::display(symbol)),
+            ExportCliError::Decode { symbol, what, shown } => write!(f, "blaze build: decoding {what} {}: {} (engine_export.rs)", const_hex::display(symbol), shown.as_str()),
+            ExportCliError::Position { symbol, shown } => write!(f, "blaze build: resolving source position in {}: {} (engine_export.rs)", const_hex::display(symbol), shown.as_str()),
+            ExportCliError::Materialize { symbol, shown } => write!(f, "blaze build: materializing position-free record {}: {} (engine_export.rs)", const_hex::display(symbol), shown.as_str()),
             ExportCliError::Export(error) => write!(f, "blaze build: {error}"),
             ExportCliError::JitManifest { shown } => write!(f, "blaze jit-exec: manifest: {} (jit_exec.rs)", shown.as_str()),
             ExportCliError::JitLauncher { shown } => write!(f, "blaze build: jit launcher: {} (engine_export.rs)", shown.as_str()),

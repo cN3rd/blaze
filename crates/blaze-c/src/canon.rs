@@ -24,7 +24,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_format_core::declared::Reflected;
 use blaze_format_core::{Part, Placed, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::planted::{Planted, Plants};
 use blaze_own::{Alloc, DropWith, LinearGuard};
@@ -450,7 +450,7 @@ impl<'m, 'd, P: Planted<CanonPlant>> Canon<'m, 'd, P> {
                     count(self.type_lists.len(), "parameter lists")?;
                 }
                 self.types.push(row);
-                self.type_ids.insert(key, new, alloc);
+                self.type_ids.insert(key, new);
                 new
             }
         };
@@ -635,7 +635,7 @@ pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, all
     let mut c = crate::scoped(Canon {
         model,
         plant,
-        type_ids: Map::with_capacity(model.types.len(), alloc),
+        type_ids: Map::with_capacity_in(model.types.len(), alloc::alloc::Global),
         name_map: name_map,
         header_map: header_map,
         ns_map: ns_map,

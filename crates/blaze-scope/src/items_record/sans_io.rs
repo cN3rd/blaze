@@ -100,7 +100,7 @@ impl AttrBrackets<'_> {
                 }
                 b']' => {
                     let start = self.opens.pop()?;
-                    self.ends.0.insert(start, Some(i), alloc);
+                    self.ends.0.insert(start, Some(i));
                     if self.opens.is_empty() {
                         return Some(i);
                     }
@@ -110,7 +110,7 @@ impl AttrBrackets<'_> {
             i += 1;
         }
         while let Some(start) = self.opens.pop() {
-            self.ends.0.insert(start, None, alloc);
+            self.ends.0.insert(start, None);
         }
         None
     }
@@ -126,7 +126,7 @@ fn scan_file(
     alloc: Alloc<'_>,
 ) -> bool {
     let mut brackets = AttrBrackets {
-        ends: guard(super::Map::new(), alloc),
+        ends: guard(super::Map::empty(), alloc),
         opens: Vec::new(),
     };
     let bytes = text.as_bytes();

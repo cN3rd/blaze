@@ -39,7 +39,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_own::{Alloc, cap::Vec};
 
 use crate::guarded::{Covariant, guard};
@@ -469,7 +469,7 @@ pub fn facts_with_buckets<'a>(
     let mut bucket_facts = super::buckets::BucketReadUnion::new(alloc);
     let mut cached_sight: Option<super::buckets::Sight<'_>> = None;
     let mut unread_added = false;
-    let mut traits_added = guard(Set::new(), alloc);
+    let mut traits_added = guard(Set::empty(), alloc);
     for (i, &q) in questions.iter().enumerate() {
         let answer = answers.and_then(|all| all.get(i).copied());
         let fact = fact_of(q, module, paths, segments)?;
@@ -504,7 +504,7 @@ pub fn facts_with_buckets<'a>(
                                 unread_added = true;
                                 rows.extend(unread.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                             }
-                            if traits_added.0.insert(trait_, alloc) {
+                            if traits_added.0.insert(trait_) {
                                 rows.extend(trait_filter.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                             }
                         }

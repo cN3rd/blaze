@@ -72,7 +72,7 @@
 
 use core::{alloc::Allocator, fmt};
 
-use blaze_cbor::{array, null, text, uint};
+use crate::cbor_wire::Writer;
 use crate::int::{Cast, idx};
 use blaze_own::{Alloc, DropWith, Erased, LinearGuard, Vec, cap, planted::Plants};
 
@@ -671,61 +671,64 @@ impl Profile {
     }
 
     /// The profile's CBOR (a positional array, keys and names only, no address).
-    pub fn encode_into<B: Allocator>(&self, out: &mut Vec<u8, B>) {
-        fn row<B: Allocator>(out: &mut Vec<u8, B>, row: &FuncRow) {
-            array(out, 2);
-            text(out, row.name.as_str());
-            uint(out, row.ticks);
+    pub fn encode_into<B: Allocator>(&self, writer: &mut Writer<'_, B>) -> Result<(), super::TelemetryError> {
+        fn row<B: Allocator>(writer: &mut Writer<'_, B>, row: &FuncRow) -> Result<(), super::TelemetryError> {
+            writer.array(2)?;
+            writer.text(row.name.as_str())?;
+            writer.uint(row.ticks)?;
+            Ok(())
         }
-        fn rows<B: Allocator>(out: &mut Vec<u8, B>, rows: &[Option<FuncRow>], other: u64) {
-            array(out, 2);
-            array(out, Cast::<usize, u64>::widen(rows.iter().flatten().count()));
+        fn rows<B: Allocator>(writer: &mut Writer<'_, B>, rows: &[Option<FuncRow>], other: u64) -> Result<(), super::TelemetryError> {
+            writer.array(2)?;
+            writer.array(Cast::<usize, u64>::widen(rows.iter().flatten().count()))?;
             for r in rows.iter().flatten() {
-                row(out, r);
+                row(writer, r)?;
             }
-            uint(out, other);
+            writer.uint(other)?;
+            Ok(())
         }
-        array(out, 11);
-        uint(out, self.on_cpu);
-        uint(out, self.weighed);
-        uint(out, self.kept);
-        uint(out, self.parked);
-        array(out, 5);
+        writer.array(11)?;
+        writer.uint(self.on_cpu)?;
+        writer.uint(self.weighed)?;
+        writer.uint(self.kept)?;
+        writer.uint(self.parked)?;
+        writer.array(5)?;
         for n in self.stops {
-            uint(out, n);
+            writer.uint(n)?;
         }
-        rows(out, &self.funcs, self.other_funcs);
-        array(out, Cast::<usize, u64>::widen(self.spans.iter().flatten().count()));
+        rows(writer, &self.funcs, self.other_funcs)?;
+        writer.array(Cast::<usize, u64>::widen(self.spans.iter().flatten().count()))?;
         for span in self.spans.iter().flatten() {
-            array(out, 3);
-            text(out, span.name.as_str());
-            uint(out, span.ticks);
-            rows(out, &span.funcs, span.other);
+            writer.array(3)?;
+            writer.text(span.name.as_str())?;
+            writer.uint(span.ticks)?;
+            rows(writer, &span.funcs, span.other)?;
         }
-        uint(out, self.other_spans);
-        array(out, Cast::<usize, u64>::widen(self.callers.iter().flatten().count()));
+        writer.uint(self.other_spans)?;
+        writer.array(Cast::<usize, u64>::widen(self.callers.iter().flatten().count()))?;
         for callers in self.callers.iter().flatten() {
-            array(out, 2);
-            row(out, &callers.leaf);
-            rows(out, &callers.callers, callers.other);
+            writer.array(2)?;
+            row(writer, &callers.leaf)?;
+            rows(writer, &callers.callers, callers.other)?;
         }
         match self.symbols {
-            Some(why) => text(out, symbols_says(why)),
-            None => null(out),
+            Some(why) => writer.text(symbols_says(why))?,
+            None => writer.null()?,
         }
         let s = &self.sampler;
-        array(out, 5);
-        uint(out, s.period_ns);
-        uint(out, s.passes);
-        uint(out, s.late);
+        writer.array(5)?;
+        writer.uint(s.period_ns)?;
+        writer.uint(s.passes)?;
+        writer.uint(s.late)?;
         match s.own_ns {
-            Some(ns) => uint(out, ns),
-            None => null(out),
+            Some(ns) => writer.uint(ns)?,
+            None => writer.null()?,
         }
         match s.stopped {
-            Some(_) => text(out, "stopped"),
-            None => null(out),
+            Some(_) => writer.text("stopped")?,
+            None => writer.null()?,
         }
+        Ok(())
     }
 }
 

@@ -49,7 +49,7 @@ use core::hash::{Hash, Hasher};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_hash::Fnv1a64;
-use blaze_hash::cap::{OrderMap, Set};
+use blaze_hash::{OrderMap, Set};
 use blaze_own::cap::{Arc, CompactVec, Vec as CapVec};
 use blaze_own::{Alloc, DropWith, SharedAlloc, Vec, replace_linear};
 
@@ -320,7 +320,7 @@ impl<'a> DbspSolverState<'a> {
     pub fn new_in(storage: SharedAlloc<'a>) -> Self {
         let cache = DbspCache {
             index: DbspImplIndex::new(),
-            goals: DbspGoalTable { entries: OrderMap::new() },
+            goals: DbspGoalTable { entries: OrderMap::empty() },
         };
         Self { cache: guard(cache, storage.local()), epoch: None, stats: DbspSolveStats::default() }
     }
@@ -474,10 +474,10 @@ impl DbspGoalTable {
         // Keep the temporary guarded through both allocations. The table owns
         // all committed payloads under the same storage capability.
         let mut entry = OwnedGoal::copy(key, goal, alloc);
-        self.entries.reserve(1, alloc);
+        self.entries.reserve(1);
         index.record_goal(key.digest, goal.reads, alloc);
         let owned = core::mem::replace(&mut entry.0, OwnedGoal::empty());
-        if let Some(previous) = self.entries.insert(key.digest, owned, alloc) {
+        if let Some(previous) = self.entries.insert(key.digest, owned) {
             drop(previous);
         }
         Ok(true)

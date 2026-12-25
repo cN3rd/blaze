@@ -89,9 +89,6 @@ const RECURSION_NEW_LAYER: [&str; 15] = [
     "blaze-drive",
     "blaze-run",
     "blaze-data",
-    "blaze-json",
-    "blaze-cbor",
-    "blaze-toml",
     "blaze-own",
     "blaze-kit",
     "blaze-text",
@@ -978,7 +975,9 @@ fn format_magic(bytes: &[u8]) -> String {
             0x20..=0x7E => out.push(char::from(b)),
             _ => {
                 out.push_str("\\x");
-                out.extend(blaze_hex::byte(b).map(char::from));
+                let mut digits = [0u8; 2];
+                const_hex::encode_to_slice([b], &mut digits).expect("one byte takes two hex digits");
+                out.extend(digits.map(char::from));
             }
         }
     }

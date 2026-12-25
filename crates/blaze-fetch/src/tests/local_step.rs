@@ -19,7 +19,6 @@ use blaze_manifest::lock::LockId;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, String as OwnString, Vec as OwnVec};
 use blaze_sim::{Broke, Config, Tape};
-use blaze_tar::{Make, Writer};
 use blaze_text::Writes as _;
 
 use crate::drive::{self, FetchIo, Reserved, Woke};
@@ -44,13 +43,13 @@ struct Drawn {
 
 /// A `.crate`: a gzip of a tar whose every entry is under `folder/`.
 fn archive_of(folder: &str, files: &[(std::string::String, std::vec::Vec<u8>)]) -> std::vec::Vec<u8> {
-    let mut tar = std::vec::Vec::new();
-    let mut w = Writer::new();
-    w.entry(folder, Make::Dir, &[], &mut tar).expect("a folder entry");
+    let mut w = tar::Builder::new(std::vec::Vec::new());
+    crate::tests::append_entry(&mut w, folder, tar::EntryType::Directory, &[], None, 0o755);
     for (path, bytes) in files {
-        w.entry(&format!("{folder}/{path}"), Make::File { exec: false }, bytes, &mut tar).expect("a file entry");
+        crate::tests::append_entry(&mut w, &format!("{folder}/{path}"), tar::EntryType::Regular,
+            bytes, None, 0o644);
     }
-    w.finish(&mut tar).expect("the tar's end");
+    let tar = w.into_inner().expect("the tar's end");
     let mut gz = OwnVec::new_in(blaze_own::testing::heap().alloc());
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz.as_slice().to_vec()

@@ -15,7 +15,7 @@ use crate::Portable;
 /// It is the workspace's single-owner map (`blaze_hash::Map` on `FixedState`, AGENTS.md rule 12) in the
 /// allocator `A`, which the maker names (rule 11): the process's `Heap`, handed down from `main`, for a
 /// table that lives as long as the process's database, a request's or a session's allocator for a shorter one. Shared
-/// between threads, it sits behind a `blaze_core::lock::Lock` as any single-owner map does.
+/// between threads, it sits behind a `parking_lot::Mutex` as any single-owner map does.
 pub struct Carried<K: Portable, V, A: Allocator + Clone> {
     map: Map<K, V, FixedState, A>,
 }

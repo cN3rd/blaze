@@ -14,7 +14,7 @@ use std::{io, time::Duration};
 
 use blaze_mem::{Slab, Tag as MemTag};
 use blaze_sys::{Errno, posix::types::pid_t};
-use crate::lock::{Lock, LockGuard, Signal};
+use parking_lot::{Mutex, MutexGuard, Condvar};
 
 /// How often the footprint is read: a process faulting pages in as fast as it can gets tens of
 /// megabytes past its limit at most before it is killed.
@@ -37,13 +37,13 @@ struct Entry {
 /// out, nothing signals its pid.
 struct Sampler {
     /// Made with the first watch.
-    entries: Lock<Option<Slab<Entry>>>,
-    wake: Signal,
+    entries: Mutex<Option<Slab<Entry>>>,
+    wake: Condvar,
 }
 
-static SAMPLER: Sampler = Sampler { entries: Lock::new("core.footprint.entries", None), wake: Signal::new("core.footprint.wake") };
+static SAMPLER: Sampler = Sampler { entries: Mutex::new(None), wake: Condvar::new() };
 
-fn entries() -> LockGuard<'static, Option<Slab<Entry>>> {
+fn entries() -> MutexGuard<'static, Option<Slab<Entry>>> {
     SAMPLER.entries.lock()
 }
 

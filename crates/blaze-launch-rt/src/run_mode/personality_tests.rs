@@ -247,10 +247,12 @@ fn cie_personality(entry: &[u8]) -> u64 {
     let end = 9 + entry[9..].iter().position(|&b| b == 0).expect("the augmentation string ends");
     assert_eq!(&entry[9..end], b"zPLR", "a CIE of an entry with a landing row names a personality");
     let mut at = end + 1;
-    blaze_leb128::skip(entry, &mut at).expect("the code alignment factor");
-    blaze_leb128::skip(entry, &mut at).expect("the data alignment factor");
-    blaze_leb128::skip(entry, &mut at).expect("the return address register");
-    let data = blaze_leb128::read_u64(entry, &mut at).expect("the augmentation data's length");
+    let mut input = &entry[at..];
+    leb128::read::unsigned(&mut input).expect("the code alignment factor");
+    leb128::read::signed(&mut input).expect("the data alignment factor");
+    leb128::read::unsigned(&mut input).expect("the return address register");
+    let data = leb128::read::unsigned(&mut input).expect("the augmentation data's length");
+    at = entry.len() - input.len();
     assert_eq!(data, 1 + 8 + 1 + 1, "the augmentation data: P (encoding and address), L, R");
     assert_eq!(entry[at], ABSPTR, "the personality's address is an absptr");
     let word: [u8; 8] = entry[at + 1..at + 9].try_into().expect("eight bytes");

@@ -1660,7 +1660,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
             }
             out.push(name);
         }
-        crate::readers::canonicalize(&mut out, alloc, |&name| crate::readers::name_order(name))?;
+        crate::readers::canonicalize(&mut out);
         out.dedup();
         Ok(out)
     }

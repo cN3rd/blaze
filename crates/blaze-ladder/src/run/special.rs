@@ -136,7 +136,7 @@ impl fmt::Display for EntryLine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.form.word())?;
         f.write_str(":")?;
-        fmt::Display::fmt(&blaze_hex::Hex(&self.symbol.0), f)
+        fmt::Display::fmt(&const_hex::display(&self.symbol.0), f)
     }
 }
 

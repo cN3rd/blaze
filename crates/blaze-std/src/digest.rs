@@ -262,7 +262,7 @@ pub fn xxh32(data: &[u8], seed: u32) -> u32 {
     h.finish()
 }
 
-pub use blaze_zstd::xxh64::{Xxh64, xxh64};
+pub use blaze_own::xxhash::{Xxh64, xxh64};
 
 #[cfg(test)]
 mod tests {
@@ -275,14 +275,14 @@ mod tests {
     fn rfc4231_hmac_sha256_vectors() {
         let k1 = [0x0bu8; 20];
         let t1 = hmac_sha256(&k1, b"Hi There");
-        let e1 = crate::hex::decode_array::<32>(
+        let e1 = const_hex::decode_to_array::<_, 32>(
             b"b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
         )
         .expect("hex");
         assert!(ct_eq(&t1, &e1));
 
         let t2 = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
-        let e2 = crate::hex::decode_array::<32>(
+        let e2 = const_hex::decode_to_array::<_, 32>(
             b"5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
         )
         .expect("hex");
@@ -290,7 +290,7 @@ mod tests {
 
         let k6 = [0xaau8; 131];
         let t6 = hmac_sha256(&k6, b"Test Using Larger Than Block-Size Key - Hash Key First");
-        let e6 = crate::hex::decode_array::<32>(
+        let e6 = const_hex::decode_to_array::<_, 32>(
             b"60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54",
         )
         .expect("hex");

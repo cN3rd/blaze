@@ -1,6 +1,6 @@
 use super::{
     DebugFunctionLines, DebugLineFile, DebugLineInfo, DebugLineProgram, DebugLineRow,
-    DebugLineSequence, DropWith, DwarfError, Encoder, FunctionRange, LebError, LineHeader,
+    DebugLineSequence, DropWith, DwarfError, Encoder, FunctionRange, LebFault, LineHeader,
     LinearGuard, Reader, State, Symbol, Vec, decode_debug_line, encode_debug_line, encode_placed,
     must_ok, unit_length,
 };
@@ -39,8 +39,8 @@ fn rejects_conflicting_opcode_lengths_and_overflowing_operands() {
     let mut reader = Reader::new(&[1, 1, 1, 0, 14, 3, 0, 0]);
     assert!(matches!(LineHeader::read(&mut reader), Err(DwarfError::Invalid("invalid DWARF standard opcode length"))));
     let oversized = [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 2];
-    assert!(matches!(Reader::new(&oversized).uleb(), Err(DwarfError::Leb(LebError::Overflow))));
-    assert!(matches!(Reader::new(&oversized).sleb(), Err(DwarfError::Leb(LebError::Overflow))));
+    assert!(matches!(Reader::new(&oversized).uleb(), Err(DwarfError::Leb(LebFault::Overflow))));
+    assert!(matches!(Reader::new(&oversized).sleb(), Err(DwarfError::Leb(LebFault::Overflow))));
     let mut state = State::new(true);
     assert!(state.advance_line(i64::MAX).is_err());
 }

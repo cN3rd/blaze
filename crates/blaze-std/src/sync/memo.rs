@@ -48,7 +48,7 @@
 //!
 //! The table is a sans-IO core ([`Core`]) over a writer lock handed in as a type
 //! ([`ShardLock`], blaze-hash's seam, D64): [`Memo`] instantiates it with blaze-core's named
-//! [`MapLock`]; the model tests (`memo/tests.rs`, `--cfg blaze_check`) with blaze-check's mutex,
+//! [`ParkingShardLock`]; the model tests (`memo/tests.rs`, `--cfg blaze_check`) with blaze-check's mutex,
 //! and plant the three bugs the oracle must catch ([`MemoPlant`]).
 //!
 //! The bound refuses an impure compute at compile time (not run: bstd has `doctest = false`;
@@ -75,7 +75,7 @@ use core::{
     ptr,
 };
 
-use blaze_core::lock::MapLock;
+use blaze_hash::ParkingShardLock;
 use blaze_hash::{FixedState, shared::ShardLock};
 use blaze_int::Int;
 use blaze_own::{
@@ -333,7 +333,7 @@ impl<K: Hash + Eq, V, A: AllocatorClone, L: ShardLock, const S: usize> Core<K, V
         let name = opts.name;
         Core {
             name,
-            shards: core::array::from_fn(|_| Shard { table: AtomicPtr::new(ptr::null_mut()), writer: L::new(name, Writer { used: 0 }) }),
+            shards: core::array::from_fn(|_| Shard { table: AtomicPtr::new(ptr::null_mut()), writer: L::new(Writer { used: 0 }) }),
             most: opts.most,
             len: AtomicUsize::new(0),
             agree: opts.agree,
@@ -590,7 +590,7 @@ impl<K, V, A: AllocatorClone, L: ShardLock, const S: usize> Drop for Core<K, V, 
 
 /// A value per key, computed once a racing asker by a pure function, shared by every thread
 /// that holds it. See the module's doc.
-pub struct Memo<K, V, A: AllocatorClone>(Core<K, V, A, MapLock, MEMO_SHARDS>);
+pub struct Memo<K, V, A: AllocatorClone>(Core<K, V, A, ParkingShardLock, MEMO_SHARDS>);
 
 impl<K: Hash + Eq + Immutable, V: Immutable, A: AllocatorClone> Memo<K, V, A> {
     /// An empty memo; nothing is allocated until its first key.

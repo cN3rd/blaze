@@ -9,9 +9,8 @@
 //! the cost example measured as most of a cold hit. 128 bytes for 24 slots is 5.3 bytes a
 //! slot, against 5 for split arrays.
 //!
-//! Why not blaze-swiss: its group is one 64-bit word of eight tags read through an atomic
-//! load (for tables shared between threads), and its `Index` publishes with atomics. A task's
-//! arena is owned by one thread, and its slots are 4-byte ids.
+//! This arena-owned, single-threaded index groups its tags and 4-byte IDs on one cache line;
+//! the shared hashbrown tables elsewhere use their own group width and allocation lifetime.
 //!
 //! No removal, so the first empty slot met on a key's probe path is where it goes: a miss's
 //! probe gives the vacancy, and an insert after it does not probe again unless the table grows.
@@ -233,7 +232,7 @@ impl<'a> Index<'a> {
     }
 
     /// Starts loading `hash`'s home group, for a batch that probes it soon (the first phase of
-    /// `Tys::intern_many`, as of blaze-swiss's `Index::find_many`).
+    /// `Tys::intern_many`).
     #[inline(always)]
     pub(crate) fn prefetch(&self, hash: u64) {
         if let Some(g) = self.groups.get(hash.truncate_to::<usize>() & self.mask()) {

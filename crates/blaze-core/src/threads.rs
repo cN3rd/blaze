@@ -28,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::lock::{Lock, LockGuard, Signal};
+use parking_lot::{Mutex, MutexGuard, Condvar};
 
 #[cfg(target_os = "linux")]
 use std::alloc::Global;
@@ -265,15 +265,15 @@ pub(crate) mod tagged {
 use tagged::Id;
 use tagged::Tagged;
 
-fn lock<T>(mutex: &Lock<T>) -> LockGuard<'_, T> {
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock()
 }
 
 /// A queue many threads put into and one or a few take from, under a lock. A put never
 /// blocks, and wakes a taker only when one waits.
 struct Mailbox<T> {
-    state: Lock<Inbox<T>>,
-    ready: Signal,
+    state: Mutex<Inbox<T>>,
+    ready: Condvar,
 }
 
 struct Inbox<T> {
@@ -286,11 +286,10 @@ impl<T> Mailbox<T> {
     fn new(room: usize) -> Mailbox<T> {
         // alloc: once per driver, the room of what is told between two polls.
         let items = VecDeque::with_capacity(room);
-        let state = Lock::new("core.threads.inbox", Inbox { items, waiting: 0, closed: false });
-        state.prewarm_contention();
+        let state = Mutex::new(Inbox { items, waiting: 0, closed: false });
         Mailbox {
             state,
-            ready: Signal::new("core.threads.inbox_ready"),
+            ready: Condvar::new(),
         }
     }
 
@@ -380,9 +379,9 @@ struct Shared {
     done: Mailbox<Told>,
     files: Mailbox<Effect>,
     #[cfg(unix)]
-    errands: Lock<Errands>,
+    errands: Mutex<Errands>,
     #[cfg(unix)]
-    errand: Signal,
+    errand: Condvar,
     #[cfg(test)]
     off: OffThread,
     /// The descriptors the threads keep for reads into memory: a file opened once.
@@ -505,9 +504,9 @@ impl Threads {
             files: Mailbox::new(RESERVE),
             #[cfg(unix)]
             // alloc: once per driver, the room of the errands asked for at once.
-            errands: Lock::new("core.threads.errands", Errands { errands: VecDeque::with_capacity(RESERVE), idle: 0, closed: false }),
+            errands: Mutex::new(Errands { errands: VecDeque::with_capacity(RESERVE), idle: 0, closed: false }),
             #[cfg(unix)]
-            errand: Signal::new("core.threads.errand_ready"),
+            errand: Condvar::new(),
             #[cfg(test)]
             off: OffThread::default(),
             descriptors: Descriptors::new(),
@@ -1721,12 +1720,12 @@ impl Listening {
 /// Where a spawn is, shared by the driver, which kills it, and its errand, which starts and
 /// reaps it.
 #[cfg(unix)]
-struct Life(Lock<Stage>);
+struct Life(Mutex<Stage>);
 
 #[cfg(unix)]
 impl Default for Life {
     fn default() -> Life {
-        Life(Lock::new("core.threads.spawn_life", Stage::default()))
+        Life(Mutex::new(Stage::default()))
     }
 }
 
@@ -2203,7 +2202,7 @@ mod linux {
         sync::Arc,
     };
 
-    use crate::lock::Lock;
+    use parking_lot::Mutex;
 
     use super::{Id, Room, Shared, Told, Watching, lock};
     use crate::{Completion, Done, FileName, IoError, Tag};
@@ -2215,7 +2214,7 @@ mod linux {
         stop: OwnedFd,
         /// Written once flushes are added.
         wake: OwnedFd,
-        state: Lock<State>,
+        state: Mutex<State>,
     }
 
     struct State {
@@ -2248,7 +2247,7 @@ mod linux {
             let flushes = Vec::with_capacity(4);
             let state = State { flushes, open: false, spare: None };
             // alloc: as above.
-            Ok(Arc::new(Control { stop, wake, state: Lock::new("core.test.threads.control", state) }))
+            Ok(Arc::new(Control { stop, wake, state: Mutex::new(state) }))
         }
 
         /// Ready for a watch: nothing signalled, nothing asked for.

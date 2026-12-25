@@ -34,6 +34,7 @@ path = "src/bin/blaze-update.rs"
 doctest = false
 
 [dependencies]
+blaze-cli-spec.workspace = true
 blaze-blake3.workspace = true
 blaze-env = { workspace = true, features = ["commands"] }
 blaze-mem.workspace = true

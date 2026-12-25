@@ -60,13 +60,15 @@ pub struct Entry {
 }
 
 fn uleb<O: Bytes>(out: &mut O, value: u64) -> Result<(), FrameError> {
-    let (bytes, len) = blaze_leb128::encode_u64(value);
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
     out.extend_from_slice(bytes.get(..len).ok_or(FrameError::EntryTooLong)?);
     Ok(())
 }
 
 fn sleb<O: Bytes>(out: &mut O, value: i64) -> Result<(), FrameError> {
-    let (bytes, len) = blaze_leb128::encode_i64(value);
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
     out.extend_from_slice(bytes.get(..len).ok_or(FrameError::EntryTooLong)?);
     Ok(())
 }

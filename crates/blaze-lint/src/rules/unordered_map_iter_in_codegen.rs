@@ -2,7 +2,7 @@
 //! both an emission context and a concrete collection binding in that function.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::func_scan::{find_for_in_kw, find_stmt_semi, skip_let_type_to_eq};
@@ -136,19 +136,19 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         return;
     }
     let Some((open, close, body, end)) = find_fn_parts(v, i) else { return };
-    let mut maps = Set::new();
+    let mut maps = Set::empty();
     for_each_fn_param_type(v, open, close, |start, limit| {
         if let Some(id) = start.checked_sub(2).and_then(|at| v.path_ident(at)) {
             if typed(v, start, limit) {
                 { let alloc = sink.alloc;
-                    maps.insert(id, alloc);
+                    maps.insert(id);
                 }
             }
         }
     });
     { let alloc = sink.alloc;
         scan(v, sink, body, end, &mut maps, alloc);
-        maps.free(alloc);
+        drop(maps);
     }
 }
 
@@ -179,7 +179,7 @@ fn scan<'u>(
             while undo.last().is_some_and(|row| row.0 == depth) {
                 let Some((_, id, previous)) = undo.pop() else { break };
                 if previous {
-                    maps.insert(id, alloc);
+                    maps.insert(id);
                 } else {
                     maps.remove(id);
                 }
@@ -188,7 +188,7 @@ fn scan<'u>(
         }
         while pending.last().is_some_and(|row| row.0 == at) {
             let Some((_, id, is_map)) = pending.pop() else { break };
-            let changed = if is_map { maps.insert(id, alloc) } else { maps.remove(id) };
+            let changed = if is_map { maps.insert(id) } else { maps.remove(id) };
             if changed {
                 undo.push((depth, id, !is_map));
             }

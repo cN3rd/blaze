@@ -30,7 +30,7 @@ use blaze_sys::linux::fdctl::{MemfdFlags, memfd_create};
 use blaze_sys::posix::proc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD};
 use blaze_sys::posix::thread::{dl_iterate_phdr, dl_phdr_info};
 use blaze_sys::posix::types::{c_int, c_void, size_t};
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 use blaze_own::{Alloc, AllocFailure, cap};
 use core::ffi::CStr;
 use core::fmt::Write as _;
@@ -60,7 +60,7 @@ struct Table {
 
 /// One table a process: a process has one launcher. Locked for a push or for the making of
 /// a file, by the control thread and by a program thread that asks for the images.
-static TABLE: Lock<Option<Table>> = Lock::new("launch.symbols", None);
+static TABLE: Mutex<Option<Table>> = Mutex::new(None);
 
 /// One more placed body. `mapping` is the reach limit, which may exceed the actual reservation.
 pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Result<(), SymbolsError> {

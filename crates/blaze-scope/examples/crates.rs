@@ -6,9 +6,9 @@
 //! `crates [--threads 1,18] [--examples N] [--show NAME] [--verbose]
 //! <set>...`, a set being one of:
 //!
-//! - `core`: library/core alone;
-//! - `alloc`: library/alloc on core;
-//! - `std`: library/std and what it is built from (library/'s crates and its vendored copies),
+//! - `core`: the patched rust-src core alone;
+//! - `alloc`: the patched rust-src alloc on core;
+//! - `std`: the patched rust-src std and what it is built from (including rust-src's vendor copies),
 //!   on core and alloc;
 //! - `bstd-deps`: the crates bstd's default build depends on (read through blaze-manifest's
 //!   `Layout`), on core, alloc and std (most of them use std);
@@ -21,6 +21,7 @@
 //! each crate's records at module grain checked against its written scopes (D116 point 7):
 //! one sorted line a crate, the total, then a `DISAGREES` line for each crate that does not
 //! agree, and exit 1 if any does.
+//! Set `BLAZE_LIBRARY_SOURCE` to the verified patched rust-src cache directory.
 //!
 //! This file is the adapter: it reads manifests from disk into each crate's `CrateInput`
 //! (its features, dependencies and cfg), answers `SourceTexts` from disk, parses files in
@@ -482,12 +483,14 @@ fn lib_name(name: &str) -> String {
 }
 
 /// The packages of `set` (`hello_dir`: the owner's package for `hello`): core and alloc from
-/// library/, bstd's closure from blaze's workspace, the owner's package; features each
+/// the pinned patched rust-src, bstd's closure from blaze's workspace, the owner's package; features each
 /// package's defaults and what its dependents ask, closed over its `[features]` table.
 fn plan_of(set: &str, hello_dir: &std::path::Path, target: &Target) -> Plan {
     use blaze_manifest::layout::DepKind;
     let fresh = PathBuf::from(FRESH);
-    let library = fresh.join("library");
+    let library = std::env::var_os("BLAZE_LIBRARY_SOURCE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| input_error(format_args!("set BLAZE_LIBRARY_SOURCE to the verified patched rust-src cache")));
     let mut packs = Packages::default();
     let mut notes = Vec::new();
     let mut notes_seen: BTreeSet<String> = BTreeSet::new();
@@ -1064,7 +1067,7 @@ fn run_set(set: &str, hello_dir: &std::path::Path, thread_counts: &[usize]) -> s
             for id in wave {
                 let c = names.try_krate(id.index()).ok_or_else(|| Error::other(format!("missing names for crate {}", id.index())))?;
                 let (digest, scopes) = scopes_digest(c)?;
-                println!("names digest {}: {} over {scopes} scopes", c.name, blaze_hex::Hex(&digest.0[..8]));
+                println!("names digest {}: {} over {scopes} scopes", c.name, const_hex::display(&digest.0[..8]));
             }
         }
         last = Some(names);

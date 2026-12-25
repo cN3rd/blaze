@@ -56,7 +56,7 @@ pub(super) struct InternalBindings<'n> {
 
 impl<'n> InternalBindings<'n> {
     pub(super) fn new_in(alloc: Alloc<'n>) -> Self {
-        Self { definitions: Covariant::new(CapMap::new(), alloc), callers: Covariant::new(CapSet::new(), alloc), reads: CapVec::new(), inline_for_rows: InlineForRows::new_in(alloc), inline_for_spellings: InlineForSpellings::new(), refused: None }
+        Self { definitions: Covariant::new(CapMap::empty(), alloc), callers: Covariant::new(CapSet::empty(), alloc), reads: CapVec::new(), inline_for_rows: InlineForRows::new_in(alloc), inline_for_spellings: InlineForSpellings::new(), refused: None }
     }
 
     fn read<S: NamesSource<'n>>(&mut self, owner: ItemKey, names: S) -> Result<(), Front2Refusal> {
@@ -83,7 +83,7 @@ fn binding_reads<'n, S: NamesSource<'n>>(
         dedup_sorted(reads);
     }
     if let Some(owner) = owner {
-        { let alloc = callers.get().1; callers.insert(owner, alloc); }
+        { callers.insert(owner); }
     }
     Ok(())
 }
@@ -221,8 +221,8 @@ impl<'n> ExportBindings<'n> {
     pub(super) fn new_in(alloc: Alloc<'n>) -> Self {
         Self {
             linked: None,
-            resolved: Covariant::new(CapMap::new(), alloc),
-            callers: Covariant::new(CapSet::new(), alloc),
+            resolved: Covariant::new(CapMap::empty(), alloc),
+            callers: Covariant::new(CapSet::empty(), alloc),
             reads: CapVec::new(),
             refused: None,
         }
@@ -344,7 +344,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         }
         let target = super::seam_rules::internal_binding(names, &self.front.keys, &self.store, item, || bindings.read(owner, names))?;
         if let Some(def) = target {
-            { let alloc = bindings.definitions.get().1; bindings.definitions.insert(item, def, alloc); }
+            { bindings.definitions.insert(item, def); }
         }
         Ok(target)
     }
@@ -393,7 +393,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             alloc,
         )
         .map_err(refused)?;
-        { let alloc = bindings.resolved.get().1; bindings.resolved.insert(item, target, alloc); }
+        { bindings.resolved.insert(item, target); }
         Ok(target)
     }
 

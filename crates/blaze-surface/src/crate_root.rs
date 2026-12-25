@@ -145,7 +145,7 @@ impl<N: AsRef<str>> MacroUseCrate<'_, N> {
     pub fn allows(&self, name: &str) -> bool {
         match self.only {
             None => true,
-            Some(names) => names.iter().any(|n| blaze_unicode::eq_canonical(n.as_ref(), name)),
+            Some(names) => names.iter().any(|n| unicode_normalization::UnicodeNormalization::nfd(n.as_ref()).eq(unicode_normalization::UnicodeNormalization::nfd(name))),
         }
     }
 }

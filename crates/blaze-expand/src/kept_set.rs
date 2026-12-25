@@ -301,7 +301,7 @@ fn bad(column: RecordColumn, at: usize, what: &'static str) -> RecordError {
 
 fn leb_in(bytes: &[u8], at: &mut usize, column: RecordColumn) -> Result<u64, RecordError> {
     let start = *at;
-    blaze_leb128::read_u64(bytes, at).map_err(|error| RecordError::Leb { column, at: start, error })
+    crate::record::read_uleb(bytes, at).map_err(|error| RecordError::Leb { column, at: start, error })
 }
 
 impl<'k> SetEntry<'k> {
@@ -457,7 +457,7 @@ fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses) -> Result<Sh
     let stream_error = |error| KeptError::Stream { index, error };
     let leb = |bytes: &[u8], at: &mut usize, column| {
         let start = *at;
-        blaze_leb128::read_u64(bytes, at).map_err(|error| KeptError::Leb { index, column, at: start, error })
+        crate::record::read_uleb(bytes, at).map_err(|error| KeptError::Leb { index, column, at: start, error })
     };
     let (tokens_before, nodes_before) = (uses.tokens.len(), uses.nodes.len());
     let mut verbatim: [&'s [u8]; VERBATIM.len()] = [&[]; VERBATIM.len()];
@@ -652,7 +652,8 @@ fn intern<'b, T: Ord>(
 }
 
 fn put_leb(out: &mut CapVec<u8>, value: u64) -> Result<(), KeptError> {
-    let (bytes, len) = blaze_leb128::encode_u64(value);
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], value).map_err(|_| KeptError::TooLarge)?;
     out.try_extend_from_slice(bytes.get(..len).ok_or(KeptError::TooLarge)?).map_err(oom)
 }
 
@@ -720,10 +721,10 @@ pub fn write_set_planted<'b>(
     }
     let mut key_use_scan = key_ids.iter();
     for &(parent, flags) in node_uses.iter() {
-        add(SetColumn::Contexts, blaze_leb128::encode_u64(parent).1 + 1)?;
+        add(SetColumn::Contexts, leb128::write::unsigned_len(parent) + 1)?;
         for _ in 0..keys_of(flags) {
             let id = *key_use_scan.next().ok_or(KeptError::Short { what: "context key ids" })?;
-            add(SetColumn::Contexts, blaze_leb128::encode_u64(u64::from(id)).1)?;
+            add(SetColumn::Contexts, leb128::write::unsigned_len(u64::from(id)))?;
         }
     }
     let (atom_table, text) = (&built.atoms, &built.text);

@@ -67,7 +67,7 @@ use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use crate::guarded::{OwnedVec, SharedVec};
 use blaze_own::{Alloc, SharedAlloc, Soa, cap::Vec as CapVec};
-use blaze_hash::cap::{Map as CapMap, Set as CapSet};
+use blaze_hash::{Map as CapMap, Set as CapSet};
 use crate::guarded::Covariant;
 use blaze_surface::{ItemKind, RecordBytes};
 use blaze_typeck::{ItemKey, PortableTys};
@@ -833,7 +833,7 @@ fn freeze_noting<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
     // the store's value and its temporary a slot each).
     let mut store = store_boxed(sized, pointers, frame, scratch);
     let mut keys = Keys::new_in(scratch);
-    let mut asked = Covariant::new(CapSet::new(), alloc);
+    let mut asked = Covariant::new(CapSet::empty(), alloc);
     let mut last_const = want.key();
     // What the constant evaluator lowered in this store ([`Frozen::eval_lowered`]).
     let mut by_eval = 0u32;
@@ -848,7 +848,7 @@ fn freeze_noting<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
             Err(Need::Fail(e)) => return Err(e),
             Err(Need::Const(c)) => c,
         };
-        let fresh = { asked.insert(c, alloc) };
+        let fresh = { asked.insert(c) };
         if !fresh {
             return Err(FreezeError::failed(FreezeFailure::Const { want, c, error: ConstRefused::NotFiled }));
         }
@@ -953,7 +953,7 @@ fn freeze_frame_step<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
             Err(Need::Fail(e)) => return Err(e),
             Err(Need::Const(c)) => c,
         };
-        let fresh = { frame.asked.insert(c, alloc) };
+        let fresh = { frame.asked.insert(c) };
         if !fresh {
             return Err(FreezeError::failed(FreezeFailure::Const { want, c, error: ConstRefused::NotFiled }));
         }
@@ -1324,7 +1324,7 @@ impl<'n, 'a> FrozenImportCacheIn<'n, 'a> {
             verified: core::cell::RefCell::new(blaze_hash::Map::new(blaze_hash::MapOpts {
                 hasher: blaze_hash::FixedState, alloc, capacity: None,
             })),
-            beginnings: core::cell::RefCell::new(Covariant::new(CapMap::new(), alloc)),
+            beginnings: core::cell::RefCell::new(Covariant::new(CapMap::empty(), alloc)),
             shared_verified,
             owner_member_reads: core::cell::RefCell::new(None),
             owner_beginning_reads: core::cell::RefCell::new(None),
@@ -1343,12 +1343,12 @@ impl<'n, 'a> FrozenImportCacheIn<'n, 'a> {
     ) -> bool {
         let Some(owner) = owner else { return true };
         let mut slot = reads.borrow_mut();
-        let (current, seen) = slot.get_or_insert_with(|| (owner, Covariant::new(CapSet::new(), self.alloc)));
+        let (current, seen) = slot.get_or_insert_with(|| (owner, Covariant::new(CapSet::empty(), self.alloc)));
         if *current != owner {
             *current = owner;
             seen.clear();
         }
-        { let alloc = self.alloc; seen.insert(key, alloc) }
+        seen.insert(key)
     }
 
     fn key_beginning<N: NamesSource<'n>>(&self, names: N, owner: Option<Want>, first: [u8; 16]) -> Option<LibKey> {
@@ -1361,7 +1361,7 @@ impl<'n, 'a> FrozenImportCacheIn<'n, 'a> {
             return cached;
         }
         let found = names.key_beginning(first);
-        { let alloc = self.alloc; self.beginnings.borrow_mut().insert(key, found, alloc); }
+        { self.beginnings.borrow_mut().insert(key, found); }
         found
     }
 
@@ -1793,8 +1793,8 @@ impl FrozenImportPlans {
     pub fn new(alloc: SharedAlloc<'static>) -> Self {
         Self {
             _expansions: blaze_scope::expansions::verification::Request::new(alloc),
-            member_keys: blaze_core::SharedMap::new_in("ladder.frozen member keys", alloc),
-            entries: blaze_core::SharedMap::new_in("ladder.frozen import plans", alloc),
+            member_keys: blaze_core::SharedMap::new_in(alloc),
+            entries: blaze_core::SharedMap::new_in(alloc),
             alloc,
             #[cfg(test)]
             builds: core::sync::atomic::AtomicU32::new(0),
@@ -2783,15 +2783,15 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             plant: FailPlant::Rule,
             attempts: 0,
             consts: o.consts,
-            primitives: Covariant::new(CapMap::new(), o.alloc),
+            primitives: Covariant::new(CapMap::empty(), o.alloc),
             lowered: 0,
             eval_lowered: 0,
             reentered: 0,
             known: o.known,
             taken: 0,
             owners: o.owners,
-            at: Covariant::new(CapMap::new(), o.alloc),
-            failed_at: Covariant::new(CapMap::new(), o.alloc),
+            at: Covariant::new(CapMap::empty(), o.alloc),
+            failed_at: Covariant::new(CapMap::empty(), o.alloc),
             alloc: o.alloc,
         }
     }
@@ -2811,7 +2811,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
 
     /// Cell `want` kept at the end of `kept` (its bytes pushed there just now): indexed.
     fn index_last(&mut self, want: Want) {
-        { let alloc = self.alloc; self.at.insert(want_bytes(want), self.kept.len() - 1, alloc); }
+        { self.at.insert(want_bytes(want), self.kept.len() - 1); }
     }
 
     /// The cells frozen so far, in the order they were finished.
@@ -3043,7 +3043,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
                 const_stack: CapVec::new(),
                 in_const: None,
                 pending_seed: None,
-                asked: Covariant::new(CapSet::new(), self.alloc),
+                asked: Covariant::new(CapSet::empty(), self.alloc),
                 by_eval: 0,
                 noted: CapVec::new(),
                 last_const: want.key(),
@@ -3297,7 +3297,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
         if self.plant == FailPlant::FirstFailedNamed {
             for (&w, heads) in making.iter().zip(heads_by_cell) {
                 { let alloc = self.alloc;
-                    self.failed_at.insert(want_bytes(w), self.failed.len(), alloc);
+                    self.failed_at.insert(want_bytes(w), self.failed.len());
                     self.failed.push((w, Unmade::Needs(first), heads));
                 }
             }
@@ -3312,7 +3312,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             };
             asked.get_or_insert(unmade);
             { let alloc = self.alloc;
-                self.failed_at.insert(want_bytes(w), self.failed.len(), alloc);
+                self.failed_at.insert(want_bytes(w), self.failed.len());
                 self.failed.push((w, unmade, heads));
             }
         }
@@ -3341,7 +3341,7 @@ impl<'n, N: NamesSource<'n>> ConstSource<'n> for SeededHeads<'n, '_, N> {
             return Some(bits);
         }
         let bits = crate::front2::consts::primitive_bits(&ask.text, ask.ty)?;
-        { let alloc = self.alloc; self.primitives.insert(ask.need, bits, alloc); }
+        { self.primitives.insert(ask.need, bits); }
         Some(bits)
     }
 

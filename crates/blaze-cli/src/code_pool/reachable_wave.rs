@@ -5,7 +5,7 @@
 use core::hash::BuildHasher;
 
 use blaze_build::compiled_world::CompiledWorldView;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_hash::FixedState;
 use blaze_ladder::front2::program::{WorldImage, lazy::SharedLazyFrontHandle};
 use blaze_own::cap::VecDeque;
@@ -267,12 +267,12 @@ impl<'a> ReachableWave<'a> {
 impl<'a, Tail> ReachableWave<'a, Tail> {
     pub(crate) fn new(alloc: Alloc<'a>, max_spec_inflight: usize) -> Self {
         Self {
-            items: guard(Map::new(), alloc),
+            items: guard(Map::empty(), alloc),
             staged: { Scratch::new(alloc) },
             workers: { Scratch::new(alloc) },
             parents: guard(VecDeque::new(), alloc),
             tail: None,
-            calls: guard(Map::new(), alloc),
+            calls: guard(Map::empty(), alloc),
             queued: 0,
             spec_inflight: 0,
             max_spec_inflight,
@@ -282,7 +282,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
 
     pub(crate) fn record_calls(&mut self, parent: Key, calls: Vec<Key, SharedAlloc<'static>>) {
         if !self.cancelled {
-            { let alloc = self.calls.1; self.calls.0.insert(parent, calls, alloc); }
+            { self.calls.0.insert(parent, calls); }
         }
     }
 
@@ -315,7 +315,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     // exactly once. Cluster slots are hints invalidated lazily by promotion.
     fn replace(&mut self, symbol: Key, next: Option<Item>) {
         let old = match next {
-            Some(item) => { let alloc = self.items.1; self.items.0.insert(symbol, item, alloc) },
+            Some(item) => { self.items.0.insert(symbol, item) },
             None => self.items.0.remove(&symbol),
         };
         let queued = |item: Item| item.phase == Phase::Queued;

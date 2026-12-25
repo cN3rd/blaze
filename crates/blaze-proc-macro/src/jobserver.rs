@@ -39,7 +39,7 @@ use std::{
 };
 
 use blaze_build_script::Jobs;
-use blaze_core::lock::{Lock, LockGuard};
+use parking_lot::{Mutex, MutexGuard};
 
 /// The longest the jobserver's lock is waited for. It is held only for a few non-blocking
 /// calls (a count, a fill), so a wait this long is a bug, refused by name (rule 18).
@@ -115,7 +115,7 @@ pub struct Jobserver {
     workers: NonZeroU32,
     /// `workers - 1`: what the fifo holds at rest.
     tokens: u32,
-    state: Lock<State>,
+    state: Mutex<State>,
 }
 
 impl core::fmt::Debug for Jobserver {
@@ -217,7 +217,7 @@ impl Jobserver {
                 run_seq: core::sync::atomic::AtomicU64::new(0),
                 workers: opts.workers,
                 tokens,
-                state: Lock::new("scripts.jobserver", State { file: Some(file), running: 0, restored: 0, broken: None }),
+                state: Mutex::new(State { file: Some(file), running: 0, restored: 0, broken: None }),
             })
         }
     }
@@ -245,7 +245,7 @@ impl Jobserver {
     }
 
     /// The state, its lock waited for at most [`LOCK_MOST`] (rule 18).
-    fn state(&self) -> Result<LockGuard<'_, State>, JobserverError> {
+    fn state(&self) -> Result<MutexGuard<'_, State>, JobserverError> {
         self.state.try_lock_for(LOCK_MOST).ok_or_else(|| JobserverError::Busy { path: self.fifo.clone() })
     }
 

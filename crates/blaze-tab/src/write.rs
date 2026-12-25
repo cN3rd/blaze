@@ -215,7 +215,7 @@ impl Output for String<Alloc<'_>> {
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {
-        String::push_str(self, &blaze_hex::encode(bytes));
+        String::push_str(self, &const_hex::encode(bytes));
     }
 }
 
@@ -245,7 +245,7 @@ impl Output for CapOutput<'_, '_> {
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {
-        blaze_own::text::format_into(self, core::format_args!("{}", blaze_hex::Hex(bytes)));
+        blaze_own::text::format_into(self, core::format_args!("{}", const_hex::display(bytes)));
     }
 }
 

@@ -126,7 +126,7 @@ impl ParsePatchLimits {
         most_lines: 262_144,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED` / `blaze_toml::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 

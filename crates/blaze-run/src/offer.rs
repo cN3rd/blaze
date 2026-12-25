@@ -34,7 +34,7 @@ use crate::guarded::GuardedVec;
 use crate::tier::Callee;
 #[cfg(test)]
 use crate::Plant;
-use crate::{CodeId, Hex, InstanceKey};
+use crate::{CodeId, InstanceKey};
 
 /// One instance's body as the offer sees it: its code identity, and its size in LIR
 /// instructions.
@@ -84,7 +84,7 @@ impl fmt::Display for OfferError {
             OfferError::NoBody { instance } => write!(
                 f,
                 "offer set: a call edge names instance {}, which has no body (offer.rs refuses an edge without a body; rule 3: never skipped)",
-                Hex(instance.0.split_at(8).0)
+                const_hex::display(instance.0.split_at(8).0)
             ),
         }
     }

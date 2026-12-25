@@ -216,10 +216,10 @@ impl NeedKey {
 impl fmt::Display for Need {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let subject = self.subject.0.0.get(..4).ok_or(fmt::Error)?;
-        write!(f, "{} of {}", self.fact.name(), blaze_hex::Hex(subject))?;
+        write!(f, "{} of {}", self.fact.name(), const_hex::display(subject))?;
         if !self.detail.is_whole() {
             let detail = self.detail.0.get(..4).ok_or(fmt::Error)?;
-            write!(f, " at {}", blaze_hex::Hex(detail))?;
+            write!(f, " at {}", const_hex::display(detail))?;
         }
         Ok(())
     }

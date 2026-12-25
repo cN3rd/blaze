@@ -3,7 +3,7 @@
 //! later makes the inferred variance invariant.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_own::{Alloc, AllocFailure, Vec};
 use blaze_ty::Variance;
 use blaze_ty::Variance::{Bivariant, Contravariant, Covariant, Invariant};
@@ -170,13 +170,13 @@ struct Work<'a, T: Copy + Eq + core::hash::Hash> {
 
 impl<'a, T: Copy + Eq + core::hash::Hash> Work<'a, T> {
     fn new(alloc: Alloc<'a>) -> Self {
-        Self { stack: Vec::new_in(alloc), seen: Guarded::new(Set::new(), alloc), alloc }
+        Self { stack: Vec::new_in(alloc), seen: Guarded::new(Set::empty(), alloc), alloc }
     }
 
     fn push(&mut self, ty: T, position: Variance) -> Result<(), Stop> {
         let alloc = self.alloc;
         let fresh = {
-            self.seen.value_mut().try_insert((ty, position), alloc)
+            self.seen.value_mut().try_insert((ty, position))
         }.map_err(|r| r.why)?;
         if fresh {
             self.stack.push((ty, position));
@@ -523,7 +523,7 @@ pub fn check_zir_explicit_variance<'a>(
 ) -> Result<ExplicitVarianceReport<'a>, AllocationCause> {
     check(edition, alloc, |slots| {
         let mut decl = Declaration {
-            names: Guarded::new(Map::new(), alloc), work: Work::new(alloc), next_field: 0, edition,
+            names: Guarded::new(Map::empty(), alloc), work: Work::new(alloc), next_field: 0, edition,
         };
         let params = view.list(head::GENERICS);
         for (offset, &row) in (0_u32..).zip(view.rows(params)?) {
@@ -537,7 +537,7 @@ pub fn check_zir_explicit_variance<'a>(
             };
             let hash = view.name(name)?;
             let previous = {
-                decl.names.value_mut().try_put(hash, (slots.len(), occurrence), alloc)
+                decl.names.value_mut().try_insert(hash, (slots.len(), occurrence))
             }.map_err(|r| r.why)?;
             if previous.is_some() { return Err(BAD_INDEX); }
             slots.push(Slot::new(variance));

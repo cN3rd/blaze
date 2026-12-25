@@ -97,7 +97,9 @@ impl Dir<ReadWrite> {
         name.try_extend(prefix.as_bytes()).map_err(TempDirError::Stopped)?;
         name.try_extend(b".").map_err(TempDirError::Stopped)?;
         if let Some(nonce) = nonce {
-            name.try_extend(&blaze_hex::encode_u64(nonce)).map_err(TempDirError::Stopped)?;
+            let mut digits = [0u8; 16];
+            const_hex::encode_to_slice(nonce.to_be_bytes(), &mut digits).expect("eight bytes take 16 hex digits");
+            name.try_extend(&digits).map_err(TempDirError::Stopped)?;
             name.try_extend(b".").map_err(TempDirError::Stopped)?;
         }
         let mut decimal = [0u8; 20];

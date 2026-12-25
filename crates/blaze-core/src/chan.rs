@@ -4,26 +4,22 @@
 //! `crossbeam-channel` it replaces, so a caller changes only its path.
 //!
 //! The values move through the lock-free queues; only a thread with nothing to do waits. A
-//! side that may wait has an eventcount ([`Waiters`]): a sequence word a waiter sleeps on in
-//! the kernel ([`crate::lock::raw::Word`], a futex on Linux, the wait on an address on macOS)
-//! and a count of those about to sleep. A waiter reads the sequence, counts itself, looks at
-//! the queue again and sleeps only while the sequence is the one it read; the other side moves
-//! the sequence and wakes one only when the count says someone waits, so an uncontended send
-//! or receive makes no system call.
+//! side that may wait has an eventcount ([`Waiters`]): a sequence, a condition variable and a
+//! count of those about to sleep. The waiter holds the condition's mutex across its second
+//! queue look and the sleep; a notifier takes that mutex before moving the sequence and
+//! waking it, so a wake cannot slip between the look and the sleep.
 //!
 //! Orderings, in one line: the waiter's count is a `SeqCst` read-modify-write before its
 //! second look, and the notifier's `SeqCst` fence sits between its queue operation (itself
 //! `SeqCst` at the queue's ends) and its relaxed read of the count, so one of the two sees the
 //! other (Dekker's pattern); the sequence is read `SeqCst` and moved `Release`, and the
-//! kernel compares it in the step that blocks. The senders' and receivers' counts are
+//! condition mutex closes the gap before blocking. The senders' and receivers' counts are
 //! `SeqCst`, so a disconnect is seen by a waiter's second look or wakes it.
 //!
-//! A wait is the signal span of the channel, named by its value type ([`signal_span`]), or by
-//! what the caller says it waits for ([`Receiver::recv_timeout_named`]), with its row in the
-//! wait-for graph. A rendezvous (capacity 0) is a slot under a [`raw::Mutex`]
-//! and a [`raw::Cond`]: it is for gates and handshakes, not throughput.
+//! A rendezvous (capacity 0) is a slot under [`Mutex`] and [`Condvar`]: it is for gates
+//! and handshakes, not throughput.
 //!
-//! Under `--cfg blaze_check` the atomics and the word's wait are the model checker's;
+//! Under `--cfg blaze_check` the atomics are the model checker's;
 //! `chan/tests.rs` checks the protocols and plants a bug in each ([`Plant`]).
 
 use std::{
@@ -32,8 +28,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-// std's atomics as the locks' (`lock::raw`): a channel is a real handoff in blaze-core's tests,
-// never the scheduled atomics; under `--cfg blaze_check`, the model checker's.
+// std's atomics make a real handoff in blaze-core's tests; under `--cfg blaze_check`,
+// the model checker's.
 #[cfg(not(blaze_check))]
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering, fence};
 
@@ -41,10 +37,7 @@ use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering, fence};
 use blaze_check::sync::atomic::{AtomicU32, AtomicUsize, Ordering, fence};
 use crossbeam_queue::{ArrayQueue, SegQueue};
 
-use crate::lock::{
-    raw::{self, Word},
-    signal_span,
-};
+use parking_lot::{Condvar, Mutex, MutexGuard};
 
 #[cfg(test)]
 mod tests;
@@ -69,13 +62,15 @@ pub(crate) enum Plant {
 
 /// The threads of one side that wait for the other: an eventcount.
 struct Waiters {
-    seq: Word,
+    seq: AtomicU32,
     waiting: AtomicU32,
+    lock: Mutex<()>,
+    wake: Condvar,
 }
 
 impl Waiters {
     const fn new() -> Waiters {
-        Waiters { seq: Word::new(0), waiting: AtomicU32::new(0) }
+        Waiters { seq: AtomicU32::new(0), waiting: AtomicU32::new(0), lock: Mutex::new(()), wake: Condvar::new() }
     }
 
     /// Wakes one waiter, if any: after a change one waiter can use (a value sent, a slot
@@ -93,22 +88,23 @@ impl Waiters {
             fence(Ordering::SeqCst);
         }
         if self.waiting.load(Ordering::Relaxed) != 0 {
-            self.seq.value.fetch_add(1, Ordering::Release);
-            self.seq.wake(false);
+            let _guard = self.lock.lock();
+            self.seq.fetch_add(1, Ordering::Release);
+            self.wake.notify_one();
         }
     }
 
     /// Wakes every waiter: after a change all of them must see (a disconnect).
     fn notify_all(&self) {
-        self.seq.value.fetch_add(1, Ordering::SeqCst);
-        self.seq.wake(true);
+        let _guard = self.lock.lock();
+        self.seq.fetch_add(1, Ordering::SeqCst);
+        self.wake.notify_all();
     }
 
     /// Each unsuccessful attempt returns its state for the next try. On timeout the
     /// caller gets that state back, including any value still waiting for a slot.
     fn wait<S, R>(
         &self,
-        name: &'static str,
         deadline: Option<Instant>,
         state: S,
         mut ready: impl FnMut(S) -> Result<R, S>,
@@ -117,18 +113,18 @@ impl Waiters {
             Ok(it) => return Ok(it),
             Err(state) => state,
         };
-        // Word::wait can unwind on a kernel error. Always retire the count
-        // before leaving this attempt, including on a successful second look.
+        // Always retire the count before leaving this attempt.
         struct Waiting<'a>(&'a AtomicU32);
         impl Drop for Waiting<'_> {
             fn drop(&mut self) {
                 self.0.fetch_sub(1, Ordering::Relaxed);
             }
         }
-        signal_span(name, deadline.map(|at| at.saturating_duration_since(Instant::now())), || {
+        {
             let mut state = state;
             loop {
-                let seq = self.seq.value.load(Ordering::SeqCst);
+                let mut guard = self.lock.lock();
+                let seq = self.seq.load(Ordering::SeqCst);
                 self.waiting.fetch_add(1, Ordering::SeqCst);
                 let waiting = Waiting(&self.waiting);
                 state = match ready(state) {
@@ -141,14 +137,20 @@ impl Waiters {
                 }
                 // wakes: `Waiters::notify` after the other side's change, `notify_all` at a
                 // disconnect
-                self.seq.wait(seq, left);
+                if self.seq.load(Ordering::SeqCst) == seq {
+                    match left {
+                        Some(left) => { self.wake.wait_for(&mut guard, left); }
+                        None => self.wake.wait(&mut guard),
+                    }
+                }
+                drop(guard);
                 drop(waiting);
                 state = match ready(state) {
                     Ok(it) => return Ok(it),
                     Err(state) => state,
                 };
             }
-        })
+        }
     }
 }
 
@@ -156,8 +158,8 @@ impl Waiters {
 
 /// A channel of capacity 0: a send waits until a receive takes its value.
 struct Rendezvous<T> {
-    hand: raw::Mutex<Hand<T>>,
-    cond: raw::Cond,
+    hand: Mutex<Hand<T>>,
+    cond: Condvar,
 }
 
 struct Hand<T> {
@@ -200,10 +202,6 @@ impl<T> Shared<T> {
         })
     }
 
-    fn name() -> &'static str {
-        core::any::type_name::<T>()
-    }
-
     fn disconnected_from_senders(&self) -> bool {
         self.senders.load(Ordering::SeqCst) == 0
     }
@@ -224,7 +222,7 @@ impl<T> Shared<T> {
                 let mut hand = zero.hand.lock();
                 let (_, value) = hand.slot.take()?;
                 drop(hand);
-                zero.cond.notify(true);
+                zero.cond.notify_all();
                 Some(value)
             }
         }
@@ -241,7 +239,7 @@ impl<T> Shared<T> {
                 Ok(())
             }
             Flavor::Array(queue) => {
-                let done = self.received.wait(Self::name(), deadline, value, |value| {
+                let done = self.received.wait(deadline, value, |value| {
                     if self.disconnected_from_receivers() {
                         return Ok(Err(value));
                     }
@@ -260,13 +258,11 @@ impl<T> Shared<T> {
         }
     }
 
-    /// A receive whose wait's span is `name` ([`Shared::name`] unless the caller says what it
-    /// waits for).
-    fn recv(&self, name: &'static str, deadline: Option<Instant>) -> Result<T, RecvTimeoutError> {
+    fn recv(&self, deadline: Option<Instant>) -> Result<T, RecvTimeoutError> {
         if let Flavor::Zero(zero) = &self.flavor {
-            return self.take_over(zero, name, deadline);
+            return self.take_over(zero, deadline);
         }
-        let got = self.sent.wait(name, deadline, (), |()| {
+        let got = self.sent.wait(deadline, (), |()| {
             if let Some(value) = self.pop() {
                 return Ok(Ok(value));
             }
@@ -290,9 +286,9 @@ impl<T> Shared<T> {
         // A failed kernel wait can unwind after publishing the offer. Withdraw
         // only our ticket and drop its value after releasing the hand lock.
         struct Offer<'a, T> {
-            hand: raw::MutexGuard<'a, Hand<T>>,
+            hand: MutexGuard<'a, Hand<T>>,
             ticket: u64,
-            cond: Option<&'a raw::Cond>,
+            cond: Option<&'a Condvar>,
             // Fields drop in declaration order, so hand unlocks before T drops.
             _abandoned: Option<(u64, T)>,
         }
@@ -301,13 +297,12 @@ impl<T> Shared<T> {
                 if matches!(self.hand.slot, Some((id, _)) if id == self.ticket) {
                     self._abandoned = self.hand.slot.take();
                     if let Some(cond) = self.cond {
-                        cond.notify(true);
+                        cond.notify_all();
                     }
                 }
             }
         }
-        let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
-        signal_span(Self::name(), left, || {
+        {
             let mut hand = zero.hand.lock();
             loop {
                 if self.disconnected_from_receivers() {
@@ -324,7 +319,7 @@ impl<T> Shared<T> {
             hand.next_ticket = hand.next_ticket.wrapping_add(1);
             hand.slot = Some((ticket, value));
             let mut offer = Offer { hand, ticket, cond: None, _abandoned: None };
-            zero.cond.notify(true);
+            zero.cond.notify_all();
             offer.cond = Some(&zero.cond);
             let hand = &mut offer.hand;
             loop {
@@ -336,7 +331,7 @@ impl<T> Shared<T> {
                     let Some((_, back)) = hand.slot.take() else { return Ok(()) };
                     // A failed wake can unwind into a reentrant T::drop.
                     drop(offer);
-                    zero.cond.notify(true);
+                    zero.cond.notify_all();
                     return Err(SendTimeoutError::Disconnected(back));
                 }
                 if !wait_in(&zero.cond, hand, deadline) {
@@ -345,37 +340,35 @@ impl<T> Shared<T> {
                     }
                     let Some((_, back)) = hand.slot.take() else { return Ok(()) };
                     drop(offer);
-                    zero.cond.notify(true);
+                    zero.cond.notify_all();
                     return Err(SendTimeoutError::Timeout(back));
                 }
             }
-        })
+        }
     }
 
     /// A rendezvous receive: takes the slot's value, waiting for a send to put one.
     fn take_over(
         &self,
         zero: &Rendezvous<T>,
-        name: &'static str,
         deadline: Option<Instant>,
     ) -> Result<T, RecvTimeoutError> {
         // Cond::wait reacquires the lock on unwind. A stale count here would
         // let try_send succeed with nobody left to take the value.
-        struct Receiving<'a, T>(raw::MutexGuard<'a, Hand<T>>);
+        struct Receiving<'a, T>(MutexGuard<'a, Hand<T>>);
         impl<T> Drop for Receiving<'_, T> {
             fn drop(&mut self) {
                 self.0.receiving -= 1;
             }
         }
-        let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
-        signal_span(name, left, || {
+        {
             let mut hand = zero.hand.lock();
             hand.receiving += 1;
             let mut receiving = Receiving(hand);
             loop {
                 if let Some((_, value)) = receiving.0.slot.take() {
                     drop(receiving);
-                    zero.cond.notify(true);
+                    zero.cond.notify_all();
                     break Ok(value);
                 }
                 if self.disconnected_from_senders() {
@@ -385,7 +378,7 @@ impl<T> Shared<T> {
                     break Err(RecvTimeoutError::Timeout);
                 }
             }
-        })
+        }
     }
 
     /// Wakes the other side's waiters after this side's last end dropped. The rendezvous
@@ -399,7 +392,7 @@ impl<T> Shared<T> {
         match &self.flavor {
             Flavor::Zero(zero) => {
                 drop(zero.hand.lock());
-                zero.cond.notify(true);
+                zero.cond.notify_all();
             }
             Flavor::Array(_) | Flavor::List(_) => waiters.notify_all(),
         }
@@ -407,16 +400,16 @@ impl<T> Shared<T> {
 }
 
 /// One wait of a rendezvous's condition by `deadline`: false once it has passed.
-fn wait_in<T>(cond: &raw::Cond, hand: &mut raw::MutexGuard<'_, Hand<T>>, deadline: Option<Instant>) -> bool {
+fn wait_in<T>(cond: &Condvar, hand: &mut MutexGuard<'_, Hand<T>>, deadline: Option<Instant>) -> bool {
     match deadline {
         None => {
-            cond.wait(hand, None);
+            cond.wait(hand);
             true
         }
         Some(at) => {
             let left = at.saturating_duration_since(Instant::now());
             !left.is_zero() && {
-                cond.wait(hand, Some(left));
+                cond.wait_for(hand, left);
                 true
             }
         }
@@ -428,8 +421,8 @@ fn wait_in<T>(cond: &raw::Cond, hand: &mut raw::MutexGuard<'_, Hand<T>>, deadlin
 pub fn bounded<T>(cap: usize) -> (Sender<T>, Receiver<T>) {
     let flavor = match cap {
         0 => Flavor::Zero(Rendezvous {
-            hand: raw::Mutex::new(Hand { slot: None, next_ticket: 0, receiving: 0 }),
-            cond: raw::Cond::new(),
+            hand: Mutex::new(Hand { slot: None, next_ticket: 0, receiving: 0 }),
+            cond: Condvar::new(),
         }),
         cap => Flavor::Array(ArrayQueue::new(cap)),
     };
@@ -497,7 +490,7 @@ impl<T> Sender<T> {
                 let ticket = hand.next_ticket;
                 hand.next_ticket = hand.next_ticket.wrapping_add(1);
                 hand.slot = Some((ticket, value));
-                zero.cond.notify(true);
+                zero.cond.notify_all();
                 Ok(())
             }
         }
@@ -644,7 +637,7 @@ impl<T> Receiver<T> {
     /// The next value, waiting for one; refused once the channel is empty and every sender is
     /// gone.
     pub fn recv(&self) -> Result<T, RecvError> {
-        self.shared.recv(Shared::<T>::name(), None).map_err(|_| RecvError)
+        self.shared.recv(None).map_err(|_| RecvError)
     }
 
     /// The next value, if one is there now.
@@ -659,18 +652,12 @@ impl<T> Receiver<T> {
 
     /// [`Receiver::recv`], waiting at most `most`.
     pub fn recv_timeout(&self, most: Duration) -> Result<T, RecvTimeoutError> {
-        self.shared.recv(Shared::<T>::name(), Instant::now().checked_add(most))
+        self.shared.recv(Instant::now().checked_add(most))
     }
 
     /// [`Receiver::recv`], waiting until `deadline`.
     pub fn recv_deadline(&self, deadline: Instant) -> Result<T, RecvTimeoutError> {
-        self.shared.recv(Shared::<T>::name(), Some(deadline))
-    }
-
-    /// [`Receiver::recv_timeout`], its wait's span named `what` (what the caller waits for)
-    /// instead of the value's type (rule every-wait-says-what).
-    pub fn recv_timeout_named(&self, what: &'static str, within: Duration) -> Result<T, RecvTimeoutError> {
-        self.shared.recv(what, Instant::now().checked_add(within))
+        self.shared.recv(Some(deadline))
     }
 
     /// Each value as it arrives, until the channel is disconnected.

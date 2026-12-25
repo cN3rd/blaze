@@ -1,6 +1,6 @@
 //! An ELF symbol's initial underscore is part of its identity.
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 use super::{K, Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, scope_track};
 use crate::allowed::{ALLOW_SYMBOL_STRIP, SYMBOL_CONTEXT};
@@ -55,7 +55,7 @@ impl<'u> Context<'u> {
     pub(crate) const fn new() -> Self {
         Self {
             symbol_end: 0, gated_end: 0, blocks: Vec::new(), pending: Vec::new(),
-            bindings: Vec::new(), verbatim: Map::new(),
+            bindings: Vec::new(), verbatim: Map::empty(),
         }
     }
 
@@ -146,7 +146,7 @@ impl<'u> Context<'u> {
             if let Some(binding) = verbatim_binding(v, i, block_end) {
                 // The first live binding already covers nested occurrences.
                 if !self.verbatim.contains_key(binding.name) {
-                    let _previous = self.verbatim.insert(binding.name, binding.start, alloc);
+                    let _previous = self.verbatim.insert(binding.name, binding.start);
                     self.bindings.push(binding);
                 }
             }

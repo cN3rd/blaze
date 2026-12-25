@@ -18,7 +18,7 @@ use core::fmt;
 
 use blaze_driver::world_hooks::{FnAuthority, FrontFunction, UsingParams};
 use blaze_hash::HashMap;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{CfgAnswer, TextAt, ZirBody, ZirBodyView, form as lf, head};
@@ -587,11 +587,11 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
     collect_self_outlives: bool,
     alloc: Alloc<'static>,
 ) -> Result<SuperLifetimes, Why> {
-    let mut trait_lts = guard(Map::new(), alloc);
+    let mut trait_lts = guard(Map::empty(), alloc);
     let mut next_lifetime = 0u32;
     for &row in v.rows(v.list(head::GENERICS))? {
         if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
-            trait_lts.0.entry(Name(v.name(name)?), alloc).or_insert(next_lifetime);
+            trait_lts.0.entry(Name(v.name(name)?)).or_insert(next_lifetime);
             next_lifetime += 1;
         }
     }
@@ -631,14 +631,14 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
     };
     // Preserve first mention across direct and substituted bounds. Static has
     // no parameter index and a binder-local lifetime never escapes its binder.
-    let mut seen = guard(blaze_hash::cap::Set::new(), alloc);
+    let mut seen = guard(blaze_hash::Set::empty(), alloc);
     let mut record_outlives = |lt: SuperLifetime| {
         let index = match lt {
             SuperLifetime::Static => None,
             SuperLifetime::Param(i) => Some(i),
             SuperLifetime::Other => return,
         };
-        if seen.0.insert(index, alloc) {
+        if seen.0.insert(index) {
             alias_outlives.push(lt);
         }
     };
@@ -994,7 +994,7 @@ impl ConstProofs {
     pub(super) fn new(alloc: Alloc<'static>) -> Self {
         Self {
             rows: CapVec::new(),
-            by_key: Covariant::new(Map::new(), alloc),
+            by_key: Covariant::new(Map::empty(), alloc),
             filled: CapVec::new(),
         }
     }
@@ -1004,9 +1004,9 @@ impl ConstProofs {
         let at = self.rows.len();
         { let alloc = self.by_key.get().1;
             self.rows.push(inputs);
-            self.by_key.insert(key, at, alloc);
+            self.by_key.insert(key, at);
             for &derived in self.filled.iter().skip(start) {
-                self.by_key.insert(derived, at, alloc);
+                self.by_key.insert(derived, at);
             }
             self.filled.truncate(start);
         }
@@ -1518,7 +1518,7 @@ impl AdtRow {
             return Err("an ADT needs one non-exhaustive marker per variant");
         }
         let field_count = u32::try_from(field_count).map_err(|_| "too many fields in an ADT")?;
-        let mut seen = guard(blaze_hash::cap::Set::new(), alloc);
+        let mut seen = guard(blaze_hash::Set::empty(), alloc);
         for (variant, &marked) in variants.iter().zip(markers) {
             if variant.key == ItemKey(0) {
                 return Err("a variant has a zero key");
@@ -1536,7 +1536,7 @@ impl AdtRow {
                 return Err("a union cannot have a tuple constructor");
             }
             if variants.len() > 1 {
-                if !seen.0.insert(variant.key, alloc) {
+                if !seen.0.insert(variant.key) {
                     return Err("duplicate variant key in an ADT");
                 }
             }
@@ -1546,11 +1546,11 @@ impl AdtRow {
 
     /// Derived only from declaration order, never serialized or iterated for a digest.
     pub(super) fn index_fields(fields: &[tc::Field], alloc: Alloc<'static>) -> Guarded<'static, Map<Name, usize>> {
-        let mut index = guard(Map::new(), alloc);
-        index.0.reserve(fields.len(), alloc);
+        let mut index = guard(Map::empty(), alloc);
+        index.0.reserve(fields.len());
         for (at, field) in fields.iter().enumerate() {
             // Names may recur across variants. Preserve the first match.
-            index.0.entry(field.name, alloc).or_insert(at);
+            index.0.entry(field.name).or_insert(at);
         }
         index
     }
@@ -1783,7 +1783,7 @@ fn discriminants<'a, 'n, S: NamesSource<'n>>(b: &Builder<'_, Maps, S>, tys: &mut
     // is asked before the first need is returned, so the driver evaluates them in one round.
     let mut need: Option<Why> = None;
     let alloc = tys.alloc();
-    let mut positions = guard(Map::<i128, usize>::new(), alloc);
+    let mut positions = guard(Map::<i128, usize>::empty(), alloc);
     for (k, &(c, r)) in written.iter().enumerate() {
         let value = match c {
             Some(c) => {
@@ -1831,7 +1831,7 @@ fn discriminants<'a, 'n, S: NamesSource<'n>>(b: &Builder<'_, Maps, S>, tys: &mut
             out.iter().position(|&o| o == value)
         } else {
             // The first repeat exits immediately, so the replaced index is always the first.
-            positions.0.insert(value, k, alloc)
+            positions.0.insert(value, k)
         };
         if let Some(j) = previous {
             let raw = u128::from_ne_bytes(value.to_ne_bytes());
@@ -2031,14 +2031,14 @@ const CONST_UNSTABLE_ATTR: &str = "rustc_const_unstable";
 const ALLOW_CONST_FN_UNSTABLE_ATTR: &str = "rustc_allow_const_fn_unstable";
 
 /// Parses `#[rustc_allow_const_fn_unstable(feat1, feat2, ..)]` feature identifiers into `out`.
-fn parse_allow_const_fn_unstable(args: &str, out: &mut OwnedVec<'static, Name>, seen: &mut blaze_hash::cap::Set<Name>) {
+fn parse_allow_const_fn_unstable(args: &str, out: &mut OwnedVec<'static, Name>, seen: &mut blaze_hash::Set<Name>) {
     use parser::SyntaxKind as K;
     let lexed = parser::LexedStr::new(parser::Edition::Edition2024, args);
     let alloc = blaze_own::Alloc::global();
     for i in 0..lexed.len() {
         if lexed.kind(i) == K::IDENT && lexed.error(i).is_none() {
             let name = Name::of(lexed.text(i));
-            if seen.insert(name, alloc) {
+            if seen.insert(name) {
                 out.push(name);
             }
         }
@@ -2817,7 +2817,7 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
 ) {
     {
         let mut work = CapVec::new();
-        let mut expandable = guard(Map::new(), alloc);
+        let mut expandable = guard(Map::empty(), alloc);
         'direct: for c in clauses {
             let Some((param, trait_, list)) = param_trait(tys, c) else { continue };
             let col = c.col.as_slice();
@@ -2825,7 +2825,7 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
             out.push(ContainerParamBound { param, trait_, regions: <[_]>::to_vec(col) });
 
             let Some(filed) = regions_store.made(trait_) else { continue };
-            if !*expandable.0.entry(trait_, alloc).or_insert_with(|| has_unbound_clause(filed)) {
+            if !*expandable.0.entry(trait_).or_insert_with(|| has_unbound_clause(filed)) {
                 continue;
             }
             let tc::regions::Count::Known(n) = arity.trait_lifetimes(trait_) else { continue };
@@ -2846,16 +2846,16 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
             return;
         }
         // Intern exact region prefixes so deduplication never scans the growing output.
-        let mut prefixes = guard(Map::<(usize, Region), usize>::new(), alloc);
-        let mut seen = guard(blaze_hash::cap::Set::new(), alloc);
+        let mut prefixes = guard(Map::<(usize, Region), usize>::empty(), alloc);
+        let mut seen = guard(blaze_hash::Set::empty(), alloc);
         let mut fresh = |param: u32, trait_: ItemKey, regions: &[Region]| {
             {
                 let mut id = 0;
                 for &r in regions {
                     let next = prefixes.0.len() + 1;
-                    id = *prefixes.0.entry((id, r), alloc).or_insert(next);
+                    id = *prefixes.0.entry((id, r)).or_insert(next);
                 }
-                seen.0.insert((param, trait_, id), alloc)
+                seen.0.insert((param, trait_, id))
             }
         };
         for e in out.iter() {
@@ -2961,7 +2961,7 @@ fn impl_container(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, alloc: Alloc<'stat
     let Some(&f) = sink.frags().last() else {
         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0))));
     };
-    let mut elided = guard(Map::<u32, u32>::new(), alloc);
+    let mut elided = guard(Map::<u32, u32>::empty(), alloc);
     let mut regions = Vec::with_capacity(sink.slots_of(f).len());
     let declared = c.count;
     for s in sink.slots_of(f) {
@@ -2973,7 +2973,7 @@ fn impl_container(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, alloc: Alloc<'stat
             },
             SlotKind::Elided(id) => {
                 let next = head_offset(0, elided.0.len())?;
-                Region::Param(declared.checked_add(*elided.0.entry(id, alloc).or_insert(next)).ok_or(Why::Unsupported("too many impl lifetimes", Range::new(0, 0)))?)
+                Region::Param(declared.checked_add(*elided.0.entry(id).or_insert(next)).ok_or(Why::Unsupported("too many impl lifetimes", Range::new(0, 0)))?)
             },
             SlotKind::Given(r) => r,
             SlotKind::Late { binder, var } => Region::Late { binder, var },
@@ -3048,9 +3048,9 @@ fn alias_slots<'n, H: Heads, S: NamesSource<'n>>(b: &Builder<'_, H, S>, tys: &mu
     let mut names = Vec::new();
     lifetime_names(v, &mut names)?;
     let Ok(lifetimes) = u32::try_from(names.len()) else { return Ok(None) };
-    let mut indices = guard(Map::new(), alloc);
+    let mut indices = guard(Map::empty(), alloc);
     for (i, &name) in (0..lifetimes).zip(names.iter()) {
-        indices.0.entry(name, alloc).or_insert(i);
+        indices.0.entry(name).or_insert(i);
     }
     let laid = sink.slots_of(*f);
     let mut slots = Vec::with_capacity(laid.len());
@@ -3117,9 +3117,9 @@ fn opaque_filed<'n, H: Heads, S: NamesSource<'n>>(
 fn written_of(v: &ZirBodyView<'_>, preds: &Preds, more: &[lf::TypeId], alloc: Alloc<'static>) -> (OwnedVec<'static, lf::TypeId>, Option<RegionsRefusal>) {
     let mut out = Vec::new();
     {
-        let mut seen = guard(blaze_hash::cap::Set::new(), alloc);
+        let mut seen = guard(blaze_hash::Set::empty(), alloc);
         for &t in more {
-            if seen.0.insert(t, alloc) {
+            if seen.0.insert(t) {
                 out.push(t);
             }
         }
@@ -3247,7 +3247,7 @@ fn const_regions<'n, H: Heads, S: NamesSource<'n>>(
         }
     }
     let numbering = Numbering { container: container.map_or(0, |c| c.count), own: 0, elided: 0 };
-    let elided = guard(Map::new(), alloc);
+    let elided = guard(Map::empty(), alloc);
     let sig = FnSig { numbering, own: &[], elided: &elided.0, container, inputs_laid: 0, receiver: false, item_fn: false, is_async: false, whole };
     let io = intern_list(tys, &[output])?;
     let sig_ty = intern(tys, PNode::FnPtr(io, tc::FnPtrHeader::RUST))?;
@@ -3585,13 +3585,13 @@ fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc
         };
         let output_len = if sig.is_async { usize::try_from(count).unwrap_or(4096).min(4096) } else { output.len() };
         let mut sig_slots = CapVec::with_capacity(slots.len() + output_len);
-        let mut used = guard(blaze_hash::cap::Set::new(), alloc);
+        let mut used = guard(blaze_hash::Set::empty(), alloc);
         let mut shift = 1u32;
         for f in inputs {
             for s in sink.slots_of(*f) {
                 sig_slots.push(match resolve(s.kind, shift) { Ok(slot) => slot, Err(why) => return Ok(Err(why.into())) });
                 if let SlotKind::Named(name, _) = s.kind {
-                    used.0.insert(name, alloc);
+                    used.0.insert(name);
                 }
             }
             shift += f.binders;
@@ -3634,15 +3634,15 @@ fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc
 {
     let mut out = CapVec::with_capacity(own.len());
     out.resize(own.len(), false);
-    let mut names = guard(Map::new(), alloc);
-    let mut edges = guard(Map::<(usize, u8), usize>::new(), alloc);
+    let mut names = guard(Map::empty(), alloc);
+    let mut edges = guard(Map::<(usize, u8), usize>::empty(), alloc);
     let mut ends = CapVec::with_capacity(own.len());
     for (i, &(name, spelling)) in own.iter().enumerate() {
-        names.0.entry(name, alloc).or_insert(i);
+        names.0.entry(name).or_insert(i);
         let mut prefix = 0;
         for byte in spelling.bytes() {
             let next = edges.0.len() + 1;
-            prefix = *edges.0.entry((prefix, byte), alloc).or_insert(next);
+            prefix = *edges.0.entry((prefix, byte)).or_insert(next);
         }
         ends.push(prefix);
     }
@@ -4143,10 +4143,10 @@ pub struct TraitExtra {
 impl TraitExtra {
     /// A repeated name resolves to its first declaration.
     fn assoc_items(&self, work: Alloc<'static>) -> Guarded<'static, Map<Name, ItemKey>> {
-        let mut items = guard(Map::new(), work);
+        let mut items = guard(Map::empty(), work);
         { let alloc = work;
             for assoc in &self.assoc {
-                items.0.entry(assoc.name, alloc).or_insert(assoc.item);
+                items.0.entry(assoc.name).or_insert(assoc.item);
             }
         }
         items
@@ -5658,7 +5658,7 @@ impl<'n> Store<'n> {
     pub(crate) fn adt_is_immovable<S: NamesSource<'n>>(&self, names: S, keys: &Keys, root: ItemKey) -> bool {
         let alloc = self.work_alloc();
         {
-            let mut seen = guard(blaze_hash::cap::Set::new(), alloc);
+            let mut seen = guard(blaze_hash::Set::empty(), alloc);
             let mut work_adts = CapVec::new();
             let mut work_tys = CapVec::new();
             work_adts.push(root);
@@ -5666,7 +5666,7 @@ impl<'n> Store<'n> {
             let mut steps = 0usize;
             while let Some(ak) = work_adts.pop() {
                 steps += 1;
-                if steps > 128 || !seen.0.insert(ak, alloc) {
+                if steps > 128 || !seen.0.insert(ak) {
                     continue;
                 }
                 if let Some(row) = self.adts.get(&ak) {
@@ -5764,7 +5764,7 @@ impl<'n> Store<'n> {
         let alloc = self.work_alloc();
         let n = from.len();
         // Presence marks a visited ID. Its destination is filled only during the ordered copy.
-        let mut slots = guard(Map::<PTy, Option<PTy>>::new(), alloc);
+        let mut slots = guard(Map::<PTy, Option<PTy>>::empty(), alloc);
         let mapped = &mut slots.0;
         let mut reachable = CapVec::new();
         let mut work = CapVec::new();
@@ -5779,7 +5779,7 @@ impl<'n> Store<'n> {
             if usize::try_from(t.0).ok()? >= n {
                 return None;
             }
-            let seen = { mapped.insert(t, None, alloc).is_some() };
+            let seen = { mapped.insert(t, None).is_some() };
             if seen {
                 continue;
             }
@@ -5990,7 +5990,7 @@ impl<'n> Store<'n> {
         // still fails (no progress), which is named, never looped until `MOST_STEPS`.
         let mut just_made: Option<(Want, bool)> = None;
         let work = self.work_alloc();
-        let mut pending = guard(blaze_hash::cap::Set::new(), work);
+        let mut pending = guard(blaze_hash::Set::empty(), work);
         for _ in 0..MOST_STEPS {
             self.more_needs.clear();
             let Some((frame, parents)) = stack.as_mut_slice().split_last_mut() else { return Ok(()) };
@@ -6022,7 +6022,7 @@ impl<'n> Store<'n> {
             if pending.0.is_empty() {
                 { let alloc = work;
                     for frame in stack.iter() {
-                        pending.0.insert((frame.want, frame.supers_only), alloc);
+                        pending.0.insert((frame.want, frame.supers_only));
                     }
                 }
             }
@@ -6051,7 +6051,7 @@ impl<'n> Store<'n> {
                         Ok(Seeded::Lower) => {
                             { let alloc = work;
                                 stack.push(HeadFrame { want: w, supers_only: ws, lowered: None });
-                                pending.0.insert((w, ws), alloc);
+                                pending.0.insert((w, ws));
                             }
                         }
                         Err(SeedFailed) => return Err(HeadError::Seed { dependency: Box::new(Dependency { need: w, by: top }) }),
@@ -6071,7 +6071,7 @@ impl<'n> Store<'n> {
                 Err(SeedFailed) => return Err(HeadError::Seed { dependency: Box::new(Dependency { need, by: top }) }),
             }
             { let alloc = work;
-                pending.0.insert((need, need_supers), alloc);
+                pending.0.insert((need, need_supers));
                 stack.push(HeadFrame { want: need, supers_only: need_supers, lowered: None });
             }
         }
@@ -7228,7 +7228,7 @@ impl<'n> Store<'n> {
         // RFC 1156 ("Default trait object lifetimes"): record direct `Self: 'static` and
         // `Self: 'lt_i` bounds from both supertrait bounds and `where Self: ..` clauses.
         let work = self.work_alloc();
-        let mut outlives = guard(blaze_hash::cap::Set::new(), work);
+        let mut outlives = guard(blaze_hash::Set::empty(), work);
         let mut record_self_lt = |nm: lf::NameIdx, binder: Option<lf::List>| -> Result<(), Why> {
             if v.name_text(nm)? == "'static" {
                 flags |= tc::TraitFlags::SELF_STATIC;
@@ -7240,7 +7240,7 @@ impl<'n> Store<'n> {
                     return Ok(());
                 }
             }
-            { let alloc = work; outlives.0.insert(Name(h), alloc); }
+            { outlives.0.insert(Name(h)); }
             Ok(())
         };
         for &b in v.rows(v.list(head::BOUNDS))? {
@@ -7997,9 +7997,9 @@ impl<'n> Store<'n> {
         let reader = self.regions.reader(alloc);
         let arity = HeadsArity { heads: &self.maps, opaques: &[], names };
         let mut input = AdtFactsInput::new_in(alloc);
-        let mut seen = guard(blaze_hash::cap::Set::new(), alloc);
+        let mut seen = guard(blaze_hash::Set::empty(), alloc);
         let mut todo = CapVec::new();
-        seen.0.insert(ck, alloc);
+        seen.0.insert(ck);
         todo.push((ck, key, root));
         while let Some((owner, lib, row)) = todo.pop() {
             let lang = if is_lang_item(names, lib, "phantom_data") {
@@ -8013,7 +8013,7 @@ impl<'n> Store<'n> {
             if lang != AdtLang::Plain { continue; }
             for node in input.head_fields(owner, row, self.tys.view(), &arity, &reader) {
                 let PNode::Adt(child, args) = node.node else { continue };
-                if (args.len == 0 && node.own == 0) || !seen.0.insert(child, alloc) { continue; }
+                if (args.len == 0 && node.own == 0) || !seen.0.insert(child) { continue; }
                 let child_lib = keys.library_in(names, child).ok_or_else(|| Why::Program(
                     format!("cannot check covariance of `{name}`: missing ADT key {child:?}").into_boxed_str(), first_site,
                 ))?;
@@ -8132,10 +8132,10 @@ impl<'n> Store<'n> {
         let mut written = Vec::new();
         if kind == tc::AdtKind::Enum {
             names.crate_of(key).ok_or(Why::Need(key))?;
-            let mut lib_vs = guard(Map::new(), alloc);
+            let mut lib_vs = guard(Map::empty(), alloc);
             if let Some(rows) = names.variants(key) {
                 for var in rows.iter() {
-                    lib_vs.0.entry(var.name, alloc).or_insert(var.key);
+                    lib_vs.0.entry(var.name).or_insert(var.key);
                 }
             }
             for (i, &n) in v.rows(v.list(head::FIELDS))?.iter().enumerate() {
@@ -8767,10 +8767,10 @@ impl<'n> Store<'n> {
                     .map_err(HeadError::lowering_why)?;
                 // Only accepted methods shadow later duplicates. Keep fns in declaration order.
                 let indexed = fns.len().saturating_add(trait_ms.len()) > 16;
-                let mut present = guard(blaze_hash::cap::Set::<Name>::new(), alloc);
+                let mut present = guard(blaze_hash::Set::<Name>::empty(), alloc);
                 if indexed {
                     for &(name, _) in fns.iter() {
-                        present.0.insert(name, alloc);
+                        present.0.insert(name);
                     }
                 }
                 let mut scratch = self.take_parse_scratch();
@@ -8791,7 +8791,7 @@ impl<'n> Store<'n> {
                         let mk = keys.member(ck, MemberKind::Fn, tm.name).map_err(|c| member_key_why(key, c, whole))?;
                         fns.push((tname, mk));
                         if indexed {
-                            present.0.insert(tname, alloc);
+                            present.0.insert(tname);
                         }
                         fn_self.push(true);
                         fn_vis.push(MemberVis::Public);
@@ -9731,12 +9731,12 @@ impl<'n> Store<'n> {
         };
         // Number only surviving slots, in first-use order. A failed type walk may leave gaps.
         let elided_ids = {
-            let mut ids = guard(Map::<u32, u32>::new(), alloc);
+            let mut ids = guard(Map::<u32, u32>::empty(), alloc);
             for f in sink.frags() {
                 for s in sink.slots_of(*f) {
                     if let SlotKind::Elided(id) = s.kind {
                         let ordinal = head_offset(0, ids.0.len())?;
-                        ids.0.entry(id, alloc).or_insert(ordinal);
+                        ids.0.entry(id).or_insert(ordinal);
                     }
                 }
             }
@@ -10042,7 +10042,7 @@ impl<'n> Store<'n> {
         let mut qualifiers = FnQualifiers::of_flags(flags).note_lifetimes(text);
         let mut const_unstable: Option<Unstable> = None;
         let mut allow_const_fn_unstable = Vec::new();
-        let mut seen_unstable = guard(blaze_hash::cap::Set::new(), alloc);
+        let mut seen_unstable = guard(blaze_hash::Set::empty(), alloc);
         let mut cost = tc::CostContract::NONE;
         let mut saw_cost = false;
         let mut parametric = super::parametric::ParametricAttr::Unmarked;
@@ -10317,11 +10317,11 @@ impl<'n> Store<'n> {
 
         // Preserve the first position for duplicate names, but count all fields for complements.
         let work_alloc = self.work_alloc();
-        let mut positions = guard(Map::<Name, usize>::new(), work_alloc);
+        let mut positions = guard(Map::<Name, usize>::empty(), work_alloc);
         let mut field_count = 0usize;
         let mut add_field = |name: Name| {
             { let alloc = work_alloc;
-                positions.0.entry(name, alloc).or_insert(field_count);
+                positions.0.entry(name).or_insert(field_count);
             }
             field_count += 1;
         };

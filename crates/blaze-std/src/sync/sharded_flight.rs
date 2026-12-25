@@ -25,7 +25,7 @@ use core::{
 use blaze_hash::FixedState;
 use blaze_own::Vec as OwnVec;
 
-use crate::sync::{CachePadded, Lock, Signal};
+use crate::sync::{CachePadded, Lock, Condvar};
 
 /// Outcome of probing a [`ShardedFlight`] table via [`ShardedFlight::claim_or_wait`] or
 /// [`ShardedFlight::claim_token`].
@@ -59,7 +59,7 @@ struct Shard<K, A: Allocator> {
     entries: Lock<OwnVec<Entry<K>, A>>,
     active: AtomicUsize,
     waiters: AtomicUsize,
-    signal: Signal,
+    signal: Condvar,
 }
 
 /// Bounded, cache-line-sharded singleflight coordinator over an explicit allocator `A`.
@@ -141,10 +141,10 @@ impl<K, A: Allocator + Copy, const SHARDS: usize> ShardedFlight<K, A, SHARDS> {
         let mut shards = OwnVec::with_capacity_in(SHARDS, alloc);
         for _ in 0..SHARDS {
             shards.push(CachePadded::new(Shard {
-                entries: Lock::new(lock_name, OwnVec::new_in(alloc)),
+                entries: Lock::new(OwnVec::new_in(alloc)),
                 active: AtomicUsize::new(0),
                 waiters: AtomicUsize::new(0),
-                signal: Signal::new(wait_name),
+                signal: Condvar::new(),
             }));
         }
         Self {
@@ -286,7 +286,7 @@ impl<K: Eq + Hash, A: Allocator + Copy, const SHARDS: usize> ShardedFlight<K, A,
                 if let Some(hit) = probe_ready() {
                     return ClaimResult::WaitedHit(hit);
                 }
-                if timed_out {
+                if timed_out.timed_out() {
                     return ClaimResult::TimedOut;
                 }
                 // Sibling released without publishing (e.g. error or unwind): loop once to take
@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(flight.per_shard_cap(), 16);
         assert_eq!(flight.active(), 0);
 
-        let backing: Lock<Option<u64>> = Lock::new("test.sf.backing", None);
+        let backing: Lock<Option<u64>> = Lock::new(None);
 
         // Cold claim returns RAII guard.
         let guard = match flight.claim_or_wait(7u64, true, Duration::from_secs(1), || {
@@ -493,7 +493,7 @@ mod tests {
                     16,
                     shared,
                 ),
-                backing: Lock::new("test.sf.conc.backing", None),
+                backing: Lock::new(None),
                 computes: AtomicUsize::new(0),
                 waited_hits: AtomicUsize::new(0),
                 ready_gate: AtomicBool::new(false),

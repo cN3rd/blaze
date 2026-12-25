@@ -40,7 +40,7 @@ use crate::front2::body::lower_fn;
 
 use core::fmt::{self, Write as _};
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::cap::{String, Vec};
 use crate::guarded::Covariant;
 
@@ -249,10 +249,10 @@ fn classes_of<'a, 's, T: Copy>(
     examples: impl Iterator<Item = (&'s str, T)>,
     alloc: Alloc<'a>,
 ) -> Result<Vec<(&'s str, usize, T)>, fmt::Error> {
-    let mut by_class = Covariant::new(Map::new(), alloc);
+    let mut by_class = Covariant::new(Map::empty(), alloc);
     let mut classes = Vec::new();
     for (class, example) in examples {
-        let at = *by_class.entry(class, alloc).or_insert(classes.len());
+        let at = *by_class.entry(class).or_insert(classes.len());
         if at == classes.len() {
             classes.push((class, 1usize, example));
         } else {

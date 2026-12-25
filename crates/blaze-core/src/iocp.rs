@@ -3065,7 +3065,10 @@ mod tests {
             });
             std::thread::spawn(move || {
                 drop((stdin, stderr));
-                blaze_spin::busy(Duration::from_millis(wait.into()));
+                let started = Instant::now();
+                while started.elapsed() < Duration::from_millis(wait.into()) {
+                    std::hint::black_box(());
+                }
                 let answered = if code == ASTRAY { run + 1_000_000 } else { run };
                 let code = match code {
                     HOLD => {

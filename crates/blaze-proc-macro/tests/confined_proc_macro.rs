@@ -593,7 +593,7 @@ fn make_package(escape_path: &Path) -> Arc<Package> {
             WireLimits::SHIPPED,
         )
         .unwrap_or_else(|e| panic!("encode comptime Look(Read): {e:?}"));
-        blaze_hex::Hex(framed.as_slice()).to_string()
+        const_hex::display(framed.as_slice()).to_string()
     };
 
     let files = Files::Listed(Arc::from(vec![("hello.txt".to_owned(), ListedBytes::Static(b"from-sandbox"))]));

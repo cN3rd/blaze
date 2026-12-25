@@ -475,7 +475,7 @@ pub(crate) type ReadyBodies = blaze_own::Box<BodyReadyStream, blaze_own::SharedA
 /// the join, once the answer and the program's cfg-specific IDs are available.
 pub(crate) struct BodyReadyStream {
     front: blaze_ladder::front2::program::lazy::SharedLazyFront,
-    witnesses: blaze_core::lock::Lock<Vec<ReadyBody, blaze_own::SharedAlloc<'static>>>,
+    witnesses: parking_lot::Mutex<Vec<ReadyBody, blaze_own::SharedAlloc<'static>>>,
     cancelled: core::sync::atomic::AtomicBool,
 }
 
@@ -483,7 +483,7 @@ impl BodyReadyStream {
     pub(super) fn new(alloc: blaze_own::SharedAlloc<'static>) -> ReadyBodies {
         blaze_own::Box::new_in(Self {
             front: blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(alloc),
-            witnesses: blaze_core::lock::Lock::new("engine.bodies.ready", Vec::new_in(alloc)),
+            witnesses: parking_lot::Mutex::new(Vec::new_in(alloc)),
             cancelled: core::sync::atomic::AtomicBool::new(false),
         }, alloc)
     }

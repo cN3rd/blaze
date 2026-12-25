@@ -203,39 +203,47 @@ impl Lints {
     pub const NONE: Lints = Lints { step: Step::Rust, rules: Step::Rust.rules() };
 }
 
+fn table_item<'a>(table: &'a toml_edit::Item, key: &str) -> Option<&'a toml_edit::Item> {
+    table.as_table_like()?.get(key)
+}
+
 /// What the root manifest's text names under `[workspace.metadata.blaze]`: the step (`lints`;
 /// none named is [`Step::Rust`]) and the rules `lints-add` adds to it (absent: none). A bad value
 /// or an unknown name is refused by name, never read as the default or skipped (rule 3).
 pub fn lints_of<A: Allocator + Copy>(manifest: &str, alloc: A) -> Result<Lints, StepError<blaze_own::String<A>>> {
-    blaze_toml::Document::with_parsed(manifest, blaze_toml::Limits::CARGO, alloc, |doc| {
-        let blaze = doc.root().get("workspace").and_then(|it| it.get("metadata")).and_then(|it| it.get("blaze"));
-        let step = match blaze.and_then(|it| it.get("lints")) {
+    let doc = toml_edit::Document::parse(manifest).map_err(|_| StepError::<blaze_own::String<A>>::Manifest)?;
+    let line_col = |span: Option<core::ops::Range<usize>>| {
+        let before = manifest.get(..span.map_or(0, |span| span.start)).unwrap_or("");
+        let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
+        let column = before.rsplit('\n').next().map_or(1, |text| text.chars().count() + 1);
+        (line, column)
+    };
+    let blaze = doc.as_table().get("workspace").and_then(|it| table_item(it, "metadata")).and_then(|it| table_item(it, "blaze"));
+    let step = match blaze.and_then(|it| table_item(it, "lints")) {
             None => Step::Rust,
             Some(item) => {
-                let (line, column) = item.line_col();
+                let (line, column) = line_col(item.span());
                 let name = item.as_str().ok_or(StepError::NotAString { line, column })?;
                 Step::from_name(name).ok_or(StepError::NoSuchStep { line, column })?
             }
         };
-        let mut rules = step.rules();
-        if let Some(added) = blaze.and_then(|it| it.get("lints-add")) {
-            let (line, column) = added.line_col();
-            if !added.is_array() {
-                return Err(StepError::AddNotAnArray { line, column });
-            }
-            for entry in added.children() {
-                let (line, column) = entry.line_col();
+    let mut rules = step.rules();
+    if let Some(added) = blaze.and_then(|it| table_item(it, "lints-add")) {
+        let (line, column) = line_col(added.span());
+        let Some(array) = added.as_array() else {
+            return Err(StepError::AddNotAnArray { line, column });
+        };
+        for entry in array.iter() {
+                let (line, column) = line_col(entry.span());
                 let word = entry.as_str().ok_or(StepError::AddNotAString { line, column })?;
                 let rule = Rule::from_name(word).ok_or_else(|| StepError::NoSuchRule { line, column, word: blaze_own::String::from_str_in(word, alloc) })?;
                 if rule.typed() {
                     return Err(StepError::TypedRule { line, column, rule });
                 }
                 rules = rules.with(rule);
-            }
         }
-        Ok(Lints { step, rules })
-    })
-    .map_err(|_| StepError::<blaze_own::String<A>>::Manifest)?
+    }
+    Ok(Lints { step, rules })
 }
 
 /// A file's root scope from its path, as blaze-lint's example reads it: a test file (under
@@ -2197,8 +2205,8 @@ mod tests {
     }
 
     /// Regression for PR #3014 P2: production item-grain `lint_units_sparse` + `parts_in` must
-    /// preserve `use bstd::url;` across sibling items (0 findings), flag bare `url::Url::parse`
-    /// when `use bstd::url;` is absent (1 finding), and move `fn f`'s `Part` key when the import
+    /// preserve `use bstd::base32;` across sibling items (0 findings), flag bare `base32::encode`
+    /// when `use bstd::base32;` is absent (1 finding), and move `fn f`'s `Part` key when the import
     /// changes (rule 21).
     #[test]
     fn item_grain_prefer_bstd_battery_respects_file_imports_and_keys() {
@@ -2209,8 +2217,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let path = "app/src/fetch.rs";
         let file = ContentId::of("lints battery bound test", path.as_bytes());
-        let with_use = "use bstd::url;\n\nfn f() {\n    let _ = url::Url::parse(\"https://example.com\");\n}\n";
-        let without_use = "fn f() {\n    let _ = url::Url::parse(\"https://example.com\");\n}\n";
+        let with_use = "use bstd::base32;\n\nfn f() {\n    let _ = base32::encode(b\"value\");\n}\n";
+        let without_use = "fn f() {\n    let _ = base32::encode(b\"value\");\n}\n";
 
         let run = |src: &str, rule: Rule| -> (Locate, usize) {
             let rules = if rule == Rule::AmbientHeap { RuleSet::only(&[rule]) } else { Step::Suggest.rules() };
@@ -2254,8 +2262,8 @@ mod tests {
 
         let (key_with, hits_with) = run(with_use, Rule::PreferBstdBattery);
         let (key_without, hits_without) = run(without_use, Rule::PreferBstdBattery);
-        assert_eq!(hits_with, 0, "file-level `use bstd::url;` must suppress bare `url::Url` in item-grain lint");
-        assert_eq!(hits_without, 1, "bare `url::Url` without `use bstd::url;` must emit 1 prefer-bstd-battery finding");
+        assert_eq!(hits_with, 0, "file-level `use bstd::base32;` must suppress bare `base32::encode` in item-grain lint");
+        assert_eq!(hits_without, 1, "bare `base32::encode` without `use bstd::base32;` must emit 1 prefer-bstd-battery finding");
         assert_ne!(key_with, key_without, "changing `battery_bound` must invalidate `fn f`'s unit cache key");
 
         // Ask only for f. Extra siblings switch prepare_units from the dense to the sparse path.

@@ -15,15 +15,24 @@ use std::{env, fmt};
 pub enum CoreCommand {
     Check,
     Build,
+    Patch,
     Run,
     Test,
-    Eval,
+    Ci,
+    Doctor,
     Clean,
+    Gc,
     Store,
-    Bootstrap,
     Why,
     Explain,
+    Toolchain,
     WarmToolchain,
+    Rpc,
+    SelfCommand,
+    EngineDry,
+    EngineKeys,
+    JournalHelper,
+    JitExec,
     Version,
     Help,
     LeadingFlag,
@@ -33,9 +42,13 @@ pub enum CoreCommand {
 pub enum SubcommandBin {
     Ctx,
     Lint,
-    Net,
-    Tui,
-    Bench,
+    Prove,
+    Env,
+    Home,
+    Os,
+    Update,
+    Completions,
+    Man,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,6 +62,7 @@ pub enum MuxError {
     InvalidSubcommand { token: String },
     UnknownSubcommand { command: String },
     NoExecutableDir { reason: String },
+    SelfDispatch { binary: PathBuf },
     MissingSibling { command: String, tried: Vec<PathBuf> },
     ExecFailed { binary: PathBuf, error: io::Error },
 }
@@ -59,6 +73,7 @@ impl fmt::Display for MuxError {
             Self::InvalidSubcommand { token } => write!(f, "invalid subcommand {token:?}"),
             Self::UnknownSubcommand { command } => write!(f, "unknown subcommand {command:?}"),
             Self::NoExecutableDir { reason } => write!(f, "cannot locate mux directory: {reason}"),
+            Self::SelfDispatch { binary } => write!(f, "the core binary {} is the mux itself", binary.display()),
             Self::MissingSibling { command, tried } => {
                 write!(f, "no executable for {command:?}, tried")?;
                 for path in tried {
@@ -80,6 +95,7 @@ impl std::error::Error for MuxError {
             Self::InvalidSubcommand { .. }
             | Self::UnknownSubcommand { .. }
             | Self::NoExecutableDir { .. }
+            | Self::SelfDispatch { .. }
             | Self::MissingSibling { .. } => None,
         }
     }
@@ -89,7 +105,7 @@ impl MuxError {
     fn exit_code(&self) -> i32 {
         match self {
             Self::InvalidSubcommand { .. } | Self::UnknownSubcommand { .. } => 2,
-            Self::NoExecutableDir { .. } | Self::ExecFailed { .. } => 126,
+            Self::NoExecutableDir { .. } | Self::SelfDispatch { .. } | Self::ExecFailed { .. } => 126,
             Self::MissingSibling { .. } => 127,
         }
     }
@@ -113,24 +129,37 @@ pub fn classify_argv(argv: &[OsString]) -> Result<Route, MuxError> {
         token: first.to_string_lossy().into_owned(),
     })?;
     Ok(match word {
-        "check" => Route::Core(Core::Check),
+        "check" | "engine-check" => Route::Core(Core::Check),
         "build" => Route::Core(Core::Build),
+        "patch" => Route::Core(Core::Patch),
         "run" => Route::Core(Core::Run),
         "test" => Route::Core(Core::Test),
-        "eval" => Route::Core(Core::Eval),
+        "ci" => Route::Core(Core::Ci),
+        "doctor" => Route::Core(Core::Doctor),
         "clean" => Route::Core(Core::Clean),
+        "gc" => Route::Core(Core::Gc),
         "store" => Route::Core(Core::Store),
-        "bootstrap" => Route::Core(Core::Bootstrap),
         "why" => Route::Core(Core::Why),
         "explain" => Route::Core(Core::Explain),
+        "toolchain" => Route::Core(Core::Toolchain),
         "warm-toolchain" => Route::Core(Core::WarmToolchain),
-        "--version" | "-V" => Route::Core(Core::Version),
+        "rpc" => Route::Core(Core::Rpc),
+        "self" => Route::Core(Core::SelfCommand),
+        "engine-dry" => Route::Core(Core::EngineDry),
+        "engine-keys" => Route::Core(Core::EngineKeys),
+        "journal-helper" => Route::Core(Core::JournalHelper),
+        "jit-exec" => Route::Core(Core::JitExec),
+        "--version" | "-V" | "version" => Route::Core(Core::Version),
         "--help" | "-h" | "help" => Route::Core(Core::Help),
         "ctx" => Route::Subcommand(Bin::Ctx),
         "lint" => Route::Subcommand(Bin::Lint),
-        "fetch" | "publish" | "login" => Route::Subcommand(Bin::Net),
-        "tui" | "watch" => Route::Subcommand(Bin::Tui),
-        "bench" => Route::Subcommand(Bin::Bench),
+        "prove" => Route::Subcommand(Bin::Prove),
+        "env" => Route::Subcommand(Bin::Env),
+        "home" => Route::Subcommand(Bin::Home),
+        "os" => Route::Subcommand(Bin::Os),
+        "update" => Route::Subcommand(Bin::Update),
+        "completions" => Route::Subcommand(Bin::Completions),
+        "man" => Route::Subcommand(Bin::Man),
         flag if flag.starts_with('-') && !flag.contains('\0') => Route::Core(Core::LeadingFlag),
         other if is_valid_subcommand_token(other) => {
             return Err(MuxError::UnknownSubcommand { command: other.to_owned() });
@@ -148,24 +177,37 @@ impl Route {
             Self::Core(
                 Core::Check
                 | Core::Build
+                | Core::Patch
                 | Core::Run
                 | Core::Test
-                | Core::Eval
+                | Core::Ci
+                | Core::Doctor
                 | Core::Clean
+                | Core::Gc
                 | Core::Store
-                | Core::Bootstrap
                 | Core::Why
                 | Core::Explain
+                | Core::Toolchain
                 | Core::WarmToolchain
+                | Core::Rpc
+                | Core::SelfCommand
+                | Core::EngineDry
+                | Core::EngineKeys
+                | Core::JournalHelper
+                | Core::JitExec
                 | Core::Version
                 | Core::Help
                 | Core::LeadingFlag,
-            ) => &["blaze-compile", "blaze-core", "blaze-cli"],
+            ) => &["blaze"],
             Self::Subcommand(Bin::Ctx) => &["blaze-ctx"],
             Self::Subcommand(Bin::Lint) => &["blaze-lint"],
-            Self::Subcommand(Bin::Net) => &["blaze-net"],
-            Self::Subcommand(Bin::Tui) => &["blaze-tui"],
-            Self::Subcommand(Bin::Bench) => &["blaze-bench"],
+            Self::Subcommand(Bin::Prove) => &["blaze-prove"],
+            Self::Subcommand(Bin::Env) => &["blaze-env"],
+            Self::Subcommand(Bin::Home) => &["blaze-home"],
+            Self::Subcommand(Bin::Os) => &["blaze-os"],
+            Self::Subcommand(Bin::Update) => &["blaze-update"],
+            Self::Subcommand(Bin::Completions) => &["blaze-completions"],
+            Self::Subcommand(Bin::Man) => &["blaze-man"],
         }
     }
 }
@@ -243,6 +285,9 @@ fn dispatch(argv: &[OsString]) -> Result<i32, MuxError> {
     })?;
     let binary =
         resolve_sibling_with(dir, route, label, env::consts::EXE_SUFFIX, is_executable_file)?;
+    if binary == exe {
+        return Err(MuxError::SelfDispatch { binary });
+    }
     exec_resolved(&binary, argv)
 }
 
@@ -272,16 +317,27 @@ mod tests {
         assert_eq!(classify_argv(&[])?, Route::Core(CoreCommand::Help));
         for (word, command) in [
             ("check", CoreCommand::Check),
+            ("engine-check", CoreCommand::Check),
             ("build", CoreCommand::Build),
+            ("patch", CoreCommand::Patch),
             ("run", CoreCommand::Run),
             ("test", CoreCommand::Test),
-            ("eval", CoreCommand::Eval),
+            ("ci", CoreCommand::Ci),
+            ("doctor", CoreCommand::Doctor),
             ("clean", CoreCommand::Clean),
+            ("gc", CoreCommand::Gc),
             ("store", CoreCommand::Store),
-            ("bootstrap", CoreCommand::Bootstrap),
             ("why", CoreCommand::Why),
             ("explain", CoreCommand::Explain),
+            ("toolchain", CoreCommand::Toolchain),
             ("warm-toolchain", CoreCommand::WarmToolchain),
+            ("rpc", CoreCommand::Rpc),
+            ("self", CoreCommand::SelfCommand),
+            ("engine-dry", CoreCommand::EngineDry),
+            ("engine-keys", CoreCommand::EngineKeys),
+            ("journal-helper", CoreCommand::JournalHelper),
+            ("jit-exec", CoreCommand::JitExec),
+            ("version", CoreCommand::Version),
             ("--version", CoreCommand::Version),
             ("-V", CoreCommand::Version),
             ("--help", CoreCommand::Help),
@@ -302,12 +358,13 @@ mod tests {
         for (word, bin, name) in [
             ("ctx", SubcommandBin::Ctx, "blaze-ctx"),
             ("lint", SubcommandBin::Lint, "blaze-lint"),
-            ("fetch", SubcommandBin::Net, "blaze-net"),
-            ("publish", SubcommandBin::Net, "blaze-net"),
-            ("login", SubcommandBin::Net, "blaze-net"),
-            ("tui", SubcommandBin::Tui, "blaze-tui"),
-            ("watch", SubcommandBin::Tui, "blaze-tui"),
-            ("bench", SubcommandBin::Bench, "blaze-bench"),
+            ("prove", SubcommandBin::Prove, "blaze-prove"),
+            ("env", SubcommandBin::Env, "blaze-env"),
+            ("home", SubcommandBin::Home, "blaze-home"),
+            ("os", SubcommandBin::Os, "blaze-os"),
+            ("update", SubcommandBin::Update, "blaze-update"),
+            ("completions", SubcommandBin::Completions, "blaze-completions"),
+            ("man", SubcommandBin::Man, "blaze-man"),
         ] {
             let route = classify_argv(&[word.into()])?;
             assert_eq!(route, Route::Subcommand(bin));
@@ -321,22 +378,15 @@ mod tests {
     }
 
     #[test]
-    fn core_fallback_order() -> Result<(), MuxError> {
+    fn core_routes_to_existing_binary() -> Result<(), MuxError> {
         let dir = Path::new("install");
         let route = Route::Core(CoreCommand::Check);
-        let paths = ["blaze-compile", "blaze-core", "blaze-cli"].map(|name| dir.join(name));
-        for (index, expected) in paths.iter().enumerate() {
-            let mut probes = Vec::new();
-            let actual = resolve_sibling_with(dir, route, "check", "", |candidate| {
-                probes.push(candidate.to_path_buf());
-                candidate == expected.as_path()
-            })?;
-            assert_eq!(&actual, expected);
-            assert!(probes.iter().eq(paths.iter().take(index + 1)));
-        }
+        let expected = dir.join("blaze");
+        let actual = resolve_sibling_with(dir, route, "check", "", |candidate| candidate == expected)?;
+        assert_eq!(actual, expected);
         let missing = resolve_sibling_with(dir, route, "check", "", |_| false);
         assert!(matches!(missing, Err(MuxError::MissingSibling { command, tried })
-            if command == "check" && tried == paths));
+            if command == "check" && tried == [expected]));
         Ok(())
     }
 

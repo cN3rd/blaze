@@ -35,7 +35,6 @@ use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_data::{Int, Map, Value};
-use blaze_json::WriteOptions;
 use blaze_own::{SharedAlloc, String, Vec};
 use blaze_text::{Writes as _, text_in};
 
@@ -261,8 +260,8 @@ impl Manifest {
         let mut root = Map::new_in(a.clone());
         root.insert(String::from_str_in("version", a.clone()), Value::Int(Int::from_u64(crate::spec::VERSION)));
         root.insert(String::from_str_in("params", a.clone()), Value::List(params));
-        match blaze_json::to_string_in(&Value::Map(root), WriteOptions::COMPACT, a) {
-            Ok(text) => text,
+        match serde_json::to_string(&Value::Map(root)) {
+            Ok(text) => String::from_str_in(&text, a),
             Err(_) => unreachable!("a manifest's value is text, booleans, integers, lists and maps"),
         }
     }

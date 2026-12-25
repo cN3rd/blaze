@@ -41,7 +41,6 @@
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;
-#[cfg(test)]
 extern crate alloc;
 
 use blaze_format_core::{WriteBuffer, WriterIn};

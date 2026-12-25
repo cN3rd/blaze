@@ -15,7 +15,7 @@
 use blaze_own::cap::VecCompat;
 use core::{fmt::{self, Write}, num::{NonZeroU32, NonZeroUsize}};
 
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_lint::{
     Findings, ModuleBindings, Rule, RuleSet, Run, Scope, Span, TestBits, Unit, UnitPlan, Units, Variants,
     holes_in, lex_floor, lint_file_imports, lint_in, module_bindings_zir,
@@ -362,15 +362,15 @@ fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadW
 }
 
 fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Result<(), Error> {
-    let mut index = Map::with_capacity(files.len(), alloc);
+    let mut index = Map::with_capacity(files.len());
     let mut tests = Vec::with_capacity(files.len());
     for (i, file) in files.iter().enumerate() {
-        index.insert(file.path.as_str(), i, alloc);
+        index.insert(file.path.as_str(), i);
         tests.push(file.test);
     }
 
-    let mut marked = Set::new();
-    let mut test_mods = Set::new();
+    let mut marked = Set::empty();
+    let mut test_mods = Set::empty();
     let mut found = Findings::new_in(alloc);
     // Every non-final round marks at least one previously unmarked file.
     for _round in 0..=files.len() {
@@ -381,7 +381,7 @@ fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Re
             drop(file.lint_all(none, &mut found, |at, input, _, _, at_end| {
                 let Some(at) = at else { return Ok(()) };
                 if tests[i] || input.scope.test != TestBits::NONE || at_end != TestBits::NONE {
-                    test_mods.insert(at, alloc);
+                    test_mods.insert(at);
                 }
                 Ok(())
             },
@@ -392,7 +392,7 @@ fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Re
                     for candidate in [source.as_str(), module.as_str()] {
                         if let Some(&j) = index.get(candidate) {
                             if !tests[j] {
-                                marked.insert(j, alloc);
+                                marked.insert(j);
                             }
                         }
                     }
@@ -442,7 +442,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     let dump_to = args.get(2);
     let mut dump = dump_to.map(|_| String::new());
     let mut per_kind: BTreeMap<(u16, &str, &str), (usize, usize)> = BTreeMap::new();
-    let mut seen_lines = Set::new();
+    let mut seen_lines = Set::empty();
     let (mut units, mut fixes, mut bytes) = (0usize, 0usize, 0usize);
     for file in files.iter() {
         seen_lines.clear();
@@ -458,7 +458,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
                 let line = memchr::memchr_iter(b'\n', prefix).count();
                 let rule = finding.rule();
                 let key = (rule.id(), rule.name(), finding.template.kind());
-                let distinct = usize::from(seen_lines.insert((key, line), alloc));
+                let distinct = usize::from(seen_lines.insert((key, line)));
                 if let Some(row) = per_kind.get_mut(&key) {
                     row.0 += 1;
                     row.1 += distinct;
@@ -485,10 +485,10 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     }
     out.line(cx, format_args!("files {}  items (units) {}  bytes {}", files.len(), units, bytes))?;
     out.line(cx, "findings per rule and kind (all, and distinct lines):")?;
-    let mut per_rule = Map::new();
+    let mut per_rule = Map::empty();
     for ((_, rule, kind), (all, lines)) in per_kind.iter() {
         out.line(cx, format_args!("  {rule:<15} {kind:<18} {all:>6} {lines:>6}"))?;
-        *per_rule.entry(*rule, alloc).or_insert(0) += all;
+        *per_rule.entry(*rule).or_insert(0) += all;
     }
     for rule in Rule::ALL {
         out.line(cx, format_args!("  {:<15} total {:>6}", rule.name(), per_rule.get(rule.name()).copied().unwrap_or(0)))?;

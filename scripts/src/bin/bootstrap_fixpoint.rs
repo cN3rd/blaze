@@ -25,7 +25,6 @@ use std::{
 use blaze_blake3::Hasher;
 use self::perf::BaselineStatus;
 use blaze_export::linker_diff::{BinaryFormat, BinaryImage, DiffReport, diff_binaries, parse_binary};
-use blaze_hex::Hex;
 use blaze_own::{Alloc, DropWith, Heap, LinearGuard};
 use blaze_script::{
     TempDir,
@@ -414,7 +413,7 @@ mod tag_store {
         if !regular_file(path)? {
             return Ok(None);
         }
-        hc13_digest(path).map(|(hash, _)| Some(Hex(&hash).to_string()))
+        hc13_digest(path).map(|(hash, _)| Some(const_hex::display(&hash).to_string()))
     }
 
     #[cfg(unix)]
@@ -442,7 +441,7 @@ mod tag_store {
                     hash.update(chunk);
                     Ok(())
                 })?;
-                if Hex(&hash.finalize()).to_string() != expected {
+                if const_hex::display(&hash.finalize()).to_string() != expected {
                     return Err(format!("bootstrap BLAKE3 mismatch copying {}", source.display()));
                 }
                 #[cfg(unix)]
@@ -514,7 +513,7 @@ mod tag_store {
             git_commit: git.commit.clone(),
             git_commit_short: git.commit.get(..12).ok_or("invalid commit")?.into(),
             tree_digest: git.tree_digest.clone(),
-            binary_digest: Hex(&build.hash).to_string(),
+            binary_digest: const_hex::display(&build.hash).to_string(),
             launcher_digest: build.launcher_digest.clone(),
             fact_shim_digest: build.fact_shim_digest.clone(),
             published_at_epoch_s: SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)
@@ -1333,7 +1332,7 @@ fn compare_binaries(left: &Path, a: &Artifact, right: &Path, b: &Artifact, alloc
     }
     let mut message = format!(
         "executables diverge\n{}  {}\n{}  {}",
-        Hex(&a.hash), left.display(), Hex(&b.hash), right.display(),
+        const_hex::display(&a.hash), left.display(), const_hex::display(&b.hash), right.display(),
     );
     match diff_binaries(&a.bytes, &b.bytes, alloc) {
         Ok(report) => {
@@ -1816,7 +1815,7 @@ fn run_verify(ask: &Verify, alloc: Alloc<'_>) -> Result<(), String> {
             }
         }
     }
-    writeln!(io::stdout().lock(), "stage2 and stage3 are byte-identical (BLAKE3 {}) and passed release gates", Hex(&a.hash))
+    writeln!(io::stdout().lock(), "stage2 and stage3 are byte-identical (BLAKE3 {}) and passed release gates", const_hex::display(&a.hash))
         .map_err(|error| error.to_string())
 }
 
@@ -1865,7 +1864,7 @@ impl Pipeline<'_> {
             hash.update(chunk);
             Ok(())
         })?;
-        let expected = Hex(&<[u8; 32]>::from(sha2::Digest::finalize(hash))).to_string();
+        let expected = const_hex::display(&<[u8; 32]>::from(sha2::Digest::finalize(hash))).to_string();
         let mut digests = quote.lines().filter_map(|line| line.strip_prefix("binary "));
         if digests.next() != Some(expected.as_str()) || digests.next().is_some() {
             return Err(format!("{}: expected exactly one binary SHA-256 {expected}", path.display()));
@@ -1885,7 +1884,7 @@ struct Built {
 impl Built {
     fn record(&self, hash: &[u8; 32], bytes: u64) -> json::Value {
         json::object([
-            ("blake3", json::text(&Hex(hash).to_string())),
+            ("blake3", json::text(&const_hex::display(hash).to_string())),
             ("bytes", json::of(&bytes)),
             ("wall_ms", json::of(&self.wall_ms)),
             ("cpu_ms", json::of(&self.cpu_ms)),
@@ -1952,7 +1951,7 @@ fn checkout(tree: &Path) -> Result<Checkout, String> {
     };
     let commit = id("HEAD")?;
     let tree_id = id("HEAD^{tree}")?;
-    let tree_digest = Hex(&blaze_blake3::hash(&git(&["ls-tree", "-r", "-z", "--full-tree", "HEAD"])?)).to_string();
+    let tree_digest = const_hex::display(&blaze_blake3::hash(&git(&["ls-tree", "-r", "-z", "--full-tree", "HEAD"])?)).to_string();
     let dirty = !git(&["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"])?.is_empty();
     Ok(Checkout { commit, tree_id, tree_digest, dirty })
 }
@@ -2225,7 +2224,7 @@ fn run_bootstrap(request: &BootstrapAsk, alloc: Alloc<'_>) -> Result<(), String>
         Some(_) => json::Value::Null,
         None => tag_store::publish(&store, &build, &version, target, provenance, true)?.json(),
     };
-    let binary_digest = Hex(&build.hash).to_string();
+    let binary_digest = const_hex::display(&build.hash).to_string();
     let receipt = json::object([
         ("schema", json::text("blaze-bootstrap-hop-receipt/v1")), ("mode", json::text("from_prior")),
         ("from_selector", json::text(selector.name())), ("parent_digest", json::text(&parent_digest)),
@@ -2256,7 +2255,7 @@ fn run_hc13(ask: &Hc13, alloc: Alloc<'_>) -> Result<VerifiedBuild, String> {
     let mut git = checkout(&tree)?;
     let ledger = read_ledger(&kpis)?;
     let pgo_digest = || ask.pgo_profile.as_ref().map(|path| {
-        hc13_digest(&tree.join(path)).map(|(digest, _)| Hex(&digest).to_string())
+        hc13_digest(&tree.join(path)).map(|(digest, _)| const_hex::display(&digest).to_string())
     }).transpose();
     let pgo_profile_blake3 = pgo_digest()?;
     let pipeline = prepare_pipeline(ask, &tree, &work, &out)?;
@@ -2415,9 +2414,9 @@ fn receipt_selftest() -> Result<(), String> {
     }
     path_result(&profile, fs::write(&profile, b"sample"))?;
     ask.pgo_profile = Some(profile.clone());
-    report.pgo_profile_blake3 = Some(Hex(&hc13_digest(&profile)?.0).to_string());
+    report.pgo_profile_blake3 = Some(const_hex::display(&hc13_digest(&profile)?.0).to_string());
     let receipt = report.receipt(&ask)?;
-    let expected = Hex(&blaze_blake3::hash(b"sample")).to_string();
+    let expected = const_hex::display(&blaze_blake3::hash(b"sample")).to_string();
     if receipt.get("pgo_profile_blake3").and_then(|v| v.as_str()) != Some(expected.as_str())
         || receipt.get("pgo_profile_supplied").and_then(|v| v.as_bool()) != Some(true)
         || receipt.get("pgo_cold_section_verified").and_then(|v| v.as_bool()) != Some(false)
@@ -2475,7 +2474,7 @@ fn run_inspect(ask: &Inspect, alloc: Alloc<'_>) -> Result<(), String> {
     if let Some(other) = &ask.compare_with {
         let comparison = read_artifact(other)?;
         compare_binaries(&ask.binary, &artifact, other, &comparison, alloc)?;
-        writeln!(io::stdout().lock(), "executables are byte-identical (BLAKE3 {})", Hex(&artifact.hash))
+        writeln!(io::stdout().lock(), "executables are byte-identical (BLAKE3 {})", const_hex::display(&artifact.hash))
             .map_err(|error| error.to_string())?;
     }
     gate_binary(&ask.binary, &artifact.bytes, ask.gates.cold, alloc)?;

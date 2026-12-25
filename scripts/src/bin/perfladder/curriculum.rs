@@ -10,7 +10,6 @@ use std::{
     path::Path,
 };
 
-use blaze_script::toml;
 
 use super::{
     check_format,
@@ -490,7 +489,7 @@ impl DependencyGraph {
                 Err(e) => return Err(format!("inspect {shown}: {e}")),
             }
             let text = fs::read_to_string(&path).map_err(|e| format!("read {shown}: {e}"))?;
-            let doc = toml::parse(&text).map_err(|e| format!("{shown}: {}", e.display(&text)))?;
+            let doc = toml::from_str::<toml::Table>(&text).map_err(|e| format!("{shown}: {e}"))?;
             let name = doc
                 .get("package")
                 .and_then(|p| p.get("name"))
@@ -499,11 +498,11 @@ impl DependencyGraph {
             let mut holders = vec![&doc];
             if let Some(targets) = doc.get("target") {
                 let targets =
-                    targets.as_map().ok_or_else(|| format!("{shown}: expected target table"))?;
+                    targets.as_table().ok_or_else(|| format!("{shown}: expected target table"))?;
                 for (key, target) in targets.iter() {
                     holders.push(
                         target
-                            .as_map()
+                            .as_table()
                             .ok_or_else(|| format!("{shown}: expected target.{key} table"))?,
                     );
                 }
@@ -513,7 +512,7 @@ impl DependencyGraph {
                 for kind in ["dependencies", "build-dependencies"] {
                     let Some(deps) = holder.get(kind) else { continue };
                     let deps =
-                        deps.as_map().ok_or_else(|| format!("{shown}: expected {kind} table"))?;
+                        deps.as_table().ok_or_else(|| format!("{shown}: expected {kind} table"))?;
                     for (key, dep) in deps.iter() {
                         let package =
                             dep.get("package").and_then(toml::Value::as_str).unwrap_or(key);

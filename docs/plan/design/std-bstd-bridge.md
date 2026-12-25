@@ -89,9 +89,9 @@ gates noted where heavy optional stacks apply):
 
 | Domain | Third-party crates.io crates replaced | Audited `bstd::*` path | Leaf crate / home |
 | --- | --- | --- | --- |
-| **Formats & data** | `serde_json`, `jsonptr` | `bstd::json`, `bstd::data`, `bstd::pointer` | `blaze-json`, `blaze-data` |
-| | `toml`, `toml_edit` | `bstd::toml` | `blaze-toml` |
-| | `ciborium`, `serde_cbor` | `bstd::cbor` | `blaze-cbor` |
+| **Formats & data** | `serde_json`, `jsonptr` | `serde_json`, `bstd::data`, `bstd::pointer` | crates.io, `blaze-data` |
+| | `toml`, `toml_edit` | `toml`, `toml_edit` | crates.io |
+| | `minicbor` | `blaze_data::cbor` for canonical value boundaries; `minicbor` for typed wire fields | crates.io, `blaze-data` |
 | | `serde_yaml` | `bstd::yaml` | `crates/blaze-std/src/yaml.rs` |
 | | `csv` | `bstd::csv` | `crates/blaze-std/src/csv.rs` |
 | | `quick-xml`, `roxmltree` | `bstd::xml` | `crates/blaze-std/src/xml.rs` |
@@ -151,7 +151,7 @@ gates noted where heavy optional stacks apply):
 | | `rayon` (chunked deterministic data-par) | `bstd::par` | `crates/blaze-std/src/par.rs` |
 | | `hecs`, `bevy_ecs`, `flecs` | `bstd::ecs` | `blaze-ecs` |
 | | `glam`, `libm` | `bstd::math`, `bstd::units`, `bstd::int` | `blaze-math`, `blaze-units`, `blaze-int` |
-| **CLI, VCS & testing** | `clap` | `bstd::cli` | `crates/blaze-std/src/cli` |
+| **CLI, VCS & testing** | `clap` | `clap` (direct dependency) | `crates/blaze-cli-spec/src/clap_app.rs` |
 | | `git2`, `gix` (prompt & status core) | `bstd::git` (feature `git`) | `blaze-git` |
 | | `proptest`, `loom` | `bstd::test` | `blaze-core`, `blaze-sim`, `blaze-check`, `blaze-alloc-count` |
 

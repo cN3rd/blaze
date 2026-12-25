@@ -1,24 +1,18 @@
-//! The reserved region every interner of the process keeps its values and probe tables in
+//! The reserved region every interner of the process keeps its values and ID columns in
 //! (docs/plan/design/memory.md, "tables, interners and columns"): 64 GiB of address space
 //! reserved on first use, committed as it fills, never moved, reused or freed, its pages
 //! counted under [`Tag::Intern`] and backed by huge pages where the kernel offers them.
 //!
 //! Space is claimed with [`Region::ensure`] before each bounded cursor update: a shard's bump
-//! allocator claims a chunk at a time (2 MiB once warm), a probe table all its groups at once.
-//! The kernel hands out committed pages zeroed and no byte is claimed twice, so claimed space
-//! reads as zeroes: a probe table needs no initializing.
+//! allocator claims a chunk at a time (2 MiB once warm). The kernel hands out committed
+//! pages zeroed and no byte is claimed twice.
 //!
 //! Cost: an uncontended claim is one CAS, an acquire load of the committed length and, a quarter of
 //! growth at a time, a commit system call.
 //!
 //! One of `intern`'s two unsafe modules (the other is [`crate::typed`]), with a safe API:
 //!
-//! - `zeroed` reads fresh pages as a table of `Zeroed` types in place. The safe version
-//!   writes every group and hash of a probe table once more each time it doubles (64 bytes a
-//!   group, as many as the copy into it), and faults in its pages before the first probe.
 //! - `place` is `Box::leak` into the region, without the global allocator.
-//! - [`Published`] hands out the `&'static` it was given, from an atomic pointer: the safe
-//!   version is a lock or a reference count per lookup.
 //! - [`Slots`] reads committed region words as atomic pointers in place: the safe version is
 //!   a `Vec` behind a lock, as an ID column grows while others read it.
 
@@ -32,7 +26,7 @@ use std::sync::OnceLock;
 
 use blaze_mem::{Region, Tag};
 
-use crate::sync::atomic::{AtomicPtr, AtomicU64};
+use crate::sync::atomic::AtomicPtr;
 
 /// Address space for every interned value and probe table of the process.
 #[cfg(target_pointer_width = "64")]
@@ -136,39 +130,6 @@ pub(crate) fn claim(layout: Layout) -> NonNull<u8> {
     at(claim_offset(layout))
 }
 
-/// Types for which all-zero bytes are a value.
-///
-/// # Safety
-///
-/// An implementor's every bit being zero is a valid, initialized value of it. Implemented here
-/// only, for the types [`zeroed`] tables are made of.
-#[cfg(not(blaze_check))]
-pub(crate) unsafe trait Zeroed {}
-
-// SAFETY: An `AtomicU64` has `u64`'s representation; zero is the integer 0.
-#[cfg(not(blaze_check))]
-unsafe impl Zeroed for AtomicU64 {}
-
-// SAFETY: An `AtomicPtr<T>` has `*mut T`'s representation; zero is the null pointer.
-#[cfg(not(blaze_check))]
-unsafe impl<T> Zeroed for AtomicPtr<T> {}
-
-// SAFETY: A `Group` is `repr(C)` of an `AtomicU64` and `AtomicPtr`s, both `Zeroed` (above): a
-// zero control word (every slot empty) and null pointers.
-#[cfg(not(blaze_check))]
-unsafe impl Zeroed for Group {}
-
-/// `len` `T`s in fresh claimed space, every byte zero, never freed.
-#[cfg(not(blaze_check))]
-pub(crate) fn zeroed<T: Zeroed>(len: usize) -> &'static [T] {
-    let layout = Layout::array::<T>(len).unwrap_or_else(|error| capacity_exhausted(error));
-    let at = claim(layout).cast::<T>();
-    // SAFETY: `claim` gives `len * size_of::<T>()` committed bytes aligned for `T`, all zero
-    // (fresh pages, claimed by no one before) and never freed; zero bytes are a `T` (`Zeroed`),
-    // so every element is initialized. A wrong length or alignment would read past the claim.
-    unsafe { core::slice::from_raw_parts(at.as_ptr(), len) }
-}
-
 /// `value` moved into fresh claimed space, never dropped or freed: `Box::leak` without the
 /// global allocator.
 #[cfg(not(blaze_check))]
@@ -181,53 +142,6 @@ pub(crate) fn place<T>(value: T) -> &'static T {
     // shared reference to it is good for `'static`. Without the write it would read zeroes as a
     // `T`.
     unsafe { at.as_ref() }
-}
-
-/// Seven slots and their tags in one cache line: a group of [`crate::arena`]'s probe tables.
-///
-/// `ctrl` byte `i` (from the least significant) is slot `i`'s tag: 0 when empty, `0x80 | ` the
-/// hash's top seven bits when full. Only the holder of the shard's lock writes, and each slot
-/// once: its `value` first, then its tag into `ctrl` with `Release`. A reader that loads `ctrl`
-/// with `Acquire` and sees the tag sees the pointer and the value's bytes.
-#[repr(C, align(64))]
-pub(crate) struct Group {
-    pub(crate) ctrl: AtomicU64,
-    pub(crate) values: [AtomicPtr<u8>; GROUP],
-}
-
-/// Slots in a group: tag bytes 0 to 6 of the group's control word; byte 7 stays 0.
-pub(crate) const GROUP: usize = 7;
-
-#[cfg(not(blaze_check))]
-const _: () = assert!(size_of::<Group>() == 64);
-
-/// An atomic pointer that only ever holds a `&'static T` (or null): what a probe table's shard
-/// publishes its current table through. Loading it is one acquire load, with no lock and no
-/// count.
-pub(crate) struct Published<T: 'static> {
-    at: AtomicPtr<T>,
-    /// Hands out `&'static T` to any thread: `Send` and `Sync` only where `&T` is.
-    _shares: PhantomData<&'static T>,
-}
-
-impl<T: 'static> Published<T> {
-    pub(crate) fn new() -> Published<T> {
-        Published { at: AtomicPtr::new(core::ptr::null_mut()), _shares: PhantomData }
-    }
-
-    /// The published value, or `None` if no store is visible yet.
-    #[inline]
-    pub(crate) fn load(&self) -> Option<&'static T> {
-        let at = self.at.load(Ordering::Acquire);
-        // SAFETY: `at` is null or came from a shared static reference in `store`. Acquire
-        // pairs with that release, so initialization is visible before forming the reference.
-        unsafe { at.as_ref() }
-    }
-
-    #[inline]
-    pub(crate) fn store(&self, value: &'static T) {
-        self.at.store(NonNull::from(value).as_ptr(), Ordering::Release);
-    }
 }
 
 /// A column of atomic pointers indexed from 0, every slot null until set, over a region reserved
@@ -288,7 +202,7 @@ impl<T> Slots<T> {
         // SAFETY: the slot is committed (`get` checks the committed length, `ensure` commits it
         // or stops), so inside the reservation, and aligned (a page-aligned base plus a multiple
         // of the atomic pointer's size); pages start zeroed and stay committed while the region
-        // lives, and zero bytes are a null `AtomicPtr` (`Zeroed`). The reference lives as long as
+        // lives, and zero bytes are a null `AtomicPtr` (the representation of a null pointer). The reference lives as long as
         // `self`. An uncommitted slot would fault.
         unsafe { at.as_ref() }
     }
@@ -436,26 +350,10 @@ mod tests {
         assert_eq!(base % LINE, 0);
     }
 
-    /// Zeroed tables read as zero, placed values read back, and a published reference is the one
-    /// stored.
     #[test]
-    fn zeroed_placed_and_published() {
-        let groups: &[Group] = zeroed(16);
-        assert!(groups.iter().all(|group| group.ctrl.load(Ordering::Relaxed) == 0));
-        assert!(
-            groups
-                .iter()
-                .flat_map(|group| &group.values)
-                .all(|value| value.load(Ordering::Relaxed).is_null())
-        );
-        let hashes: &[AtomicU64] = zeroed(100);
-        assert!(hashes.iter().all(|hash| hash.load(Ordering::Relaxed) == 0));
+    fn placed_value_reads_back() {
         let placed = place([7u64, 8, 9]);
         assert_eq!(*placed, [7, 8, 9]);
-        let published = Published::<[u64; 3]>::new();
-        assert!(published.load().is_none());
-        published.store(placed);
-        assert!(std::ptr::eq(published.load().unwrap(), placed));
     }
 
     /// Slots read null until set, far apart and committed lazily.

@@ -872,7 +872,7 @@ mod tests {
         assert_eq!(must_ok(bytes("mov rsi, rbx\ncpuid\nxchg rsi, rbx")).as_slice(), &[0x48, 0x89, 0xde, 0x0f, 0xa2, 0x48, 0x87, 0xde]);
         assert_eq!(must_ok(bytes("mov r9, r12 ; MOV EAX, R10D")).as_slice(), &[0x4d, 0x89, 0xe1, 0x44, 0x89, 0xd0]);
         assert_eq!(must_ok(bytes("xchg ecx, edx")).as_slice(), &[0x87, 0xd1]);
-        assert_eq!(must_ok(bytes("  # only a comment\n/* a\nblock */ // and a line\n")).as_slice(), &[]);
+        assert!(must_ok(bytes("  # only a comment\n/* a\nblock */ // and a line\n")).is_empty());
         assert_eq!(must_ok(bytes("cpuid /* x */ # y")).as_slice(), &[0x0f, 0xa2]);
         assert_eq!(must_ok(bytes("syscall\nmov rdx, rbp\nmov r8, rsp")).as_slice(), &[0x0f, 0x05, 0x48, 0x89, 0xea, 0x49, 0x89, 0xe0]);
         assert_eq!(must_ok(bytes("rdtsc")).as_slice(), &[0x0f, 0x31]);

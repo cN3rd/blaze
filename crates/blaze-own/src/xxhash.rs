@@ -1,4 +1,4 @@
-//! 64-bit xxHash (`XXH64`) kernels backing `blaze-zstd`
+//! 64-bit xxHash (`XXH64`) kernels used by `bstd::digest`
 //! (RFC 8878 content checksums) and `bstd::digest`.
 //!
 //! Each 32-byte stripe holds four little-endian lanes. Grouping bytes into arrays

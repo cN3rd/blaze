@@ -3,7 +3,7 @@
 //! a read in its arguments is not itself evidence of an unchecked count.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::discarded_error::callee;
@@ -342,7 +342,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
 }
 
 fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, alloc: Alloc<'_>) {
-    let mut counts = Counts::new();
+    let mut counts = Counts::empty();
     let mut shadows: Vec<(usize, Place<'u>, Option<bool>)> = Vec::new();
     // A binding takes effect after its initializer, a guard after the
     // comparison or the rejecting branch. Both can contain allocations.
@@ -355,7 +355,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
         while shadows.last().is_some_and(|row| row.0 <= i) {
             let Some((_, key, old)) = shadows.pop() else { break };
             if let Some(value) = old {
-                counts.insert(key, value, alloc);
+                counts.insert(key, value);
             } else {
                 counts.remove(&key);
             }
@@ -364,10 +364,10 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
             let Some((_, until, key, raw)) = pending.pop() else { break };
             if let Some(limit) = until {
                 if i < limit {
-                    shadows.push((limit, key, counts.insert(key, raw, alloc)));
+                    shadows.push((limit, key, counts.insert(key, raw)));
                 }
             } else {
-                counts.insert(key, raw, alloc);
+                counts.insert(key, raw);
             }
         }
         if let Some(last) = nested_item_end(v, i).or_else(|| macro_input_end(v, i))
@@ -413,7 +413,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
     drop(blocks);
     drop(pending);
     drop(shadows);
-    counts.free(alloc);
+    drop(counts);
 }
 
 #[cfg(test)]

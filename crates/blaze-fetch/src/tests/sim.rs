@@ -28,7 +28,6 @@ use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
 use blaze_own::{Alloc, Erased, String as OwnString, Vec as OwnVec, testing::TestHeap};
 use blaze_sim::{Broke, Config, Tape};
-use blaze_tar::{Make, Writer};
 use blaze_text::Writes as _;
 
 use crate::fetch::{Effect, Limits, Machine, NetFailure, Outcome, Reply, StoreFailure, Why};
@@ -165,21 +164,21 @@ fn fits(unit: &Crate, limits: &Limits) -> bool {
 const BOUND: usize = 4 << 20;
 
 fn tar_of(folder: &str, files: &[(std::string::String, std::vec::Vec<u8>, bool)], extra: Option<&str>) -> std::vec::Vec<u8> {
-    let mut out = std::vec::Vec::new();
-    let mut w = Writer::new();
-    w.entry(folder, Make::Dir, &[], &mut out).unwrap();
+    let mut w = tar::Builder::new(std::vec::Vec::new());
+    crate::tests::append_entry(&mut w, folder, tar::EntryType::Directory, &[], None, 0o755);
     for (path, bytes, exec) in files {
-        w.entry(&format!("{folder}/{path}"), Make::File { exec: *exec }, bytes, &mut out).unwrap();
+        crate::tests::append_entry(&mut w, &format!("{folder}/{path}"), tar::EntryType::Regular,
+            bytes, None, if *exec { 0o755 } else { 0o644 });
     }
     if files.len() > 1 {
         // A link inside the folder, which is kept.
-        w.entry(&format!("{folder}/link"), Make::Symlink { target: &files[0].0 }, &[], &mut out).unwrap();
+        crate::tests::append_entry(&mut w, &format!("{folder}/link"), tar::EntryType::Symlink,
+            &[], Some(&files[0].0), 0o644);
     }
     if let Some(extra) = extra {
-        w.entry(extra, Make::File { exec: false }, b"fn evil() {}", &mut out).unwrap();
+        crate::tests::append_entry(&mut w, extra, tar::EntryType::Regular, b"fn evil() {}", None, 0o644);
     }
-    w.finish(&mut out).unwrap();
-    out.as_slice().to_vec()
+    w.into_inner().expect("tar end")
 }
 
 fn gzip(bytes: &[u8]) -> std::vec::Vec<u8> {
@@ -215,9 +214,18 @@ fn draw_crate(tape: &Tape, at: usize, unpack: &unpack::Limits) -> Crate {
         Hostile::Escape | Hostile::BigBlob => unreachable!("a git commit's, never drawn for a crate"),
         Hostile::Huge => {
             let mut tar = std::vec::Vec::new();
-            let mut w = Writer::new();
-            w.begin(&format!("{folder}/huge"), Make::File { exec: false }, 4 << 30, &mut tar).unwrap();
+            let mut header = tar::Header::new_ustar();
+            header.set_entry_type(tar::EntryType::Regular);
+            header.set_path(format!("{folder}/huge")).expect("path");
+            header.set_size(4 << 30);
+            header.set_mode(0o644);
+            header.set_mtime(0);
+            header.set_uid(0);
+            header.set_gid(0);
+            header.set_cksum();
+            tar.extend_from_slice(header.as_bytes());
             tar.extend_from_slice(&[7u8; 4096]);
+            tar.extend_from_slice(&[0u8; 1024]);
             tar
         }
     };
@@ -610,16 +618,6 @@ fn a_fetch_stores_only_verified_records_and_ends_whatever_the_origin_does() {
 #[test]
 fn the_oracle_catches_a_pack_stored_before_its_checksum() {
     blaze_sim::control(Config::cases(300), Plant::None, Plant::StoreBeforeChecksum, "wrong bytes", case);
-}
-
-#[test]
-fn the_oracle_catches_an_entry_outside_its_folder() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::EntryOutside, "outside its folder", case);
-}
-
-#[test]
-fn the_oracle_catches_a_size_from_the_wire_allocated_unchecked() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::SizeFromWire, "allocated past its bound", case);
 }
 
 /// A gzip trailer that lies about the tar's size, either way, is a typed refusal (the gzip

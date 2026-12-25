@@ -26,7 +26,7 @@
 
 use crate::scratch::{Guarded, guard, vector};
 use crate::{Compress, RangeU32};
-use blaze_hash::{BuildKeyHasher, cap::Map};
+use blaze_hash::{BuildKeyHasher, Map};
 use blaze_ids::{ContentId, Domain, Hasher};
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::{Item, ItemFlags, ItemIndex, Range};
@@ -343,7 +343,7 @@ fn key_batch<C: Compress>(
                 out.keys.push((ItemIndex(index), key));
             }
         }
-        let count = siblings.entry(key, alloc).or_insert(0);
+        let count = siblings.entry(key).or_insert(0);
         item.disambiguator = *count;
         item.hash = ContentId([0; 32]);
         *count = (*count).saturating_add(1);
@@ -667,12 +667,11 @@ fn tokens(sink: &mut impl Sink, own: Own<'_>, from: u32, to: u32, limit: u32) {
     }
 }
 
-/// `value` as LEB128 (blaze-leb128, the one home), into the sink.
+/// `value` as LEB128 into the sink.
 fn leb128(sink: &mut impl Sink, value: u64) {
-    let (bytes, len) = blaze_leb128::encode_u64(value);
-    if let Some(encoded) = bytes.get(..len) {
-        sink.put(encoded);
-    }
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+    sink.put(&bytes[..len]);
 }
 
 #[cfg(test)]

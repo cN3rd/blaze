@@ -2,7 +2,7 @@
 //! reinterpretation as well as the bound: typed containers also build slices.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::discarded_error::callee;
@@ -76,9 +76,9 @@ fn predicates<'u>(
                     }
                     i += usize::from(v.punct(i, b'+'));
                 }
-                params.insert(name, bounds, alloc);
+                params.insert(name, bounds);
             } else if declarations {
-                params.insert(name, Bounds::default(), alloc);
+                params.insert(name, Bounds::default());
             }
         }
         while i < end && !v.punct(i, b',') {
@@ -113,7 +113,7 @@ pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize, alloc: A
     if close >= body {
         return 0;
     }
-    let mut params = Params::new();
+    let mut params = Params::empty();
     predicates(v, i + 2, close, &mut params, true, alloc);
     if let Some(at) = (close + 1..body).find(|&j| v.is_ident(j, "where")) {
         predicates(v, at + 1, body, &mut params, false, alloc);
@@ -126,7 +126,7 @@ pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize, alloc: A
             }
         }
     }
-    params.free(alloc);
+    drop(params);
     mask
 }
 
@@ -138,11 +138,11 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         return;
     }
     { let alloc = sink.alloc;
-        let mut params = Params::new();
+        let mut params = Params::empty();
         while inherited != 0 {
             let bit = crate::index(inherited.trailing_zeros());
             let Some(name) = PARAM_NAMES.get(bit..bit + 1) else { break };
-            params.insert(name, Bounds { copy: true, proven: false }, alloc);
+            params.insert(name, Bounds { copy: true, proven: false });
             inherited &= inherited - 1;
         }
         if v.punct(i + 2, b'<') {
@@ -158,7 +158,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
             Destination::Other
         };
         scan(v, sink, body, end, &params, inferred, alloc);
-        params.free(alloc);
+        drop(params);
     }
 }
 
@@ -362,7 +362,7 @@ fn scan<'u>(
     v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, params: &Params<'u>, inferred: Destination,
     alloc: Alloc<'_>,
 ) {
-    let mut locals = Map::new();
+    let mut locals = Map::empty();
     let mut shadows: Vec<(usize, &'u str, Option<Pointer>)> = Vec::new();
     let mut blocks = Vec::new();
     let mut scope_end = end;
@@ -374,7 +374,7 @@ fn scan<'u>(
         while shadows.last().is_some_and(|row| row.0 <= i) {
             let Some((_, name, previous)) = shadows.pop() else { break };
             if let Some(value) = previous {
-                locals.insert(name, value, alloc);
+                locals.insert(name, value);
             } else {
                 locals.remove(name);
             }
@@ -430,7 +430,7 @@ fn scan<'u>(
             while arg < last && !v.punct(arg, b'|') {
                 arg += usize::from(v.is_ident(arg, "mut"));
                 if let Some(name) = v.path_ident(arg) {
-                    shadows.push((last + 1, name, locals.insert(name, Pointer::Other, alloc)));
+                    shadows.push((last + 1, name, locals.insert(name, Pointer::Other)));
                 }
                 while arg < last && !matches!(v.kind(arg), Some(K::P(b',' | b'|'))) {
                     let Some(next) = after_group(v, arg) else { break };
@@ -453,7 +453,7 @@ fn scan<'u>(
                 } else if let Some(site) = untyped_transmute(v, eq + 1, end) {
                     cast = Pointer::Transmute(site);
                 }
-                shadows.push((scope_end, name, locals.insert(name, cast, alloc)));
+                shadows.push((scope_end, name, locals.insert(name, cast)));
             }
         } else if v.punct(i + 1, b'=') && !v.punct(i + 2, b'=')
             && !v.punct(i + 2, b'>') && matches!(v.kind(i - 1), Some(K::P(b'{' | b';' | b'}')))
@@ -463,7 +463,7 @@ fn scan<'u>(
                 if let Some(site) = untyped_transmute(v, i + 2, end) {
                     cast = Pointer::Transmute(site);
                 }
-                locals.insert(name, cast, alloc);
+                locals.insert(name, cast);
             }
         } else if !v.tok(i).is_some_and(|t| t.in_attr()) {
             // A transmute can also target the entire wrapper without a constructor.
@@ -479,7 +479,7 @@ fn scan<'u>(
             {
                 if let Some(name) = v.path_ident(i) {
                     if let Some(Pointer::Transmute(site)) = locals.get(name).copied() {
-                        locals.insert(name, Pointer::Other, alloc);
+                        locals.insert(name, Pointer::Other);
                         if !is_locally_allowed(v, site, RULE.lint) {
                             sink.report(v.span(site, site), 0);
                         }
@@ -491,7 +491,7 @@ fn scan<'u>(
     }
     drop(blocks);
     drop(shadows);
-    locals.free(alloc);
+    drop(locals);
 }
 
 fn suspicious(v: &View<'_, '_>, i: usize, params: &Params<'_>, inferred: bool, locals: &Map<&str, Pointer>) -> bool {

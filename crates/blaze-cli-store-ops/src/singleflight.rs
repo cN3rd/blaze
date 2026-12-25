@@ -301,7 +301,7 @@ impl<E: fmt::Display> fmt::Display for SingleflightError<E> {
             SingleflightError::TimedOut { scope, waited_ns, polls } => write!(
                 f,
                 "singleflight timed out waiting for peer fetch of {} after {:.3} ms ({polls} polls)",
-                blaze_hex::Hex(&scope.0[..8]),
+                const_hex::display(&scope.0[..8]),
                 metric(*waited_ns) / 1e6,
             ),
             SingleflightError::Lock(e) => write!(f, "singleflight lock error: {e}"),

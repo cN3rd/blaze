@@ -166,7 +166,7 @@ struct Folder {
 
 impl Records<'static> for Folder {
     fn record(&mut self, source: &SourceId<'_>) -> Option<&'static [u8]> {
-        let name = format!("{}", blaze_hex::Hex(&source.key().0));
+        let name = format!("{}", const_hex::display(&source.key().0));
         let path = self.records.join(name);
         match map(&path) {
             Ok(bytes) => Some(bytes),

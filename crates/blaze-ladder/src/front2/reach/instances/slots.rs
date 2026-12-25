@@ -37,7 +37,7 @@
 
 use blaze_own::cap::VecCompat;
 use super::{Coerced, Global, HashMap, ItemKey, Met, PNode, Records, Shape, Vec, supertrait_closure, tc};
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::{String, Vec as CapVec}};
 use crate::front2::heads::Want;
 use crate::front2::keys::{Origin, checker_of};
@@ -71,7 +71,7 @@ pub(super) struct Tables {
 impl Default for Tables {
     fn default() -> Self {
         let alloc = Alloc::global();
-        Self { slots: Map::new(), shapes: Map::new() }
+        Self { slots: Map::empty(), shapes: Map::empty() }
     }
 }
 
@@ -102,7 +102,7 @@ impl Tables {
         for &(p, at) in made.iter() {
             if !self.slots.contains_key(&p) {
                 let list = slots_of(r, p, alloc);
-                self.slots.insert(p, list, alloc);
+                self.slots.insert(p, list);
             }
             let Some(list) = self.slots.get(&p) else { continue };
             let first_of_p = last != Some(p);
@@ -120,7 +120,7 @@ impl Tables {
                         None => {
                             let mut v = CapVec::new();
                             v.push(s);
-                            self.shapes.insert(slot.f, v, alloc);
+                            self.shapes.insert(slot.f, v);
                         }
                     }
                 }

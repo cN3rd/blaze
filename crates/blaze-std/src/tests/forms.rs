@@ -271,22 +271,22 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
         drop(vec);
         drop(string);
 
-        let mut map = Map::new();
-        let mut set = Set::new();
-        let mut order_map = OrderMap::new();
-        let mut order_set = OrderSet::new();
-        assert_eq!(map.insert(7u32, "seven", alloc), None);
-        assert!(set.insert(3u32, alloc));
-        assert_eq!(order_map.insert(7u32, "seven", alloc), None);
-        assert!(order_set.insert(3u32, alloc));
+        let mut map = Map::empty();
+        let mut set = Set::empty();
+        let mut order_map = OrderMap::empty();
+        let mut order_set = OrderSet::empty();
+        assert_eq!(map.insert(7u32, "seven"), None);
+        assert!(set.insert(3u32));
+        assert_eq!(order_map.insert(7u32, "seven"), None);
+        assert!(order_set.insert(3u32));
         assert_eq!(map.get(&7), Some(&"seven"));
         assert!(set.contains(&3));
         assert_eq!(order_map.get_index(0), Some((&7, &"seven")));
         assert_eq!(order_set.get_index(0), Some(&3));
-        map.free(alloc);
-        set.free(alloc);
-        order_map.free(alloc);
-        order_set.free(alloc);
+        drop(map);
+        drop(set);
+        drop(order_map);
+        drop(order_set);
     };
 }
 
@@ -365,10 +365,10 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     .expect("apply");
     assert_eq!(applied.as_str(), "a\nc\n");
 
-    // bstd::hex + bstd::digest (HMAC-SHA256 + CRC32)
+    // const-hex + bstd::digest (HMAC-SHA256 + CRC32)
     let mac = crate::digest::hmac_sha256(b"key", b"msg");
-    let mac_hex = crate::hex::encode(&mac);
-    assert_eq!(crate::hex::decode_array::<32>(mac_hex.as_bytes()).expect("dec"), mac);
+    let mac_hex = const_hex::encode(&mac);
+    assert_eq!(const_hex::decode_to_array::<_, 32>(mac_hex.as_bytes()).expect("dec"), mac);
     let mut crc = crate::digest::Crc32::new();
     crc.update(b"123456789");
     assert_eq!(crc.finalize(), 0xcbf4_3926);
@@ -399,21 +399,16 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     .expect("csv");
     assert_eq!(tbl.row_count(), 2);
 
-    // Facade re-exports: json, cbor, toml, semver, compress, search, bitflags, tar
+    // Upstream CBOR/TOML and retained bstd batteries.
     let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"blaze");
     assert_eq!(b64.as_str(), "YmxhemU=");
 
-    let val = crate::json::read_in(b"{\"ok\":true}", crate::json::Limits::SHIPPED, alloc).expect("json");
-    let cbor_bytes = crate::cbor::to_vec_in(&val, alloc);
+    let val = super::parsed_json(b"{\"ok\":true}", alloc);
+    let cbor_bytes = blaze_data::cbor::to_vec_in(&val, alloc).expect("CBOR value");
     assert!(!cbor_bytes.is_empty());
 
-    let toml_name_ok = crate::toml::Document::with_parsed(
-        "name = \"blaze\"\n",
-        crate::toml::Limits::SHIPPED,
-        alloc,
-        |doc| doc.root().get("name").and_then(|v| v.as_str()) == Some("blaze"),
-    )
-    .expect("toml");
+    let toml_name_ok = toml::from_str::<toml::Table>("name = \"blaze\"\n")
+        .is_ok_and(|doc| doc.get("name").and_then(toml::Value::as_str) == Some("blaze"));
     assert!(toml_name_ok);
 
     let ver = crate::semver::Version::parse("1.2.3")
@@ -427,9 +422,9 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     assert!(!gz.is_empty());
 
     assert_eq!(crate::search::memchr(b'z', b"blaze"), Some(3));
-    let mut tar_buf = std::vec::Vec::new();
-    let mut writer = crate::tar::Writer::new();
-    writer.finish(&mut tar_buf).expect("finish tar");
+    let mut writer = tar::Builder::new(std::vec::Vec::new());
+    writer.finish().expect("finish tar");
+    let tar_buf = writer.into_inner().expect("take tar bytes");
     assert!(!tar_buf.is_empty());
 
     // Batch 2 batteries: diff v2, glob, regex, time, crypto, table, markdown, yaml, dotenv, ws, sse, tab
@@ -506,14 +501,14 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     assert!(matches!(tab_doc, crate::data::Value::List(_)));
 
     // Batch 3 batteries: unicode, int, sort, jwt, cookie, cron, zip, query, template, cli, html
-    assert_eq!(crate::unicode::char_width('日'), Some(2));
+    assert_eq!(unicode_width::UnicodeWidthChar::width('日'), Some(2));
     assert_eq!(crate::ansi::char_width('日'), 2);
     assert_eq!(crate::int::Int::widen_to::<u64>(42u32), 42u64);
     let mut nums = [3u32, 1, 2];
-    crate::sort::sort_unstable(&mut nums);
+    nums.sort_unstable();
     assert_eq!(nums, [1, 2, 3]);
 
-    let claims = crate::json::read_in(b"{\"sub\":\"u1\"}", crate::json::Limits::SHIPPED, alloc).expect("claims");
+    let claims = super::parsed_json(b"{\"sub\":\"u1\"}", alloc);
     let tok = crate::jwt::sign_hs256_in(&claims, Some("k1"), b"secret", alloc).expect("sign");
     let verified = crate::jwt::verify_hs256_in(
         tok.as_str(),
@@ -547,19 +542,6 @@ fn batteries_are_exposed_and_work_in_a_frame() {
 
     let q = crate::query::parse_query_in("?a=hello+world&b=2", crate::query::QueryLimits::USUAL, alloc).expect("query");
     assert_eq!(q[0].value.as_str(), "hello world");
-
-    let spec = crate::cli::CommandSpec {
-        name: "app",
-        about: "demo",
-        version: Some("1.0"),
-        flags: &[crate::cli::FlagSpec { long: "verbose", short: Some('v'), help: "verbose", .. }],
-        opts: &[],
-        positionals: &[],
-        subcommands: &[],
-        ..
-    };
-    let parsed = spec.parse_in(&["-vv"], alloc).expect("cli");
-    assert!(matches!(parsed, crate::cli::ParseOutcome::Matched(ref m) if m.flag_count("verbose") == 2));
 
     let safe_html = crate::html::sanitize_html_in("<b>ok</b><script>bad()</script>", crate::html::HtmlLimits::USUAL, alloc)
         .expect("html");
@@ -608,8 +590,8 @@ fn batteries_are_exposed_and_work_in_a_frame() {
 
     // Batch 5 codecs & checksums: zstd, lz4, snappy, xxh32, xxh64, crc32c
     let sample = b"blaze-std zstd lz4 snappy compression test payload blaze-std zstd lz4 snappy!";
-    let zc = crate::zstd::compress(sample, crate::zstd::CompressOpts::DEFAULT).expect("zstd c");
-    let zd = crate::zstd::decompress(zc.as_slice(), crate::zstd::ZstdLimits::USUAL).expect("zstd d");
+    let zc = zstd::bulk::compress(sample, 3).expect("zstd c");
+    let zd = zstd::bulk::decompress(zc.as_slice(), sample.len()).expect("zstd d");
     assert_eq!(zd.as_slice(), sample);
 
     let lc = crate::lz4::compress_frame_in(sample, crate::lz4::Lz4FrameOpts::DEFAULT, alloc).expect("lz4 c");

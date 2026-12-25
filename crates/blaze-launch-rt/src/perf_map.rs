@@ -191,8 +191,12 @@ pub fn format_perf_map_line(entry: &PerfMapEntry, out: &mut [u8]) -> Result<usiz
     if entry.size == 0 || entry.pc_end().is_none() {
         return Err(PerfMapError::EmptyOrOverflowRange);
     }
-    let start = blaze_hex::encode_u64(entry.pc_start);
-    let size = blaze_hex::encode_u64(entry.size);
+    let mut start = [0u8; 16];
+    const_hex::encode_to_slice(entry.pc_start.to_be_bytes(), &mut start)
+        .expect("eight bytes take 16 hex digits");
+    let mut size = [0u8; 16];
+    const_hex::encode_to_slice(entry.size.to_be_bytes(), &mut size)
+        .expect("eight bytes take 16 hex digits");
     let start_len = (64 - entry.pc_start.leading_zeros()).div_ceil(4).max(1);
     let size_len = (64 - entry.size.leading_zeros()).div_ceil(4);
     let start_len = blaze_own::blaze_int::idx(start_len);

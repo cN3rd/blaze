@@ -1094,7 +1094,7 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
         let mut hex = [0; 64];
         let mut line = stub_wait::Line::new();
         line.text("blaze: hot bundle called unbundled function ")
-            .text(blaze_hex::encode_array_str(symbol, &mut hex))
+            .text(const_hex::encode_to_str(symbol, &mut hex).expect("exact hex output buffer"))
             .text("; rebuild with --bundle=all\n")
             .say();
         blaze_sys::posix::signal::exit_now(127);

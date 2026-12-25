@@ -1,7 +1,7 @@
 //! The one format-neutral value: what blaze's formats read into and write from.
 //!
 //! A [`Value`] is not JSON, CBOR or TOML: each format is a reader and a writer over it
-//! (`blaze-json`, `blaze-toml`, and blaze-cbor's deterministic CBOR for the agent API, rule 33).
+//! (serde_json, TOML, and deterministic CBOR for the agent API).
 //! It holds what all three can say, and each writer refuses, by a typed error naming the path,
 //! what its format cannot (JSON has no bytes and no non-finite float, TOML no null):
 //!
@@ -74,6 +74,12 @@ mod traits;
 #[cfg(feature = "std")]
 mod std_types;
 mod value;
+#[cfg(feature = "serde-json")]
+pub mod serde_value;
+#[cfg(feature = "toml-edit")]
+pub mod toml_value;
+#[cfg(feature = "cbor")]
+pub mod cbor;
 mod walk;
 
 #[cfg(test)]

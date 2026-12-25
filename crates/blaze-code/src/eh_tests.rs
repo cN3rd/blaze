@@ -106,10 +106,16 @@ impl Bytes<'_> {
         u64::from_le_bytes(must_ok(self.b[self.at - 8..self.at].try_into(), "eight bytes for u64"))
     }
     fn uleb(&mut self) -> u64 {
-        must_ok(blaze_leb128::read_u64(self.b, &mut self.at), "a ULEB128")
+        let mut input = &self.b[self.at..];
+        let value = must_ok(leb128::read::unsigned(&mut input), "a ULEB128");
+        self.at = self.b.len() - input.len();
+        value
     }
     fn sleb(&mut self) -> i64 {
-        must_ok(blaze_leb128::read_i64(self.b, &mut self.at), "an SLEB128")
+        let mut input = &self.b[self.at..];
+        let value = must_ok(leb128::read::signed(&mut input), "an SLEB128");
+        self.at = self.b.len() - input.len();
+        value
     }
 }
 

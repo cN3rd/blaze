@@ -145,7 +145,7 @@ fn a_fill_error_names_its_item_by_path() {
     let e = FillError::NoDetail(k);
     let shown = fill_error_shown(&names, &front.keys, &e);
     println!("ROW PATHS: fill: {shown}");
-    let tail = blaze_hex::Hex(&k.0.0[8..14]);
+    let tail = const_hex::display(&k.0.0[8..14]);
     assert!(shown.ends_with(&format!("outer::inner::deep (key {tail})")), "{shown}");
     assert!(!format!("{e}").contains("deep"), "control: FillError's Display holds no names");
 }

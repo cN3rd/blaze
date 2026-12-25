@@ -35,7 +35,7 @@ use core::hash::Hash;
 use core::ptr::NonNull;
 use std::alloc::Global;
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{DropWith, Erased, LinearGuard, SharedSegs};
 
 /// Maximum number of published rows, including replacements.
@@ -77,7 +77,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
     pub fn new_in(alloc: A) -> Rows<K, V, A> {
         Rows {
             rows: SharedSegs::new_in(alloc),
-            at: RefCell::new((Map::new(), alloc)),
+            at: RefCell::new((Map::empty(), alloc)),
         }
     }
 
@@ -110,7 +110,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
         drop(appender);
         let (at, storage) = &mut *index;
         let erased = Erased::new(&*storage);
-        let old = { let alloc = erased.handle(); at.insert(k, i, alloc) };
+        let old = { at.insert(k, i) };
         Ok(old.and_then(|old| self.row(old)).map(|(_, v)| v))
     }
 
@@ -152,7 +152,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
                 let (at, storage) = &mut *index;
                 let erased = Erased::new(&*storage);
                 { let alloc = erased.handle();
-                    let _ = at.insert(k, i, alloc);
+                    let _ = at.insert(k, i);
                 }
             }
             None => {
@@ -196,7 +196,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
         if at.capacity() > 256 {
             let erased = Erased::new(&*storage);
             { let alloc = erased.handle();
-                at.shrink_to(64, alloc);
+                at.shrink_to(64);
             }
         }
     }

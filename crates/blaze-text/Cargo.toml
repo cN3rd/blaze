@@ -20,8 +20,8 @@ blaze-own.workspace = true
 # Every integer conversion (no bare `as`).
 blaze-int.workspace = true
 # Bytes as hex digits (`Writes::hex_bytes`, JSON's `\u00XX`) and the digit tables of every radix
-# up to 16. blaze-hex sits on blaze-own alone, which does not depend on this crate.
-blaze-hex.workspace = true
+# up to 16. const-hex has no dependency on this crate.
+const-hex.workspace = true
 
 [dev-dependencies]
 # `blaze_own::testing::heap()` for the tests and `Heap::process()` for the cost example's `main`.

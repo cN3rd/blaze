@@ -1964,7 +1964,7 @@ time (AVX2 over SSE2) is a function compiled with `#[target_feature]` and picked
 `Cpu` value the caller passes (rule 75), never detected inside; (4) every vector routine has
 a scalar twin and a test that the two agree on random input and at every alignment;
 (5) each claims a speedup only from its cost example, run on the machine and quoted. Where it
-is used: crates/blaze-memchr (search), blaze-swiss (group probe), blaze-lex (lexing, body
+is used: crates/blaze-memchr (search), blaze-ty (one-thread arena index), blaze-lex (lexing, body
 skipping, UTF-8), blaze-solve (candidate fingerprints), blaze-text (digits), blaze-columns
 (bit-unpacking), blaze-blake3 (its own intrinsics, by rule 2).
 

@@ -143,7 +143,7 @@ impl<'t> HostTool<'t> {
 }
 
 /// A host-tool row that does not say what is asked of it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum HostToolError<'t> {
     /// No `host_tools` row for the target.
     NoRow { target: &'t str },

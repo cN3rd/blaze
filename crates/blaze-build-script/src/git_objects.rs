@@ -145,7 +145,7 @@ impl<'a> Store<'a> {
 
     fn pack_path(dir: &str, id: &Oid, ext: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
         let mut out = crate::git::join(dir, "pack/pack-", alloc);
-        out.0.push_str(blaze_hex::encode_array_str(&id.0, &mut [0; 40]));
+        out.0.push_str(const_hex::encode_to_str(&id.0, &mut [0; 40]).expect("exact hex output buffer"));
         out.0.push_str(ext);
         out
     }
@@ -157,7 +157,7 @@ impl<'a> Store<'a> {
         alloc: Alloc<'a>,
     ) -> Result<R, Refused> {
         let mut digits = [0; 40];
-        let hex = blaze_hex::encode_array_str(&oid.0, &mut digits);
+        let hex = const_hex::encode_to_str(&oid.0, &mut digits).expect("exact hex output buffer");
         let prefix = hex.get(..2).ok_or(Refused::Malformed(GitFile::Head))?;
         let suffix = hex.get(2..).ok_or(Refused::Malformed(GitFile::Head))?;
         let mut file = Scratch::new(alloc);
@@ -203,7 +203,7 @@ impl<'a> Store<'a> {
             shared = shared.max(idx.shared_hex(oid));
         }
         let mut digits = [0; 40];
-        let hex_text = blaze_hex::encode_array_str(&oid.0, &mut digits);
+        let hex_text = const_hex::encode_to_str(&oid.0, &mut digits).expect("exact hex output buffer");
         let prefix = hex_text.get(..2).ok_or(Refused::Malformed(GitFile::Head))?;
         let suffix = hex_text.get(2..).ok_or(Refused::Malformed(GitFile::Head))?;
         for dir in self.dirs.iter() {
@@ -578,7 +578,7 @@ pub(crate) fn placeholder(
             digits(out, BrokenDate::of(commit.authored, commit.author_zone)?.timestamp, 1);
         }
         Placeholder::AuthorDate => BrokenDate::of(commit.authored, commit.author_zone)?.write_date_format(out, run, date_format)?,
-        Placeholder::Hash => out.push_str(blaze_hex::encode_array_str(&oid.0, &mut [0; 40])),
+        Placeholder::Hash => out.push_str(const_hex::encode_to_str(&oid.0, &mut [0; 40]).expect("exact hex output buffer")),
         Placeholder::Percent => out.push('%'),
     }
     Ok(())

@@ -3903,16 +3903,16 @@ fn analyze_witness_free_pure_layout<'a>(
     // Index each spelling once, keeping the first matching input for tuple checks.
     // The full body matters for shadowing, but only its stripped tokens are value uses.
     let inner = strip_unsafe_and_semi(body);
-    let mut names = Covariant::new(blaze_hash::cap::Map::new(), scratch);
+    let mut names = Covariant::new(blaze_hash::Map::empty(), scratch);
     let mut next_use = CapVec::new();
     { let alloc = scratch;
         for (i, &pat) in param_pats.iter().enumerate() {
             if let WitnessParamPat::Ident(name) = pat {
-                names.entry(name, alloc).or_insert(LayoutName { input: Some(i), first_use: None });
+                names.entry(name).or_insert(LayoutName { input: Some(i), first_use: None });
             }
         }
         for &(token, _) in body {
-            names.entry(token, alloc).or_insert(LayoutName { input: None, first_use: None });
+            names.entry(token).or_insert(LayoutName { input: None, first_use: None });
         }
         next_use.resize(inner.len(), None);
         for (idx, (link, &(token, _))) in next_use.iter_mut().zip(inner.iter()).enumerate().rev() {
@@ -4187,7 +4187,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
     let fn_where = witness_where(header_after_params);
     let mut usage = { CapVec::with_capacity(param_count.min(4096)) };
     let mut param_names = {  CapVec::with_capacity(param_count.min(4096)) };
-    let mut by_name = Covariant::new(blaze_hash::cap::Map::new(), scratch);
+    let mut by_name = Covariant::new(blaze_hash::Map::empty(), scratch);
     for p in 0..param_count {
         let (param, span, toks, impl_where) = if p < parent_count {
             (parent_params.get(p), impl_gen_span, impl_toks, impl_where_toks)
@@ -4211,7 +4211,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
             ParamUse::NONE
         };
         // Each duplicate marks both itself and the preceding occurrence.
-        if let Some(prev) = { let alloc = scratch; by_name.insert(name, p, alloc) } {
+        if let Some(prev) = { by_name.insert(name, p) } {
             let Some(slot) = usage.get_mut(prev) else { return Ok(None) };
             *slot |= ParamUse::UNANALYZED_CALLEE;
             flag |= ParamUse::UNANALYZED_CALLEE;
@@ -4335,7 +4335,7 @@ struct WitnessWalk<'f, 's> {
     facts: Option<&'f dyn AnalysisFacts>,
     phantom_data: Option<ItemKey>,
     stack: CapVec<(PTy, WalkCtx, bool)>,
-    seen: Covariant<'s, blaze_hash::cap::Set<u128>>,
+    seen: Covariant<'s, blaze_hash::Set<u128>>,
     adt_deps: CapVec<ItemKey>,
 }
 
@@ -4345,7 +4345,7 @@ impl<'f, 's, 'a> WitnessWalk<'f, 's> {
             facts,
             phantom_data,
             stack: CapVec::new(),
-            seen: Covariant::new(blaze_hash::cap::Set::new(), scratch),
+            seen: Covariant::new(blaze_hash::Set::empty(), scratch),
             adt_deps: CapVec::new(),
         }
     }
@@ -4427,7 +4427,7 @@ impl<'f, 's, 'a> WitnessWalk<'f, 's> {
                         } else if facts.manually_drop() == Some(k) {
                             WalkCtx::ByValue
                         } else if let Some((uses, has_drop)) = facts.adt_summary(k) {
-                            if self.seen.insert(k.0, alloc) {
+                            if self.seen.insert(k.0) {
                                 {  self.adt_deps.push(k) }
                             }
                             if !(check_drop && has_drop) && uses.len() == args.len() {
@@ -5086,7 +5086,7 @@ struct LayoutName {
 
 fn is_direct_tuple_return(
     inner: &[(&str, parser::SyntaxKind)],
-    names: &blaze_hash::cap::Map<&str, LayoutName>,
+    names: &blaze_hash::Map<&str, LayoutName>,
     sig: &blaze_typeck::FnSig<'_>,
 ) -> bool {
     let Ok(PNode::Tuple(out_list)) = sig.types.node(sig.output) else {
@@ -5831,13 +5831,13 @@ struct CheckedWalkCx<'r, 'f, 's> {
 
 impl<'e> CheckedWalkCx<'_, '_, '_> {
     fn pack_edges(&mut self, alloc: Alloc<'_>) -> Result<(), PolyError> {
-        let mut seen = Covariant::new(blaze_hash::cap::Set::new(), alloc);
+        let mut seen = Covariant::new(blaze_hash::Set::empty(), alloc);
         let mut unique = 0;
         for i in 0..self.call_edges.len() {
             let mut edge = *self.call_edges.as_slice().get(i).ok_or(PolyError::TableFull)?;
             let list = List { start: edge.args_start, len: edge.args_len };
             let args = self.tys.list(list).map_err(|_| PolyError::TyList(list))?;
-            if self.call_edges.len() == 1 || seen.insert((edge.callee, edge.is_drop_edge, args), alloc) {
+            if self.call_edges.len() == 1 || seen.insert((edge.callee, edge.is_drop_edge, args)) {
                 edge.args_start = u32::try_from(self.edge_args.len()).map_err(|_| PolyError::TableFull)?;
                 edge.args_start.checked_add(edge.args_len).ok_or(PolyError::TableFull)?;
                 self.edge_args.extend_from_slice(args);
@@ -6839,8 +6839,8 @@ pub fn analyze_witness_plan<'a>(
 
         // Index by the checked table's immutable argument slices. Keep output
         // rows in encounter order, including traits consulted for discarded bounds.
-        let mut seen_traits = Covariant::new(blaze_hash::cap::Set::new(), alloc);
-        let mut bound_index = Covariant::new(blaze_hash::cap::Map::<(u32, ItemKey, &[PTy]), usize>::new(), alloc);
+        let mut seen_traits = Covariant::new(blaze_hash::Set::empty(), alloc);
+        let mut bound_index = Covariant::new(blaze_hash::Map::<(u32, ItemKey, &[PTy]), usize>::empty(), alloc);
         let mut visit_witness_callee = |cx: &mut CheckedWalkCx<'_, '_, '_>,
                                         call_expr: blaze_typeck::ExprId,
                                         overloaded_call: bool,
@@ -6901,14 +6901,14 @@ pub fn analyze_witness_plan<'a>(
                                         if let Some((slot, false)) = shape.slot_info(callee_item) {
                                             if slot < 64 {
                                                 let slot_bit = 1u64 << slot;
-                                                if seen_traits.insert(trait_key, alloc) {
+                                                if seen_traits.insert(trait_key) {
                                                     consulted_traits.push(trait_key);
                                                 }
                                                 let key = (p, trait_key, tail);
                                                 if let Some(&index) = bound_index.get().0.get(&key) {
                                                     raw_bounds.get_mut(index).ok_or(PolyError::TyList(arg_list))?.slot_mask |= slot_bit;
                                                 } else {
-                                                    let _ = bound_index.insert(key, raw_bounds.len(), alloc);
+                                                    let _ = bound_index.insert(key, raw_bounds.len());
                                                     let start = u32::try_from(bound_arg_tys.len()).map_err(|_| PolyError::TableFull)?;
                                                     let args_len = u32::try_from(tail.len()).map_err(|_| PolyError::TyList(arg_list))?;
                                                     start.checked_add(args_len).ok_or(PolyError::TableFull)?;
@@ -7167,8 +7167,8 @@ fn encode_ground_forest(
     let base = out.len();
 
     let mut spans = CapVec::new();
-    let mut by_bytes = Covariant::new(blaze_hash::cap::Map::new(), alloc);
-    let mut memo = Covariant::new(blaze_hash::cap::Map::<PTy, u32>::new(), alloc);
+    let mut by_bytes = Covariant::new(blaze_hash::Map::empty(), alloc);
+    let mut memo = Covariant::new(blaze_hash::Map::<PTy, u32>::empty(), alloc);
     // Pending heads stack in the same buffer. Closing a child restores its parent's bytes.
     let mut node_buf = CapVec::new();
     let mut frames = CapVec::new();
@@ -7199,7 +7199,7 @@ fn encode_ground_forest(
             }
             let bytes = node_buf.as_slice().get(f.head_at..).ok_or(PolyError::Ty(f.ty))?;
             let id = write_forest_node(&mut spans, &mut by_bytes, bytes, out, base, alloc)?;
-            memo.insert(f.ty, id, alloc);
+            memo.insert(f.ty, id);
             node_buf.truncate(f.head_at);
             kids.truncate(u32_idx(f.kids_at));
             done.truncate(u32_idx(f.done_at));
@@ -7341,7 +7341,7 @@ fn encode_pnode_head(node: PNode, out: &mut CapVec<u8>, ground: bool) -> Result<
 
 fn write_forest_node(
     spans: &mut CapVec<(u32, u32, u32)>,
-    by_bytes: &mut blaze_hash::cap::Map<u64, u32>,
+    by_bytes: &mut blaze_hash::Map<u64, u32>,
     node_bytes: &[u8],
     out: &mut CapVec<u8>,
     base: usize,
@@ -7350,7 +7350,7 @@ fn write_forest_node(
     use blaze_format::WriteBuffer;
     // Hashes only index collision chains. Compare the complete encoded bytes for identity.
     // Links are one-based so zero terminates a chain, while IDs on the wire start at zero.
-    let head = by_bytes.entry(blaze_hash::fnv1a_64(node_bytes), alloc).or_insert(0);
+    let head = by_bytes.entry(blaze_hash::fnv1a_64(node_bytes)).or_insert(0);
     let mut link = *head;
     while link != 0 {
         let &(start, len, next) = spans.as_slice().get(u32_idx(link) - 1).ok_or(PolyError::TableFull)?;

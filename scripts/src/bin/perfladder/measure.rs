@@ -679,7 +679,6 @@ mod tests {
     }
 
     fn check_library_mode(mode: BuildMode) -> Result<(), String> {
-        use blaze_script::toml;
 
         let temp = TempDir::new("perfladder-harness-").map_err(|e| e.to_string())?;
         let root = temp.path().canonicalize().map_err(|e| e.to_string())?;
@@ -728,17 +727,17 @@ mod tests {
                     let actual =
                         fs::read_to_string(checkout.join(path)).map_err(|e| e.to_string())?;
                     assert_eq!(&actual, expected);
-                    toml::parse(&actual).map_err(|e| e.display(&actual).to_string())?;
+                    toml::from_str::<toml::Table>(&actual).map_err(|e| e.to_string())?;
                 }
                 let dir = if group.workspace_rel.is_empty() {
                     checkout.join("crates").join(&name)
                 } else {
                     let text = fs::read_to_string(&apps_manifest).map_err(|e| e.to_string())?;
-                    let doc = toml::parse(&text).map_err(|e| e.display(&text).to_string())?;
+                    let doc = toml::from_str::<toml::Table>(&text).map_err(|e| e.to_string())?;
                     let members = doc
                         .get("workspace")
                         .and_then(|ws| ws.get("members"))
-                        .and_then(toml::Value::as_list)
+                        .and_then(toml::Value::as_array)
                         .ok_or("missing apps members")?;
                     assert_eq!(
                         members.iter().filter_map(toml::Value::as_str).collect::<Vec<_>>(),
@@ -747,7 +746,7 @@ mod tests {
                     checkout.join("apps").join(&name)
                 };
                 let text = fs::read_to_string(dir.join("Cargo.toml")).map_err(|e| e.to_string())?;
-                let doc = toml::parse(&text).map_err(|e| e.display(&text).to_string())?;
+                let doc = toml::from_str::<toml::Table>(&text).map_err(|e| e.to_string())?;
                 let package = doc.get("package").ok_or("missing harness package")?;
                 assert_eq!(package.get("name").and_then(toml::Value::as_str), Some(name.as_str()));
                 assert_eq!(package.get("version").and_then(toml::Value::as_str), Some("0.1.0"));

@@ -26,13 +26,13 @@ impl Blake3 {
         let mut digits = [0; 64];
         let mut out = FixedString::new();
         // Exactly two digits per byte. FixedString retains any refusal in text().
-        blaze_text::Put::put_str(&mut out, blaze_hex::encode_array_str(&self.0, &mut digits));
+        blaze_text::Put::put_str(&mut out, const_hex::encode_to_str(&self.0, &mut digits).expect("32 bytes take 64 hex digits"));
         out
     }
 }
 
 impl fmt::Display for Blake3 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "blake3:{}", blaze_hex::Hex(&self.0))
+        write!(f, "blake3:{}", const_hex::display(&self.0))
     }
 }

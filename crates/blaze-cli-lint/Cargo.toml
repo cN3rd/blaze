@@ -24,7 +24,7 @@ blaze-lint.workspace = true
 blaze-own.workspace = true
 blaze-std = { path = "../blaze-std", default-features = false }
 blaze-surface.workspace = true
-blaze-toml.workspace = true
+toml_edit.workspace = true
 blaze-tool-rt.workspace = true
 blaze-zir.workspace = true
 

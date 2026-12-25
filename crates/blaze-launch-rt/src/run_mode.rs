@@ -745,7 +745,7 @@ struct Short<'b>(&'b [u8; 32]);
 
 impl fmt::Display for Short<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&blaze_hex::Hex(self.0.get(..6).ok_or(fmt::Error)?), f)
+        fmt::Display::fmt(&const_hex::display(self.0.get(..6).ok_or(fmt::Error)?), f)
     }
 }
 
@@ -3363,7 +3363,7 @@ impl Start {
         if hex.len() != 64 {
             return Err(EntryRefused { why: "the symbol is not 64 hex digits" });
         }
-        let Ok(symbol) = blaze_hex::decode_array::<32>(hex) else {
+        let Ok(symbol) = const_hex::decode_to_array::<_, 32>(hex) else {
             return Err(EntryRefused { why: "the symbol holds a character that is no hex digit" });
         };
         Ok(Start { entry: CodeSymbol(symbol), form })
@@ -5520,7 +5520,7 @@ pub fn parse_record(hex: &[u8]) -> Result<RecordId, EntryRefused> {
     if hex.len() != 64 {
         return Err(EntryRefused { why: "the record is not 64 hex digits" });
     }
-    let Ok(id) = blaze_hex::decode_array::<32>(hex) else {
+    let Ok(id) = const_hex::decode_to_array::<_, 32>(hex) else {
         return Err(EntryRefused { why: "the record holds a character that is no hex digit" });
     };
     Ok(RecordId(id))
@@ -7111,7 +7111,10 @@ mod boot_image_rt {
         let digest_hex = expected_digest_hex.ok_or_else(|| {
             err("missing checksum. Reinstall Blaze to update the launcher.")
         })?;
-        blaze_hex::decode_array::<32>(digest_hex)
+        if digest_hex.len() != 64 {
+            return Err(err("invalid checksum. Expected 64 hexadecimal digits."));
+        }
+        const_hex::decode_to_array::<_, 32>(digest_hex)
             .map_err(|_| err("invalid checksum. Expected 64 hexadecimal digits."))
     }
 
@@ -8176,7 +8179,8 @@ mod boot_image_native_tests {
     }
 
     fn write_native_record(folder: &std::path::Path, record: RecordId, word_count: u32, inits_count: u32, alloc: Alloc<'static>) {
-        let hex_bytes = blaze_hex::encode_array::<32, 64>(&record.0);
+        let mut hex_bytes = [0u8; 64];
+        const_hex::encode_to_slice(record.0, &mut hex_bytes).expect("32 bytes take 64 hex digits");
         let ident = core::str::from_utf8(&hex_bytes).expect("hex utf8");
         let img = { guard(build_native_image(word_count, inits_count, alloc), alloc) };
         let mut bytes = guard(cap::Vec::new(), alloc);
@@ -8442,7 +8446,9 @@ mod boot_image_native_tests {
         let page = crate::sys::page().expect("page size");
         let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &memory.layout, alloc) }, heap.alloc());
         let image = image.as_slice();
-        let digest: [u8; 64] = blaze_hex::encode_array(&crate::bzex::record_id(image));
+        let mut digest = [0u8; 64];
+        const_hex::encode_to_slice(crate::bzex::record_id(image), &mut digest)
+            .expect("32 bytes take 64 hex digits");
         let path = std::env::temp_dir().join(format!("blaze-bzex-mode-{}", std::process::id()));
         let mut load = || boot_image_rt::load_boot_image(
             std::fs::File::open(&path).expect("open test image"),
@@ -8467,10 +8473,12 @@ mod boot_image_native_tests {
         let other = guard({ let alloc = heap.alloc(); build_bzex([0x77; 32], page, &layout, alloc) }, heap.alloc());
         let other = other.as_slice();
         let expected = crate::bzex::record_id(other);
-        let expected_hex: [u8; 64] = blaze_hex::encode_array(&expected);
+        let mut expected_hex = [0u8; 64];
+        const_hex::encode_to_slice(expected, &mut expected_hex)
+            .expect("32 bytes take 64 hex digits");
         let folder = std::env::temp_dir().join(format!("blaze-bzex-mismatch-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("create test directory");
-        let path = folder.join(format!("{}", blaze_hex::Hex(&expected)));
+        let path = folder.join(format!("{}", const_hex::display(&expected)));
         write_extent(&path, image);
         let mut memory = make_memory(heap.shared());
         let next = memory.next;
@@ -8506,7 +8514,8 @@ mod boot_image_native_tests {
         let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &layout, alloc) }, heap.alloc());
         let image = image.as_slice();
         let digest = crate::bzex::record_id(image);
-        let digest_hex: [u8; 64] = blaze_hex::encode_array(&digest);
+        let mut digest_hex = [0u8; 64];
+        const_hex::encode_to_slice(digest, &mut digest_hex).expect("32 bytes take 64 hex digits");
         let folder = std::env::temp_dir().join(format!("blaze-bzex-explicit-digest-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("create test directory");
         let path = folder.join("arbitrary-non-digest-name");
@@ -8571,8 +8580,9 @@ mod boot_image_native_tests {
         let image = guard({ let alloc = heap.alloc(); build_bzex(ENTRY_SYM.0, page, &layout, alloc) }, heap.alloc());
         let image = image.as_slice();
         let digest = crate::bzex::record_id(image);
-        let digest_hex: [u8; 64] = blaze_hex::encode_array(&digest);
-        let bzex_path = folder.join(format!("{}", blaze_hex::Hex(&digest)));
+        let mut digest_hex = [0u8; 64];
+        const_hex::encode_to_slice(digest, &mut digest_hex).expect("32 bytes take 64 hex digits");
+        let bzex_path = folder.join(format!("{}", const_hex::display(&digest)));
         write_extent(&bzex_path, image);
         let open = || std::fs::File::open(&bzex_path).expect("open test image");
         let source = Folder::new(folder.as_os_str().as_encoded_bytes());

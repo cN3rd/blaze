@@ -2,7 +2,7 @@
 //! Only direct scans classify a helper. Calling another helper never does.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, find_loop_body_open, func_scan, path_end, scope_track};
@@ -78,7 +78,7 @@ impl<'u> Stream<'u> {
         Self {
             bodies: Vec::new(), active: Vec::new(), blocks: Vec::new(),
             pending: Vec::new(), loops: Vec::new(), calls: Vec::new(), fields: Vec::new(),
-            field_types: Map::new(), struct_body: None, types: Map::new(), shadowed: Vec::new(), implementation: None,
+            field_types: Map::empty(), struct_body: None, types: Map::empty(), shadowed: Vec::new(), implementation: None,
         }
     }
 
@@ -86,11 +86,11 @@ impl<'u> Stream<'u> {
         if let Some(&id) = self.active.last() {
             let end = self.bodies[id].end.min(right);
             let key = (self.bodies[id].function, name);
-            let previous = self.types.insert(key, ty, alloc);
+            let previous = self.types.insert(key, ty);
             self.shadowed.push((end, key, previous));
         } else if let Some((owner, open)) = self.struct_body {
             if self.blocks.last().is_some_and(|&(left, _)| left == open) {
-                self.field_types.insert((owner, name), ty, alloc);
+                self.field_types.insert((owner, name), ty);
             }
         }
     }
@@ -99,7 +99,7 @@ impl<'u> Stream<'u> {
         while self.shadowed.last().is_some_and(|&(end, _, _)| end < i) {
             let Some((_, key, previous)) = self.shadowed.pop() else { break };
             if let Some(ty) = previous {
-                self.types.insert(key, ty, alloc);
+                self.types.insert(key, ty);
             } else {
                 let _removed = self.types.remove(&key);
             }
@@ -374,7 +374,7 @@ impl<'u> Stream<'u> {
             }
         }
         starts.sort_unstable_by_key(|&(start, end, id, _)| (start, end, id));
-        let mut names = Map::new();
+        let mut names = Map::empty();
         let mut next = 0;
         for call in self.calls.iter() {
             if call.ufcs {
@@ -384,7 +384,7 @@ impl<'u> Stream<'u> {
             while next < starts.len() && starts[next].0 <= call.at {
                 let (_, _, id, name) = starts[next];
                 let body = &mut self.bodies[id];
-                body.previous = names.insert((body.owner, name), id, alloc);
+                body.previous = names.insert((body.owner, name), id);
                 next += 1;
             }
             let key = (call.owner, call.name);
@@ -403,7 +403,7 @@ impl<'u> Stream<'u> {
                 *head = previous;
             }
         }
-        names.free(alloc);
+        drop(names);
         drop(starts);
         drop(self.bodies);
         drop(self.active);
@@ -412,9 +412,9 @@ impl<'u> Stream<'u> {
         drop(self.pending);
         drop(self.calls);
         drop(self.fields);
-        self.types.free(alloc);
+        drop(self.types);
         drop(self.shadowed);
-        self.field_types.free(alloc);
+        drop(self.field_types);
     }
 }
 

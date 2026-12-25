@@ -704,7 +704,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                 self.at += 1;
                 continue;
             }
-            let nibble = blaze_hex::nibble(b)?;
+            let nibble = char::from(b).to_digit(16).and_then(|n| u8::try_from(n).ok())?;
             self.at += 1;
             match high.take() {
                 None => high = Some(nibble),
@@ -899,7 +899,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                 out.push(ch);
                 return Ok(pos + 1);
             }
-            let Some(nibble) = blaze_hex::nibble(b) else {
+            let Some(nibble) = char::from(b).to_digit(16).and_then(|n| u8::try_from(n).ok()) else {
                 return Err(self.unexpected(pos, Expected::HexDigit));
             };
             digits += 1;
@@ -1076,7 +1076,8 @@ fn is_layout(bytes: &[u8], at: usize) -> bool {
 fn hex4(bytes: &[u8], at: usize) -> Result<u32, usize> {
     let mut value: u32 = 0;
     for pos in at..at + 4 {
-        let nibble = bytes.get(pos).copied().and_then(blaze_hex::nibble).ok_or(pos)?;
+        let nibble = bytes.get(pos).copied().and_then(|b| char::from(b).to_digit(16))
+            .and_then(|n| u8::try_from(n).ok()).ok_or(pos)?;
         value = (value << 4) | u32::from(nibble);
     }
     Ok(value)

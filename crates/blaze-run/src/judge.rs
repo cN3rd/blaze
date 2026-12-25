@@ -62,7 +62,7 @@ use blaze_own::Alloc;
 use crate::head::{Head, RowRef};
 use crate::plan::{Asked, Last, ShouldPanic};
 use crate::postings::{Ask, FnName, ReadName};
-use crate::{CheckoutKey, Hex, Nanos, TestId};
+use crate::{CheckoutKey, Nanos, TestId};
 
 /// The first judge-changed rule number, beside result.rs's `FLAKY_RULE` (0xC0F9): a kind's rule
 /// is this plus its code, 0xC0FA to 0xC101 (to verify by a test: no other crate took them).
@@ -178,18 +178,18 @@ impl fmt::Display for JudgeError {
                 write!(
                     f,
                     "the {side}'s tests are not sorted by item and each once at item {}: the judge takes them so (rule 25)",
-                    Hex(item.0.first_chunk::<8>().ok_or(fmt::Error)?)
+                    const_hex::display(item.0.first_chunk::<8>().ok_or(fmt::Error)?)
                 )
             }
             JudgeError::MovedOrder { name } => write!(
                 f,
                 "the moved functions are not sorted by name and each once at function {}: the judge takes them so (rule 25)",
-                Hex(name.0.first_chunk::<8>().ok_or(fmt::Error)?)
+                const_hex::display(name.0.first_chunk::<8>().ok_or(fmt::Error)?)
             ),
             JudgeError::ExpectationOrder { read } => write!(
                 f,
                 "the moved expectations are not sorted by name and each once at read {}: the judge takes them so (rule 25)",
-                Hex(read.0.first_chunk::<8>().ok_or(fmt::Error)?)
+                const_hex::display(read.0.first_chunk::<8>().ok_or(fmt::Error)?)
             ),
         }
     }
@@ -432,7 +432,7 @@ impl JudgeFinding {
     /// where "in the change .." is `in the change that moved function 0700000000000000 it
     /// entered`, or `in a change the head cannot place: it has no last run of the test`.
     pub fn message(&self, out: &mut dyn fmt::Write) -> fmt::Result {
-        let test = Hex(self.test.0.first_chunk::<8>().ok_or(fmt::Error)?);
+        let test = const_hex::display(self.test.0.first_chunk::<8>().ok_or(fmt::Error)?);
         match self.changed {
             Changed::TestDeleted { last } => {
                 write!(out, "test {test} was deleted; ")?;
@@ -457,7 +457,7 @@ impl JudgeFinding {
                 }
             }
             Changed::ExpectationChanged { read, more } => {
-                write!(out, "test {test} read expectation {}, which changed", Hex(read.0.first_chunk::<8>().ok_or(fmt::Error)?))?;
+                write!(out, "test {test} read expectation {}, which changed", const_hex::display(read.0.first_chunk::<8>().ok_or(fmt::Error)?))?;
                 if more > 0 {
                     write!(out, " (and {more} more)")?;
                 }
@@ -465,7 +465,7 @@ impl JudgeFinding {
             Changed::JudgeAndCodeMoved => write!(out, "test {test}'s own body moved")?,
         }
         match self.reach {
-            Reach::Entered(function) => write!(out, " in the change that moved function {} it entered", Hex(function.0.first_chunk::<8>().ok_or(fmt::Error)?)),
+            Reach::Entered(function) => write!(out, " in the change that moved function {} it entered", const_hex::display(function.0.first_chunk::<8>().ok_or(fmt::Error)?)),
             Reach::Unknown => out.write_str(" in a change the head cannot place: it has no last run of the test"),
             // Only a deletion is gone, and it returned above.
             Reach::Gone => Ok(()),

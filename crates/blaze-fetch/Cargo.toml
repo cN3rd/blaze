@@ -30,21 +30,20 @@ ed25519-dalek.workspace = true
 # Record keys (`Hasher`, `ContentId`) and BLAKE3 of files and listings.
 blaze-ids.workspace = true
 # Hex for pins and tree listings: the one home.
-blaze-hex.workspace = true
-# A path's caseless form, so no two files of a record are one on a case-insensitive disk.
-blaze-unicode.workspace = true
+const-hex.workspace = true
 # gzip and tar: a `.crate`, inflated and read under the limits given, every path checked.
 flate2.workspace = true
-blaze-tar.workspace = true
+tar.workspace = true
 # RFC 8878 Zstandard + raw-content dictionary: per-file payload compression in `BLZFPK04` packs.
-blaze-zstd.workspace = true
+zstd.workspace = true
 # A native input's `.tar.bz2` (CEF's minimal distribution): decoded a piece at a time, bounded.
 bzip2.workspace = true
 # A git commit: protocol v2's request and answer, the pack read and its tree walked.
 # Source corrections (`correct`, D58): the table read strictly, crate versions matched, files
 # lexed by the tree's lexer.
-blaze-data.workspace = true
-blaze-json.workspace = true
+blaze-data = { workspace = true, features = ["serde-json"] }
+serde_json.workspace = true
+serde.workspace = true
 semver.workspace = true
 blaze-lex.workspace = true
 

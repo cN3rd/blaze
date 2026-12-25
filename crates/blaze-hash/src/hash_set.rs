@@ -9,6 +9,7 @@ use core::{
     iter::FusedIterator,
     ops::{BitAnd, BitOr, BitXor, Sub},
 };
+use alloc::alloc::Global;
 
 use blaze_own::{AllocFailure, Refused};
 
@@ -19,7 +20,36 @@ use crate::{
 
 /// A set on the hasher `S`, in the allocator `A`, hashed through [`KeyHash`] as [`Map`] is.
 #[derive(Clone)]
-pub struct Set<T, S, A: Allocator>(Map<T, (), S, A>);
+pub struct Set<T, S = crate::FixedState, A: Allocator = Global>(Map<T, (), S, A>);
+
+impl<T> Set<T, crate::FixedState, Global> {
+    /// An empty fixed-seed set, allocated lazily on the global heap.
+    pub const fn empty() -> Self {
+        Self(Map::empty())
+    }
+}
+
+impl<T: Eq> Set<T, crate::FixedState, Global>
+where
+    crate::FixedState: crate::KeyHash<T>,
+{
+    /// A fixed-seed global-heap set with room for `capacity` elements.
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self::with_capacity_in(capacity, Global)
+    }
+
+    /// Reserve initial room, returning the allocation failure if refused.
+    pub fn try_with_capacity(capacity: usize) -> Result<Self, AllocFailure> {
+        Self::try_new(SetOpts { hasher: crate::FixedState, alloc: Global, capacity: Some(capacity) })
+    }
+}
+
+impl<T, S> Set<T, S, Global> {
+    /// An empty global-heap set using the caller's hasher.
+    pub const fn with_hasher(hasher: S) -> Self {
+        Self(Map::with_hasher(hasher))
+    }
+}
 
 /// What a [`Set`] is made from ([`Set::new`], rule 83 options-struct), as [`MapOpts`] for a
 /// map: `Set::new(SetOpts { hasher: FixedState, alloc: frame, capacity: None })`.
@@ -184,6 +214,17 @@ impl<T: Eq, S: KeyHash<T>, A: Allocator> Set<T, S, A> {
     #[inline]
     pub fn insert(&mut self, value: T) -> bool {
         self.0.insert(value, ()).is_none()
+    }
+
+    /// Inserts without consuming a new element when allocation is refused.
+    pub fn try_insert(&mut self, value: T) -> Result<bool, Refused<T>> {
+        if self.contains(&value) {
+            return Ok(false);
+        }
+        if let Err(why) = self.try_reserve(1) {
+            return Err(Refused { value, why });
+        }
+        Ok(self.insert(value))
     }
 
     /// Adds `value`, putting it in place of an equal element held, which it returns.

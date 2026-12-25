@@ -65,8 +65,12 @@ pub(super) fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<Index, BootstrapT
     if bytes.is_empty() {
         return Err(BootstrapTagError::InvalidIndex("empty index.json".into()));
     }
-    let root = bstd::json::read_in(bytes, bstd::json::Limits::SHIPPED, alloc)
+    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes)
         .map_err(|error| BootstrapTagError::Json(error.to_string()))?;
+    let parsed: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|error| BootstrapTagError::Json(error.to_string()))?;
+    let root = blaze_data::serde_value::from_json_in(&parsed, alloc)
+        .map_err(|error| BootstrapTagError::Json(error.to_owned()))?;
     if root.get("schema").and_then(Json::as_str) != Some(BOOTSTRAP_TAGS_SCHEMA) {
         return Err(BootstrapTagError::InvalidIndex(String::from("missing or unsupported schema")));
     }

@@ -8,6 +8,19 @@ use crate::{Blocks, Caps, Fix, PatchEdit, Report, Roots, Text, WitnessChain, Wit
 
 const ROOTS: Roots<'static> = Roots { workspace: Some("/w"), home: Some("/home/u") };
 
+fn decode_json<T: blaze_data::FromValue<blaze_own::Alloc<'static>>>(
+    bytes: &[u8],
+    alloc: blaze_own::Alloc<'static>,
+) -> Result<T, String> {
+    if bytes.len() > 256 << 20 {
+        return Err("JSON report exceeds 256 MiB".to_owned());
+    }
+    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(|e| e.to_string())?;
+    let raw: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let value = blaze_data::serde_value::from_json_in(&raw, alloc).map_err(str::to_owned)?;
+    blaze_data::Cursor::root(&value, alloc).get().map_err(|e| e.to_string())
+}
+
 fn example() -> Report {
     Report::error(Text::plain("llvm-sys can't find LLVM"))
         .rule("llvm:pin")
@@ -103,7 +116,7 @@ fn example_as_json() {
         assert_eq!(text.as_str(), expected);
         drop(text);
     }
-    let Ok(back) = blaze_json::from_slice_in::<Report, _>(expected.as_bytes(), blaze_json::Limits::SHIPPED, alloc) else {
+    let Ok(back) = decode_json::<Report>(expected.as_bytes(), alloc) else {
         panic!("the golden report must decode");
     };
     assert_eq!(back, example());
@@ -146,7 +159,7 @@ fn causes_keep_sibling_and_footer_order() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let text = json(&report, alloc);
-        let Ok(back) = blaze_json::from_slice_in::<Report, _>(text.as_str().as_bytes(), blaze_json::Limits::SHIPPED, alloc) else {
+        let Ok(back) = decode_json::<Report>(text.as_str().as_bytes(), alloc) else {
             panic!("a report with causes must decode");
         };
         assert_eq!(back, report);
@@ -157,13 +170,12 @@ fn causes_keep_sibling_and_footer_order() {
 #[test]
 fn direct_report_decode_bounds_malformed_cause_chains() {
     let alloc = blaze_own::testing::heap().alloc();
-    let levels = blaze_json::Limits::SHIPPED.most_depth / 2;
+    let levels = 64 / 2;
     let open = r#"{"facts":[],"fixes":[],"causes":["#;
     let mut valid = open.repeat(levels);
     valid.push_str(&r#"],"headline":[],"severity":"Note"}"#.repeat(levels));
-    let Ok(mut report) = blaze_json::from_slice_in::<Report, _>(valid.as_bytes(), blaze_json::Limits::SHIPPED, alloc) else {
-        panic!("a chain at the depth limit must decode");
-    };
+    let mut report = decode_json::<Report>(valid.as_bytes(), alloc)
+        .unwrap_or_else(|error| panic!("a chain at the depth limit must decode: {error}"));
     for _ in 1..levels {
         let Some(child) = report.causes.pop() else { panic!("missing nested cause") };
         report = child;
@@ -172,11 +184,17 @@ fn direct_report_decode_bounds_malformed_cause_chains() {
 
     // A relaxed reader can construct a much deeper value than a report may own.
     let depth = 4096;
-    let mut text = open.repeat(depth);
-    text.push_str("null");
-    text.push_str(&"]}".repeat(depth));
-    let limits = blaze_json::Limits { most_depth: depth * 2, ..blaze_json::Limits::SHIPPED };
-    let Ok(value) = blaze_json::read_in(text.as_bytes(), limits, alloc) else { panic!("invalid fixture") };
+    let mut value = blaze_data::Value::Null;
+    for _ in 0..depth {
+        value = blaze_data::Value::object_from(
+            [
+                ("facts", blaze_data::Value::array_from([], alloc)),
+                ("fixes", blaze_data::Value::array_from([], alloc)),
+                ("causes", blaze_data::Value::array_from([value], alloc)),
+            ],
+            alloc,
+        );
+    }
     let Err(error) = blaze_data::Cursor::root(&value, alloc).get::<Report>() else { panic!("accepted deep report") };
     assert_eq!(error.path.as_str().matches("causes[0]").count(), levels);
     assert!(error.note.as_str().contains("cause nesting"));
@@ -351,7 +369,7 @@ fn fix_json_rejects_invalid_edits_and_conflicts() {
     let alloc = blaze_own::testing::heap().alloc();
     let decode = |patches: &str| {
         let wire = format!(r#"{{"note":null,"lines":[],"patches":[{patches}]}}"#);
-        blaze_json::from_slice_in::<Fix, _>(wire.as_bytes(), blaze_json::Limits::SHIPPED, alloc)
+        decode_json::<Fix>(wire.as_bytes(), alloc)
     };
     let valid = r#"{"path":"f","start":1,"end":3,"replace":"ab","with":"","reason":""}"#;
     let reversed = r#"{"path":"f","start":3,"end":1,"replace":"","with":"","reason":""}"#;
@@ -380,7 +398,7 @@ fn witness_and_patch_json() {
             r#"{"at":null,"kind":"counterexample","detail":"idx=0, len=0"}"#,
         )));
         assert!(text.as_str().contains(r#""summary":"missing capability"},"headline":"#));
-        let Ok(back) = blaze_json::from_slice_in::<Report, _>(text.as_str().as_bytes(), blaze_json::Limits::SHIPPED, alloc) else {
+        let Ok(back) = decode_json::<Report>(text.as_str().as_bytes(), alloc) else {
             panic!("witness and patch must decode");
         };
         assert_eq!(back, report);
@@ -410,11 +428,12 @@ fn check_cbor(report: Report) {
         })
     };
     assert!(keys(Order::Insertion).eq(keys(Order::LengthFirst)));
-    let bytes = blaze_cbor::to_vec_in(&value, alloc);
+    let Ok(bytes) = blaze_data::cbor::to_vec_in(&value, alloc) else { panic!("CBOR encoding failed") };
     // The same report gives the same bytes.
-    assert_eq!(bytes.as_slice(), blaze_cbor::to_vec_in(&report.to_value(alloc), alloc).as_slice());
+    let Ok(again) = blaze_data::cbor::to_vec_in(&report.to_value(alloc), alloc) else { panic!("CBOR encoding failed") };
+    assert_eq!(bytes.as_slice(), again.as_slice());
     // The reader refuses any encoding that is not the deterministic one.
-    let Ok(read) = blaze_cbor::read_in(bytes.as_slice(), blaze_cbor::Limits::SHIPPED, alloc) else {
+    let Ok(read) = blaze_data::cbor::read_in(bytes.as_slice(), blaze_data::cbor::Limits::SHIPPED, alloc) else {
         panic!("invalid deterministic CBOR");
     };
     let Ok(back) = blaze_data::Cursor::root(&read, alloc).get::<Report>() else { panic!("invalid report") };

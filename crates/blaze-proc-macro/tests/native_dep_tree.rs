@@ -195,7 +195,7 @@ fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::St
     // under its digest, read here (before the folder goes) as a reader of the record would.
     let file = match &ran {
         Ok(ran) => ran.outputs.stored_file("lz4.h.seen").map(|stored| {
-            std::fs::read(format!("{files}/{}", blaze_hex::Hex(&stored.sha256)))
+            std::fs::read(format!("{files}/{}", const_hex::display(&stored.sha256)))
                 .unwrap_or_else(|e| panic!("the stored file in the area: {e:?}"))
         }).unwrap_or_default(),
         Err(_) => std::vec::Vec::new(),

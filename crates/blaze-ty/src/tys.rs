@@ -606,8 +606,8 @@ impl<'a> Tys<'a> {
     }
 
     /// Interns each of `want` (rows of independent children), answering `got(at, node)` for
-    /// `want[at]` in order, as group prefetching (blaze-swiss's `Index::find_many` and
-    /// blaze-hash's `get_many` do the same, in three phases): in batches of [`INTERN_BATCH`],
+    /// `want[at]` in order, as group prefetching (blaze-hash's `get_many` uses the
+    /// same three phases): in batches of [`INTERN_BATCH`],
     /// every home group's load is started, then each home group's first row of the key's tag
     /// is prefetched, then each row is interned. On a table past the cache a batch waits for
     /// about one group miss and one row miss, not two of each per row. One row goes straight

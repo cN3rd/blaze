@@ -2,7 +2,7 @@
 //! Imports come from the enclosing scope. Other evidence belongs to just one function.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::Vec};
 use super::func_scan::{find_stmt_semi, skip_let_type_to_eq};
 use super::scope_track::is_locally_allowed;
@@ -97,7 +97,7 @@ enum Update {
 }
 
 fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, alloc: Alloc<'_>) {
-    let mut locals = Locals::new();
+    let mut locals = Locals::empty();
     let mut pending: Vec<(usize, &'u str, Update)> = Vec::new();
     let mut undo: Vec<(usize, &'u str, Option<Source>)> = Vec::new();
     let mut blocks = Vec::new();
@@ -117,7 +117,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                 if let Some((_, name, update)) = pending.pop() {
                     match update {
                         Update::Bind(source) => {
-                            let Some(previous) = sink.record(locals.try_put(name, source, alloc)) else { break };
+                            let Some(previous) = sink.record(locals.try_insert(name, source)) else { break };
                             let block = blocks.last().copied().unwrap_or(body);
                             undo.push((block, name, previous));
                         }
@@ -136,7 +136,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                     while undo.last().is_some_and(|&(scope, _, _)| scope == block) {
                         let Some((_, name, previous)) = undo.pop() else { break };
                         if let Some(source) = previous {
-                            let Some(_shadow) = sink.record(locals.try_put(name, source, alloc)) else { break 'scan };
+                            let Some(_shadow) = sink.record(locals.try_insert(name, source)) else { break 'scan };
                         } else {
                             locals.remove(name);
                         }
@@ -214,7 +214,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
     drop(blocks);
     drop(undo);
     drop(pending);
-    locals.free(alloc);
+    drop(locals);
 }
 
 fn report(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, from: usize, to: usize, kind: u8) {

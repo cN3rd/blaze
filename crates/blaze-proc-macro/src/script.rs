@@ -492,7 +492,7 @@ impl ScriptRuntime {
         let failed = |why: String| ScriptError { package: package.to_owned(), why: ScriptWhy::Load(why) };
         reject_wasm_magic(package, bytes)?;
         let sha256 = <[u8; 32]>::from(crate::sha256(bytes));
-        let hex_digest = blaze_hex::Hex(&sha256);
+        let hex_digest = const_hex::display(&sha256);
         let key = sha256_hex(format!("{hex_digest}\n{}\n", self.code_id).as_bytes());
         let root = self.store.join("build-script/native");
         let dir = root.join(&key);
@@ -637,7 +637,7 @@ impl ScriptRuntime {
         let work = self.store.join("build-script/work");
         fs::create_dir_all(&work).map_err(|e| io(&work, e))?;
         private_dir(&package, &work)?;
-        let work_dir = work.join(format!("direct-{}", blaze_hex::Hex(&base.0)));
+        let work_dir = work.join(format!("direct-{}", const_hex::display(&base.0)));
         // Never reuse or arm cleanup on an existing tree left by a previous run.
         fs::create_dir(&work_dir).map_err(|e| io(&work_dir, e))?;
         let _cleanup = TempDirGuard(work_dir.clone());
@@ -1198,7 +1198,7 @@ struct PrintTarget {
 
 type PrintTargets = std::collections::BTreeMap<String, PrintTarget>;
 
-fn print_targets(alloc: Alloc<'_>) -> Result<&'static PrintTargets, String> {
+fn print_targets(_alloc: Alloc<'_>) -> Result<&'static PrintTargets, String> {
     static TARGETS: std::sync::OnceLock<Result<PrintTargets, String>> = std::sync::OnceLock::new();
     TARGETS.get_or_init(|| {
         let mut targets = PrintTargets::new();
@@ -1206,16 +1206,20 @@ fn print_targets(alloc: Alloc<'_>) -> Result<&'static PrintTargets, String> {
             (blaze_pins::ANSWERS_PATH, key::RUSTC_ANSWERS.as_bytes()),
             ("pins/answers/own_targets.json", key::OWN_TARGET_ANSWERS.as_bytes()),
         ] {
-            let data = bstd::json::read_in(bytes, bstd::json::Limits::SHIPPED, alloc)
+            if bytes.len() > 256 << 20 {
+                return Err(format!("{path}: JSON exceeds 256 MiB"));
+            }
+            serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes)
                 .map_err(|e| format!("{path}: {e}"))?;
-            let rows = data.get("targets").and_then(|v| v.as_map())
+            let data: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("{path}: {e}"))?;
+            let rows = data.get("targets").and_then(serde_json::Value::as_object)
                 .ok_or_else(|| format!("{path}: missing targets"))?;
             for (triple, row) in rows.iter() {
                 let invalid = |field: &str| format!("{path}: invalid {triple}.{field}");
                 let panic = row.get("panic").and_then(|v| v.as_str()).ok_or_else(|| invalid("panic"))?;
                 let mut cfg = vec![format!("panic=\"{panic}\"")];
                 for field in ["cfg", "nightly_cfg"] {
-                    let lines = row.get(field).and_then(|v| v.as_list()).ok_or_else(|| invalid(field))?;
+                    let lines = row.get(field).and_then(serde_json::Value::as_array).ok_or_else(|| invalid(field))?;
                     for line in lines {
                         cfg.push(line.as_str().ok_or_else(|| invalid(field))?.to_owned());
                     }
@@ -1223,7 +1227,7 @@ fn print_targets(alloc: Alloc<'_>) -> Result<&'static PrintTargets, String> {
                 cfg.sort_unstable();
                 cfg.dedup();
                 let mut file_names = std::collections::BTreeMap::new();
-                let names = row.get("file_names").and_then(|v| v.as_map()).ok_or_else(|| invalid("file_names"))?;
+                let names = row.get("file_names").and_then(serde_json::Value::as_object).ok_or_else(|| invalid("file_names"))?;
                 for (kind, value) in names.iter() {
                     if !value.is_null() {
                         let name = value.as_str().filter(|s| s.contains("___")).ok_or_else(|| invalid(kind))?;
@@ -2257,7 +2261,7 @@ fi
         };
         assert!(matches!(rt.fresh(&loaded, Arc::new(changed), base, alloc),
             Err(super::ScriptError { why: super::ScriptWhy::Refused(super::Refusal::Path(_)), .. })));
-        let occupied = store.join("build-script/work").join(format!("direct-{}", blaze_hex::Hex(&base.0)));
+        let occupied = store.join("build-script/work").join(format!("direct-{}", const_hex::display(&base.0)));
         fs::create_dir(&occupied).required("simulate interrupted run");
         assert!(matches!(rt.fresh(&loaded, Arc::clone(&script_no_rustc), base, alloc),
             Err(super::ScriptError { why: super::ScriptWhy::Load(_), .. })));

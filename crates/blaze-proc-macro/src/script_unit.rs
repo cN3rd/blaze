@@ -413,7 +413,7 @@ pub fn script_deps_digest_with<S: AsRef<str>, E, A: core::alloc::Allocator>(
     })? else {
         return Ok(None);
     };
-    Ok(Some(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc)))
+    Ok(Some(blaze_own::String::from_str_in(&const_hex::encode(&digest), alloc)))
 }
 
 fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
@@ -1131,7 +1131,7 @@ fn digest_script(
         }
         hasher.update_file(norm.as_str(), bytes.as_slice());
     }
-    Ok(blaze_hex::Hex(&hasher.finish()).to_string())
+    Ok(const_hex::display(&hasher.finish()).to_string())
 }
 
 /// Why the module store could not answer a lookup: each names the path (rule 19), and none is

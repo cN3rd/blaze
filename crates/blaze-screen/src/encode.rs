@@ -406,7 +406,7 @@ fn block_group_row(
 }
 
 fn cluster_width(cluster: &str) -> Option<usize> {
-    if cluster.chars().any(char::is_control) { None } else { Some(blaze_unicode::str_width(cluster)) }
+    if cluster.chars().any(char::is_control) { None } else { Some(unicode_width::UnicodeWidthStr::width(cluster)) }
 }
 
 /// Measure the same whole clusters that `fitting` emits.
@@ -414,7 +414,7 @@ pub(super) fn columns(text: &str) -> usize {
     if text.is_ascii() {
         return text.bytes().filter(|b| !b.is_ascii_control()).count();
     }
-    blaze_unicode::graphemes(text).filter_map(cluster_width).sum()
+    unicode_segmentation::UnicodeSegmentation::graphemes(text, false).filter_map(cluster_width).sum()
 }
 
 /// `text`'s characters that fit in `room` columns, control characters left out: the columns
@@ -426,7 +426,7 @@ pub(super) fn fitting(out: &mut dyn fmt::Write, text: &str, room: usize) -> Resu
         out.write_str(text.get(..end).ok_or(fmt::Error)?)?;
         return Ok(end);
     }
-    for cluster in blaze_unicode::graphemes(text) {
+    for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(text, false) {
         let Some(w) = cluster_width(cluster) else { continue };
         if w > room - used {
             break;
@@ -462,7 +462,7 @@ pub(super) fn styled<T>(
 pub(super) fn fitting_tail(text: &str, room: usize) -> &str {
     let mut remaining = columns(text);
     let mut tail = text;
-    for cluster in blaze_unicode::graphemes(text) {
+    for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(text, false) {
         // Skip bare path separators, never the base of a combining cluster.
         if remaining <= room && cluster != ":" {
             break;

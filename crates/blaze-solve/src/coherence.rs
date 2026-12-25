@@ -30,7 +30,7 @@
 //! - `impls_are_allowed_to_overlap`'s rule that impls referencing an error may overlap.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_own::{Alloc, Vec, cap};
 use crate::guarded::{Guarded, guard};
 
@@ -456,10 +456,10 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
             *items.as_mut_slice().first_mut().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = cand.a;
             let args = cx.mk_list(items.as_slice())?;
             let root = Pred::Trait { trait_: cand.d, args, polarity };
-            let mut seen = guard(Set::<Pred>::new(), cx.alloc);
+            let mut seen = guard(Set::<Pred>::empty(), cx.alloc);
             let mut queue = cap::Vec::new();
             { let alloc = cx.alloc;
-                seen.0.try_insert(root, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                seen.0.try_insert(root).map_err(|e| SolveError::Allocation(e.why))?;
                 queue.push(root);
             }
             let mut i = 0;
@@ -470,7 +470,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
                 for &s in def.supertraits {
                     let q = cx.import_pred(def.portable, s, args)?;
                     let inserted = { let alloc = cx.alloc;
-                        seen.0.try_insert(q, alloc).map_err(|e| SolveError::Allocation(e.why))?
+                        seen.0.try_insert(q).map_err(|e| SolveError::Allocation(e.why))?
                     };
                     if !inserted {
                         continue;

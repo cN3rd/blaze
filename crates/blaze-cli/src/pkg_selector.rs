@@ -13,11 +13,11 @@ use core::hash::BuildHasherDefault;
 use blaze_build_script::git::{self, FileKind, FileStat, GitFiles, LinkUnread, Question, Vcs};
 use blaze_build_script::guarded::GuardedString;
 use blaze_hash::FixedHasher;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ladder::Covariant;
 use blaze_own::Alloc;
 use blaze_own::cap::{Box, String, Vec};
-use blaze_toml::{Document, Item, Limits};
+use toml::Value;
 use bstd::Cx;
 use bstd::fs::{Dir, EntryKind, FsError, FsKind, ReadWrite};
 use bstd::glob::Pattern;
@@ -65,17 +65,16 @@ pub(crate) enum ExpandedPackages<'f> {
     },
 }
 
-fn invalid_manifest(path: &str, text: &str, error: &blaze_toml::Error) -> CliError {
+fn invalid_manifest(path: &str, error: &toml::de::Error) -> CliError {
     CliError::UsageText(crate::format_usage_text(&format_args!(
-        "could not read package selectors from {path}: {}",
-        error.display(text)
+        "could not read package selectors from {path}: {error}"
     )))
 }
 
 type Text = String;
 
 fn workspace_patterns(
-    workspace: Option<Item<'_, '_, '_>>,
+    workspace: Option<&Value>,
     key: &str,
     alloc: Alloc<'static>,
 ) -> Result<Scratch<Text>, CliError> {
@@ -84,10 +83,8 @@ fn workspace_patterns(
         let invalid = || CliError::UsageText(crate::format_usage_text(&format_args!(
             "package selector: workspace.{key} must be an array of strings"
         )));
-        if list.kind() != blaze_toml::Kind::Array {
-            return Err(invalid());
-        }
-        for entry in list.children() {
+        let Some(entries) = list.as_array() else { return Err(invalid()); };
+        for entry in entries {
             let value = entry.as_str().ok_or_else(invalid)?;
             patterns.push(str::to_owned(value));
         }
@@ -98,15 +95,15 @@ fn workspace_patterns(
 type WorkspacePaths = Scratch<(Text, Text)>;
 
 fn workspace_paths(
-    workspace: Option<Item<'_, '_, '_>>,
+    workspace: Option<&Value>,
     alloc: Alloc<'static>,
 ) -> WorkspacePaths {
     let mut paths = Scratch::new(alloc);
     if let Some(deps) = workspace.and_then(|table| table.get("dependencies")) {
-        for dep in deps.children() {
+        for (key, dep) in deps.as_table().into_iter().flat_map(|table| table.iter()) {
             if let Some(path) = dep.get("path").and_then(|item| item.as_str()) {
                 paths.push((
-                    str::to_owned(dep.key()),
+                    str::to_owned(key),
                     str::to_owned(path),
                 ));
             }
@@ -161,7 +158,7 @@ impl WorkspaceGraph {
     fn add_package(
         &mut self,
         dir: &str,
-        root: Item<'_, '_, '_>,
+        root: &Value,
         inherited_paths: &WorkspacePaths,
         alloc: Alloc<'static>,
     ) -> Result<(), CliError> {
@@ -176,12 +173,12 @@ impl WorkspaceGraph {
             return Err(CliError::Usage("package selector: [package] requires a nonempty string name"));
         };
         let mut deps = Scratch::new(alloc);
-        let mut collect = |parent: Item<'_, '_, '_>| {
+        let mut collect = |parent: &Value| {
             for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
                 if let Some(table) = parent.get(section) {
-                    for dep in table.children() {
+                    for (key, dep) in table.as_table().into_iter().flat_map(|table| table.iter()) {
                         let source = if dep.get("workspace").and_then(|item| item.as_bool()) == Some(true) {
-                            inherited_paths.binary_search_by(|(alias, _)| alias.as_str().cmp(dep.key()))
+                            inherited_paths.binary_search_by(|(alias, _)| alias.as_str().cmp(key))
                                 .ok().map(|index| ("", inherited_paths[index].1.as_str()))
                         } else {
                             dep.get("path").and_then(|item| item.as_str()).map(|path| (dir, path))
@@ -199,7 +196,7 @@ impl WorkspaceGraph {
         };
         collect(root);
         if let Some(targets) = root.get("target") {
-            for target in targets.children() {
+            for target in targets.as_table().into_iter().flat_map(|table| table.values()) {
                 collect(target);
             }
         }
@@ -499,7 +496,7 @@ impl<'a> SelectorParser<'a> {
             }
             "sigs" | "fields" | "item" | "callers" | "tests" | "search" | "context" | "entropy"
             | "drift" => Err(self.error(
-                "source predicates are unavailable in -p; use blaze query for semantic queries",
+                "source predicates are unavailable in -p; select with pkg, deps, rdeps, or changed",
             )),
             _ => Err(self.error("unknown package function; expected pkg, deps, rdeps, or changed")),
         }
@@ -581,26 +578,25 @@ fn load_workspace_graph(
         by_dir: guard(Map::with_hasher(BuildHasherDefault::default()), alloc),
         dependents: Scratch::new(alloc),
     };
-    let (has_workspace, raw_members, raw_excludes, inherited_paths) =
-        Document::with_parsed(root_toml, Limits::CARGO, alloc, |doc| {
-            let workspace = doc.root().get("workspace");
+    let (has_workspace, raw_members, raw_excludes, inherited_paths) = {
+        let doc: Value = toml::from_str(root_toml).map_err(|error| invalid_manifest("Cargo.toml", &error))?;
+            let workspace = doc.get("workspace");
             let inherited_paths = workspace_paths(workspace, alloc);
-            graph.add_package("", doc.root(), &inherited_paths, alloc)?;
-            Ok::<_, CliError>((
+            graph.add_package("", &doc, &inherited_paths, alloc)?;
+            (
                 workspace.is_some(),
                 workspace_patterns(workspace, "members", alloc)?,
                 workspace_patterns(workspace, "exclude", alloc)?,
                 inherited_paths,
-            ))
-        })
-        .map_err(|error| invalid_manifest("Cargo.toml", root_toml, &error))??;
+            )
+    };
     if has_workspace {
         let mut excludes = Scratch::with_capacity(raw_excludes.len(), alloc);
         for raw in raw_excludes.iter() {
             excludes.push(member_pattern(raw.as_str(), alloc)?);
         }
         let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
-        let mut indices = guard(Map::new(), alloc);
+        let mut indices = guard(Map::empty(), alloc);
         let mut member_dirs = expand_member_patterns(
             cx, root, tree, raw_members.as_slice(), excludes.as_slice(), &mut indices.0,
             alloc,
@@ -635,11 +631,9 @@ fn load_workspace_graph(
             let mut read = Vec::from_iter(core::iter::repeat_n(false, pending.len()));
             let mut on_file = |idx: usize, toml: &str| {
                 read[idx] = true;
-                match Document::with_parsed(toml, Limits::CARGO, alloc, |doc| {
-                    graph.add_package(pending[idx].dir.as_str(), doc.root(), &inherited_paths, alloc)
-                }) {
-                    Ok(result) => result,
-                    Err(error) => Err(invalid_manifest(path_refs[idx], toml, &error)),
+                match toml::from_str::<Value>(toml) {
+                    Ok(doc) => graph.add_package(pending[idx].dir.as_str(), &doc, &inherited_paths, alloc),
+                    Err(error) => Err(invalid_manifest(path_refs[idx], &error)),
                 }
             };
             let mut invalid = None;
@@ -704,7 +698,7 @@ fn load_workspace_graph(
                 "package selector: duplicate workspace package name {}", pkg.name.as_str()
             ))));
         }
-        let previous = graph.by_dir.0.insert(<[_]>::to_vec(pkg.dir.as_bytes()), i, alloc);
+        let previous = graph.by_dir.0.insert(<[_]>::to_vec(pkg.dir.as_bytes()), i);
         debug_assert!(previous.is_none());
         graph.dependents.push(Scratch::new(alloc));
     }
@@ -751,7 +745,7 @@ fn add_member_dir(
     if members.len() >= MAX_WORKSPACE_MEMBERS {
         return Err(member_limit());
     }
-    let previous = indices.insert(dir.clone(), members.len(), alloc);
+    let previous = indices.insert(dir.clone(), members.len());
     debug_assert!(previous.is_none());
     members.push(MemberDir { dir, required, missing_manifest: false });
     Ok(())
@@ -1246,13 +1240,13 @@ blaze-core-pkg = { path = "../core" }
 
     fn init_minimal_git_repo(cx: &bstd::Cx, root: &Dir<ReadWrite>) {
         let empty_tree = oid_of("tree", b"");
-        let tree_hex = blaze_hex::Hex(&empty_tree).to_string();
+        let tree_hex = const_hex::display(&empty_tree).to_string();
         let tree_hex_str = tree_hex.as_str();
         let commit_body = std::format!(
             "tree {tree_hex_str}\nauthor Test <t@example.com> 1700000000 +0000\ncommitter Test <t@example.com> 1700000000 +0000\n\ninit\n"
         );
         let commit_oid = oid_of("commit", commit_body.as_bytes());
-        let commit_hex = blaze_hex::Hex(&commit_oid).to_string();
+        let commit_hex = const_hex::display(&commit_oid).to_string();
         let commit_hex_str = commit_hex.as_str();
 
         let mut loose_raw = std::format!("commit {}\0", commit_body.len()).into_bytes();
@@ -1326,7 +1320,7 @@ blaze-core-pkg = { path = "../core" }
             let crate::CliError::UsageText(text) = err else {
                 panic!("expected a selector usage error");
             };
-            assert!(text.as_str().contains("use blaze query"));
+            assert!(text.as_str().contains("select with pkg, deps, rdeps, or changed"));
         }
     }
 

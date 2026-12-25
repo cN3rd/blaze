@@ -1,6 +1,6 @@
 //! Trait discipline and lexical witness selection for impl buckets.
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::Vec};
 use crate::guarded::Covariant;
 
@@ -20,9 +20,7 @@ struct Scope(Covariant<'static, Map<(ItemKey, Shape, Option<Name>), WitnessResol
 impl Clone for Scope {
     fn clone(&self) -> Self {
         let (bindings, owner) = self.0.get();
-        { let alloc = *owner;
-            Self(Covariant::new(bindings.clone_in(alloc), *owner))
-        }
+        Self(Covariant::new(bindings.clone(), *owner))
     }
 }
 
@@ -43,7 +41,7 @@ impl Default for ScopedWitnessTable {
 impl ScopedWitnessTable {
     pub fn new_in(alloc: Alloc<'static>) -> Self {
         Self {
-            root: Scope(Covariant::new(Map::new(), alloc)),
+            root: Scope(Covariant::new(Map::empty(), alloc)),
             scopes: Vec::new(),
         }
     }
@@ -51,7 +49,7 @@ impl ScopedWitnessTable {
     pub fn push_scope(&mut self) {
         let owner = self.root.0.get().1;
         { 
-            self.scopes.push(Scope(Covariant::new(Map::new(), owner)));
+            self.scopes.push(Scope(Covariant::new(Map::empty(), owner)));
         }
     }
 
@@ -66,7 +64,7 @@ impl ScopedWitnessTable {
         let scope = self.scopes.last_mut().unwrap_or(&mut self.root);
         { let alloc = scope.0.get().1;
             for selector in core::iter::once(None).chain(name.map(Some)) {
-                let entry = scope.0.entry((trait_, shape, selector), alloc).or_insert(WitnessResolution::Resolved(key));
+                let entry = scope.0.entry((trait_, shape, selector)).or_insert(WitnessResolution::Resolved(key));
                 if let WitnessResolution::Resolved(first) = *entry {
                     if first != key {
                         *entry = WitnessResolution::Ambiguous(first, key);

@@ -105,7 +105,7 @@ impl<A: Allocator + Copy + Send + Sync + 'static> GoalTable<A> {
     pub fn new_in(opts: GoalTableOpts, alloc: A) -> GoalTable<A> {
         GoalTable {
             opts,
-            rows: blaze_core::SharedMap::new_in("ladder.goals", alloc),
+            rows: blaze_core::SharedMap::new_in(alloc),
             alloc,
         }
     }

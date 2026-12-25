@@ -15,7 +15,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_expand::AttrLiteralError;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_zir::body::{AttrMeta, ZirBody, head};
 use blaze_native::resolve::VERBATIM;
@@ -297,9 +297,9 @@ where
     // When `c.tables.by_place` was skipped during record-only solve (saving ~15-20 MB on `core`'s
     // crate frame), build the reverse map once in the ephemeral scratch `alloc` (freed on return).
     let local_by_place = if c.tables.by_place.is_empty() && !c.tables.texts.is_empty() {
-        let mut map = Covariant::new({ Map::with_capacity(c.tables.texts.len(), alloc) }, alloc);
+        let mut map = Covariant::new({ Map::with_capacity(c.tables.texts.len()) }, alloc);
         for (k, (t, at)) in c.tables.texts.iter() {
-            map.insert((*at, t.item), *k, alloc);
+            map.insert((*at, t.item), *k);
         }
         Some(map)
     } else {
@@ -322,7 +322,7 @@ where
     for module in c.made.values() {
         if module.origin.is_block() {
             if let (At::Expansion(call), Some(item)) = (module.at, module.item) {
-                ({ gather.blocks.try_insert((call, item), alloc) }).map_err(|_| LinksError::Alloc)?;
+                ({ gather.blocks.try_insert((call, item)) }).map_err(|_| LinksError::Alloc)?;
             }
         }
     }
@@ -678,7 +678,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             scratch: core::cell::RefCell::new(scratch),
             body_scratch: core::cell::RefCell::new(None),
             place: TextOf::File(""),
-            blocks: Covariant::new(Set::new(), alloc),
+            blocks: Covariant::new(Set::empty(), alloc),
             top_foreign: false,
             met: Vec::new(),
             crate_key: None,
@@ -1451,7 +1451,7 @@ mod tests {
         let outline = blaze_zir::file_items::outline(text, Edition::E2021, bump.alloc());
         let mut gather = crate::must_ok(Gather::new("t", Edition::E2021, MAC, &[], bump), "gather");
         let call = index_key(ItemIndex(7));
-        { let alloc = bump.alloc(); gather.blocks.insert((call, ItemIndex(0)), alloc) };
+        { gather.blocks.insert((call, ItemIndex(0))) };
         gather.place = TextOf::Expansion(call);
         assert_eq!(gather.item_path(text, &outline, ItemIndex(2)), Ok("__blaze_block_0::f"));
         gather.place = TextOf::Expansion(index_key(ItemIndex(8)));

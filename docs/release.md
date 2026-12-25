@@ -34,7 +34,7 @@ availability, not for content.
 
 | key | what | `Cache-Control` |
 |---|---|---|
-| `v<version>/<asset>` | each asset of a release: `blaze-v<version>-<triple>.tar.gz` and its `.sha256`, `SHA256SUMS`, `B3SUMS`, `library-<digest>.tar.xz` | a year, `immutable` |
+| `v<version>/<asset>` | each asset of a release: `blaze-v<version>-<triple>.tar.gz` and its `.sha256`, `SHA256SUMS`, `B3SUMS`, `library-<digest>.tar.xz` (the small rust-src patch bundle) | a year, `immutable` |
 | `channels/<channel>` | the version `stable` or `canary` names, and a newline | 60 s |
 | `native/<name>` | a pinned native input's archive (`llvm.json`'s targets), its name ending in its sha256's first 16 hex digits | a year, `immutable` |
 

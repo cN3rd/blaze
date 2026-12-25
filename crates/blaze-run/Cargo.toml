@@ -32,7 +32,7 @@ blaze-own.workspace = true
 # vector would shift its tail on almost every insert.
 blaze-hash.workspace = true
 # A key's digits in an error (its first eight bytes) and in a report's JSON (all 32).
-blaze-hex.workspace = true
+const-hex.workspace = true
 # `wire` and `zygote`: a test report's digest (a torn report is refused) and the digest of a
 # test's whole output; `child`: an outside read's name.
 blaze-blake3.workspace = true

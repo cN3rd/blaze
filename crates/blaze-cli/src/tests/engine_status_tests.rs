@@ -252,7 +252,7 @@ fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_live_and_periodic_outp
     assert!(periodic.ends_with(" · longest: librocksdb-sys · cc/c++ 42 s\n"), "{periodic}");
 
     // 2a. Verify `report_live` -> `RunStatus` -> `encode_status` compact inline fallback (`rows < 14`).
-    struct Sink(blaze_core::lock::Lock<blaze_screen::RunStatus>, u64);
+    struct Sink(parking_lot::Mutex<blaze_screen::RunStatus>, u64);
     impl blaze_screen::Watch for Sink {
         fn see(&self, step: blaze_screen::Step<'_>) {
             self.0.lock().see(self.1, step);
@@ -262,9 +262,7 @@ fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_live_and_periodic_outp
         }
     }
     let compact_sink = Sink(
-        blaze_core::lock::Lock::new(
-            "test.sink.compact",
-            blaze_screen::RunStatus::new(blaze_screen::RunStatusOpts {
+        parking_lot::Mutex::new(blaze_screen::RunStatus::new(blaze_screen::RunStatusOpts {
                 caps: blaze_screen::Caps { live: true, cols: 110, rows: 13, unicode: true },
                 command: blaze_screen::Command::Check,
             }),
@@ -294,9 +292,7 @@ fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_live_and_periodic_outp
 
     // 2b. Verify `report_live` -> `RunStatus` -> `encode_status` wide full-screen alt-screen TUI.
     let wide_sink = Sink(
-        blaze_core::lock::Lock::new(
-            "test.sink.wide",
-            blaze_screen::RunStatus::new(blaze_screen::RunStatusOpts {
+        parking_lot::Mutex::new(blaze_screen::RunStatus::new(blaze_screen::RunStatusOpts {
                 caps: blaze_screen::Caps { live: true, cols: 120, rows: 24, unicode: true },
                 command: blaze_screen::Command::Check,
             }),
@@ -408,8 +404,8 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
 
     // Capture the emitted `Step::Workers` and `Step::Dashboard` via `report_live`.
     struct Capture {
-        workers_step: blaze_core::lock::Lock<Option<u16>>,
-        snapshot: blaze_core::lock::Lock<Option<blaze_screen::DashboardSnapshot>>,
+        workers_step: parking_lot::Mutex<Option<u16>>,
+        snapshot: parking_lot::Mutex<Option<blaze_screen::DashboardSnapshot>>,
     }
     impl blaze_screen::Watch for Capture {
         fn see(&self, step: blaze_screen::Step<'_>) {
@@ -436,8 +432,8 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
         }
     }
     let capture = Capture {
-        workers_step: blaze_core::lock::Lock::new("test.capture.workers", None),
-        snapshot: blaze_core::lock::Lock::new("test.capture.snap", None),
+        workers_step: parking_lot::Mutex::new(None),
+        snapshot: parking_lot::Mutex::new(None),
     };
     crate::engine_status::report_live(&board, now_ns, &capture);
 

@@ -12,7 +12,7 @@ use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 
 use blaze_expand::seen::SeenRoot;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_scope::body_macros::Prepares;
 use blaze_own::{Alloc, DropWith, Erased, LinearGuard, String as OwnString};
@@ -208,7 +208,7 @@ impl<'s, A: Allocator> NameTable<'s, A> {
         let (by_name, storage) = &mut self.by_name;
         let erased = Erased::new(&*storage);
         { let alloc = erased.handle();
-            by_name.insert(name, text, alloc);
+            by_name.insert(name, text);
         }
     }
 
@@ -223,7 +223,7 @@ impl<'s, A: Allocator + Copy> NameTable<'s, A> {
     /// field names, struct field names, and generic parameter names resolve even when declared in
     /// another item (type aliases, structs, signatures).
     pub fn from_source(source: &'s str, alloc: A) -> Self {
-        let by_name = Map::new();
+        let by_name = Map::empty();
         let mut table = Self { by_name: (by_name, alloc) };
         let bytes = source.as_bytes();
         let len = bytes.len();

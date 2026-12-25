@@ -31,7 +31,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_hash::{BuildKeyHasher, ByHash, ByHashSet};
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_ids::ContentId;
 use blaze_ladder::code_records::{CodeClass, CodeKey, CodeStore, ENTRY_FORM, EntryError, EntryView, StoreError, entry_under};
 use blaze_tier::record::VerifiedRecordBytes;
@@ -535,13 +535,13 @@ impl<'a> RunBytes<'a> {
     /// Bytes precede the patch request on the wire and survive a slot refusal.
     pub(crate) fn note_patch_record(&mut self, record: RecordId) {
         { let alloc = self.sent.1;
-            self.sent.0.insert(record.0, alloc);
+            self.sent.0.insert(record.0);
         }
     }
 
     fn keep_code(&mut self, record: RecordId, key: CodeKey) {
         let alloc = self.codes.1;
-        self.codes.0.insert(record.0, key, alloc);
+        self.codes.0.insert(record.0, key);
     }
 
     /// `bytes` queued as record `id`'s, once a run; a record no part can carry is refused by
@@ -562,7 +562,7 @@ impl<'a> RunBytes<'a> {
         self.queued.try_reserve(1).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
         self.bytes.extend_from_slice(bytes);
         self.queued.push((id, self.bytes.len()));
-        self.sent.0.insert(id, alloc);
+        self.sent.0.insert(id);
         Ok(())
     }
 }
@@ -602,7 +602,7 @@ impl Folder for RunBytes<'_> {
 
     fn seed_key_record(&mut self, key: CodeKey, record: RecordId) {
         let alloc = self.by_key.1;
-        self.by_key.0.insert(key.0.0, record, alloc);
+        self.by_key.0.insert(key.0.0, record);
     }
 
     fn note_preloaded(&mut self, record: RecordId, code: Option<CodeKey>) {

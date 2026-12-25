@@ -20,7 +20,6 @@
 use core::{fmt, mem::size_of};
 
 use blaze_format_core::derive_record::usize_to_u64;
-use blaze_leb128::LebError;
 
 #[cfg(any(test, feature = "std"))]
 use self::frame::FrameSink;
@@ -57,7 +56,7 @@ pub enum Wanted {
     /// `len` bytes, where `left` were.
     Bytes { len: usize, left: usize },
     /// A LEB128, and the bytes were not one.
-    Leb(LebError),
+    Leb(LebFault),
     /// `len` bytes of UTF-8, and they were not.
     Utf8 { len: usize },
     /// The NUL ending a string, and none was in the `left` bytes.
@@ -68,6 +67,22 @@ pub enum Wanted {
     End { left: usize },
 }
 
+/// The two ways a bounded LEB128 read can fail.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LebFault {
+    Truncated,
+    Overflow,
+}
+
+impl fmt::Display for LebFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Truncated => f.write_str("a LEB128 cut off by the end of its bytes"),
+            Self::Overflow => f.write_str("a LEB128 past the bits of its type"),
+        }
+    }
+}
+
 const _: () =
     assert!(size_of::<Error>() <= 32, "an error stays small, so a result of one is cheap");
 
@@ -76,10 +91,8 @@ impl Error {
     pub const fn as_str(self) -> &'static str {
         match self.wanted {
             Wanted::Bytes { .. } => "bytes that end early",
-            Wanted::Leb(LebError::Truncated) => "a LEB128 cut off by the end of its bytes",
-            Wanted::Leb(LebError::Overflow) => "a LEB128 past the bits of its type",
-            Wanted::Leb(LebError::NotShortest { .. }) => "a LEB128 longer than its value takes",
-            Wanted::Leb(LebError::PlaceTooSmall { .. }) => "a LEB128 longer than its buffer",
+            Wanted::Leb(LebFault::Truncated) => "a LEB128 cut off by the end of its bytes",
+            Wanted::Leb(LebFault::Overflow) => "a LEB128 past the bits of its type",
             Wanted::Utf8 { .. } => "text that is not UTF-8",
             Wanted::Nul { .. } => "a string without its NUL",
             Wanted::Count { .. } => "a count of more than the bytes left hold",
@@ -262,36 +275,44 @@ impl<'a> Reader<'a> {
         self.array().map(|it| i64::from_le_bytes(*it))
     }
 
-    /// An unsigned LEB128 of at most 64 bits ([`blaze_leb128::read_u64`]).
+    /// An unsigned LEB128 of at most 64 bits.
     #[inline]
     pub fn uleb(&mut self) -> Result<u64, Error> {
-        self.leb(blaze_leb128::read_u64)
+        self.leb(10, |input| leb128::read::unsigned(input))
     }
 
-    /// A signed LEB128 of at most 64 bits ([`blaze_leb128::read_i64`]).
+    /// A signed LEB128 of at most 64 bits.
     #[inline]
     pub fn sleb(&mut self) -> Result<i64, Error> {
-        self.leb(blaze_leb128::read_i64)
+        self.leb(10, |input| leb128::read::signed(input))
     }
 
     /// An unsigned LEB128 of at most 5 bytes and 32 bits, as wasm's `u32`
-    /// ([`blaze_leb128::read_u32`]).
+    /// The reader refuses an encoding longer than five bytes.
     #[inline]
     pub fn uleb32(&mut self) -> Result<u32, Error> {
-        self.leb(blaze_leb128::read_u32)
+        self.leb(5, |input| leb128::read::unsigned(input).and_then(|n| u32::try_from(n).map_err(|_| leb128::read::Error::Overflow)))
     }
 
     /// A signed LEB128 of at most 5 bytes and 32 bits, as wasm's `i32`
-    /// ([`blaze_leb128::read_i32`]).
+    /// The reader refuses an encoding longer than five bytes.
     #[inline]
     pub fn sleb32(&mut self) -> Result<i32, Error> {
-        self.leb(blaze_leb128::read_i32)
+        self.leb(5, |input| leb128::read::signed(input).and_then(|n| i32::try_from(n).map_err(|_| leb128::read::Error::Overflow)))
     }
 
-    /// Moves past a signed or unsigned LEB128, not decoding it ([`blaze_leb128::skip`]).
+    /// Moves past a signed or unsigned LEB128, not decoding it.
     #[inline]
     pub fn skip_leb(&mut self) -> Result<(), Error> {
-        self.leb(blaze_leb128::skip)
+        self.leb(10, |input| {
+            let saved = *input;
+            leb128::read::unsigned(input)
+                .map(|_| ())
+                .or_else(|_| {
+                    *input = saved;
+                    leb128::read::signed(input).map(|_| ())
+                })
+        })
     }
 
     /// A `u32` length, then that many bytes.
@@ -366,9 +387,22 @@ impl<'a> Reader<'a> {
     #[inline]
     fn leb<T>(
         &mut self,
-        read: impl FnOnce(&[u8], &mut usize) -> Result<T, LebError>,
+        max: usize,
+        read: impl FnOnce(&mut &[u8]) -> Result<T, leb128::read::Error>,
     ) -> Result<T, Error> {
-        read(self.whole, &mut self.at).map_err(|error| self.fail(Wanted::Leb(error)))
+        let start = self.at;
+        let rest = self.whole.get(start..).ok_or_else(|| self.fail(Wanted::Leb(LebFault::Truncated)))?;
+        let mut input = &rest[..rest.len().min(max)];
+        match read(&mut input) {
+            Ok(value) => {
+                self.at = start + rest.len().min(max) - input.len();
+                Ok(value)
+            }
+            Err(leb128::read::Error::Overflow) => Err(self.fail(Wanted::Leb(LebFault::Overflow))),
+            Err(leb128::read::Error::IoError(_)) if rest.len() < max =>
+                Err(self.fail(Wanted::Leb(LebFault::Truncated))),
+            Err(leb128::read::Error::IoError(_)) => Err(self.fail(Wanted::Leb(LebFault::Overflow))),
+        }
     }
 
     #[inline]
@@ -460,9 +494,9 @@ pub trait Put {
     fn put_i16(&mut self, value: i16);
     fn put_i32(&mut self, value: i32);
     fn put_i64(&mut self, value: i64);
-    /// An unsigned LEB128 ([`blaze_leb128::encode_u64`]).
+    /// An unsigned LEB128.
     fn put_uleb(&mut self, value: u64);
-    /// A signed LEB128 ([`blaze_leb128::encode_i64`]).
+    /// A signed LEB128.
     fn put_sleb(&mut self, value: i64);
     /// `bytes` as they are, no length.
     fn put_bytes(&mut self, bytes: &[u8]);
@@ -538,13 +572,15 @@ impl Put for std::vec::Vec<u8> {
 
     #[inline]
     fn put_uleb(&mut self, value: u64) {
-        let (bytes, len) = blaze_leb128::encode_u64(value);
+        let mut bytes = [0u8; 10];
+        let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
         self.extend_from_slice(&bytes[..len]);
     }
 
     #[inline]
     fn put_sleb(&mut self, value: i64) {
-        let (bytes, len) = blaze_leb128::encode_i64(value);
+        let mut bytes = [0u8; 10];
+        let len = leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
         self.extend_from_slice(&bytes[..len]);
     }
 
@@ -565,7 +601,8 @@ impl Put for std::vec::Vec<u8> {
 
     #[inline]
     fn put_bytes_uleb(&mut self, bytes: &[u8]) {
-        let (prefix, len) = blaze_leb128::encode_u64(usize_to_u64(bytes.len()));
+        let mut prefix = [0u8; 10];
+        let len = leb128::write::unsigned(&mut &mut prefix[..], usize_to_u64(bytes.len())).expect("ten bytes hold u64 LEB128");
         self.append_frame(&prefix[..len], bytes);
     }
 

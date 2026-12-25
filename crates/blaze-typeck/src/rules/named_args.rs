@@ -79,11 +79,11 @@ fn bind_explicit_args(
     alloc: Alloc<'_>,
 ) -> Result<ArgBindingPlan, ArgBindingError> {
     use ArgBindingError::{ArityMismatch, DuplicateLabel, MissingRequiredParam, PositionalAfterNamed, UnknownLabel};
-    let mut by_name = crate::zir::Guarded::new(blaze_hash::cap::Map::<Name, usize>::new(), alloc);
+    let mut by_name = crate::zir::Guarded::new(blaze_hash::Map::<Name, usize>::empty(), alloc);
     if args.iter().any(|arg| arg.label.is_some()) {
         for (slot, &name) in params.iter().enumerate() {
             if let Some(name) = param_label(name) {
-                let previous = by_name.value_mut().try_put(name, slot, alloc).map_err(|r| ArgBindingError::Alloc(r.why))?;
+                let previous = by_name.value_mut().try_insert(name, slot).map_err(|r| ArgBindingError::Alloc(r.why))?;
                 if previous.is_some() {
                     return Err(DuplicateLabel(name));
                 }

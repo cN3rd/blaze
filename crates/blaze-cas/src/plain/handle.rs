@@ -23,7 +23,8 @@ use core::{
 };
 use std::{alloc::Global, sync::Arc, thread::ThreadId};
 
-use blaze_core::{Driver, Mapping, Native, SharedMap, lock::Lock};
+use blaze_core::{Driver, Mapping, Native, SharedMap};
+use parking_lot::Mutex;
 use blaze_int::Int;
 use blaze_own::{CachePadded, Erased, Share, cap};
 use blaze_keyed::{
@@ -113,7 +114,7 @@ impl Lane {
 /// The plain store, as one process holds it: lock-free reads, a lane per worker for puts, one
 /// writer for the commit and compaction.
 pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
-    writer: CachePadded<Lock<Driven<D, A>>>,
+    writer: CachePadded<Mutex<Driven<D, A>>>,
     /// Index `i` is the `i`th segment mapped; written under the writer's lock, read without it.
     table: SharedMap<usize, Mapped, Global>,
     /// Shared mapped `ribbon` sidecar handle (immutable after open; zero-lock reads).
@@ -131,7 +132,7 @@ pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorCl
     /// which [`Driven::machine`] may have grown since.
     needles: MachineNeedles<A>,
     /// The lanes, by index; insert-only, each a lock its worker and the commit take.
-    lanes: SharedMap<usize, CachePadded<Lock<Lane>>, Global>,
+    lanes: SharedMap<usize, CachePadded<Mutex<Lane>>, Global>,
     /// The next lane's index.
     next_lane: CachePadded<AtomicUsize>,
     /// The lane of each thread that put through [`Store::put`].
@@ -164,17 +165,17 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
         let needles = driven.core().needles().clone();
         let sidecars = driven.core().sidecar_shared_mapped();
         let it = PlainStore {
-            writer: CachePadded::new(Lock::new("store.plain.writer", driven)),
-            table: SharedMap::new_in("store.plain.table", Global),
+            writer: CachePadded::new(Mutex::new(driven)),
+            table: SharedMap::new_in(Global),
             sidecars,
             len: CachePadded::new(AtomicUsize::new(0)),
             table_epoch: CachePadded::new(AtomicU64::new(0)),
             reads,
             writes,
             needles,
-            lanes: SharedMap::new_in("store.plain.lanes", Global),
+            lanes: SharedMap::new_in(Global),
             next_lane: CachePadded::new(AtomicUsize::new(0)),
-            by_thread: SharedMap::new_in("store.plain.by_thread", Global),
+            by_thread: SharedMap::new_in(Global),
             generation: CachePadded::new(AtomicU64::new(0)),
             released: CachePadded::new(AtomicU64::new(0)),
         };
@@ -307,7 +308,7 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
         let mut open = Vec::with_capacity_in(self.writes.len(), Global);
         open.extend(self.writes.iter().map(|it| Held::new(*it)));
         let lanes = self.lanes.pin();
-        let lane = Lock::new("store.plain.lane", Lane { open, flushing: None });
+        let lane = Mutex::new(Lane { open, flushing: None });
         if lanes.try_insert(id, CachePadded::new(lane)).is_err() {
             return Err(StoreError::Other { what: "duplicate lane id" });
         }
@@ -490,7 +491,7 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
     }
 
     /// The writer, for what the trait does not cover (pull, publish, scrub).
-    pub fn writer(&self) -> blaze_core::lock::LockGuard<'_, Driven<D, S>> {
+    pub fn writer(&self) -> parking_lot::MutexGuard<'_, Driven<D, S>> {
         self.writer.lock()
     }
 }

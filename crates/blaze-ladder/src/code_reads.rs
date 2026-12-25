@@ -69,7 +69,7 @@ use blaze_build::data::DataRecord;
 use blaze_build::layout::{ClosureFacts, IntRepr, LayoutFacts, Missing, ReprAttrs, ValidRange};
 use blaze_build::coroutine_state::{LaidState, StateName};
 use blaze_build::{Abi, Adts, BuildError, Instance, InstanceKey, Intrinsic, StateNiche, StateShape, StaticItem};
-use blaze_hash::cap::{Map, OrderSet};
+use blaze_hash::{Map, OrderSet};
 use blaze_ids::key::{Field, KeyPart, KeyWriter, PartWriter, Read, Refusal, RefusalTag, Seq, kinds};
 use blaze_ids::{ContentId, Domain, Hasher};
 use blaze_own::Alloc;
@@ -771,10 +771,10 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
     // child ordinal and sequence insertion consumes an already charged edge.
     let mut frames = CapVec::new();
     let mut ordinals = CapVec::<u32>::new();
-    let mut seen = guard(Map::<PTy, Option<u32>>::new(), alloc);
-    let mut sequences = guard(OrderSet::new(), alloc);
-    let mut definitions = guard(OrderSet::new(), alloc);
-    seen.0.insert(root, None, alloc);
+    let mut seen = guard(Map::<PTy, Option<u32>>::empty(), alloc);
+    let mut sequences = guard(OrderSet::empty(), alloc);
+    let mut definitions = guard(OrderSet::empty(), alloc);
+    seen.0.insert(root, None);
     frames.push((root, children, 0usize));
     while let Some(&(t, children, first_id)) = frames.last() {
         let child_ids = ordinals.as_slice().get(first_id..).ok_or(Stop::Malformed)?;
@@ -789,7 +789,7 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
                     }
                     let node = types.node(child).map_err(|_| Stop::Malformed)?;
                     let children = TermChildren::new(types, node, &mut remaining)?;
-                    seen.0.insert(child, None, alloc);
+                    seen.0.insert(child, None);
                     frames.push((child, children, ordinals.len()));
                 }
             }
@@ -801,10 +801,10 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
         // ordinals, never these internal sequence numbers, reach the stream.
         let mut sequence = 0usize;
         for &id in child_ids {
-            sequence = sequences.0.insert_full((sequence, id), alloc).0 + 1;
+            sequence = sequences.0.insert_full((sequence, id)).0 + 1;
         }
         let shape = blaze_typeck::node_shape(types.node(t).map_err(|_| Stop::Malformed)?);
-        let (index, fresh) = definitions.0.insert_full((shape, sequence), alloc);
+        let (index, fresh) = definitions.0.insert_full((shape, sequence));
         let id = u32::try_from(index).map_err(|_| Stop::TooLarge)?;
         if fresh {
             if index >= TERM_NODES {
@@ -815,7 +815,7 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
                 out.node(child);
             }
         }
-        seen.0.insert(t, Some(id), alloc);
+        seen.0.insert(t, Some(id));
         let _ = frames.pop();
         ordinals.truncate(first_id);
         ordinals.push(id);
@@ -1617,13 +1617,13 @@ impl Eq for AnswerQuestion {}
 /// ask (one ADT every instance over it lays out) is asked of the front end once a run. Only
 /// an answer equal to a stored row's is kept: a run's facts do not move under it.
 pub struct Answers<'a> {
-    rows: Covariant<'a, blaze_hash::cap::Map<AnswerQuestion, ContentId>>,
+    rows: Covariant<'a, blaze_hash::Map<AnswerQuestion, ContentId>>,
 }
 
 impl<'a> Answers<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Answers<'a> {
         Answers {
-            rows: Covariant::new(blaze_hash::cap::Map::new(), alloc),
+            rows: Covariant::new(blaze_hash::Map::empty(), alloc),
         }
     }
 
@@ -1644,7 +1644,7 @@ impl<'a> Answers<'a> {
             let alloc = self.rows.get().1;
             {
                 let key = AnswerQuestion(<[_]>::to_vec(question));
-                self.rows.insert(key, answer, alloc);
+                self.rows.insert(key, answer);
             }
         }
     }

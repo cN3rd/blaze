@@ -27,7 +27,7 @@ use crate::{
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ParseCause {
     Integer(core::num::ParseIntError),
-    Hex(blaze_hex::DecodeError),
+    Hex(const_hex::FromHexError),
     Allocation(blaze_own::AllocFailure),
     Flag(String),
 }
@@ -94,7 +94,7 @@ fn decoder_errors_retain_the_token_and_cause() {
         Err(ParseError {
             line: 2,
             found,
-            cause: Some(ParseCause::Hex(blaze_hex::DecodeError::Length { expected: 64, actual: 2 })),
+            cause: Some(ParseCause::Hex(const_hex::FromHexError::InvalidStringLength)),
             ..
         }) if found == "ab"
     ));
@@ -381,7 +381,11 @@ impl<'t, 'a> Line<'t, 'a> {
     fn hex_id(&mut self) -> Result<ContentId> {
         let at = self.at;
         let word = self.word("a content ID in hex")?;
-        match blaze_hex::decode_array::<32>(word.as_bytes()) {
+        match if word.len() == 64 {
+            const_hex::decode_to_array::<_, 32>(word.as_bytes())
+        } else {
+            Err(const_hex::FromHexError::InvalidStringLength)
+        } {
             Ok(id) => Ok(ContentId(id)),
             Err(cause) => {
                 self.at = at;
@@ -408,7 +412,7 @@ impl<'t, 'a> Line<'t, 'a> {
         })?;
         let mut out = guard_vec(buffer, scratch);
         for chunk in chunks {
-            let word = blaze_hex::decode_array::<4>(chunk).map_err(|cause| {
+            let word = const_hex::decode_to_array::<_, 4>(chunk).map_err(|cause| {
                 self.at = at;
                 self.err("a constant in hex").because(ParseCause::Hex(cause))
             })?;
@@ -688,7 +692,7 @@ fn table<A: Allocator>(keyword: &str, line: &mut Line<'_, '_>, func: &mut Func<A
                 return Err(line.err("bytes in hex"));
             }
             for pair in hex.as_bytes().chunks_exact(2) {
-                let [byte] = blaze_hex::decode_array::<1>(pair).map_err(|cause| {
+                let [byte] = const_hex::decode_to_array::<_, 1>(pair).map_err(|cause| {
                     line.at -= 1;
                     line.err("bytes in hex").because(ParseCause::Hex(cause))
                 })?;

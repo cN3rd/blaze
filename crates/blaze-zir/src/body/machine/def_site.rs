@@ -163,7 +163,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
                 continue;
             }
             { let alloc = self.scratch;
-                self.buffers.0.template_sites.insert(w.hygiene, TemplateSite { outer, locals, entries }, alloc);
+                self.buffers.0.template_sites.insert(w.hygiene, TemplateSite { outer, locals, entries });
             }
         }
     }

@@ -18,7 +18,7 @@ unsafe impl ShardLock for TestLock {
     type Lock<T> = std::sync::Mutex<T>;
     type Guard<'a, T: 'a> = std::sync::MutexGuard<'a, T>;
 
-    fn new<T>(_name: &'static str, value: T) -> std::sync::Mutex<T> {
+    fn new<T>(value: T) -> std::sync::Mutex<T> {
         std::sync::Mutex::new(value)
     }
 
@@ -34,7 +34,7 @@ unsafe impl ShardLock for TestLock {
     type Lock<T> = blaze_check::sync::Mutex<T>;
     type Guard<'a, T: 'a> = blaze_check::sync::MutexGuard<'a, T>;
 
-    fn new<T>(_name: &'static str, value: T) -> blaze_check::sync::Mutex<T> {
+    fn new<T>(value: T) -> blaze_check::sync::Mutex<T> {
         blaze_check::sync::Mutex::new(value)
     }
 
@@ -130,7 +130,7 @@ mod threads {
         {
             let map: crate::SharedByHash<u64, Counted, Pool, super::TestLock> =
                 crate::SharedByHash::new(crate::SharedMapOpts {
-                    name: "test.pool",
+
                     hasher: crate::BuildKeyHasher::default(),
                     alloc: Pool { live: AtomicUsize::new(0), unbalanced: Arc::clone(&unbalanced) },
                     capacity: Some(1),
@@ -172,7 +172,7 @@ mod threads {
             let unbalanced = Arc::new(AtomicUsize::new(0));
             let alloc = Pool { live: AtomicUsize::new(0), unbalanced: Arc::clone(&unbalanced) };
             let map: crate::SharedByHash<u64, PanicOnce, Pool, super::TestLock> =
-                crate::SharedByHash::new_in("test.unwind", alloc);
+                crate::SharedByHash::new_in(alloc);
             {
                 let pin = map.pin();
                 for key in [0, 1, 2, u64::MAX] {
@@ -202,7 +202,7 @@ mod threads {
         blaze_sim::check(Config::cases(if cfg!(miri) { 16 } else { 128 }), |tape| {
             let room = if tape.coin("reserve") { Some(tape.index(2_000, "capacity")) } else { None };
             let new: SharedMap<u64, u64, Global> = SharedMap::new(SharedMapOpts {
-                name: "test.new",
+
                 hasher: FixedState,
                 alloc: Global,
                 capacity: room,
@@ -213,9 +213,9 @@ mod threads {
                 None | Some(0) => assert!(none_now, "no table before the first insert"),
                 Some(_) => assert!(made_now, "every shard's table made for {room:?}"),
             }
-            let old: SharedMap<u64, u64, Global> = SharedMap::new_in("test.old", Global);
+            let old: SharedMap<u64, u64, Global> = SharedMap::new_in(Global);
             let set: super::SharedSet<u64, Global> = super::SharedSet::new(SharedSetOpts {
-                name: "test.set",
+
                 hasher: FixedState,
                 alloc: Global,
                 capacity: room,
@@ -244,8 +244,8 @@ mod threads {
         use blaze_sim::Config;
 
         blaze_sim::check(Config::cases(if cfg!(miri) { 16 } else { 256 }), |tape| {
-            let map: SharedMap<u64, u64, Global> = SharedMap::new_in("test.map", Global);
-            let set: super::SharedSet<u64, Global> = super::SharedSet::new_in("test.set", Global);
+            let map: SharedMap<u64, u64, Global> = SharedMap::new_in(Global);
+            let set: super::SharedSet<u64, Global> = super::SharedSet::new_in(Global);
             let (pinned, pinned_set) = (map.pin(), set.pin());
             let range = 1 + tape.below(300, "range");
             for _ in 0..tape.below(if cfg!(miri) { 40 } else { 300 }, "held") {
@@ -289,7 +289,7 @@ mod threads {
         use blaze_sim::Config;
 
         blaze_sim::check(Config::cases(if cfg!(miri) { 16 } else { 256 }), |tape| {
-            let map: SharedMap<std::string::String, u64, Global> = SharedMap::new_in("test.map", Global);
+            let map: SharedMap<std::string::String, u64, Global> = SharedMap::new_in(Global);
             let pinned = map.pin();
             let mut model = std::collections::BTreeMap::new();
             let (mut made, mut put) = (0usize, 0usize);
@@ -316,7 +316,7 @@ mod threads {
 
     #[test]
     fn every_key_is_found_after_its_insert_and_gone_after_its_remove() {
-        let map: Arc<SharedMap<usize, usize, Global>> = Arc::new(SharedMap::new_in("test.map", Global));
+        let map: Arc<SharedMap<usize, usize, Global>> = Arc::new(SharedMap::new_in(Global));
         let workers: Vec<_> = (0..THREADS)
             .map(|t| {
                 let map = Arc::clone(&map);
@@ -356,7 +356,7 @@ mod threads {
         let drops = Arc::new(AtomicUsize::new(0));
         let made;
         {
-            let map: SharedMap<usize, Counted, Global> = SharedMap::new_in("test.map", Global);
+            let map: SharedMap<usize, Counted, Global> = SharedMap::new_in(Global);
             let pinned = map.pin();
             for i in 0..1_000 {
                 pinned.insert(i, Counted(i, Arc::clone(&drops)));
@@ -378,7 +378,7 @@ mod threads {
 
     #[test]
     fn get_or_insert_gives_every_thread_the_first_value() {
-        let map: Arc<SharedMap<u32, usize, Global>> = Arc::new(SharedMap::new_in("test.map", Global));
+        let map: Arc<SharedMap<u32, usize, Global>> = Arc::new(SharedMap::new_in(Global));
         let workers: Vec<_> = (0..THREADS)
             .map(|t| {
                 let map = Arc::clone(&map);

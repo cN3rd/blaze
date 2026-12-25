@@ -40,8 +40,6 @@ pub(super) fn opts(io: &Io, workers: u32, fresh: bool) -> engine_check::Opts<'st
         place: engine_check::Place {
             checkout: "ws",
             served: crate::engine_script_reads::Served::Simulated,
-            cert_file: None,
-            cert_dir: None,
             rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
             home: Some("/h"),
             blaze_home: None,

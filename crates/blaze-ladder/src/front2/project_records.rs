@@ -167,9 +167,9 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
     // Whether the item `key` is listed by `files`: asked only of an item with text (a fn,
     // initializer or container), whose row has a place, so no row without one is asked.
     let selected = files.map(|files| {
-        let mut selected = guard(blaze_hash::cap::Set::new(), alloc);
+        let mut selected = guard(blaze_hash::Set::empty(), alloc);
         for &file in files {
-            selected.0.insert(file, alloc);
+            selected.0.insert(file);
         }
         selected
     });
@@ -180,13 +180,13 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
     let mut items = Vec::new();
     names.each_item(krate, &mut |key, _module| { items.push(key) });
     // Each file's text, asked once: a body's start is its text's offset in it.
-    let mut files = guard(blaze_hash::cap::Map::new(), alloc);
+    let mut files = guard(blaze_hash::Map::empty(), alloc);
     let mut start_in = |file: u32, text: &str| -> Option<u32> {
         let base = match files.0.get(&file) {
             Some(base) => *base,
             None => {
                 let base = if krate == 0 { names.own_file(file) } else { names.file_text(krate, file) };
-                files.0.insert(file, base, alloc);
+                files.0.insert(file, base);
                 base
             }
         }?;

@@ -3,7 +3,7 @@
 #![blaze::sans_io]
 
 use blaze_hash::Fnv1a64;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
 
@@ -184,7 +184,7 @@ impl CongruenceTable {
             children: Vec::new(),
             uses: Vec::new(),
             edges: Vec::new(),
-            hashcons: Map::new(),
+            hashcons: Map::empty(),
             trail: Vec::new(),
             epoch: 0,
             parser: Vec::new(),
@@ -780,7 +780,7 @@ impl CongruenceTable {
 
     fn insert_signature(&mut self, id: CanonTyId, hash: u64, alloc: Alloc<'_>) {
         let Some(node) = self.nodes.get_mut(index(id.0)) else { return };
-        node.hash_next = self.hashcons.insert(hash, id, alloc).map_or(NO_LINK, |next| next.0);
+        node.hash_next = self.hashcons.insert(hash, id).map_or(NO_LINK, |next| next.0);
         node.hash = hash;
         node.indexed = true;
     }

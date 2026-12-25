@@ -90,12 +90,12 @@ impl ProbeStore for DirStore {
 /// In-memory write-once answers. A single map operation decides publication,
 /// so readers observe the same rows as len() and no raw nodes need reclamation.
 pub struct MemProbeStore {
-    rows: blaze_core::lock::Lock<BTreeMap<ProbeKey, Arc<[u8]>>>,
+    rows: parking_lot::Mutex<BTreeMap<ProbeKey, Arc<[u8]>>>,
 }
 
 impl Default for MemProbeStore {
     fn default() -> Self {
-        Self { rows: blaze_core::lock::Lock::new("build script probe answers", BTreeMap::new()) }
+        Self { rows: parking_lot::Mutex::new(BTreeMap::new()) }
     }
 }
 

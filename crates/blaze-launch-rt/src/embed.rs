@@ -530,13 +530,13 @@ impl fmt::Display for EmbedError {
             EmbedError::Store(why) => write!(f, "embedded runtime store read error: {why}"),
             EmbedError::RecordNotFound { id } => {
                 let prefix = id.0.first_chunk::<8>().ok_or(fmt::Error)?;
-                write!(f, "embedded runtime record {} not found in store", blaze_hex::Hex(prefix))
+                write!(f, "embedded runtime record {} not found in store", const_hex::display(prefix))
             }
             EmbedError::DigestMismatch { what, expected, got } => write!(
                 f,
                 "embedded runtime {what} BLAKE3 digest mismatch (expected {}, got {})",
-                blaze_hex::Hex(expected.first_chunk::<8>().ok_or(fmt::Error)?),
-                blaze_hex::Hex(got.first_chunk::<8>().ok_or(fmt::Error)?),
+                const_hex::display(expected.first_chunk::<8>().ok_or(fmt::Error)?),
+                const_hex::display(got.first_chunk::<8>().ok_or(fmt::Error)?),
             ),
             EmbedError::PageSizeMismatch { image, host } => write!(
                 f,

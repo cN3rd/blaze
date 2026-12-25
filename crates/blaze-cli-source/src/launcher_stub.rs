@@ -7,7 +7,6 @@
 
 use core::fmt;
 
-use blaze_hex::Hex;
 use blaze_own::Alloc;
 use blaze_own::cap::String;
 use blaze_tool_rt::guarded::{Guarded, format_into, guard};
@@ -25,7 +24,7 @@ pub use blaze_launch::{
 /// Decode directly into the command frame so a manifest only borrows its fields.
 fn decode_hex_str<'a>(hex: &str, frame: &'a Frame) -> Result<&'a str, FieldWhy> {
     let raw = frame.alloc_slice_fill_with(hex.len() / 2, |_| 0u8);
-    blaze_hex::decode_into(hex.as_bytes(), raw).map_err(FieldWhy::Hex)?;
+    const_hex::decode_to_slice(hex.as_bytes(), raw).map_err(FieldWhy::Hex)?;
     core::str::from_utf8(raw).map_err(|_| FieldWhy::NotUtf8)
 }
 
@@ -1162,7 +1161,7 @@ pub enum JitManifestError {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FieldWhy {
     /// The field is not hex (either case), or not the digits its fixed size takes.
-    Hex(blaze_hex::DecodeError),
+    Hex(const_hex::FromHexError),
     /// The hex-decoded bytes are not UTF-8.
     NotUtf8,
     /// `scope_kind` is neither `whole` nor `bin`.
@@ -1201,7 +1200,7 @@ impl<'a> JitBuildManifest<'a> {
         let out = &mut text;
         format_into(out, format_args!(
             "mode=jit-exec\nversion={JIT_MANIFEST_VERSION}\nblaze_hex={}\ncheckout_hex={}\n",
-            Hex(self.blaze.as_bytes()), Hex(self.checkout.as_bytes()),
+            const_hex::display(self.blaze.as_bytes()), const_hex::display(self.checkout.as_bytes()),
         ),
         alloc);
         for (key, value) in [
@@ -1211,7 +1210,7 @@ impl<'a> JitBuildManifest<'a> {
             ("sdk_root_hex", self.sdk_root),
         ] {
             if let Some(path) = value {
-                format_into(out, format_args!("{key}={}\n", Hex(path.as_bytes())), alloc);
+                format_into(out, format_args!("{key}={}\n", const_hex::display(path.as_bytes())), alloc);
             }
         }
         let patch_mode = match self.reflect_patches {
@@ -1221,9 +1220,9 @@ impl<'a> JitBuildManifest<'a> {
         format_into(out, format_args!(
             "cert={}\npackage_hex={}\nbin_hex={}\nmanifest_hex={}\nroot_hex={}\nedition_hex={}\n\
              scope_kind={}\nreflect_patches={patch_mode}\ntoolchain={}\npgo_key={}\nlauncher_digest={}\n",
-            Hex(&self.cert), Hex(self.package.as_bytes()), Hex(self.bin.as_bytes()),
-            Hex(self.manifest.as_bytes()), Hex(self.root.as_bytes()), Hex(self.edition.as_bytes()),
-            self.scope_kind.as_str(), Hex(&self.toolchain), Hex(&self.pgo_key), Hex(&self.launcher_digest),
+            const_hex::display(&self.cert), const_hex::display(self.package.as_bytes()), const_hex::display(self.bin.as_bytes()),
+            const_hex::display(self.manifest.as_bytes()), const_hex::display(self.root.as_bytes()), const_hex::display(self.edition.as_bytes()),
+            self.scope_kind.as_str(), const_hex::display(&self.toolchain), const_hex::display(&self.pgo_key), const_hex::display(&self.launcher_digest),
         ),
         alloc);
         text
@@ -1256,7 +1255,12 @@ impl<'a> JitBuildManifest<'a> {
         };
         let dec_32 = |field: &'static str| -> Result<[u8; 32], JitManifestError> {
             let raw = req(field)?;
-            blaze_hex::decode_array::<32>(raw.as_bytes()).map_err(|why| JitManifestError::InvalidField { field, why: FieldWhy::Hex(why) })
+            let decoded = if raw.len() == 64 {
+                const_hex::decode_to_array::<_, 32>(raw.as_bytes())
+            } else {
+                Err(const_hex::FromHexError::InvalidStringLength)
+            };
+            decoded.map_err(|why| JitManifestError::InvalidField { field, why: FieldWhy::Hex(why) })
         };
 
         let blaze = dec_str("blaze_hex")?;
@@ -1324,7 +1328,7 @@ impl<'a> JitBuildManifest<'a> {
     /// Decodes a hex-encoded `JitBuildManifest` (passed by `blaze-launcher` via `--manifest <hex>`).
     pub fn decode_hex(hex: &str, frame: &'a Frame) -> Result<JitBuildManifest<'a>, JitManifestError> {
         let raw = frame.alloc_slice_fill_with(hex.len() / 2, |_| 0u8);
-        blaze_hex::decode_into(hex.as_bytes(), raw)
+        const_hex::decode_to_slice(hex.as_bytes(), raw)
             .map_err(|why| JitManifestError::InvalidField { field: "manifest", why: FieldWhy::Hex(why) })?;
         Self::decode(raw, frame)
     }
@@ -1333,7 +1337,7 @@ impl<'a> JitBuildManifest<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FieldWhy, Frame, Hex, HomeRoot, JIT_MANIFEST_VERSION, JitBuildManifest, JitManifestError,
+        FieldWhy, Frame, HomeRoot, JIT_MANIFEST_VERSION, JitBuildManifest, JitManifestError,
         JitScopeKind, LauncherGeometry, STUB_SLOT_HEADER, STUB_SLOT_MAGIC, STUB_SLOT_SIZE,
         STUB_SLOT_UNPATCHED, decode_patched_slot, encode_patched_slot, ficlone_errno_falls_back_to_copy,
         find_stub_slot, patch_stub_slot, read_patched_slot,
@@ -1401,7 +1405,7 @@ mod tests {
         assert!(only_decoded.home_root() == Some(HomeRoot::BlazeHome("/tmp/isolated-blaze-home")));
 
         // Hex round-trip as passed from blaze-launcher to `blaze jit-exec`.
-        let hex = blaze_tool_rt::guarded::format_scratch(alloc, format_args!("{}", Hex(encoded.as_bytes())));
+        let hex = blaze_tool_rt::guarded::format_scratch(alloc, format_args!("{}", const_hex::display(encoded.as_bytes())));
         let decoded_hex = JitBuildManifest::decode_hex(hex.as_str(), &frame)
             .map_err(|err| err.to_string())?;
         assert_eq!(decoded_hex, original);

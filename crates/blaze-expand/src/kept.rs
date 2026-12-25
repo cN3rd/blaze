@@ -61,7 +61,7 @@ pub enum KeptError {
     /// The writer's allocator refused to grow.
     OutOfMemory(blaze_own::AllocFailure),
     /// A malformed integer in the entry's column.
-    Leb { index: usize, column: RecordColumn, at: usize, error: blaze_leb128::LebError },
+    Leb { index: usize, column: RecordColumn, at: usize, error: crate::record::LebFault },
     /// A token's text is invalid at a byte offset relative to the entry's text column.
     TokenUtf8 { index: usize, at: usize, error: core::str::Utf8Error },
     /// Invalid text in an asked atom's name or value.

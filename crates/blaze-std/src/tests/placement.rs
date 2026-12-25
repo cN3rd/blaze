@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 
 use blaze_sim::{Config, Tape};
 
@@ -52,7 +52,7 @@ fn run(plan: &Plan, plant: Plant) -> Result<(), String> {
     let cx = root(&io);
     let clock = io.need_clock().map_err(|e| format!("harness: {e}"))?;
     // Behind a lock: a task's closure is `Send`.
-    let wrong: Lock<Option<String>> = Lock::new("test.wrong", None);
+    let wrong: Mutex<Option<String>> = Mutex::new(None);
     let note = |found: Result<(), String>| {
         if let Err(why) = found {
             wrong.lock().get_or_insert(why);

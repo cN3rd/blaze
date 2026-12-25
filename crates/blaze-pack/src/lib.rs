@@ -1,9 +1,9 @@
-//! `blaze-pack`: content-addressed source pack records (`BLZFPK05`), zero-copy [`PackView`],
+//! `blaze-pack`: content-addressed source pack records (`BLZFPK07`), zero-copy [`PackView`],
 //! [`pack::Builder`], canonical tree listing rules ([`tree`]), [`Blake3`], and lock-to-source
 //! [`plan`] (`SourceId`, `Plan`, `Unit`, `Skip`).
 //!
 //! Extracted from `blaze-fetch` so readers (`blaze-toolchain`, `blaze-unit-graph`,
-//! `blaze-scope`) depend only on the `#![no_std]` pack format and `blaze-zstd`, never on HTTP,
+//! `blaze-scope`) depend only on the pack format and `zstd`, never on HTTP,
 //! gzip/tar/bzip2 unpackers, attestation, or network fetch state machines.
 
 #![no_std]
@@ -15,6 +15,7 @@
 #![feature(btreemap_alloc)]
 
 extern crate alloc;
+extern crate std;
 
 pub mod blake3;
 mod casefold;

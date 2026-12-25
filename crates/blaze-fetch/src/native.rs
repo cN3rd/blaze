@@ -15,7 +15,7 @@
 //!
 //! Formats, by the archive name's suffix: `.tar`, `.tar.gz`/`.tgz` (flate2, inflated a
 //! piece at a time), `.tar.bz2` (bzip2, decoded in bounded pieces)
-//! and `.tar.zst` (blaze-zstd). `.tar.xz` is refused naming the decoder the tree does not have
+//! and `.tar.zst` (zstd). `.tar.xz` is refused naming the decoder the tree does not have
 //! yet (native-inputs.md, "Open").
 
 #![blaze::sans_io]
@@ -25,7 +25,6 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::native::{Archive, TreePin};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, Int as _, String};
-use blaze_tar::Reader;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 use alloc::string::ToString as _;
 use std::io::{Cursor, Read as _};
@@ -96,7 +95,7 @@ pub enum NativeError {
     UnknownFormat,
     /// Bytes after the one gzip member, or the zstd frames.
     After { extra: u64 },
-    Zstd(blaze_zstd::ZstdError),
+    Zstd(alloc::string::String),
     /// The bzip2 streams refused (bytes after the last stream among the causes).
     Bzip2(alloc::string::String),
     Unpack(UnpackError),
@@ -177,7 +176,9 @@ pub fn url_in<'a>(release: &str, name: &str, alloc: Alloc<'a>) -> Result<String<
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => url.push(char::from(byte)),
             _ => {
                 url.push('%');
-                for digit in blaze_hex::byte_upper(byte) {
+                let mut digits = [0u8; 2];
+                const_hex::encode_to_slice_upper([byte], &mut digits).expect("one byte takes two hex digits");
+                for digit in digits {
                     url.push(char::from(digit));
                 }
             }
@@ -255,7 +256,7 @@ pub fn record_in<'a, S: Sink>(
     let tar_limits = unpack::tar_limits(pack, pack.most_bytes, most_unpacked);
     let builder = Builder::with_sink(pack::Kind::Tree, verified.sha256, pack, archive.size, out, alloc)
         .map_err(|e| NativeError::Unpack(UnpackError::Pack(e)))?;
-    let mut into = unpack::TarInto::new(Reader::new(tar_limits), builder, archive.top.as_ref().map(|top| top.as_str()));
+    let mut into = unpack::TarInto::new(tar_limits, builder, archive.top.as_ref().map(|top| top.as_str()), alloc);
     match format {
         Format::Tar if archive.size > most_unpacked => {
             return Err(NativeError::TooBig { pinned: archive.size, most: most_unpacked });
@@ -309,12 +310,27 @@ pub fn record_in<'a, S: Sink>(
         Format::TarZst => {
             // Whole, under the bound: a streaming zstd reader is the "Open" piece of the spec
             // for archives whose tar does not fit the task's frame.
-            let zstd = blaze_zstd::ZstdLimits {
-                most_output_bytes: usize::try_from(most_unpacked).unwrap_or(usize::MAX).min(512 << 20),
-                most_window_bytes: 128 << 20,
-                most_frames: 1_024,
-            };
-            let tar = blaze_zstd::decompress(bytes, zstd).map_err(NativeError::Zstd)?;
+            let most = usize::try_from(most_unpacked).unwrap_or(usize::MAX).min(512 << 20);
+            let mut remaining = bytes;
+            let mut frames = 0usize;
+            while !remaining.is_empty() {
+                frames += 1;
+                if frames > 1_024 {
+                    return Err(NativeError::Zstd("archive exceeds 1024 zstd frames".into()));
+                }
+                let len = zstd::zstd_safe::find_frame_compressed_size(remaining)
+                    .map_err(|error| NativeError::Zstd(zstd::zstd_safe::get_error_name(error).into()))?;
+                remaining = remaining.get(len..).ok_or_else(|| NativeError::Zstd("zstd frame exceeds archive".into()))?;
+            }
+            let mut decoder = zstd::stream::read::Decoder::new(bytes)
+                .map_err(|error| NativeError::Zstd(error.to_string()))?;
+            decoder.window_log_max(27).map_err(|error| NativeError::Zstd(error.to_string()))?;
+            let mut tar = std::vec::Vec::new();
+            decoder.take(u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1))
+                .read_to_end(&mut tar).map_err(|error| NativeError::Zstd(error.to_string()))?;
+            if tar.len() > most {
+                return Err(NativeError::Zstd("archive exceeds decoded size limit".into()));
+            }
             into.take(&tar).map_err(NativeError::Unpack)?;
         }
     }

@@ -1238,7 +1238,7 @@ fn with_script_manifest<R>(
     root: &Dir<ReadWrite>,
     path: &str,
     frame: &Frame,
-    read: impl FnOnce(&blaze_toml::Document<'_, '_>) -> R,
+    read: impl FnOnce(&toml::Value) -> R,
 ) -> Result<R, CliError> {
     let mut bytes = Bytes::new_in(frame, "build-dependencies manifest scan");
     sweep::read_checkout_file(cx, root, path, &mut bytes)?;
@@ -1246,7 +1246,8 @@ fn with_script_manifest<R>(
         CliError::Program(crate::ManifestRefused::of(&format_args!("{path}: {err}"), frame))
     };
     let text = core::str::from_utf8(bytes.as_slice()).map_err(|err| refused(&err))?;
-    blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, read).map_err(|err| refused(&err))
+    let doc = toml::from_str::<toml::Value>(text).map_err(|err| refused(&err))?;
+    Ok(read(&doc))
 }
 
 fn script_manifest_path<'f>(dir: &str, frame: &'f Frame) -> &'f str {
@@ -1272,7 +1273,7 @@ fn enclosing_script_workspace<'f>(
         let relative = dir[ancestor.len()..].trim_start_matches('/');
         if sweep::stat_checkout_entry(cx, root, path)?.is_some()
             && with_script_manifest(cx, root, path, frame, |doc| {
-                doc.root().get("workspace").map_or(false, |ws| !crate::run_package::left_out(&ws, relative))
+                doc.get("workspace").map_or(false, |ws| !crate::run_package::left_out(ws, relative))
             })?
         {
             return Ok(path);
@@ -1297,29 +1298,29 @@ fn build_dep_package_names<'f>(
     let alloc = frame.arena().alloc();
     let mut workspace_keys: Scratch<&'f str> = { Scratch::new(alloc) };
     let (own_workspace, explicit) = with_script_manifest(cx, root, manifest, frame, |doc| {
-        let mut collect = |table: blaze_toml::Item<'_, '_, '_>| {
+        let mut collect = |table: &toml::Value| {
             // Match blaze-manifest layout/raw.rs dep_tables, including pre-2024 spelling.
             for spelling in ["build-dependencies", "build_dependencies"] {
                 let Some(deps) = table.get(spelling) else { continue };
-                for dep in deps.children() {
+                for (key, dep) in deps.as_table().into_iter().flat_map(|table| table.iter()) {
                     if dep.get("workspace").and_then(|w| w.as_bool()) == Some(true) {
-                        workspace_keys.push(&*frame.alloc_str(dep.key()));
+                        workspace_keys.push(&*frame.alloc_str(key));
                     } else {
-                        let package = dep.get("package").and_then(|p| p.as_str()).unwrap_or(dep.key());
+                        let package = dep.get("package").and_then(|p| p.as_str()).unwrap_or(key);
                         names.insert(&*frame.alloc_str(package));
                     }
                 }
             }
         };
-        collect(doc.root());
-        if let Some(targets) = doc.root().get("target") {
-            for target in targets.children() {
+        collect(doc);
+        if let Some(targets) = doc.get("target").and_then(toml::Value::as_table) {
+            for target in targets.values() {
                 collect(target);
             }
         }
-        let explicit = doc.root().get("package").and_then(|p| p.get("workspace"))
+        let explicit = doc.get("package").and_then(|p| p.get("workspace"))
             .and_then(|w| w.as_str()).map(|path| &*frame.alloc_str(path));
-        (doc.root().get("workspace").is_some(), explicit)
+        (doc.get("workspace").is_some(), explicit)
     })?;
     if !workspace_keys.is_empty() {
         let path = match kind {
@@ -1338,7 +1339,7 @@ fn build_dep_package_names<'f>(
             },
         };
         with_script_manifest(cx, root, path, frame, |doc| {
-            let deps = doc.root().get("workspace").and_then(|w| w.get("dependencies"));
+            let deps = doc.get("workspace").and_then(|w| w.get("dependencies"));
             for &key in workspace_keys.iter() {
                 let Some(dep) = deps.and_then(|table| table.get(key)) else {
                     return Err(CliError::Program(crate::ManifestRefused::of(
@@ -1824,7 +1825,8 @@ fn below_bstd<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
 }
 
 /// A TOML item's byte range narrowed to `(u32, u32)` for a finding's span.
-fn span_u32(span: core::ops::Range<usize>) -> (u32, u32) {
+fn span_u32(span: Option<core::ops::Range<usize>>) -> (u32, u32) {
+    let span = span.unwrap_or(0..0);
     (u32::try_from(span.start).unwrap_or(u32::MAX), u32::try_from(span.end).unwrap_or(u32::MAX))
 }
 
@@ -1836,11 +1838,11 @@ fn parse_root_workspace_policy<'f>(
     root_made: &mut Made<'f>,
     frame: &'f Frame,
 ) -> WorkspacePolicy<'f> {
-    match blaze_toml::Document::with_parsed(manifest, blaze_toml::Limits::CARGO, frame, |doc| {
-        let Some(blaze) = doc.root().get("workspace").and_then(|it| it.get("metadata")).and_then(|it| it.get("blaze")) else {
+    match toml_edit::Document::parse(manifest).map(|doc| {
+        let Some(blaze) = doc.as_table().get("workspace").and_then(|it| it.get("metadata")).and_then(|it| it.get("blaze")) else {
             return WorkspacePolicy::default_rust(frame);
         };
-        if !blaze.is_table() {
+        if blaze.as_table_like().is_none() {
             root_made.find(UNREAD, span_u32(blaze.span()), &["`[workspace.metadata.blaze]` is not a table"]);
             return WorkspacePolicy::default_rust(frame);
         }
@@ -1866,7 +1868,7 @@ fn parse_root_workspace_policy<'f>(
             Err(err) => {
                 root_made.find(
                     UNREAD,
-                    span_u32(err.start..err.end),
+                    span_u32(Some(err.start..err.end)),
                     &["`[workspace.metadata.blaze] warnings-as-errors` is not a boolean: write `true` or `false`"],
                 );
                 false
@@ -1877,7 +1879,7 @@ fn parse_root_workspace_policy<'f>(
         Ok(result) => result,
         Err(error) => {
             let words = blaze_own::text::format(frame, core::format_args!("the root `Cargo.toml` could not be read for `[workspace.metadata.blaze]`: {error}"));
-            let at = u32::try_from(error.at).unwrap_or(u32::MAX);
+            let at = u32::try_from(error.span().map_or(0, |span| span.start)).unwrap_or(u32::MAX);
             root_made.find(UNREAD, (at, at), &[words.as_str()]);
             WorkspacePolicy::default_rust(frame)
         }
@@ -1888,7 +1890,7 @@ fn parse_root_workspace_policy<'f>(
 /// `std-vendored-upstream`), empty when absent. A value that is not an array, or an entry that is
 /// not a string, emits a hard [`UNREAD`] finding at its span (rule 3).
 fn member_names<'f>(
-    blaze: &blaze_toml::Item<'_, '_, '_>,
+    blaze: &toml_edit::Item,
     key: &str,
     root_made: &mut Made<'f>,
     frame: &'f Frame,
@@ -1897,7 +1899,7 @@ fn member_names<'f>(
     let Some(list) = blaze.get(key) else {
         return names;
     };
-    if !list.is_array() {
+    let Some(entries) = list.as_array() else {
         let words = blaze_own::text::format(
             frame,
             core::format_args!(
@@ -1906,8 +1908,8 @@ fn member_names<'f>(
         );
         root_made.find(UNREAD, span_u32(list.span()), &[words.as_str()]);
         return names;
-    }
-    for entry in list.children() {
+    };
+    for entry in entries.iter() {
         match entry.as_str() {
             Some(name) => names.push(&*frame.alloc_str(name)),
             None => {

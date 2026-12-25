@@ -159,17 +159,16 @@ pub(crate) fn ofs_back(pack: &[u8], pos: &mut usize) -> Option<u64> {
     Some(back)
 }
 
-/// A delta's size varint: unsigned LEB128 (blaze-leb128, the one home). The entry header's size
+/// A delta's size varint: unsigned LEB128. The entry header's size
 /// and the offset delta's distance above are git's own forms, not LEB128.
 fn delta_size(delta: &[u8], pos: &mut usize) -> Result<u64, PackWhy> {
     // DeltaWhy has one malformed-varint diagnosis. Keep the wire error stable
     // for both incomplete and overlong headers.
-    use blaze_leb128::LebError;
-    blaze_leb128::read_u64(delta, pos).map_err(|why| match why {
-        LebError::Truncated | LebError::Overflow | LebError::NotShortest { .. } | LebError::PlaceTooSmall { .. } => {
-            PackWhy::Delta(DeltaWhy::Truncated)
-        }
-    })
+    let rest = delta.get(*pos..).ok_or(PackWhy::Delta(DeltaWhy::Truncated))?;
+    let mut input = &rest[..rest.len().min(10)];
+    let value = leb128::read::unsigned(&mut input).map_err(|_| PackWhy::Delta(DeltaWhy::Truncated))?;
+    *pos += rest.len().min(10) - input.len();
+    Ok(value)
 }
 
 /// Apply `delta` to `base`, emitting only chunks within the declared size.

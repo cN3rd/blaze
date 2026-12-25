@@ -1330,7 +1330,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Intern fields over the body so a back edge to Rec<T> recovers the
         // original PTy, while Rec<U> remains a distinct obligation.
         let mut instantiated = PortableTys::over(base, alloc)?;
-        let mut checked = crate::zir::Guarded::new(blaze_hash::cap::Set::<PTy>::new(), alloc);
+        let mut checked = crate::zir::Guarded::new(blaze_hash::Set::<PTy>::empty(), alloc);
         let mut queue = crate::scratch_vec::<PTy>(alloc);
         let patterns = pat_ty.iter().enumerate().map(|(i, &ty)| {
             Ok::<_, CheckError>((At::Pat(PatId(crate::table_index(i)?)), ty))
@@ -1350,7 +1350,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let end = queue.len();
                 for cursor in start..end {
                     let ty = *queue.get(cursor).ok_or(CheckError::Limit(crate::error::Limit::Steps))?;
-                    let fresh = { checked.value_mut().try_insert(ty, alloc) }
+                    let fresh = { checked.value_mut().try_insert(ty) }
                         .map_err(|r| crate::error::table_alloc(r.why))?;
                     if !fresh {
                         continue;

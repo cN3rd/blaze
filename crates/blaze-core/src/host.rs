@@ -164,10 +164,10 @@ mod unix {
     use crate::chan::{Receiver, Sender};
     use crossbeam_queue::SegQueue;
 
+    use parking_lot::Mutex;
     use crate::{
         Completion, Dgram, Done, Effect, IoError, RECV_MOST, Stream, Tag,
         dgram::{self, Batch, Ecn, Options, Slots},
-        lock::Lock,
         net::udp::{self, At},
         wait::{self, Deadline, Monotonic, Parker, Waited},
     };
@@ -720,9 +720,9 @@ mod unix {
     /// until the worker starts, without copying its bytes on the blocked path.
     fn start_send(
         batch: Batch,
-        start: impl FnOnce(Arc<Lock<Batch>>) -> io::Result<()>,
+        start: impl FnOnce(Arc<Mutex<Batch>>) -> io::Result<()>,
     ) -> Result<(), (Batch, io::Error)> {
-        let pending = Arc::new_in(Lock::new("core.host.pending_send", batch), Global);
+        let pending = Arc::new_in(Mutex::new(batch), Global);
         start(Arc::clone(&pending)).map_err(|error| {
             (core::mem::take(&mut *pending.lock()), error)
         })
@@ -862,11 +862,11 @@ mod unix {
     /// [`dgram::RESOLVE_WAIT`].
     fn resolve_by(name: String, port: u16) -> Done {
         struct Answer {
-            got: Lock<Option<io::Result<Vec<SocketAddr>>>>,
+            got: Mutex<Option<io::Result<Vec<SocketAddr>>>>,
             parker: Parker,
         }
         let answer = Arc::new_in(
-            Answer { got: Lock::new("core.host.resolve_answer", None), parker: Parker::new() },
+            Answer { got: Mutex::new(None), parker: Parker::new() },
             Global,
         );
         // clone: a count, for the thread that calls getaddrinfo.

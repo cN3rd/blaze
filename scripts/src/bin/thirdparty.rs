@@ -14,7 +14,7 @@
 //! (.github/workflows/blaze.yaml). docs/plan/third-party.md says what replaces each package.
 //!
 //! It adds nothing to the graph it counts: it starts no cargo and reads the manifests and
-//! Cargo.lock with blaze-toml (through blaze-script's `toml`), the workspace's own reader.
+//! Cargo.lock with toml_edit (through blaze-script's span-aware `toml` view).
 
 #![forbid(unsafe_code)]
 
@@ -65,7 +65,7 @@ An optional dependency Cargo.lock does not list (no feature anywhere turns it on
 build and not counted; one it lists counts, whichever crate's features turn it on. A crate that
 is not a member has no dev-dependencies read: cargo resolves none for it.
 
-The manifests and Cargo.lock are read as TOML 1.0 by blaze-toml, which refuses what is not TOML
+The manifests and Cargo.lock are read as TOML by toml_edit, which refuses what is not TOML
 naming the file, line and column. A key whose value is not of the shape it must be is refused
 naming the file and line. A Cargo.lock that does not list a dependency is refused, naming the
 crate, the dependency and its manifest line: update the lock.
@@ -156,7 +156,7 @@ impl Input for Args {
 }
 
 // ---------------------------------------------------------------------------------------------
-// TOML: blaze-toml, through blaze-script.
+// TOML: toml_edit, through blaze-script.
 
 /// The TOML text `text` of the file `file` (named in errors), parsed and passed to `f`.
 fn with_toml<'t, R>(
@@ -1677,7 +1677,7 @@ fn selftest() {
     expect(from_t.get("crates/a").is_some_and(|it| it.deps.contains("crates/b") && !it.direct.iter().any(|p| p.name == "moved")), "a names b, and not its dev packages");
     let text = render_reached(&from_t);
     expect(text.starts_with(REACHED_HEADER) && text.contains("\ntools/t\t1\tcrates/a\n"), &format!("the reached list: {text}"));
-    // TOML, read by blaze-toml (whose own tests hold the language): a refusal names the file
+    // TOML, read by toml_edit: a refusal names the file
     // and line, and a key of the wrong shape its line.
     let twice = with_toml("t.toml", "x = 1\na = 1\na = 2\n", |_| Ok(())).err();
     expect(
@@ -1695,7 +1695,7 @@ fn selftest() {
         expect(deps == Some(Err(want)), &format!("a number in an array of strings, at the array's line: {deps:?}"));
         Ok(())
     }) {
-        expect(false, &format!("blaze-toml reads {text:?}: {e}"));
+        expect(false, &format!("toml_edit reads {text:?}: {e}"));
     }
 
     // The pieces: paths, the lock's dependency forms, version requirements.

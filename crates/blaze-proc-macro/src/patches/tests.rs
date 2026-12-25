@@ -610,7 +610,7 @@ fn ripgrep_recipes_require_complete_archives_and_match_version_boundaries() {
         ("zmij", "1.0.23", "ad320bc635887879bdbbf1b9322da4a157ec2c5a4243bd7c2cf9b6884a3b2a41"),
     ] {
         let mut input = script_input(name, version);
-        let digest = blaze_hex::decode_array::<32>(hash.as_bytes()).required("SHA-256");
+        let digest = const_hex::decode_to_array::<_, 32>(hash.as_bytes()).required("SHA-256");
         assert!(requires_archive(name));
         assert!(try_patch_digest(&input, &digest, |_| None).is_none());
         let output = try_patch_build_script(&input).required("audited archive");
@@ -649,7 +649,7 @@ fn ripgrep_recipes_require_complete_archives_and_match_version_boundaries() {
     }
     // Source alone cannot authenticate the rustversion dependency.
     let hash = b"10340f257415e3adf390f894347b8bf7e0a992098200450b8e3ecd818e6550de";
-    assert!(try_patch_digest(&input, &blaze_hex::decode_array::<32>(hash).required("SHA-256"), |_| None).is_none());
+    assert!(try_patch_digest(&input, &const_hex::decode_to_array::<_, 32>(hash).required("SHA-256"), |_| None).is_none());
     input.has_custom_env_override = true;
     assert!(try_patch_build_script(&input).is_none());
 }

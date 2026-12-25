@@ -59,7 +59,7 @@ use blaze_code::eh::{
 };
 use blaze_code::record::Symbol;
 use blaze_code::unwind::{self, Action, Frame, Row as UnwindRow, reg};
-use blaze_leb128::len_u64 as uleb_len;
+use leb128::write::unsigned_len as uleb_len;
 use blaze_own::{Alloc, LinearGuard, blaze_int::idx, cap::Vec};
 use blaze_unwind::{self as native_unwind, Row};
 
@@ -608,7 +608,8 @@ impl<'a> SliceWriter<'a> {
 
     #[inline]
     fn uleb(&mut self, value: u64) {
-        let (bytes, len) = blaze_leb128::encode_u64(value);
+        let mut bytes = [0u8; 10];
+        let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
         for &byte in bytes.iter().take(len) {
             self.push(byte);
         }
@@ -616,7 +617,8 @@ impl<'a> SliceWriter<'a> {
 
     #[inline]
     fn sleb(&mut self, value: i64) {
-        let (bytes, len) = blaze_leb128::encode_i64(value);
+        let mut bytes = [0u8; 10];
+        let len = leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
         for &byte in bytes.iter().take(len) {
             self.push(byte);
         }

@@ -75,7 +75,7 @@ use crate::guarded::Covariant;
 /// its container's). THE derivation of locals.rs `Locals::keep`.
 pub(super) fn body_key(crate_key: CrateItemKey, item: LibKey, owner: ItemKey) -> LibKey {
     let mut hex = [0u8; 32];
-    let name = blaze_hex::encode_array_str(&owner.0.to_be_bytes(), &mut hex);
+    let name = const_hex::encode_to_str(&owner.0.to_be_bytes(), &mut hex).expect("exact hex output buffer");
     blaze_scope::task::key_of(crate_key, item, "Body", name, 0)
 }
 
@@ -514,9 +514,9 @@ impl<'a, 'c> Walker<'a, 'c> {
         }
         order.sort_unstable_by_key(|&i| usize::try_from(i).ok().and_then(|index| nested.items.as_slice().get(index)).map(|it| (it.block, it.range.start)));
         // One counter per local key prefix, shared by Rust items and foreign declarations.
-        let mut counts = Covariant::new(blaze_hash::cap::Map::new(), alloc);
+        let mut counts = Covariant::new(blaze_hash::Map::empty(), alloc);
         let mut next_ordinal = |kind: LocalKind, name: &'a str| -> Result<u32, NestedRefusal> {
-            let entry = { counts.try_entry((kind.tag(), name), alloc) }.map_err(|_| NestedRefusal::Alloc)?;
+            let entry = { counts.try_entry((kind.tag(), name)) }.map_err(|_| NestedRefusal::Alloc)?;
             let count = entry.or_insert(0u32);
             let ordinal = *count;
             *count = ordinal.checked_add(1).ok_or(NestedRefusal::Alloc)?;

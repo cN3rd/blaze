@@ -246,7 +246,7 @@ impl crate::engine_check::EarlyJit {
         };
         self.emitted.get_or_init(|| blaze_own::Box::new_in(EarlyEntry {
             item, builder: self.builder, symbol, bytes: Some(bytes),
-            calls: blaze_core::lock::Lock::new("engine.bodies.jit", calls),
+            calls: parking_lot::Mutex::new(calls),
         }, heap.shared()));
         for &callee in pending.as_slice() {
             self.emit_call(callee, &mut open, heap);
@@ -1335,7 +1335,7 @@ fn prepare_jit_launcher_geometry(
         core::format_args!(
             "{}/launcher-geom-{}.bin",
             blaze_paths::home::RUN,
-            blaze_hex::Hex(&path_hash[..8]),
+            const_hex::display(&path_hash[..8]),
         ),
     );
     let sidecar_path = home_root.format_subpath(sidecar_rel.as_str(), frame);

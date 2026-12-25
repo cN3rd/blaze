@@ -1253,7 +1253,10 @@ fn percent_decode(input: &str) -> String {
             rest = tail;
             if byte == b'%' {
                 if let [hi, lo, after @ ..] = tail {
-                    if let (Some(h), Some(l)) = (blaze_hex::nibble(*hi), blaze_hex::nibble(*lo)) {
+                    if let (Some(h), Some(l)) = (
+                        char::from(*hi).to_digit(16).and_then(|n| u8::try_from(n).ok()),
+                        char::from(*lo).to_digit(16).and_then(|n| u8::try_from(n).ok()),
+                    ) {
                         out.push((h << 4) | l);
                         rest = after;
                         continue;

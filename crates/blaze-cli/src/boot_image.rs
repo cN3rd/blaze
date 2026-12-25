@@ -41,8 +41,7 @@ use blaze_emit::Isa;
 use blaze_export::exttsp::{CallEdge, order_functions};
 use blaze_export::layout::for_each_direct_call;
 use blaze_hash::{BuildKeyHasher, ByHash};
-use blaze_hash::cap::{Map, Set};
-use blaze_hex::Hex;
+use blaze_hash::{Map, Set};
 use blaze_ids::extent::{
     ExtentEntry, ExtentManifestMode, ExtentRef, MANIFEST_HEADER_LEN, MANIFEST_MAGIC,
     ManifestHeader, ManifestRole, UnifiedExtentManifest,
@@ -287,7 +286,9 @@ impl ImageKey {
 
 /// Name a materialized image by its immutable CAS record digest.
 pub(crate) fn record_file_name(record: CasKey) -> [u8; 64] {
-    blaze_hex::encode_array(&record.0.0)
+    let mut name = [0u8; 64];
+    const_hex::encode_to_slice(record.0.0, &mut name).expect("32 bytes take 64 hex digits");
+    name
 }
 
 fn hash_head(h: &mut Hasher, head: StartHead) {
@@ -495,22 +496,22 @@ impl fmt::Display for BootImageError {
             BootImageError::Overflow { what } => write!(f, "BZEX01 arithmetic overflow in {what}"),
             BootImageError::LimitExceeded { what, count, cap } => write!(f, "BZEX01 {what} count {count} exceeds cap {cap}"),
             BootImageError::BadSection { what } => write!(f, "BZEX01 malformed section: {what}"),
-            BootImageError::MissingRecord { symbol } => write!(f, "BZEX01 missing code or datum record {}", Hex(symbol)),
-            BootImageError::MissingStatic { symbol } => write!(f, "BZEX01 referenced static {} missing from image groups", Hex(symbol)),
-            BootImageError::MissingOutsideName { symbol } => write!(f, "BZEX01 outside target {} missing C symbol name", Hex(symbol)),
-            BootImageError::DuplicateSlot { symbol } => write!(f, "BZEX01 duplicate bound function slot {}", Hex(symbol)),
-            BootImageError::DuplicateStatic { symbol } => write!(f, "BZEX01 duplicate static symbol {}", Hex(symbol)),
-            BootImageError::DecodeCode { symbol, why } => write!(f, "BZEX01 code decode {}: {why}", Hex(symbol)),
-            BootImageError::DecodeDatum { symbol, why } => write!(f, "BZEX01 datum decode {}: {why}", Hex(symbol)),
-            BootImageError::Place { symbol, why } => write!(f, "BZEX01 place {}: {why}", Hex(symbol)),
-            BootImageError::Fill { symbol, why } => write!(f, "BZEX01 datum fill {}: {why}", Hex(symbol)),
-            BootImageError::Unwind { symbol, why } => write!(f, "BZEX01 unwind {}: {why}", Hex(symbol)),
-            BootImageError::Eh { symbol, why } => write!(f, "BZEX01 eh {}: {why}", Hex(symbol)),
-            BootImageError::EhOffsetMismatch { symbol, what } => write!(f, "BZEX01 eh ABSPTR offset mismatch for {what} in {}", Hex(symbol)),
-            BootImageError::UnsupportedTarget { symbol, space } => write!(f, "BZEX01 unsupported target space {space:?} for {}", Hex(symbol)),
+            BootImageError::MissingRecord { symbol } => write!(f, "BZEX01 missing code or datum record {}", const_hex::display(symbol)),
+            BootImageError::MissingStatic { symbol } => write!(f, "BZEX01 referenced static {} missing from image groups", const_hex::display(symbol)),
+            BootImageError::MissingOutsideName { symbol } => write!(f, "BZEX01 outside target {} missing C symbol name", const_hex::display(symbol)),
+            BootImageError::DuplicateSlot { symbol } => write!(f, "BZEX01 duplicate bound function slot {}", const_hex::display(symbol)),
+            BootImageError::DuplicateStatic { symbol } => write!(f, "BZEX01 duplicate static symbol {}", const_hex::display(symbol)),
+            BootImageError::DecodeCode { symbol, why } => write!(f, "BZEX01 code decode {}: {why}", const_hex::display(symbol)),
+            BootImageError::DecodeDatum { symbol, why } => write!(f, "BZEX01 datum decode {}: {why}", const_hex::display(symbol)),
+            BootImageError::Place { symbol, why } => write!(f, "BZEX01 place {}: {why}", const_hex::display(symbol)),
+            BootImageError::Fill { symbol, why } => write!(f, "BZEX01 datum fill {}: {why}", const_hex::display(symbol)),
+            BootImageError::Unwind { symbol, why } => write!(f, "BZEX01 unwind {}: {why}", const_hex::display(symbol)),
+            BootImageError::Eh { symbol, why } => write!(f, "BZEX01 eh {}: {why}", const_hex::display(symbol)),
+            BootImageError::EhOffsetMismatch { symbol, what } => write!(f, "BZEX01 eh ABSPTR offset mismatch for {what} in {}", const_hex::display(symbol)),
+            BootImageError::UnsupportedTarget { symbol, space } => write!(f, "BZEX01 unsupported target space {space:?} for {}", const_hex::display(symbol)),
             BootImageError::Store(why) => write!(f, "BZEX01 code store: {why}"),
             BootImageError::Entry(why) => write!(f, "BZEX01 entry decode: {why}"),
-            BootImageError::AdmissionRecord { record, why } => write!(f, "BZEX01 group admission record {}: {why}", Hex(record)),
+            BootImageError::AdmissionRecord { record, why } => write!(f, "BZEX01 group admission record {}: {why}", const_hex::display(record)),
             BootImageError::Admission(why) => write!(f, "BZEX01 group admission: {why}"),
             BootImageError::Cas(why) => write!(f, "BZEX01 CAS store: {why}"),
             BootImageError::Path(why) => write!(f, "BZEX01 path: {why}"),
@@ -871,7 +872,7 @@ fn build_image_with_cx(
         has_tls |= tls;
         code_views.push(view);
         for d in group.datums {
-            if datum_seen.0.insert(d.symbol, (), alloc).is_none() {
+            if datum_seen.0.insert(d.symbol, ()).is_none() {
                 if unique.len() >= MOST_STATICS {
                     return Err(BootImageError::LimitExceeded { what: "statics", count: unique.len() + 1, cap: MOST_STATICS });
                 }
@@ -906,7 +907,7 @@ fn build_image_with_cx(
         }
         let idx = u32::try_from(list.len()).map_err(|_| BootImageError::Overflow { what: "slot index" })?;
         list.push(SlotEntry { symbol: sym, record_id: [0; 32], code_off: NONE_U32, code_len: 0, relro_off: 0, relro_len: 0, flags: 0 });
-        map.insert(sym, idx, alloc);
+        map.insert(sym, idx);
         Ok(idx)
     };
 
@@ -925,7 +926,7 @@ fn build_image_with_cx(
     let mut bound_groups = guard(SymbolIndices::with_hasher(BuildKeyHasher::default()), alloc);
     for (gi, g) in groups.iter().enumerate() {
         let index = u32::try_from(gi).map_err(|_| BootImageError::Overflow { what: "group index" })?;
-        if ({ bound_groups.0.insert(g.symbol, index, alloc) }).is_some() {
+        if ({ bound_groups.0.insert(g.symbol, index) }).is_some() {
             return Err(BootImageError::DuplicateSlot { symbol: g.symbol });
         }
         let s = ensure_slot(g.symbol, &mut slot_list, &mut slot_map.0)?;
@@ -1031,7 +1032,7 @@ fn build_image_with_cx(
                 zeroed_indices.push((di, st_pos));
             }
         }
-        if ({ static_map.0.insert(sym, idx, alloc) }).is_some() {
+        if ({ static_map.0.insert(sym, idx) }).is_some() {
             return Err(BootImageError::DuplicateStatic { symbol: sym });
         }
     }
@@ -1135,7 +1136,7 @@ fn build_image_with_cx(
                 index_word_off: word_off_u32,
                 var_index,
             });
-            tls_var_map.0.insert(sym, word_off_u32, alloc);
+            tls_var_map.0.insert(sym, word_off_u32);
         }
         let reserved = desc_end
             .checked_add(tls_symbols.len().checked_mul(8).ok_or_else(|| BootImageError::Overflow { what: "area_reserved_len" })?).ok_or_else(|| BootImageError::Overflow { what: "area_reserved_len" })?;
@@ -1149,7 +1150,7 @@ fn build_image_with_cx(
             align: 16,
             room: Slab::Area,
         });
-        static_map.0.insert(tls_desc_sym, st_idx, alloc);
+        static_map.0.insert(tls_desc_sym, st_idx);
         (st_idx, desc_off_u32, reserved)
     } else {
         (NONE_U32, 0u32, area_bytes_len)
@@ -1743,7 +1744,7 @@ fn collect_outside(
         let idx = u32::try_from(table.list.len()).map_err(|_| BootImageError::Overflow { what: "outside index" })?;
         table.text.extend_from_slice(name.as_bytes());
         table.list.push(OutsideEntry { symbol: sym, name_off, name_len, weak });
-        table.map.insert(sym, idx, alloc);
+        table.map.insert(sym, idx);
         Ok(())
     }
 
@@ -1951,10 +1952,14 @@ pub(crate) fn standing(
 ) -> bool {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
     let mut own = {
-        guard(Set::with_capacity_and_hasher(data.len().min(MOST_STATICS), BuildKeyHasher::default(), alloc), alloc)
+        guard(Set::with_capacity_and_hasher_in(
+            data.len().min(MOST_STATICS),
+            BuildKeyHasher::default(),
+            std::alloc::Global,
+        ), alloc)
     };
     for datum in data {
-        own.0.insert(datum.symbol.0, alloc);
+        own.0.insert(datum.symbol.0);
     }
     named.all(|s| s.0 == descriptor || available(&s.0) || own.0.contains(&s.0))
 }
@@ -1969,7 +1974,7 @@ pub(crate) fn filter_standing_groups<'b, 'a>(
         let view = group.view();
         if standing(|sym| available.0.contains(sym), view.data(), view.named(), alloc) {
             for datum in view.data() {
-                available.0.insert(datum.symbol.0, alloc);
+                available.0.insert(datum.symbol.0);
             }
             kept.push(group);
         }
@@ -2087,7 +2092,7 @@ where
         for (symbol, _) in datums.iter() {
             available.insert(*symbol, ());
         }
-        { symbols.0.insert(code.symbol.0, code, alloc); }
+        { symbols.0.insert(code.symbol.0, code); }
         let mut values = { Scratch::new(alloc) };
         for chunk in chunks {
             values.extend_from_slice(chunk);

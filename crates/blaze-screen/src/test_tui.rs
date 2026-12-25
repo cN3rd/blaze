@@ -18,7 +18,7 @@
 //!   zero TUI escape sequences.
 //! - **Strict terminal hygiene:** balanced DEC synchronized updates (`\x1b[?2026h`..`\x1b[?2026l`),
 //!   autowrap off/on (`\x1b[?7l`..`\x1b[?7h`), EL-only (`\x1b[K` / `\x1b[2K`, zero `\x1b[2J`),
-//!   exact `blaze_unicode` width clamping (`<= cols - 1`), and OSC 9;4 native terminal progress
+//!   exact `unicode-width` clamping (`<= cols - 1`), and OSC 9;4 native terminal progress
 //!   via [`crate::osc_progress::write_osc_progress`].
 
 use core::cmp::Reverse;
@@ -2058,7 +2058,7 @@ mod tests {
             let plain = strip_escapes(raw_str);
             let mut row_count = 0usize;
             for (idx, line) in plain.as_str().split("\r\n").enumerate() {
-                let w = blaze_unicode::str_width(line);
+                let w = unicode_width::UnicodeWidthStr::width(line);
                 assert!(w < usize::from(cols), "{cols}x{rows} row {idx} width {w} >= {cols}: {line:?}");
                 row_count += 1;
             }
@@ -2306,7 +2306,7 @@ mod tests {
                     let plain = strip_escapes(raw_str);
                     for (r_idx, line) in plain.as_str().split("\r\n").enumerate() {
                         let visible = line.trim_matches('\r');
-                        let w = blaze_unicode::str_width(visible);
+                        let w = unicode_width::UnicodeWidthStr::width(visible);
                         assert!(
                             w < usize::from(cols),
                             "row {r_idx} overflowed width {cols}: got {w} cols: {visible:?}"
@@ -2344,7 +2344,7 @@ mod tests {
                 let plain = strip_escapes(raw.as_str());
                 let mut row_count = 0usize;
                 for (r_idx, line) in plain.as_str().split("\r\n").enumerate() {
-                    let w = blaze_unicode::str_width(line);
+                    let w = unicode_width::UnicodeWidthStr::width(line);
                     assert!(
                         w < usize::from(cols),
                         "test_tui cores={core_count} cols={cols} row {r_idx} overflow {w}: {line:?}"

@@ -384,13 +384,18 @@ pub struct QAsk {
 /// keys.rs `anon_const_key`, so the names library finds its crate by the prefix), the rest a
 /// hash under this module's own domain: no library item and no anonymous constant has it.
 pub fn need_key(trait_: LibKey, self_: QSelf, name: &str, scratch: Alloc<'_>) -> LibKey {
+    fn hex_pair(byte: u8) -> [u8; 2] {
+        let mut digits = [0u8; 2];
+        const_hex::encode_to_slice([byte], &mut digits).expect("one byte takes two hex digits");
+        digits
+    }
     let mut member = String::new_in(scratch);
     member.push_str("qualified <");
     match self_ {
         QSelf::Prim(written, _) => member.push_str(written),
         QSelf::Adt(k) => {
             for &byte in k.0.0.iter() {
-                for digit in blaze_hex::byte(byte) {
+                for digit in hex_pair(byte) {
                     member.push(char::from(digit));
                 }
             }
@@ -398,7 +403,7 @@ pub fn need_key(trait_: LibKey, self_: QSelf, name: &str, scratch: Alloc<'_>) ->
         QSelf::SelfAdt(k) => {
             member.push_str("self:");
             for &byte in k.0.to_be_bytes().iter() {
-                for digit in blaze_hex::byte(byte) {
+                for digit in hex_pair(byte) {
                     member.push(char::from(digit));
                 }
             }
@@ -545,7 +550,7 @@ pub(super) fn push_literal(out: &mut String<Alloc<'_>>, ty: PNode, bits: u128, l
                 let nibble = low & 15;
                 if nibble != 0 || started || shift == 0 {
                     started = true;
-                    out.push(char::from(blaze_hex::digit(nibble)));
+                    out.push(char::from(const_hex::HEX_CHARS_LOWER[usize::from(nibble)]));
                 }
             }
             out.push_str("}'");

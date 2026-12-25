@@ -8,6 +8,8 @@ use core::alloc::Allocator;
 use core::{cmp::Ordering, fmt, ops::ControlFlow};
 
 use blaze_own::{Erased, String, Vec, cap};
+use serde::ser::{SerializeMap, SerializeSeq};
+use serde::{Serialize, Serializer};
 
 use crate::{ArrayBuilder, Map, Order, Visit, Walk, map::MapCopy};
 
@@ -158,6 +160,40 @@ pub enum Value<A: Allocator> {
     Bytes(Vec<u8, A>),
     List(Vec<Value<A>, A>),
     Map(Map<A>),
+}
+
+impl<A: Allocator> Serialize for Value<A> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Value::Null => serializer.serialize_unit(),
+            Value::Bool(value) => serializer.serialize_bool(*value),
+            Value::Int(value) => match value.as_u64() {
+                Some(number) => serializer.serialize_u64(number),
+                None => match value.as_i64() {
+                    Some(number) => serializer.serialize_i64(number),
+                    None => Err(serde::ser::Error::custom("integer outside i64/u64")),
+                },
+            },
+            Value::Float(value) if value.is_finite() => serializer.serialize_f64(*value),
+            Value::Float(_) => Err(serde::ser::Error::custom("non-finite number has no JSON representation")),
+            Value::Text(value) => serializer.serialize_str(value.as_str()),
+            Value::Bytes(_) => Err(serde::ser::Error::custom("bytes have no JSON representation")),
+            Value::List(values) => {
+                let mut seq = serializer.serialize_seq(Some(values.len()))?;
+                for value in values.iter() {
+                    seq.serialize_element(value)?;
+                }
+                seq.end()
+            }
+            Value::Map(values) => {
+                let mut map = serializer.serialize_map(Some(values.len()))?;
+                for (key, value) in values.sorted() {
+                    map.serialize_entry(key, value)?;
+                }
+                map.end()
+            }
+        }
+    }
 }
 
 enum CopyFrame<'v, A: Allocator, B: core::alloc::AllocatorClone> {
@@ -573,7 +609,7 @@ impl<A: Allocator> Value<A> {
             }
             Value::Float(x) => write!(f, "{x:?}"),
             Value::Text(text) => write!(f, "{:?}", text.as_str()),
-            Value::Bytes(bytes) => write!(f, "h'{}'", blaze_hex::Hex(bytes.as_slice())),
+            Value::Bytes(bytes) => write!(f, "h'{}'", const_hex::display(bytes.as_slice())),
             Value::List(_) | Value::Map(_) => Err(fmt::Error),
         }
     }

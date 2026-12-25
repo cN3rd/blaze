@@ -210,7 +210,7 @@ impl Inline {
         let Some((op, file)) = inline_span(&effect) else { return Now::Queue(effect) };
         // Keep the span's name alive while the effect moves into the call.
         let file = file.map(|name| name.share());
-        let done = crate::lock::io_wait(op, file.as_ref().map_or(NO_ONE_FILE, FileName::as_str), || {
+        let done = (|| {
             match effect {
                 Effect::Read { file, at, len, .. } => {
                     super::require_valid_span(crate::valid_positional_span(at, len))?;
@@ -235,7 +235,7 @@ impl Inline {
                 }
                 other => super::run(&self.root, &self.kept, other),
             }
-        });
+        })();
         Now::Done(self.ended(done))
     }
 
@@ -246,19 +246,19 @@ impl Inline {
     /// same bytes would: the same system call through the same path join, the same error text.
     pub fn write_lent(&self, file: &FileName, place: Lent, bytes: &[u8]) -> Done {
         let done = match place {
-            Lent::End => crate::lock::io_wait("append", file.as_str(), || {
+            Lent::End => (|| {
                 super::at(&self.root, file, |path| {
                     crate::fs::append(path, bytes)?;
                     Ok(Done::Appended)
                 })
-            }),
-            Lent::At(offset) => crate::lock::io_wait("write at", file.as_str(), || {
+            })(),
+            Lent::At(offset) => (|| {
                 super::require_valid_span(crate::valid_positional_span(offset, bytes.len()))?;
                 let opened = self.kept.writable(&self.root, file, crate::Cache::Kept)?;
                 crate::fs::write_from(&opened, bytes, offset)
                     .map_err(|error| io::Error::new(error.kind(), format!("{file}: {error}")))?;
                 Ok(Done::Written)
-            }),
+            })(),
         };
         self.ended(done)
     }
@@ -270,9 +270,9 @@ impl Inline {
     /// even when a positive read ends exactly at the stated length. A length
     /// that moved is [`LentRead::Moved`].
     pub fn read_all_lent<'b>(&self, file: &FileName, room: impl FnOnce(u64) -> Option<&'b mut [u8]>) -> LentRead {
-        let done = crate::lock::io_wait("read all", file.as_str(), || {
+        let done = (|| {
             super::at(&self.root, file, |path| crate::fs::read_whole_into(path, room))
-        });
+        })();
         match done {
             Ok(read) => read,
             #[cfg(test)]
@@ -286,9 +286,9 @@ impl Inline {
     /// `open`, `fstat`, `try_reserve(len + 1)` (NO zero-fill), `pread` into `spare_capacity_mut`,
     /// `set_len(old + len)`.
     pub fn read_all_into_vec<A: Allocator>(&self, file: &FileName, into: &mut blaze_own::Vec<u8, A>) -> LentRead {
-        let done = crate::lock::io_wait("read all", file.as_str(), || {
+        let done = (|| {
             super::at(&self.root, file, |path| crate::fs::beneath::read_whole_into_vec(path, into))
-        });
+        })();
         match done {
             Ok(read) => read,
             #[cfg(test)]
@@ -307,9 +307,9 @@ impl Inline {
         range: Option<(u64, usize)>,
         into: &mut blaze_own::Vec<u8, A>,
     ) -> LentRead {
-        let done = crate::lock::io_wait("read confined", file.as_str(), || {
+        let done = (|| {
             crate::fs::beneath::read_confined_into_vec(&self.root_dir, &self.root, file, range, into)
-        });
+        })();
         match done {
             Ok(read) => read,
             #[cfg(test)]
@@ -322,9 +322,9 @@ impl Inline {
     /// Kernel-confined directory listing strictly beneath this driver's root `dirfd` (never follows
     /// symlinks along any path component; preserves `NotFound` and `OutOfMemory`).
     pub fn entries_confined(&self, rel: &FileName, name: &crate::DirName) -> ConfinedEntries {
-        let done = crate::lock::io_wait("entries confined", rel.as_str(), || {
+        let done = (|| {
             crate::fs::beneath::entries_confined(&self.root_dir, &self.root, rel, name)
-        });
+        })();
         match done {
             Ok(listing) => ConfinedEntries::Listed(listing),
             Err(error) if error.kind() == io::ErrorKind::NotFound => ConfinedEntries::NotFound,
@@ -341,9 +341,9 @@ impl Inline {
         should_remove: impl FnMut(&str, u64) -> bool,
     ) -> Result<u32, IoError> {
         let label = rel.map_or(".", FileName::as_str);
-        let done = crate::lock::io_wait("sweep parts", label, || {
+        let done = (|| {
             crate::fs::beneath::sweep_parts_confined(&self.root_dir, &self.root, rel, should_remove)
-        });
+        })();
         done.map_err(|error| IoError(error.to_string()))
     }
 

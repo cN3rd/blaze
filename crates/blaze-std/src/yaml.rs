@@ -38,7 +38,7 @@ impl YamlLimits {
         most_nodes: 1_000_000,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 
@@ -1272,7 +1272,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
             let Some(b) = self.cur.bump_byte() else {
                 return Err(err_pos.err(YamlWhy::InvalidUnicodeEscape));
             };
-            let Some(nibble) = blaze_hex::nibble(b) else {
+            let Some(nibble) = char::from(b).to_digit(16).and_then(|n| u8::try_from(n).ok()) else {
                 return Err(err_pos.err(YamlWhy::InvalidUnicodeEscape));
             };
             val = (val << 4) | u32::from(nibble);

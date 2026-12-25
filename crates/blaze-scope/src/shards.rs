@@ -3,7 +3,7 @@
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::guarded::GuardedVec;
-use crate::sync_shim::ReadLock;
+use parking_lot::RwLock;
 use blaze_hash::HashMap;
 use blaze_id::ItemKey;
 use blaze_own::Alloc;
@@ -28,11 +28,11 @@ pub(crate) fn shard_of_item_key(key: ItemKey) -> usize {
 }
 
 struct ReadMapShard<'a, K, V> {
-    map: ReadLock<HashMap<K, V, Alloc<'a>>>,
+    map: RwLock<HashMap<K, V, Alloc<'a>>>,
     count: AtomicUsize,
 }
 
-/// 64-way cache-line-padded `ReadLock`-sharded lookup map allocated in `Alloc<'a>` (Rules 11, 12, 86).
+/// 64-way cache-line-padded `RwLock`-sharded lookup map allocated in `Alloc<'a>` (Rules 11, 12, 86).
 pub(crate) struct ShardedReadMap<'a, K, V> {
     shards: GuardedVec<'a, CachePadded<ReadMapShard<'a, K, V>>>,
 }
@@ -42,7 +42,7 @@ impl<'a, K: Eq + core::hash::Hash, V> ShardedReadMap<'a, K, V> {
         let mut shards = GuardedVec::with_capacity_in(SHARDS, alloc);
         for _ in 0..SHARDS {
             shards.push(CachePadded::new(ReadMapShard {
-                map: ReadLock::new(lock_name, HashMap::new_in(alloc)),
+                map: RwLock::new(HashMap::new_in(alloc)),
                 count: AtomicUsize::new(0),
             }));
         }

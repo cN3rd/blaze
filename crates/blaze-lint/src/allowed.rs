@@ -63,12 +63,10 @@ pub fn is_hermetic_path(path: &str) -> bool {
     matches!(rest, Some("hermetic.rs")) || rest.is_some_and(|r| r.starts_with("hermetic/"))
 }
 
-/// Whether `path` (relative to the workspace's root) belongs to `crates/blaze-text/**` or
-/// `crates/blaze-hex/**`, the canonical formatting/hex implementation crates exempt from
-/// `Rule::FmtIdiom`.
+/// Whether `path` belongs to the workspace's text formatter implementation.
 pub fn is_fmt_impl_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("crates/") else { return false };
-    rest.starts_with("blaze-text/") || rest.starts_with("blaze-hex/")
+    rest.starts_with("blaze-text/")
 }
 
 /// Whether `path` (relative to the workspace's root) belongs to `crates/blaze-format-core/**`,

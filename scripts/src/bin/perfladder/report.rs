@@ -925,7 +925,7 @@ enum TxnState {
 
 #[cfg(unix)]
 fn digest(bytes: &[u8]) -> String {
-    blaze_hex::Hex(&blaze_blake3::hash(bytes)).to_string()
+    const_hex::display(&blaze_blake3::hash(bytes)).to_string()
 }
 
 fn valid_txn_id(id: &str) -> bool {
@@ -1260,7 +1260,7 @@ impl Publication {
         if hasher.is_err() {
             return Err(format!("BLAKE3 input too long: {name}"));
         }
-        Ok(blaze_hex::Hex(&hasher.finalize()).to_string())
+        Ok(const_hex::display(&hasher.finalize()).to_string())
     }
 
     fn inspect(&self, claim: &Claim<'_>) -> Result<Option<fs::Metadata>, String> {

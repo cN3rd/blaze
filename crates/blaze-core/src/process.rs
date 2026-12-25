@@ -31,7 +31,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{Tag, lock::Lock};
+use parking_lot::Mutex;
+use crate::Tag;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use blaze_sys::{Fd, posix::{io::{PollEvents, PollFd}, proc}};
@@ -85,7 +86,7 @@ pub(crate) struct Finish {
     blaze::process_static,
     reason = "the unreaped children of this process, removed as each is reaped: bounded by the spawns in flight"
 )]
-static CHILDREN: Lock<Vec<Child>> = Lock::new("core.process.children", Vec::new());
+static CHILDREN: Mutex<Vec<Child>> = Mutex::new(Vec::new());
 
 /// A child as [`CHILDREN`] lists it.
 struct Child {
@@ -94,20 +95,7 @@ struct Child {
     run: u64,
     program: PathBuf,
     waiter: Waiter,
-    /// The thread mark ([`crate::lock::graph::thread_mark`]) of the thread that started it:
-    /// the task watchdog's edge from that thread to the child it waits for.
-    starter: u64,
     started: Instant,
-}
-
-/// Each child started and not reaped, with the thread mark of the thread that waits for it in
-/// place ([`Waiter::Starter`]), if one does: the task watchdog's look at which thread waits on
-/// which child. Allocates nothing.
-pub fn each_child(mut each: impl FnMut(pid_t, Option<u64>)) {
-    for child in CHILDREN.lock().iter() {
-        let waiter = matches!(child.waiter, Waiter::Starter(_)).then_some(child.starter);
-        each(child.pid, waiter);
-    }
 }
 
 /// Kills `pid` (SIGKILL) if it is a child still listed: one not reaped, so its pid is no one
@@ -244,7 +232,6 @@ impl Listed {
             run,
             program,
             waiter: Waiter::Starter(std::thread::current().id()),
-            starter: crate::lock::graph::thread_mark(),
             started: Instant::now(),
         };
         CHILDREN.lock().push(child); // alloc: the list grows to the most children in flight at once

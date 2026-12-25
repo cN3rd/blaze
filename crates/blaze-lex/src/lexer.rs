@@ -6,7 +6,7 @@
 //! strings, raw strings and block comments searching for the only bytes that can end them
 //! (`\n`; `"` and `\`; `"`; `/` and `*`). What stays a character at a time, exactly as
 //! rustc_lexer has it: numeric bases and exponents, lifetimes against characters, prefixes, and
-//! every non-ASCII character, which calls the same `blaze_unicode` tables rustc_lexer does.
+//! every non-ASCII character, using the same unicode-ident tables as rustc_lexer.
 
 use core::simd::Simd;
 use core::simd::cmp::{SimdPartialEq, SimdPartialOrd};
@@ -199,16 +199,16 @@ fn is_horizontal_whitespace(c: char) -> bool {
 
 /// `_` or XID_Start; ASCII answered without the table (its XID_Start is the letters).
 pub(crate) fn is_id_start(c: char) -> bool {
-    if c.is_ascii() { c == '_' || c.is_ascii_alphabetic() } else { blaze_unicode::is_xid_start(c) }
+    if c.is_ascii() { c == '_' || c.is_ascii_alphabetic() } else { unicode_ident::is_xid_start(c) }
 }
 
 /// XID_Continue; ASCII answered without the table (its XID_Continue is `0-9 A-Z a-z _`).
 pub(crate) fn is_id_continue(c: char) -> bool {
-    if c.is_ascii() { c == '_' || c.is_ascii_alphanumeric() } else { blaze_unicode::is_xid_continue(c) }
+    if c.is_ascii() { c == '_' || c.is_ascii_alphanumeric() } else { unicode_ident::is_xid_continue(c) }
 }
 
 fn is_emoji(c: char) -> bool {
-    !c.is_ascii() && blaze_unicode::is_emoji(c)
+    !c.is_ascii() && unicode_properties::UnicodeEmoji::is_emoji_char(c)
 }
 
 #[inline]

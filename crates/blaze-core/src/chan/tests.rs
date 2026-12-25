@@ -139,23 +139,22 @@ mod threads {
         assert_eq!(recv.try_recv(), Err(TryRecvError::Empty));
     }
 
-    /// A named timed receive takes what is there, times out on an empty channel, and is
+    /// A timed receive takes what is there, times out on an empty channel, and is
     /// disconnected once the senders are gone, for every flavor. Prints nothing.
     #[test]
-    fn chan_named_timed_receive_is_the_timed_receive() {
+    fn chan_timed_receive_handles_each_flavor() {
         for cap in [Some(0), Some(1), None] {
             let (send, recv) = match cap {
                 Some(cap) => bounded::<u32>(cap),
                 None => unbounded::<u32>(),
             };
-            let what = "the test's named value";
-            assert_eq!(recv.recv_timeout_named(what, Duration::from_millis(5)), Err(RecvTimeoutError::Timeout));
+            assert_eq!(recv.recv_timeout(Duration::from_millis(5)), Err(RecvTimeoutError::Timeout));
             if cap != Some(0) {
                 crate::ok(send.send(3));
-                assert_eq!(recv.recv_timeout_named(what, Duration::from_secs(5)), Ok(3));
+                assert_eq!(recv.recv_timeout(Duration::from_secs(5)), Ok(3));
             }
             drop(send);
-            assert_eq!(recv.recv_timeout_named(what, Duration::from_secs(5)), Err(RecvTimeoutError::Disconnected));
+            assert_eq!(recv.recv_timeout(Duration::from_secs(5)), Err(RecvTimeoutError::Disconnected));
         }
     }
 

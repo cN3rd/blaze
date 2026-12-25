@@ -216,16 +216,9 @@ static ROUTE: std::sync::OnceLock<Result<BeneathRoute, FactsError>> = std::sync:
 /// under a span naming the route and why; the facts' probe failing is the error, every time.
 #[cfg(unix)]
 pub(crate) fn beneath_route() -> io::Result<BeneathRoute> {
-    let mut decided_now = false;
-    let decided = *ROUTE.get_or_init(|| {
-        decided_now = true;
-        openat2_fact().map(choose_route)
-    });
+    let decided = *ROUTE.get_or_init(|| openat2_fact().map(choose_route));
     // alloc: an error path.
     let route = decided.map_err(io::Error::other)?;
-    if decided_now && crate::lock::installed().is_some() {
-        crate::lock::io_wait("opens beneath a root by", route.name(), || ());
-    }
     Ok(route)
 }
 

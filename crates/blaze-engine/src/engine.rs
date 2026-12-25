@@ -167,7 +167,7 @@ use blaze_own::{Alloc, BTreeMap, BTreeSet, DropWith, LinearGuard, SharedAlloc, V
 use crate::cell_table::CellTable;
 use crate::last::{LastAnswer, LastError, Touched, guard_column, guarded_column};
 use crate::overlay::{BatchRow, Fold, Overlay, ReadAudit, RowFacts};
-use crate::readers::{IndexCost, NameKey, Paired, ReaderEdits, ReaderIndex, ReaderIndexOverflow, canonicalize, merge_readers, name_order};
+use crate::readers::{IndexCost, NameKey, Paired, ReaderEdits, ReaderIndex, ReaderIndexOverflow, canonicalize, merge_readers};
 
 /// A vector over a `Sync` allocator: what a buffer holds and a view reads.
 pub type SVec<'a, T> = Vec<T, SharedAlloc<'a>>;
@@ -1949,7 +1949,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 for planned in plan.iter() {
                     names.push(planned.name);
                 }
-                canonicalize(&mut names, Alloc::from(alloc), |&name| name_order(name))?;
+                canonicalize(&mut names);
                 for name in removed_members(&old.names, &names).chain(removed_members(owed, &names)) {
                     engine.view.unowe(name);
                     {  retire_stack.push(name); }
@@ -2344,7 +2344,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if self.has_prior_rows || self.plant != Plant::None {
             { let alloc = self.alloc.local(); self.view.last_readers_into(id, out, alloc)?; }
             // Dense handle order need not be name order.
-            canonicalize(out, Alloc::from(self.alloc), |&name| name_order(name))?;
+            canonicalize(out);
             out.dedup();
         }
         Ok(())
@@ -3723,7 +3723,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             for key in orphan_candidates.iter() {
                 {  sorted_orphans.push(key.0) }
             }
-            canonicalize(&mut sorted_orphans, Alloc::from(alloc), |&name| name_order(name))?;
+            canonicalize(&mut sorted_orphans);
             for &definer in sorted_orphans.iter() {
                 if !detached.as_ref().is_some_and(|rows| rows.contains(&NameKey(definer)))
                     && self.view.row(definer)?.is_some_and(|row| row.inline)
@@ -3732,7 +3732,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 }
             }
         }
-        canonicalize(&mut retired_cells, Alloc::from(alloc), |id| (name_order(id.of), id.cell.0))?;
+        canonicalize(&mut retired_cells);
         retired_cells.dedup();
         for &id in retired_cells.iter() {
             self.view.set_cell(id, None);

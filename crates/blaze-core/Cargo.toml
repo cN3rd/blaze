@@ -16,9 +16,9 @@ doctest = false
 [dependencies]
 blaze-hash.workspace = true
 # A boot id's UUID digits read (`boot`).
-blaze-hex.workspace = true
+const-hex.workspace = true
 # blaze's one `#![no_std]` lock home (`Lock`, `ReadLock`, `Signal`, wait-for graph, stall analysis).
-blaze-lock.workspace = true
+parking_lot.workspace = true
 blaze-machine.workspace = true
 blaze-mem.workspace = true
 # D169's meter: an effect's kind (`Effect::metered`), opens (descriptors.rs), lock waits
@@ -31,7 +31,6 @@ blaze-own.workspace = true
 crossbeam-queue.workspace = true
 blaze-radix.workspace = true
 blaze-rng.workspace = true
-blaze-spin.workspace = true
 # `trust::pem`: the PEM bundles of the machine's TLS roots (portable; only reading the system's
 # store is per-OS).
 base64.workspace = true

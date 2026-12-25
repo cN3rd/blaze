@@ -577,8 +577,14 @@ fn wait_slot_in_flight(
     });
     let limit = Deadline::at(PACK_OUTLINE_WAIT_LIMIT);
     let caller = clock.zip(end);
-    let mut spin = bstd::sync::SpinWait::new();
-    while state.load(Acquire) == SLOT_IN_FLIGHT && spin.pause() {}
+    for round in 0..6 {
+        if state.load(Acquire) != SLOT_IN_FLIGHT {
+            break;
+        }
+        for _ in 0..1 << round {
+            core::hint::spin_loop();
+        }
+    }
     loop {
         let now = wall.now();
         if stopped.map_or(false, |check| check()) {
@@ -1215,7 +1221,11 @@ impl SharedPackOutlines {
                     // Another thread won `EMPTY -> WRITING` on this tree edge. Wait the few
                     // instructions for `WRITING -> READY` so we inspect the winning node's key
                     // and guarantee at most one node per key in the tree.
-                    bstd::sync::SpinWait::until("pack_file_items.chain_node", || slot.get().is_some());
+                    let started = std::time::Instant::now();
+                    while slot.get().is_none() {
+                        assert!(started.elapsed() < std::time::Duration::from_secs(10), "pack_file_items.chain_node stuck");
+                        std::thread::yield_now();
+                    }
                 }
             }
         }
@@ -1508,7 +1518,7 @@ impl<'r> ScopeRecords<'r> {
     /// the program releases its borrow of the command store.
     pub(crate) fn for_run(snapshot: &'r StoreSnapshot, crates: usize, heap: &'static blaze_own::Heap) -> Self {
         let mut outlines = SharedPackOutlines::new(heap);
-        outlines.journal = Some(bstd::sync::RwLock::new("run pack FileItems", PackJournal::new(heap)));
+        outlines.journal = Some(bstd::sync::RwLock::new(PackJournal::new(heap)));
         Self::with_pack_outlines(snapshot, crates, blaze_own::Arc::new_in(outlines, heap.shared()), None, heap)
     }
 
@@ -2215,7 +2225,11 @@ impl SharedExpansionCache {
                 }),
                 Err(_) => {
                     self.entries.fetch_sub(1, Relaxed);
-                    bstd::sync::SpinWait::until("expansion_cache.chain_node", || slot.get().is_some());
+                    let started = std::time::Instant::now();
+                    while slot.get().is_none() {
+                        assert!(started.elapsed() < std::time::Duration::from_secs(10), "expansion_cache.chain_node stuck");
+                        std::thread::yield_now();
+                    }
                 }
             }
         }
@@ -2373,11 +2387,11 @@ pub(crate) struct StoreLoad<'n> {
     /// The directory supplies each call's own header, even when calls share a payload.
     /// Keep the first miss inline so a single decode needs no table allocation.
     first_expansion: core::cell::Cell<Option<(Key, ExpansionRecord<'n>)>>,
-    local_expansions: RefCell<crate::guarded::Guarded<'n, blaze_hash::cap::Map<Key, ExpansionRecord<'n>>>>,
+    local_expansions: RefCell<crate::guarded::Guarded<'n, blaze_hash::Map<Key, ExpansionRecord<'n>>>>,
     outlines: Option<&'n [crate::engine_tasks::Outlined<'n>]>,
     /// Bounded per-loader cache of outlined `CurrentFile` views for `CratesFrom::Opened` (e.g.
     /// `blaze run`), keyed by `(krate, file_index, edition_byte)`.
-    opened_file_items: RefCell<crate::guarded::Guarded<'n, blaze_hash::cap::Map<(usize, u32, u16), CurrentFile<'n>>>>,
+    opened_file_items: RefCell<crate::guarded::Guarded<'n, blaze_hash::Map<(usize, u32, u16), CurrentFile<'n>>>>,
     /// Each (crate, call) whose expansion was asked and none was served, with why when its
     /// directory names one ([`ExpansionRecordsError::Missing`]: the store lacks its record; a
     /// damaged row); `None`: the crate made no text for the call.
@@ -2492,9 +2506,9 @@ impl<'n> StoreLoad<'n> {
             expansion_keys,
             expansion_cache,
             first_expansion: core::cell::Cell::new(None),
-            local_expansions: RefCell::new(crate::guarded::guard(blaze_hash::cap::Map::new(), stretch.alloc())),
+            local_expansions: RefCell::new(crate::guarded::guard(blaze_hash::Map::empty(), stretch.alloc())),
             outlines,
-            opened_file_items: RefCell::new(crate::guarded::guard(blaze_hash::cap::Map::new(), alloc)),
+            opened_file_items: RefCell::new(crate::guarded::guard(blaze_hash::Map::empty(), alloc)),
             unserved: RefCell::new({ crate::guarded::Scratch::new(alloc) }),
             alloc,
             stretch,
@@ -2611,7 +2625,7 @@ impl<'n> StoreLoad<'n> {
             self.first_expansion.set(Some((key, record)));
         } else {
             { let alloc = self.stretch.alloc();
-                self.local_expansions.borrow_mut().0.insert(key, record, alloc);
+                self.local_expansions.borrow_mut().0.insert(key, record);
             }
         }
         Ok(record)
@@ -2764,7 +2778,7 @@ impl<'n> StoreLoad<'n> {
             };
             let mut cache = self.opened_file_items.borrow_mut();
             if cache.0.len() < MOST_OPENED_FILE_ITEMS {
-                cache.0.insert(cache_key, built, self.alloc);
+                cache.0.insert(cache_key, built);
             }
             return Ok(Some(built));
         };
@@ -4247,9 +4261,11 @@ use super::{
                         bstd::mem::TASK_FRAME,
                         move |_wcx: &bstd::Cx| -> Result<_, core::convert::Infallible> {
                             arrived_ref.fetch_add(1, Ordering::AcqRel);
-                            bstd::sync::SpinWait::until("singleflight test start gate", || {
-                                arrived_ref.load(Ordering::Acquire) >= THREADS
-                            });
+                            let started = std::time::Instant::now();
+                            while arrived_ref.load(Ordering::Acquire) < THREADS {
+                                assert!(started.elapsed() < std::time::Duration::from_secs(10), "singleflight test start gate stuck");
+                                std::thread::yield_now();
+                            }
                             let frame = Frame::new(bstd::mem::Tag::Other).expect("worker frame");
                             let erased = blaze_own::Erased::new(&frame);
                             let hit = shared_ref
@@ -4268,8 +4284,15 @@ use super::{
                                     &|| {
                                         outline_calls_ref.fetch_add(1, Ordering::SeqCst);
                                         // Give peers time to arrive and contend on `SLOT_IN_FLIGHT`.
-                                        let mut spin = bstd::sync::SpinWait::new();
-                                        while spin.spin() {}
+                                        for round in 0..16 {
+                                            if round < 6 {
+                                                for _ in 0..1 << round {
+                                                    core::hint::spin_loop();
+                                                }
+                                            } else {
+                                                std::thread::yield_now();
+                                            }
+                                        }
                                     },
                                 )
                                 .expect("must return Some")

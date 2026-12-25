@@ -260,7 +260,7 @@ pub(crate) fn native_library<'a>(
     let alloc = bump.alloc();
     let (image, key, inputs_len, members_len) = native_layout_parts(inputs, seed, bump)?;
     let mut hex = [0u8; 64];
-    let identifier = blaze_hex::encode_array_str(&key.0, &mut hex);
+    let identifier = const_hex::encode_to_str(&key.0, &mut hex).expect("exact hex output buffer");
     match inputs.platform {
         Platform::MacosArm64 => { native_dylib::write(&image, identifier, out, alloc) }.map_err(NativeError::Write)?,
         Platform::LinuxArm64 | Platform::LinuxX86_64 => { native_so::write(&image, identifier, out, alloc) }.map_err(NativeError::WriteSo)?,

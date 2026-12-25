@@ -114,12 +114,10 @@ pub fn emit_json_spec_fix_box(
         "run" => r#"blaze run '{"packages":["demo"],"bin":"app","args":["--help"]}'"#,
         _other => r#"blaze check '{"packages":["blaze-api"]}'"#,
     };
-    let example_repl = match sub {
-        "build" => {
-            r#"blaze eval 'crates.rdeps("blaze-flow").where(|c| !c.is_proc_macro).build(.{ emit: Precompiled, profile: Release })'"#
-        }
-        "test" => r#"blaze eval 'crates.named("blaze-*").test(.{ filter: "dst" })'"#,
-        _other => r#"blaze eval 'crates.named("blaze-*").check()'"#,
+    let example_cli = match sub {
+        "build" => "blaze build -p blaze-api --emit=precompiled --release",
+        "test" => "blaze test -p blaze-api -- dst",
+        _other => "blaze check -p blaze-api",
     };
 
     let caps = diagnostic_caps(env, err, Choice::Auto).map_err(JsonSpecError::Env)?;
@@ -135,9 +133,9 @@ pub fn emit_json_spec_fix_box(
             code_lines: &[],
         },
         FixOption {
-            label: if sub == "run" { "Or pass the arguments directly" } else { "Or use `blaze eval`" },
+            label: "Or pass the arguments directly",
             file_hint: "",
-            command: if sub == "run" { "blaze run -p demo --bin app -- --help" } else { example_repl },
+            command: if sub == "run" { "blaze run -p demo --bin app -- --help" } else { example_cli },
             code_lines: &[],
         },
     ];

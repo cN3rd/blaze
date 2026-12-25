@@ -550,7 +550,7 @@ fn hex_filename<'f>(
 ) -> &'f str {
     let mut name = FixedString::<96>::new();
     let mut hex_buf = [0u8; 64];
-    let hex_str = blaze_hex::encode_array_str::<32, 64>(digest, &mut hex_buf);
+    let hex_str = const_hex::encode_to_str(digest, &mut hex_buf).expect("exact hex output buffer");
     let _ = name.str(hex_str).str(ext);
     frame.alloc_str(name.as_str())
 }

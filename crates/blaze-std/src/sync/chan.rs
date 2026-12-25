@@ -34,7 +34,7 @@
 //!   linearizable close). The final ticket (after `usize::MAX >> 1` successful sends) closes
 //!   the channel automatically. Receivers can drain all accepted values before observing close.
 //!   Fast-path `send`/`recv`/`try_send`/`try_recv` never acquire a lock. The
-//!   slow-path `Signal` pair (`not_empty`/`not_full`) is touched only when the ring is full/empty
+//!   slow-path `Condvar` pair (`not_empty`/`not_full`) is touched only when the ring is full/empty
 //!   or a waiter is parked. Both kinds are this one type, told apart by its [`Messages`] parameter
 //!   (rule strategy-is-a-type-parameter): only the constructors differ.
 //! - Cost: one allocation of `capacity` slots when made; an uncontended send or receive is one
@@ -59,7 +59,7 @@ use crate::{
     Plant, Stopped,
     cx::Cx,
     flat::Flat,
-    sync::{CachePadded, Lock, Signal, SpinWait, wait_ready},
+    sync::{CachePadded, Lock, Condvar, wait_ready},
 };
 
 /// What a channel's messages may be: [`Copies`] (flat values, from [`bounded`]) or [`Moves`]
@@ -92,8 +92,8 @@ pub struct Chan<T, A: Allocator, M: Messages = Copies> {
     queue: Queue<T, A>,
     send_waiters: CachePadded<AtomicUsize>,
     recv_waiters: CachePadded<AtomicUsize>,
-    not_empty: Signal,
-    not_full: Signal,
+    not_empty: Condvar,
+    not_full: Condvar,
     messages: PhantomData<M>,
 }
 
@@ -291,7 +291,7 @@ impl<T, A: Allocator> Queue<T, A> {
     /// Lock-free MPMC enqueue: writes `value` into the next free slot if open and not full.
     pub(crate) fn try_push(&self, value: T) -> Result<(), Offer<T>> {
         let mut raw_tail = self.tail.load(Ordering::Relaxed);
-        let mut spin = SpinWait::new();
+        let mut spins = 0;
         loop {
             if (raw_tail & CLOSED_BIT) != 0 {
                 return Err(Offer::Closed(value));
@@ -350,9 +350,16 @@ impl<T, A: Allocator> Queue<T, A> {
             if raw_tail & CLOSED_BIT != 0 {
                 return Err(Offer::Closed(value));
             }
-            if !spin.pause() {
+            if spins == 6 {
                 return Err(Offer::Full(value));
             }
+            for _ in 0..1 << spins {
+                #[cfg(blaze_check)]
+                blaze_check::hint::spin_loop();
+                #[cfg(not(blaze_check))]
+                core::hint::spin_loop();
+            }
+            spins += 1;
         }
     }
 
@@ -360,7 +367,7 @@ impl<T, A: Allocator> Queue<T, A> {
     /// even across close, so only a closed tail equal to the head proves a full drain.
     pub(crate) fn try_pop(&self) -> Result<T, Take> {
         let mut pos = self.head.load(Ordering::Acquire);
-        let mut spin = SpinWait::new();
+        let mut spins = 0;
         loop {
             let idx = self.slot_index(pos);
             let Some(slot) = self.slots.get(idx) else {
@@ -400,9 +407,16 @@ impl<T, A: Allocator> Queue<T, A> {
                 pos = now_head;
             }
             // Bound retries even under continuous competing head advances.
-            if !spin.pause() {
+            if spins == 6 {
                 return Err(Take::Pending);
             }
+            for _ in 0..1 << spins {
+                #[cfg(blaze_check)]
+                blaze_check::hint::spin_loop();
+                #[cfg(not(blaze_check))]
+                core::hint::spin_loop();
+            }
+            spins += 1;
         }
     }
 
@@ -453,8 +467,8 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
             queue: Queue::slipped(capacity, alloc, plant, slip),
             send_waiters: CachePadded::new(AtomicUsize::new(0)),
             recv_waiters: CachePadded::new(AtomicUsize::new(0)),
-            not_empty: Signal::new(name),
-            not_full: Signal::new(name),
+            not_empty: Condvar::new(),
+            not_full: Condvar::new(),
             messages: PhantomData,
         }
     }
@@ -476,10 +490,10 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
         self.name
     }
 
-    // Each waiter uses a private lock so neither notification nor Signal's lock
+    // Each waiter uses a private lock so neither notification nor Condvar's lock
     // reacquisition can block behind a producer suspended inside try_push.
     // The Release slot store and paired fences protect registration.
-    // If a notify races the final predicate check and entry to Signal::wait_for,
+    // If a notify races the final predicate check and entry to Condvar::wait_for,
     // wait_ready rechecks the slot within the same bounded cancellation slice.
     #[inline]
     fn wake_receiver_if_waiting(&self) {
@@ -541,8 +555,13 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
             };
         }
         // Brief bounded spin before parking to catch tight producer/consumer handoffs lock-free.
-        let mut spin = SpinWait::new();
-        while spin.pause() {
+        for round in 0..6 {
+            for _ in 0..1 << round {
+                #[cfg(blaze_check)]
+                blaze_check::hint::spin_loop();
+                #[cfg(not(blaze_check))]
+                core::hint::spin_loop();
+            }
             if let Some(value) = held.take() {
                 match self.queue.try_push(value) {
                     Ok(()) => {
@@ -565,7 +584,7 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
         self.send_waiters.fetch_add(1, Ordering::SeqCst);
         let waiter = WaiterGuard(&self.send_waiters);
         fence(Ordering::SeqCst);
-        let sent = wait_ready(cx, &Lock::new(chan, ()), &self.not_full, |_| {
+        let sent = wait_ready(cx, &Lock::new(()), &self.not_full, |_| {
             let value = held.take()?;
             match self.queue.try_push(value) {
                 Ok(()) => Some(Ok(())),
@@ -632,8 +651,13 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
             };
         }
         // Brief bounded spin before parking to catch tight producer/consumer handoffs lock-free.
-        let mut spin = SpinWait::new();
-        while spin.pause() {
+        for round in 0..6 {
+            for _ in 0..1 << round {
+                #[cfg(blaze_check)]
+                blaze_check::hint::spin_loop();
+                #[cfg(not(blaze_check))]
+                core::hint::spin_loop();
+            }
             cx.stopped(io).map_err(RecvError::Stopped)?;
             match self.queue.try_pop() {
                 Ok(value) => {
@@ -648,7 +672,7 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
         self.recv_waiters.fetch_add(1, Ordering::SeqCst);
         let waiter = WaiterGuard(&self.recv_waiters);
         fence(Ordering::SeqCst);
-        let got = wait_ready(cx, &Lock::new(chan, ()), &self.not_empty, |_| match self.queue.try_pop() {
+        let got = wait_ready(cx, &Lock::new(()), &self.not_empty, |_| match self.queue.try_pop() {
             Ok(value) => Some(Ok(value)),
             Err(Take::Closed) => Some(Err(RecvError::Closed { chan })),
             Err(Take::Empty | Take::Pending) => None,

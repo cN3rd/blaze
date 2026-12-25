@@ -41,7 +41,7 @@ impl StoredBytes for StoredFiles {
         let (_, slot) = self.files.get(at).ok_or_else(|| refused(StoredWhy::NotThere))?;
         let mapped = slot.get_or_init(|| {
             let mut name = [0u8; 64];
-            match blaze_core::Mapping::map_file(&folder.join(blaze_hex::encode_array_str(file.sha256, &mut name))) {
+            match blaze_core::Mapping::map_file(&folder.join(const_hex::encode_to_str(file.sha256, &mut name).expect("exact hex output buffer"))) {
                 Ok(mapping) if blaze_fetch::peer::sha256(mapping.bytes()) == *file.sha256 => Ok(mapping),
                 Ok(_) => Err(StoredWhy::Unreadable),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(StoredWhy::NotThere),
@@ -85,7 +85,7 @@ mod tests {
         };
         let digest = blaze_fetch::peer::sha256(bytes);
         let mut hex = [0u8; 64];
-        if let Err(err) = std::fs::write(dir.join("files").join(blaze_hex::encode_array_str(&digest, &mut hex)), bytes) {
+        if let Err(err) = std::fs::write(dir.join("files").join(const_hex::encode_to_str(&digest, &mut hex).expect("exact hex output buffer")), bytes) {
             panic!("the stored file: {err:?}");
         }
         let mut outputs = Outputs::new_in("/target/debug/build/x-0/out", alloc);
@@ -121,7 +121,7 @@ mod tests {
             file.len = len;
             assert_eq!(area.bytes(&file), Ok(bytes.as_slice()));
         }
-        let path = dir.join("files").join(blaze_hex::encode_array_str(&digest, &mut hex));
+        let path = dir.join("files").join(const_hex::encode_to_str(&digest, &mut hex).expect("exact hex output buffer"));
         if let Err(err) = std::fs::write(path, b"pub const X: u32 = 2;\n") {
             panic!("same-length corruption: {err:?}");
         }

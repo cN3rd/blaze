@@ -8,15 +8,15 @@
 //!   [`CompileMode::ExperimentalAot`], `eager` exists only on [`CompileMode::Jit`], `mode` is
 //!   required on [`Request::Build`] (no implicit default), and `limit` exists only on ranked
 //!   [`WhyQuery`] variants while `target` exists only on [`WhyQuery::Target`].
-//! - **Strict decoding with dotted paths**: built on [`blaze_json`] and [`blaze_data::Cursor`],
+//! - **Strict decoding with dotted paths**: built on [`serde_json`] and [`blaze_data::Cursor`],
 //!   refusing unknown keys (with typo suggestions), missing required fields, duplicate keys, wrong
 //!   JSON types, out-of-range integers, and unknown variant tags with exact dotted paths (e.g.
 //!   `mode`, `mode.kind`, `query.limit`).
 //! - **Deterministic canonical encoding**: compact UTF-8 JSON with sorted keys
-//!   ([`blaze_json::WriteOptions::COMPACT`]), shared directly by `blaze repl`, `blaze rpc`, and
+//!   (serde_json over sorted map keys), shared directly by `blaze repl`, `blaze rpc`, and
 //!   `blaze mcp`, plus LLM-dense [`blaze_tab`] codecs.
 //! - **Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`**: explicit allocator
-//!   parameters everywhere, zero third-party dependencies.
+//!   parameters everywhere.
 
 #![no_std]
 #![feature(register_tool, custom_inner_attributes)]
@@ -29,15 +29,13 @@
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 
+extern crate alloc;
+
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_data::{Cursor, Fields, FromValue, Map, Shape, ShapeError, ToValue, Value};
-use blaze_json::{
-    FromJsonError, Limits as JsonLimits, WriteOptions as JsonWriteOptions, from_slice_in,
-    to_string_of_in,
-};
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, LinearGuard, String, Vec, cap};
 use blaze_tab::{FromTabError, Limits as TabLimits, read_typed, write_typed};
 
@@ -725,7 +723,8 @@ impl<A: Allocator> fmt::Debug for Response<A> {
 pub enum ApiDecodeError<A: Allocator> {
     /// Text was not valid RFC 8259 JSON or exceeded parser limits (e.g. duplicate key, depth,
     /// size, trailing bytes).
-    Syntax(blaze_json::Error),
+    Syntax(serde_json::Error),
+    TooLarge { len: usize, most: usize },
     /// Parsed JSON violated the canonical ADT schema: missing required field, unknown key, invalid
     /// variant tag, wrong type, or out-of-range integer, with its exact dotted path.
     Schema(ShapeError<A>),
@@ -737,7 +736,7 @@ impl<A: Allocator> ApiDecodeError<A> {
     /// or `None` for syntax errors.
     pub fn path(&self) -> Option<&str> {
         match self {
-            Self::Syntax(_) => None,
+            Self::Syntax(_) | Self::TooLarge { .. } => None,
             Self::Schema(err) => Some(err.path.as_str()),
         }
     }
@@ -745,14 +744,14 @@ impl<A: Allocator> ApiDecodeError<A> {
     /// Underlying [`Shape`] when this is a [`ApiDecodeError::Schema`] error.
     pub fn shape(&self) -> Option<Shape> {
         match self {
-            Self::Syntax(_) => None,
+            Self::Syntax(_) | Self::TooLarge { .. } => None,
             Self::Schema(err) => Some(err.shape),
         }
     }
 
     /// Whether the failure occurred during JSON lexing/parsing.
     pub const fn is_syntax(&self) -> bool {
-        matches!(self, Self::Syntax(_))
+        matches!(self, Self::Syntax(_) | Self::TooLarge { .. })
     }
 
     /// Whether the failure occurred during strict ADT schema validation.
@@ -765,6 +764,7 @@ impl<A: Allocator> fmt::Display for ApiDecodeError<A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Syntax(err) => fmt::Display::fmt(err, f),
+            Self::TooLarge { len, most } => write!(f, "JSON input is {len} bytes, past the {most}-byte limit"),
             Self::Schema(err) => fmt::Display::fmt(err, f),
         }
     }
@@ -774,6 +774,7 @@ impl<A: Allocator> fmt::Debug for ApiDecodeError<A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Syntax(err) => write!(f, "ApiDecodeError::Syntax({err:?})"),
+            Self::TooLarge { len, most } => write!(f, "ApiDecodeError::TooLarge({len}, {most})"),
             Self::Schema(err) => write!(f, "ApiDecodeError::Schema({err:?})"),
         }
     }
@@ -781,17 +782,8 @@ impl<A: Allocator> fmt::Debug for ApiDecodeError<A> {
 
 impl<A: Allocator> core::error::Error for ApiDecodeError<A> {}
 
-impl<A: Allocator> From<FromJsonError<A>> for ApiDecodeError<A> {
-    fn from(err: FromJsonError<A>) -> Self {
-        match err {
-            FromJsonError::Syntax(e) => Self::Syntax(e),
-            FromJsonError::Shape(e) => Self::Schema(e),
-        }
-    }
-}
-
-impl<A: Allocator> From<blaze_json::Error> for ApiDecodeError<A> {
-    fn from(err: blaze_json::Error) -> Self {
+impl<A: Allocator> From<serde_json::Error> for ApiDecodeError<A> {
+    fn from(err: serde_json::Error) -> Self {
         Self::Syntax(err)
     }
 }
@@ -1373,8 +1365,22 @@ fn decode_input_json<A: Allocator + Clone + core::alloc::AllocatorClone, T: From
     json: &str,
     alloc: A,
 ) -> Result<T, ApiDecodeError<A>> {
-    let limits = JsonLimits { most_bytes: MAX_REQUEST_BYTES, ..JsonLimits::SHIPPED };
-    from_slice_in::<T, A>(json.as_bytes(), limits, alloc).map_err(Into::into)
+    decode_json_with_limit(json.as_bytes(), MAX_REQUEST_BYTES, alloc)
+}
+
+fn decode_json_with_limit<A: Allocator + Clone + core::alloc::AllocatorClone, T: FromValue<A>>(
+    bytes: &[u8],
+    most: usize,
+    alloc: A,
+) -> Result<T, ApiDecodeError<A>> {
+    if bytes.len() > most {
+        return Err(ApiDecodeError::TooLarge { len: bytes.len(), most });
+    }
+    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(ApiDecodeError::Syntax)?;
+    let raw: serde_json::Value = serde_json::from_slice(bytes).map_err(ApiDecodeError::Syntax)?;
+    let value = blaze_data::serde_value::from_json_in(&raw, alloc.clone())
+        .map_err(|message| ApiDecodeError::Syntax(<serde_json::Error as serde::de::Error>::custom(message)))?;
+    Cursor::root(&value, alloc).get().map_err(ApiDecodeError::Schema)
 }
 
 /// Strictly decode a canonical JSON [`Request`] of at most 1 MiB in `alloc`.
@@ -1391,14 +1397,15 @@ pub fn decode_request_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
 // API values contain neither bytes nor non-finite floats. If that changes, return
 // a diagnostic that cannot be mistaken for a valid request or response.
 fn encode_rpc_json<B: Allocator + Clone + core::alloc::AllocatorClone, T: ToValue<B>>(value: &T, alloc: B) -> String<B> {
-    match to_string_of_in(value, JsonWriteOptions::COMPACT, alloc.clone()) {
-        Ok(text) => text,
+    let data = value.to_value(alloc.clone());
+    match serde_json::to_string(&data) {
+        Ok(text) => String::from_str_in(&text, alloc),
         Err(error) => {
-            let message = match error.what {
-                blaze_json::Unwritable::Bytes => r#""API JSON encoding failed: raw bytes""#,
-                blaze_json::Unwritable::NonFinite(_) => r#""API JSON encoding failed: non-finite float""#,
-            };
-            String::from_str_in(message, alloc)
+            let message = alloc::format!("API JSON encoding failed: {error}");
+            match serde_json::to_string(&message) {
+                Ok(json) => String::from_str_in(&json, alloc),
+                Err(_) => String::from_str_in(r#""API JSON encoding failed while reporting an encoding error""#, alloc),
+            }
         }
     }
 }
@@ -1423,7 +1430,7 @@ pub fn decode_compile_mode_json<A: Allocator + Clone + core::alloc::AllocatorClo
 }
 
 /// Encode `mode` as deterministic compact JSON (sorted keys) in `alloc`.
-pub fn encode_compile_mode_json<'a>(mode: CompileMode, alloc: Alloc<'a>) -> JsonEncoding<'a> {
+pub fn encode_compile_mode_json(mode: CompileMode, alloc: Alloc<'_>) -> JsonEncoding {
     encode_json(&mode, alloc)
 }
 
@@ -1432,7 +1439,7 @@ pub fn decode_response_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
     alloc: A,
 ) -> Result<Response<A>, ApiDecodeError<A>> {
-    from_slice_in::<Response<A>, A>(json.as_bytes(), JsonLimits::SHIPPED, alloc).map_err(Into::into)
+    decode_json_with_limit(json.as_bytes(), 256 << 20, alloc)
 }
 
 /// Encode `response` as deterministic compact JSON (sorted keys) in `alloc`.
@@ -1482,7 +1489,7 @@ impl<E: fmt::Display> fmt::Display for ApiEncodeError<E> {
 
 impl<E: core::error::Error> core::error::Error for ApiEncodeError<E> {}
 
-pub type JsonEncoding<'a> = Result<cap::String, ApiEncodeError<blaze_json::WriteError<Alloc<'a>>>>;
+pub type JsonEncoding = Result<cap::String, ApiEncodeError<serde_json::Error>>;
 pub type TabEncoding<'a> = Result<cap::String, ApiEncodeError<blaze_tab::WriteError<Alloc<'a>>>>;
 
 // Both codecs own their allocator-bound scratch text. Copy only the finished output.
@@ -1493,8 +1500,10 @@ fn finish_encoding<E>(
     blaze_own::cap::try_to_owned(text.as_str()).map_err(ApiEncodeError::Alloc)
 }
 
-fn encode_json<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> JsonEncoding<'a> {
-    finish_encoding(to_string_of_in(value, JsonWriteOptions::COMPACT, alloc))
+fn encode_json<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> JsonEncoding {
+    let data = value.to_value(alloc);
+    let text = serde_json::to_string(&data).map_err(ApiEncodeError::Write)?;
+    blaze_own::cap::try_to_owned(&text).map_err(ApiEncodeError::Alloc)
 }
 
 fn encode_tab<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> TabEncoding<'a> {

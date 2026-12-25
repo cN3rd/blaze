@@ -39,7 +39,7 @@ struct Inline {
 }
 
 fn short(id: &[u8; 32]) -> std::string::String {
-    std::format!("{}", blaze_hex::Hex(&id[..6]))
+    std::format!("{}", const_hex::display(&id[..6]))
 }
 
 fn inline(out: &[u8]) -> Result<Inline, std::string::String> {

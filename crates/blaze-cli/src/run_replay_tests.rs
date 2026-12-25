@@ -343,7 +343,7 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     // hub and leaf placed; then hub again, echo and shout resolved, leaf again.
     assert_eq!(statics_before_publish(&third, &folder), Ok(6), "run 3: a Publish before its statics");
     let echo = symbol_of(ECHO);
-    let short = blaze_hex::Hex(&echo.0[..6]);
+    let short = const_hex::display(&echo.0[..6]);
     assert_eq!(std::format!("{tally}"), std::format!("start list: placed 2 of 4 first answers (0 data, 0 positioned); resolved after the list 2; front end built: yes (first need: {short})"));
     std::println!("run replay (lazy): run 2 built no front end, 4 of 4 placed; without the static groups the front end is built at echo");
 }

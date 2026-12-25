@@ -592,18 +592,14 @@ fn inline_ansi_patch_strips_back_identically() {
 #[test]
 fn value_diff_and_rfc6902_patch_round_trip() {
     let h = heap();
-    let old = crate::json::read_in(
+    let old = crate::tests::parsed_json(
         br#"{"name":"app","scripts":{"start":"node","test":"jest"},"tags":[1,2,3],"a/b~c":true}"#,
-        crate::json::Limits::SHIPPED,
         h.alloc(),
-    )
-    .expect("old json");
-    let new = crate::json::read_in(
+    );
+    let new = crate::tests::parsed_json(
         br#"{"name":"app","scripts":{"start":"bun","lint":"oxlint"},"tags":[1,4],"a/b~c":false,"extra":null}"#,
-        crate::json::Limits::SHIPPED,
         h.alloc(),
-    )
-    .expect("new json");
+    );
     let patch_ops = diff_values(&old, &new, h.alloc()).expect("diff values");
     assert!(!patch_ops.is_empty());
     let applied = apply_value_patch(&old, patch_ops.as_slice(), h.alloc()).expect("apply");
@@ -613,7 +609,7 @@ fn value_diff_and_rfc6902_patch_round_trip() {
 #[test]
 fn patch_list_ranks_follow_shifts_and_discard_replaced_subtrees() {
     let h = heap();
-    let json = |bytes: &[u8]| crate::json::read_in(bytes, crate::json::Limits::SHIPPED, h.alloc()).expect("json");
+    let json = |bytes: &[u8]| crate::tests::parsed_json(bytes, h.alloc());
     let path = |name: &str| OwnString::from_str_in(name, h.alloc());
     let old = json(br#"[{"x":[0,1]},[2],3]"#);
     let ops = [

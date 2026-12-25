@@ -33,6 +33,13 @@ use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
 use blaze_own::{Alloc, FixedString, cap};
 use core::fmt::Write as _;
 
+fn read_u64(bytes: &[u8], at: &mut usize) -> Result<u64, leb128::read::Error> {
+    let mut input = &bytes[*at..];
+    let value = leb128::read::unsigned(&mut input)?;
+    *at = bytes.len() - input.len();
+    Ok(value)
+}
+
 const IDENT: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const START: u64 = 0x4000;
 const RET: u32 = 0xd65f_03c0;
@@ -141,13 +148,13 @@ fn trie_lookup(trie: &[u8], name: &[u8]) -> TestResult<Option<u64>> {
     let (mut node, mut rest) = (0usize, name);
     loop {
         let mut p = node;
-        let terminal = blaze_leb128::read_u64(trie, &mut p)?;
+        let terminal = read_u64(trie, &mut p)?;
         if rest.is_empty() {
             if terminal == 0 {
                 return Ok(None);
             }
-            let _flags = blaze_leb128::read_u64(trie, &mut p)?;
-            return Ok(Some(blaze_leb128::read_u64(trie, &mut p)?));
+            let _flags = read_u64(trie, &mut p)?;
+            return Ok(Some(read_u64(trie, &mut p)?));
         }
         p += offset(terminal);
         let count = trie[p];
@@ -156,7 +163,7 @@ fn trie_lookup(trie: &[u8], name: &[u8]) -> TestResult<Option<u64>> {
         for _ in 0..count {
             let label = cstr(trie, p);
             p += label.len() + 1;
-            let offset = usize::try_from(blaze_leb128::read_u64(trie, &mut p)?)?;
+            let offset = usize::try_from(read_u64(trie, &mut p)?)?;
             if next.is_none() && rest.starts_with(label) {
                 next = Some((offset, label.len()));
             }

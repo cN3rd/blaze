@@ -4,7 +4,7 @@
 //!   [`to_screaming_snake_case_in`], [`to_kebab_case_in`], [`to_camel_case_in`],
 //!   [`to_pascal_case_in`], [`to_title_case_in`]) with acronym and digit boundary awareness
 //!   (`HTTPServer` -> `http_server`, `parseHTML5Doc` -> `parse_html5_doc`).
-//! - URL slugification ([`slugify_in`]) using Unicode NFD decomposition (`blaze_unicode::nfd_chars`)
+//! - URL slugification ([`slugify_in`]) using Unicode NFD decomposition (`unicode-normalization`)
 //!   to fold Latin diacritics cleanly.
 //! - Zero-alloc natural sort comparison ([`natural_cmp`]) forming a strict total order over all
 //!   `&str` with arbitrary-length decimal digit runs (never overflows `u64`).
@@ -19,7 +19,7 @@ use core::alloc::Allocator;
 use core::cmp::Ordering;
 
 use blaze_own::{AllocFailure, String};
-use blaze_unicode::{combining_class, nfd_chars};
+use unicode_normalization::char::canonical_combining_class;
 
 use crate::ansi::{Segment, char_width, has_ansi, segments, visible_width};
 
@@ -225,7 +225,7 @@ pub fn to_title_case_in<A: Allocator + Copy>(
 
 #[inline]
 fn is_combining_mark(ch: char) -> bool {
-    if combining_class(ch) != 0 {
+    if canonical_combining_class(ch) != 0 {
         return true;
     }
     matches!(
@@ -254,7 +254,7 @@ const fn fold_latin_special(ch: char) -> Option<&'static str> {
 
 /// Turn `input` into a clean ASCII URL slug using `separator` in `alloc`.
 ///
-/// Decomposes characters via Unicode NFD (`blaze_unicode::nfd_chars`), strips combining marks,
+/// Decomposes characters via Unicode NFD (`unicode-normalization`), strips combining marks,
 /// folds common non-decomposing Latin letters (`ß`, `æ`, `œ`, `ø`, `đ`, `ł`, `þ`), lowercases
 /// ASCII alphanumerics, collapses runs of separators, and trims leading/trailing separators.
 pub fn slugify_in<A: Allocator + Copy>(
@@ -265,7 +265,7 @@ pub fn slugify_in<A: Allocator + Copy>(
     let mut out = String::try_with_capacity_in(input.len(), alloc)?;
     let mut pending_sep = false;
 
-    for ch in nfd_chars(input) {
+    for ch in unicode_normalization::UnicodeNormalization::nfd(input) {
         if is_combining_mark(ch) {
             continue;
         }

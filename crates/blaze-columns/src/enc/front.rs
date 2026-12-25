@@ -102,9 +102,11 @@ fn lcp(a: &[u8], b: &[u8]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
 }
 
-/// `v` as minimal LEB128 (blaze-leb128, the one home).
+/// `v` as minimal unsigned LEB128.
 fn put_varint(out: &mut Vec<u8>, v: u32) -> Result<(), EncError> {
-    let (bytes, n) = blaze_leb128::encode_u64(u64::from(v));
+    let mut bytes = [0u8; 5];
+    let n = leb128::write::unsigned(&mut &mut bytes[..], u64::from(v))
+        .map_err(|_| EncError::Corrupt { what: "invalid encoded length", at: out.len() })?;
     let encoded = bytes.get(..n).ok_or(EncError::Corrupt { what: "invalid encoded length", at: out.len() })?;
     out.put(encoded)
 }
@@ -112,20 +114,22 @@ fn put_varint(out: &mut Vec<u8>, v: u32) -> Result<(), EncError> {
 /// The LEB128 length at `*at`, before `end`: minimal, at most 5 bytes, a `u32`; else the
 /// corruption, at `base + ` its byte.
 fn read_varint(data: &[u8], at: &mut usize, end: usize, base: usize) -> Result<u32, EncError> {
-    use blaze_leb128::LebError;
     let corrupt = |what, off: usize| EncError::Corrupt { what, at: base + off };
     let start = *at;
     // At most five bytes, none at or past `end`: a fifth byte that goes on, or holds bits past
     // 32, is past u32 at that byte.
     let window = data.get(start..end.min(start + VARINT)).unwrap_or(&[]);
-    let mut read = 0;
     let past = || corrupt("a length past u32", start + VARINT - 1);
-    let wide = blaze_leb128::read_u64_shortest(window, &mut read).map_err(|error| match error {
-        LebError::Truncated if window.len() == VARINT => past(),
-        LebError::Truncated => corrupt("a length past its bucket's end", start + window.len()),
-        LebError::NotShortest { len, .. } => corrupt("a length not in its fewest bytes", start + len - 1),
-        LebError::Overflow | LebError::PlaceTooSmall { .. } => past(),
+    let mut input = window;
+    let wide = leb128::read::unsigned(&mut input).map_err(|error| match error {
+        leb128::read::Error::IoError(_) if window.len() < VARINT =>
+            corrupt("a length past its bucket's end", start + window.len()),
+        leb128::read::Error::IoError(_) | leb128::read::Error::Overflow => past(),
     })?;
+    let read = window.len() - input.len();
+    if read != leb128::write::unsigned_len(wide) {
+        return Err(corrupt("a length not in its fewest bytes", start + read - 1));
+    }
     let Ok(v) = u32::try_from(wide) else { return Err(past()) };
     *at = start + read;
     Ok(v)

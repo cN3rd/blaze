@@ -485,7 +485,7 @@ impl<'a> NameListView<'a> {
 
     pub fn contains(&self, name: &str) -> bool {
         let strings = self.strings;
-        self.names.iter().any(|text| blaze_unicode::eq_canonical(text_of(strings, *text), name))
+        self.names.iter().any(|text| unicode_normalization::UnicodeNormalization::nfd(text_of(strings, *text)).eq(unicode_normalization::UnicodeNormalization::nfd(name)))
     }
 }
 

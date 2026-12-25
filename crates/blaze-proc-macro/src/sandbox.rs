@@ -359,7 +359,7 @@ impl Files {
             Files::Listed(files) | Files::Repo { files, .. } => {
                 let Some(rel) = rel.to_str() else { return Ok(None) };
                 if let Some((path, commit)) = self.submodule_covering(rel) {
-                    return Err(format!("`{rel}` is inside unpopulated git submodule `{path}` at commit {}", blaze_hex::Hex(&commit)));
+                    return Err(format!("`{rel}` is inside unpopulated git submodule `{path}` at commit {}", const_hex::display(&commit)));
                 }
                 if let Ok(at) = files.binary_search_by(|(path, _)| path.as_str().cmp(rel)) {
                     let (_, bytes) = files.get(at).ok_or_else(|| format!("invalid listing index for {rel}"))?;
@@ -392,7 +392,7 @@ impl Files {
             Files::Listed(files) | Files::Repo { files, .. } => {
                 let Some(rel) = rel.to_str() else { return Ok(None) };
                 if let Some((path, commit)) = self.submodule_covering(rel) {
-                    return Err(format!("`{rel}` is inside unpopulated git submodule `{path}` at commit {}", blaze_hex::Hex(&commit)));
+                    return Err(format!("`{rel}` is inside unpopulated git submodule `{path}` at commit {}", const_hex::display(&commit)));
                 }
                 Ok(match files.binary_search_by(|(path, _)| path.as_str().cmp(rel)) {
                     Ok(at) => {
@@ -420,7 +420,7 @@ impl Files {
             Files::Listed(files) | Files::Repo { files, .. } => {
                 let rel = rel.to_str().ok_or_else(|| format!("non-UTF-8 directory path {rel:?}"))?;
                 if let Some((path, commit)) = self.submodule_covering(rel) {
-                    return Err(format!("`{rel}` is inside unpopulated git submodule `{path}` at commit {}", blaze_hex::Hex(&commit)));
+                    return Err(format!("`{rel}` is inside unpopulated git submodule `{path}` at commit {}", const_hex::display(&commit)));
                 }
                 let mut entries: Vec<(Vec<u8>, Filetype)> = Vec::new();
                 for (rest, bytes) in Files::under(files, rel) {
@@ -677,7 +677,7 @@ fn decode_hex_path(hex: &str) -> Result<PathBuf, UnknownSubject> {
     let len = hex.len() / 2;
     bytes.try_reserve_exact(len).map_err(|error| UnknownSubject(format!("allocating {len} path bytes: {error}")))?;
     bytes.resize(len, 0);
-    blaze_hex::decode_into(hex.as_bytes(), &mut bytes)
+    const_hex::decode_to_slice(hex.as_bytes(), &mut bytes)
         .map_err(|error| UnknownSubject(format!("invalid hex path {hex:?}: {error}")))?;
     #[cfg(unix)]
     {
@@ -857,7 +857,7 @@ impl Sandbox {
     fn subject(kind: &str, rel: &Path) -> String {
         match rel.to_str() {
             Some(s) => format!("{kind}:{s}"),
-            None => format!("{kind}-hex:{}", blaze_hex::Hex(os_bytes(rel.as_os_str()))),
+            None => format!("{kind}-hex:{}", const_hex::display(os_bytes(rel.as_os_str()))),
         }
     }
 

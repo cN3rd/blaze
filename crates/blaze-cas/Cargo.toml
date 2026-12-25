@@ -14,10 +14,11 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+parking_lot.workspace = true
 blaze-core.workspace = true
 blaze-format.workspace = true
 blaze-hash.workspace = true
-blaze-hex.workspace = true
+const-hex.workspace = true
 blaze-ids.workspace = true
 # Integer conversions that say what they do, in place of `try_from(..).unwrap_or(..)`.
 blaze-int.workspace = true
@@ -27,9 +28,9 @@ blaze-mem.workspace = true
 blaze-own.workspace = true
 crossbeam-queue.workspace = true
 blaze-sys.workspace = true
-# `store.json`, read as JSON into its typed value.
-blaze-data.workspace = true
-blaze-json.workspace = true
+# `store.json`, decoded directly into its typed value.
+serde.workspace = true
+serde_json.workspace = true
 blaze-trace.workspace = true
 
 [dev-dependencies]

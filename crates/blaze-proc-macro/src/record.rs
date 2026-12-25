@@ -641,7 +641,8 @@ impl DirStore {
     /// `<folder><64 hex of key>`: `folder` is one of the store's (at most eight bytes).
     fn named(kind: &[u8], key: &ContentId) -> RecordName {
         let mut name = RecordName::from_ascii(kind);
-        let digits: [u8; 64] = blaze_hex::encode_array(&key.0);
+        let mut digits = [0u8; 64];
+        const_hex::encode_to_slice(key.0, &mut digits).expect("32 bytes take 64 hex digits");
         let at = usize::from(name.len);
         if at == 0 || at > 8 {
             return RecordName::INVALID;

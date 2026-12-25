@@ -48,7 +48,7 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, soa};
@@ -291,7 +291,7 @@ impl<'id> Slots<'id> {
             table,
             bodies: Vec::new(),
             batches: Vec::new(),
-            threads: Set::new(),
+            threads: Set::empty(),
             epoch: 0,
             freed_through: 0,
             most_bodies,
@@ -412,9 +412,9 @@ impl<'id> Slots<'id> {
         self.batches.reserve(1);
         // A clone preserves capacity. Avoid copying a past thread peak into every batch.
         if self.threads.capacity() / 2 > self.threads.len() {
-            self.threads.shrink_to_fit(alloc);
+            self.threads.shrink_to_fit();
         }
-        let waiting = self.threads.clone_in(alloc);
+        let waiting = self.threads.clone();
         self.batches.push(Batch { stamp, body, waiting });
     }
 
@@ -467,12 +467,12 @@ impl<'id> Slots<'id> {
             return Err(Error::BehindFree { thread, epoch, freed: self.freed_through });
         }
         let raw = *alloc.alloc();
-        self.threads.insert(thread, raw);
+        self.threads.insert(thread);
         for batch in self.batches.iter_mut().rev() {
             if batch.stamp <= epoch {
                 break;
             }
-            batch.waiting.insert(thread, raw);
+            batch.waiting.insert(thread);
         }
         Ok(())
     }

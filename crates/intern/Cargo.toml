@@ -14,6 +14,9 @@ rust-version.workspace = true
 doctest = false
 
 [dependencies]
+parking_lot.workspace = true
+hashbrown.workspace = true
+smallvec.workspace = true
 blaze-core.workspace = true
 blaze-hash.workspace = true
 blaze-ids.workspace = true
@@ -22,6 +25,7 @@ blaze-phf.workspace = true
 
 [dev-dependencies]
 blaze-alloc-count.workspace = true
+blaze-ids = { workspace = true, features = ["rng"] }
 # `testing::TestHeap`: the allocator type the tests' map models are made in.
 blaze-own = { workspace = true, features = ["testing"] }
 

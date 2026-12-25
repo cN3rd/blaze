@@ -33,7 +33,7 @@ blaze-hash.workspace = true
 # and the read-list record, written once and read in place.
 blaze-format-core.workspace = true
 # The import key's digits in an exported symbol (`ImportKey::symbol`).
-blaze-hex.workspace = true
+const-hex.workspace = true
 
 [dev-dependencies]
 # Property tests and typed planted-bug controls (D165).

@@ -98,7 +98,7 @@ unsafe impl Send for Loaded {}
 /// The hex of an id's first bytes, as a refusal names a record.
 fn short(id: &[u8; 32]) -> String {
     let [a, b, c, d, e, f, ..] = *id;
-    blaze_hex::Hex(&[a, b, c, d, e, f]).to_string()
+    const_hex::display(&[a, b, c, d, e, f]).to_string()
 }
 
 impl Loaded {
@@ -312,9 +312,21 @@ fn own(name: &str) -> Option<u64> {
 
 /// Walk one DWARF call-frame program without borrowing operands from the next
 /// record. Expression blocks are opaque here, but must fit in their entirety.
+fn read_leb<T>(
+    bytes: &[u8],
+    at: &mut usize,
+    max: usize,
+    read: impl FnOnce(&mut &[u8]) -> Result<T, leb128::read::Error>,
+) -> Result<T, String> {
+    let rest = bytes.get(*at..).ok_or_else(|| "LEB128 cursor exceeds record".to_owned())?;
+    let mut input = &rest[..rest.len().min(max)];
+    let value = read(&mut input).map_err(|error| format!("invalid LEB128: {error}"))?;
+    *at += rest.len().min(max) - input.len();
+    Ok(value)
+}
+
 fn check_cfi(bytes: &[u8]) -> Result<(), String> {
-    let unsigned = |at: &mut usize| blaze_leb128::read_u64(bytes, at)
-        .map_err(|why| format!("invalid CFI ULEB128: {why}"));
+    let unsigned = |at: &mut usize| read_leb(bytes, at, 10, |input| leb128::read::unsigned(input));
     let mut at = 0;
     while let Some(&op) = bytes.get(at) {
         at += 1;
@@ -340,7 +352,7 @@ fn check_cfi(bytes: &[u8]) -> Result<(), String> {
                 if op != 0x13 {
                     unsigned(&mut at)?;
                 }
-                blaze_leb128::read_i64(bytes, &mut at)
+                read_leb(bytes, &mut at, 10, |input| leb128::read::signed(input))
                     .map_err(|why| format!("invalid CFI SLEB128: {why}"))?;
                 0
             }
@@ -379,7 +391,11 @@ fn image_frame(data: &[u8], entry: usize, fde: usize, start: u64, len: u64) -> O
         (cie.strip_prefix(b"\x01zR\0")?, false)
     };
     let mut at = 0;
-    if blaze_leb128::read_u32(header, &mut at).is_err() || blaze_leb128::read_i32(header, &mut at).is_err() {
+    if read_leb(header, &mut at, 5, |input| leb128::read::unsigned(input)
+        .and_then(|n| u32::try_from(n).map_err(|_| leb128::read::Error::Overflow))).is_err()
+        || read_leb(header, &mut at, 5, |input| leb128::read::signed(input)
+            .and_then(|n| i32::try_from(n).map_err(|_| leb128::read::Error::Overflow))).is_err()
+    {
         return None;
     }
     let aug = header.get(at + 1..)?; // one return register byte

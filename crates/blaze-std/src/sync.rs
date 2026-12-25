@@ -23,17 +23,16 @@
 //! | bstd | the original |
 //! |---|---|
 //! | [`Shared`] / [`LocalShared`] | handles over `alloc::sync::Arc` / `alloc::rc::Rc` ([`crate::own`]) |
-//! | [`Lock`], [`RwLock`] | `blaze_core::lock::{Lock, ReadLock}`, the named locks (rule `standard-structures`) |
+//! | [`Lock`], [`RwLock`] | a cancellable lock over `parking_lot::Mutex`, and `parking_lot::RwLock` |
 //! | [`LocalLock`], [`LocalOnce`], [`LocalLazy`] | `core::cell::{RefCell, OnceCell, LazyCell}`, each checking in a debug build that it ends on the thread that made it ([`home`]) |
 //! | [`Once`] | `OnceLock`, a value: its waiters wait through the `Cx`, and no lock is held while it is made |
 //! | `Lazy` | `LazyLock`: not here; a [`Once`] beside the function that makes it |
 //! | [`raw::Atomic`] | `core::sync::atomic::Atomic<T>`, the one generic atomic, under a longer name: prefer the named ones |
-//! | [`SpinWait`] | `blaze_spin::SpinWait`, the one bounded spin |
 //! | [`reclaim`] | `blaze_reclaim`: memory freed once every task that could read it ended |
 //!
 //! No poisoning: a guard is never a `Result` of a poisoned lock (the locks are `parking_lot`'s
 //! underneath). [`Lock::lock`] takes the task's `Cx`: the wait has its deadline and a span
-//! named for the lock, and ends in a [`Stopped`]. [`RwLock::read`] and [`RwLock::write`] do
+//! named for the operation, and ends in a [`Stopped`]. [`RwLock::read`] and [`RwLock::write`] do
 //! not take one: prefer [`Swap`], whose readers never wait.
 //!
 //! Nothing here starts a thread or sleeps: bstd has no bare thread spawn (work starts as a
@@ -95,13 +94,12 @@ pub use crate::own::{LocalShared, Released, Shared};
 // (S4's ban list, `crates/blaze-std/src/rt.rs`). A value published once with no waiting at all
 // is [`PublishOnce`].
 
-pub use blaze_core::lock::{LockGuard, ReadGuard, Signal, WriteGuard};
+pub use parking_lot::{Condvar, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-/// A lock many read and one writes: `blaze_core::lock::ReadLock`. Its `read` and `write` wait
+/// A lock many read and one writes: `parking_lot::RwLock`. Its `read` and `write` wait
 /// with no `Cx` and no deadline, and a reader blocks a writer. Prefer [`Swap`]: its readers
 /// never wait and never hold a writer back, and a writer publishes a whole new value. Reach for
 /// this only where a writer changes a small part of a large value in place, and say why.
-pub use blaze_core::lock::ReadLock as RwLock;
 
 use crate::{Stopped, cx::Cx};
 
@@ -116,37 +114,28 @@ pub mod raw {
 /// so a cancelled scope with a long or infinite deadline wakes promptly instead of hanging.
 const CANCEL_SLICE: core::time::Duration = core::time::Duration::from_millis(2);
 
-/// The one lock, named. Taking it is a wait like any other (docs/plan/design/std.md, "One
+/// The cancellable lock. Taking it is a wait like any other (docs/plan/design/std.md, "One
 /// wait"): [`Lock::lock`] takes the task's `Cx`, so the wait has a deadline and a span, and
 /// [`Lock::try_lock`] never waits. There is no `lock()` that waits for ever.
 ///
-/// Over `blaze_core::lock::Lock`, which names the lock and records who waited behind whom.
-/// The wait is that lock's bounded one (`try_lock_for`), sliced by [`CANCEL_SLICE`] so scope
+/// Over `parking_lot::Mutex`. The wait is bounded (`try_lock_for`), sliced by [`CANCEL_SLICE`] so scope
 /// cancellation wakes contended waiters promptly even under long or unbounded deadlines.
 ///
 /// Holding two: [`RankedLock`], whose ranks make the order a type.
-pub struct Lock<T>(blaze_core::lock::Lock<T>);
+pub struct Lock<T>(parking_lot::Mutex<T>);
 
 impl<T> Lock<T> {
-    /// A lock named `name` over `value`.
+    /// A lock over `value`.
     #[blaze::pure]
     #[blaze::nopanic]
     #[blaze::noalloc]
     #[blaze::nonblocking]
-    pub const fn new(name: &'static str, value: T) -> Lock<T> {
-        Lock(blaze_core::lock::Lock::new(name, value))
-    }
-
-    /// The lock's name: the span its waits open.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
-    pub fn name(&self) -> &'static str {
-        self.0.name()
+    pub const fn new(value: T) -> Lock<T> {
+        Lock(parking_lot::Mutex::new(value))
     }
 
     /// The lock if it is free now; never waits.
-    pub fn try_lock(&self) -> Option<LockGuard<'_, T>> {
+    pub fn try_lock(&self) -> Option<MutexGuard<'_, T>> {
         self.0.try_lock()
     }
 
@@ -154,18 +143,18 @@ impl<T> Lock<T> {
     /// the guard, or why the wait stopped ([`Stopped::Cancelled`] when `cx` is cancelled before
     /// or during the wait, [`Stopped::Deadline`] when the deadline passes with the lock still
     /// held).
-    pub fn lock(&self, cx: &Cx) -> Result<LockGuard<'_, T>, Stopped> {
+    pub fn lock(&self, cx: &Cx) -> Result<MutexGuard<'_, T>, Stopped> {
         cx.check()?;
         if let Some(guard) = self.0.try_lock() {
             return Ok(guard);
         }
-        wait_contended(cx.span(self.0.name()), || self.0.lock(), |wait| self.0.try_lock_for(wait))
+        wait_contended(cx.span("lock"), || self.0.lock(), |wait| self.0.try_lock_for(wait))
     }
 
     /// The lock, for a lock this crate holds only for a few moves and never across code it
     /// does not own (a [`Flight`]'s table, a [`Chan`]'s queue): its wait is bounded by that,
     /// so a destructor, which has no `Cx`, may take it.
-    pub(crate) fn lock_briefly(&self) -> LockGuard<'_, T> {
+    pub(crate) fn lock_briefly(&self) -> MutexGuard<'_, T> {
         self.0.lock()
     }
 
@@ -232,21 +221,21 @@ fn wait_contended<G>(
 }
 
 /// Acquires a shared read guard on `rwlock` respecting `cx`'s deadline and cancellation.
-pub fn read_lock<'a, T>(rwlock: &'a RwLock<T>, cx: &Cx) -> Result<ReadGuard<'a, T>, Stopped> {
+pub fn read_lock<'a, T>(rwlock: &'a RwLock<T>, cx: &Cx) -> Result<RwLockReadGuard<'a, T>, Stopped> {
     cx.check()?;
     if let Some(guard) = rwlock.try_read() {
         return Ok(guard);
     }
-    wait_contended(cx.span(rwlock.name()), || rwlock.read(), |wait| rwlock.try_read_for(wait))
+    wait_contended(cx.span("read lock"), || rwlock.read(), |wait| rwlock.try_read_for(wait))
 }
 
 /// Acquires an exclusive write guard on `rwlock` respecting `cx`'s deadline and cancellation.
-pub fn write_lock<'a, T>(rwlock: &'a RwLock<T>, cx: &Cx) -> Result<WriteGuard<'a, T>, Stopped> {
+pub fn write_lock<'a, T>(rwlock: &'a RwLock<T>, cx: &Cx) -> Result<RwLockWriteGuard<'a, T>, Stopped> {
     cx.check()?;
     if let Some(guard) = rwlock.try_write() {
         return Ok(guard);
     }
-    wait_contended(cx.span(rwlock.name()), || rwlock.write(), |wait| rwlock.try_write_for(wait))
+    wait_contended(cx.span("write lock"), || rwlock.write(), |wait| rwlock.try_write_for(wait))
 }
 
 /// The one wait for a condition another task makes true on what `lock` guards: until `ready`
@@ -262,7 +251,7 @@ pub fn write_lock<'a, T>(rwlock: &'a RwLock<T>, cx: &Cx) -> Result<WriteGuard<'a
 pub(crate) fn wait_ready<T, R>(
     cx: &Cx,
     lock: &Lock<T>,
-    signal: &Signal,
+    signal: &Condvar,
     mut ready: impl FnMut(&mut T) -> Option<R>,
 ) -> Result<R, Stopped> {
     let io = cx.io();
@@ -277,8 +266,8 @@ pub(crate) fn wait_ready<T, R>(
     }
     // Not ready: the wait on `signal` is charged to the worker this task is on when it returns
     // (D171), as the simulated branch's `wait_for` is; a ready look above charges nothing.
-    let cx = cx.span(signal.name());
-    cx.charged(io, signal.name(), None, || {
+    let cx = cx.span("signal");
+    cx.charged(io, "signal", None, || {
         let deadline = cx.deadline().finite();
         loop {
             cx.check()?;
@@ -305,7 +294,6 @@ pub(crate) fn wait_ready<T, R>(
     })
 }
 
-pub use blaze_spin::SpinWait;
 
 /// Isolates `T` onto its own 128-byte cache-line pair across Apple Silicon (128B L1 lines),
 /// EPYC Zen 4/5, and Graviton 5 (adjacent-line spatial prefetchers), eliminating cross-core

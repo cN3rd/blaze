@@ -170,7 +170,7 @@ pub enum PickError {
     /// The root's `default-members` is not an array of strings, at its line and column.
     DefaultMembers { line: usize, column: usize },
     /// The root manifest could not be read as TOML (its `default-members`, its `[workspace]`).
-    RootToml(blaze_toml::Error),
+    RootToml(toml_edit::TomlError),
     /// No `Cargo.toml` in the folder given (`""`: the start folder) nor in any folder above it.
     NoManifest { start: Owned },
     /// The nearest `Cargo.toml` is above the start folder (`../Cargo.toml`): blaze reads a
@@ -180,7 +180,7 @@ pub enum PickError {
     /// (`../Cargo.toml`) and the package's folder from the start (`.` for the start itself).
     RootAboveStart { manifest: Owned, package: Owned },
     /// A manifest above the start folder could not be read as TOML.
-    AboveToml { manifest: Owned, error: blaze_toml::Error },
+    AboveToml { manifest: Owned, error: toml::de::Error },
     /// The folders above the start folder could not be read.
     Above(AncestorError),
     /// The root `package.workspace` names is not above the package's folder, so the package is
@@ -553,21 +553,27 @@ fn root_dir_of<'a>(units: &'a Units<'_>) -> &'a str {
 fn for_defaults(
     root_dir: &str, root_text: &str, members: &[Member<'_>], frame: &Frame, mut visit: impl FnMut(u32),
 ) -> Result<DefaultPaths, PickError> {
-    blaze_toml::Document::with_parsed(root_text, blaze_toml::Limits::CARGO, frame, |doc| {
-        let Some(item) = doc.root().get("workspace").and_then(|workspace| workspace.get("default-members")) else { return Ok(DefaultPaths::Absent) };
-        let (line, column) = item.line_col();
-        if !item.is_array() {
+    let doc = toml_edit::Document::parse(root_text).map_err(PickError::RootToml)?;
+    let line_col = |at: usize| {
+        root_text[..at].chars().fold((1, 1), |(line, col), ch| {
+            if ch == '\n' { (line + 1, 1) } else { (line, col + 1) }
+        })
+    };
+    {
+        let Some(item) = doc.as_table().get("workspace").and_then(|workspace| workspace.get("default-members")) else { return Ok(DefaultPaths::Absent) };
+        let (line, column) = line_col(item.span().map_or(0, |span| span.start));
+        let Some(entries) = item.as_array() else {
             return Err(PickError::DefaultMembers { line, column });
-        }
+        };
         let mut by_dir = blaze_own::BTreeMap::new_in(frame);
         // The workspace index bounds the entire member list by u32 before selection.
         for (index, member) in (0u32..).zip(members) {
             by_dir.entry(member.dir.as_str()).or_insert(index);
         }
         let mut paths = DefaultPaths::Empty;
-        for entry in item.children() {
+        for entry in entries.iter() {
             let Some(path) = entry.as_str() else {
-                let (line, column) = entry.line_col();
+                let (line, column) = line_col(entry.span().map_or(0, |span| span.start));
                 return Err(PickError::DefaultMembers { line, column });
             };
             let mut path = path.trim_end_matches('/');
@@ -592,8 +598,7 @@ fn for_defaults(
             paths = DefaultPaths::Listed;
         }
         Ok(paths)
-    })
-    .map_err(PickError::RootToml)?
+    }
 }
 
 /// The workspace the command was given (`checkout`: the start folder, or a folder beneath it),
@@ -662,9 +667,7 @@ pub(crate) fn locate_with_manifest<'f>(
             return finish_manifest_located(&cx, fs, checkout, anchor_dir, at, start, "", manifest, text.as_slice(), frame);
         }
         if let Ok(text_str) = core::str::from_utf8(text.as_slice()) {
-            if blaze_toml::Document::with_parsed(text_str, blaze_toml::Limits::CARGO, frame, |doc| {
-                doc.root().get("workspace").is_some()
-            }) == Ok(true) {
+            if toml::from_str::<toml::Value>(text_str).is_ok_and(|doc| doc.get("workspace").is_some()) {
                 return finish_manifest_located(&cx, fs, checkout, anchor_dir, at, start, "", manifest, text.as_slice(), frame);
             }
         }
@@ -731,12 +734,12 @@ pub(crate) fn locate_with_manifest<'f>(
     let mut checked_above_none = false;
     if let Ok(text_str) = core::str::from_utf8(text.as_slice()) {
         if let Ok((has_workspace, has_pkg, pkg_workspace, inherits)) =
-            blaze_toml::Document::with_parsed(text_str, blaze_toml::Limits::CARGO, frame, |doc| {
-                let has_workspace = doc.root().get("workspace").is_some();
-                let pkg = doc.root().get("package");
+            toml::from_str::<toml::Value>(text_str).map(|doc| {
+                let has_workspace = doc.get("workspace").is_some();
+                let pkg = doc.get("package");
                 let has_pkg = pkg.is_some();
                 let pkg_workspace = pkg.and_then(|pkg| pkg.get("workspace")).is_some();
-                let inherits = !has_workspace && !pkg_workspace && has_pkg && uses_workspace_inheritance(doc);
+                let inherits = !has_workspace && !pkg_workspace && has_pkg && uses_workspace_inheritance(&doc);
                 (has_workspace, has_pkg, pkg_workspace, inherits)
             }) {
             if has_workspace {
@@ -1063,9 +1066,9 @@ pub(crate) fn plan_enclosing_anchor<'f>(
                 continue;
             };
             let mut extracted: Scratch<&'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-            let has_package = blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, |doc| {
-                extract_manifest_dep_paths(doc, is_member, is_root_manifest, &mut extracted, frame);
-                doc.root().get("package").is_some()
+            let has_package = toml::from_str::<toml::Value>(text).map(|doc| {
+                extract_manifest_dep_paths(&doc, is_member, is_root_manifest, &mut extracted, frame);
+                doc.get("package").is_some()
             })
             .unwrap_or(false);
 
@@ -1141,15 +1144,14 @@ pub(crate) fn plan_enclosing_anchor<'f>(
 /// Whether `bytes` is a TOML manifest with a `[workspace]` table that declares a non-empty `members`
 /// list (a single-package `[workspace]` like `grim-replay-infra`'s `replay-reader` returns `false`,
 /// avoiding directory listings).
-fn workspace_has_members_hint(bytes: &[u8], frame: &Frame) -> bool {
+fn workspace_has_members_hint(bytes: &[u8], _frame: &Frame) -> bool {
     let Ok(text) = core::str::from_utf8(bytes) else {
         return false;
     };
-    blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, |doc| {
-        doc.root()
-            .get("workspace")
+    toml::from_str::<toml::Value>(text).map(|doc| {
+        doc.get("workspace")
             .and_then(|ws| ws.get("members"))
-            .map_or(false, |list| list.children().next().is_some())
+            .is_some_and(|list| list.as_array().is_some_and(|entries| !entries.is_empty()))
     })
     .unwrap_or(false)
 }
@@ -1215,15 +1217,15 @@ fn collect_local_workspace_members<'f>(
 /// Extracts all relative `path = "..."` strings from a parsed `Cargo.toml` dependency, workspace
 /// dependency, and (for root manifests) `[patch.*]` tables.
 fn extract_manifest_dep_paths<'f>(
-    doc: &blaze_toml::Document<'_, '_>,
+    doc: &toml::Value,
     include_dev: bool,
     include_patches: bool,
     out: &mut CapVec<&'f str>,
     frame: &'f Frame,
 ) {
-    let root = doc.root();
-    let mut collect_table = |table: blaze_toml::Item<'_, '_, '_>| {
-        for dep in table.children() {
+    let root = doc;
+    let mut collect_table = |table: &toml::Value| {
+        for dep in table.as_table().into_iter().flat_map(|table| table.values()) {
             if dep.is_table() {
                 if let Some(p) = dep.get("path").and_then(|v| v.as_str()) {
                     {  out.push(frame.alloc_str(p)); }
@@ -1242,7 +1244,7 @@ fn extract_manifest_dep_paths<'f>(
         }
     }
     if let Some(targets) = root.get("target") {
-        for target in targets.children() {
+        for target in targets.as_table().into_iter().flat_map(|table| table.values()) {
             for section in ["dependencies", "build-dependencies"] {
                 if let Some(table) = target.get(section) {
                     collect_table(table);
@@ -1260,7 +1262,7 @@ fn extract_manifest_dep_paths<'f>(
     }
     if include_patches {
         if let Some(patches) = root.get("patch") {
-            for source_table in patches.children() {
+            for source_table in patches.as_table().into_iter().flat_map(|table| table.values()) {
                 collect_table(source_table);
             }
         }
@@ -1625,7 +1627,7 @@ fn trim_toml_ws_start(mut bytes: &[u8]) -> &[u8] {
 /// `[workspace]` header unambiguously marks this manifest as a workspace root (Cargo's
 /// `find_root` stops immediately) without parsing a large root manifest into a TOML DOM. Any
 /// other manifest (`# [workspace]`, `[package]` first, `[workspaces]`, `[[workspace]]`, trailing
-/// tokens) returns `false` and falls through to `blaze_toml::Document::parse_in`.
+/// tokens) returns `false` and falls through to TOML parsing.
 fn starts_with_workspace_header(bytes: &[u8]) -> bool {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     for raw_line in bytes.split(|&b| b == b'\n') {
@@ -1662,10 +1664,11 @@ fn shown_above(up: u8, frame: &Frame) -> Owned {
 
 /// Whether `text` (a manifest) has the key at `path` (`["workspace"]`, `["package",
 /// "workspace"]`).
-fn has(text: &str, path: &[&str], frame: &Frame) -> Result<bool, PickError> {
-    blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, |doc| {
-        let mut item = Some(doc.root());
-        for key in path {
+fn has(text: &str, path: &[&str], _frame: &Frame) -> Result<bool, PickError> {
+    toml_edit::Document::parse(text).map(|doc| {
+        let mut keys = path.iter();
+        let mut item = keys.next().and_then(|key| doc.as_table().get(key));
+        for key in keys {
             item = item.and_then(|item| item.get(key));
         }
         item.is_some()
@@ -1677,18 +1680,18 @@ fn has(text: &str, path: &[&str], frame: &Frame) -> Result<bool, PickError> {
 /// `[package]`, `[lints]`, or any dependency table including `[target.<cfg>.*-dependencies]`).
 /// When true, a standalone package without a workspace root falls through to `Layout` so the
 /// missing inheritance is refused with its manifest span.
-fn uses_workspace_inheritance(doc: &blaze_toml::Document<'_, '_>) -> bool {
-    let root = doc.root();
+fn uses_workspace_inheritance(doc: &toml::Value) -> bool {
+    let root = doc;
     if let Some(pkg) = root.get("package") {
-        if pkg.children().any(|child| child.is_table() && child.get("workspace").is_some()) {
+        if pkg.as_table().is_some_and(|table| table.values().any(|child| child.is_table() && child.get("workspace").is_some())) {
             return true;
         }
     }
     if root.get("lints").map_or(false, |lints| lints.get("workspace").is_some()) {
         return true;
     }
-    let dep_table_inherits = |table: blaze_toml::Item<'_, '_, '_>| {
-        table.children().any(|dep| dep.is_table() && dep.get("workspace").is_some())
+    let dep_table_inherits = |table: &toml::Value| {
+        table.as_table().is_some_and(|table| table.values().any(|dep| dep.is_table() && dep.get("workspace").is_some()))
     };
     for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
         if root.get(section).map_or(false, dep_table_inherits) {
@@ -1696,7 +1699,7 @@ fn uses_workspace_inheritance(doc: &blaze_toml::Document<'_, '_>) -> bool {
         }
     }
     if let Some(targets) = root.get("target") {
-        for target in targets.children() {
+        for target in targets.as_table().into_iter().flat_map(|table| table.values()) {
             for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
                 if target.get(section).map_or(false, dep_table_inherits) {
                     return true;
@@ -1799,8 +1802,10 @@ fn above(cx: &Cx, fs: &Fs, package: &str, want: Want, frame: &Frame) -> Result<O
             }
         }
         let text = core::str::from_utf8(bytes.as_slice()).map_err(|_| CliError::Text { what: "a manifest above the start folder is not UTF-8 (run_package.rs)" })?;
-        let matches = blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, |doc| -> Result<bool, CliError> {
-            let Some(workspace) = doc.root().get("workspace") else { return Ok(false) };
+        let doc = toml::from_str::<toml::Value>(text)
+            .map_err(|error| CliError::RunPackage(PickError::AboveToml { manifest: shown_above(ancestor.up(), frame), error }))?;
+        let matches = (|| -> Result<bool, CliError> {
+            let Some(workspace) = doc.get("workspace") else { return Ok(false) };
             // The package's path beneath this folder: the folders on the way down to the start
             // folder, then `package`.
             let mut path: Scratch<u8> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
@@ -1815,9 +1820,8 @@ fn above(cx: &Cx, fs: &Fs, package: &str, want: Want, frame: &Frame) -> Result<O
                 {  path.extend_from_slice(package.as_bytes()); }
             }
             let path = core::str::from_utf8(path.as_slice()).map_err(|_| CliError::Text { what: "folder names joined by `/` are UTF-8 (run_package.rs)" })?;
-            Ok(!left_out(&workspace, path))
-        })
-        .map_err(|error| CliError::RunPackage(PickError::AboveToml { manifest: shown_above(ancestor.up(), frame), error }))??;
+            Ok(!left_out(workspace, path))
+        })()?;
         if matches {
             return Ok(Some(shown_above(ancestor.up(), frame)));
         }
@@ -1828,8 +1832,8 @@ fn above(cx: &Cx, fs: &Fs, package: &str, want: Want, frame: &Frame) -> Result<O
 /// cargo's `is_excluded` (layout.rs `excluded`) for a root above the start folder: `path` (the
 /// package's folder from the root) is under an `exclude` entry and under no `members` entry,
 /// each read as a path, not a glob.
-pub(crate) fn left_out(workspace: &blaze_toml::Item<'_, '_, '_>, path: &str) -> bool {
-    let under = |key: &str| workspace.get(key).map_or(false, |list| list.children().any(|entry| entry.as_str().map_or(false, |entry| beneath(path, entry))));
+pub(crate) fn left_out(workspace: &toml::Value, path: &str) -> bool {
+    let under = |key: &str| workspace.get(key).and_then(toml::Value::as_array).is_some_and(|list| list.iter().any(|entry| entry.as_str().is_some_and(|entry| beneath(path, entry))));
     under("exclude") && !under("members")
 }
 
@@ -1924,12 +1928,12 @@ pub(crate) fn fast_test_selection<'f>(cx: &Cx, root: &Dir<ReadWrite>, select: Se
     let Ok(text) = core::str::from_utf8(bytes.as_slice()) else {
         return Ok(FastTestSelection::NeedsMembers);
     };
-    let Ok(selection) = blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, |doc| {
-        let root_table = doc.root();
+    let Ok(selection) = toml::from_str::<toml::Value>(text).map(|doc| {
+        let root_table = &doc;
         match (root_table.get("workspace"), root_table.get("package")) {
             (None, Some(pkg)) => {
                 if let Some(name) = pkg.get("name").and_then(|item| item.as_str()) {
-                    if !name.is_empty() && !uses_workspace_inheritance(doc) {
+                    if !name.is_empty() && !uses_workspace_inheritance(&doc) {
                         return Ok(FastTestSelection::Standalone(kept(name, frame)?));
                     }
                 }

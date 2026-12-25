@@ -56,7 +56,6 @@ pub enum ReaderIndexOverflow {
     InvalidEdge(usize),
     MissingRun,
     Allocation(blaze_own::AllocFailure),
-    SortScratch(blaze_own::AllocFailure),
 }
 
 impl core::fmt::Display for ReaderIndexOverflow {
@@ -70,7 +69,6 @@ impl core::fmt::Display for ReaderIndexOverflow {
             Self::InvalidEdge(at) => write!(f, "invalid compact reader edge at index {at}"),
             Self::MissingRun => f.write_str("nonempty reader index yielded no merged run"),
             Self::Allocation(error) => write!(f, "allocating reader index: {error}"),
-            Self::SortScratch(error) => write!(f, "sorting the reader index: {error}"),
         }
     }
 }
@@ -111,11 +109,6 @@ impl DigestKey for NameKey {
     }
 }
 
-/// The derived Ord of Name and CellId compares these fixed-width fields in order.
-pub(crate) fn name_order(name: Name) -> (u8, [u8; 32]) {
-    (name.kind.wire_byte(), name.subject.0)
-}
-
 /// Infallible constructors order their columns without requesting radix scratch.
 pub(crate) fn canonicalize_in_place<T: Ord>(values: &mut [T]) {
     if values.iter().zip(values.iter().skip(1)).any(|(a, b)| a > b) {
@@ -123,18 +116,9 @@ pub(crate) fn canonicalize_in_place<T: Ord>(values: &mut [T]) {
     }
 }
 
-/// Skip canonical columns and use fixed-width radix passes for large lists.
-pub(crate) fn canonicalize<T: Ord, K: blaze_sort::RadixKey>(
-    values: &mut [T],
-    alloc: Alloc<'_>,
-    key: impl Fn(&T) -> K,
-) -> Result<(), ReaderIndexOverflow> {
-    if values.len() < 1024 {
-        canonicalize_in_place(values);
-    } else if values.iter().zip(values.iter().skip(1)).any(|(a, b)| a > b) {
-        blaze_sort::sort_by_key_in(alloc, values, key).map_err(ReaderIndexOverflow::SortScratch)?;
-    }
-    Ok(())
+/// Order by the full value, including tie-breakers omitted by an index key.
+pub(crate) fn canonicalize<T: Ord>(values: &mut [T]) {
+    canonicalize_in_place(values);
 }
 
 /// Apply sorted, unique writes to sorted, unique readers. Make room at the
@@ -387,7 +371,7 @@ const fn edge_pair_key(edge: CompactEdge) -> u64 {
 }
 
 /// One unsealed write in the tail: 12 bytes packed as `(u32, u32, u32)` = `(w0, w1, w2)` whose
-/// built-in `blaze_sort::RadixKey` 96-bit big-endian image `(w0 << 64) | (w1 << 32) | w2`
+/// 96-bit big-endian image `(w0 << 64) | (w1 << 32) | w2`
 /// encodes `(cell: u32, reader_id: u31, place: u32, reads: u1)`:
 /// - `w0` = `cell` (bits 95..=64)
 /// - `w1` = `(reader_id << 1) | (place >> 31)` (bits 63..=32)
@@ -1217,12 +1201,7 @@ impl<'a> Paired<'a> {
         if self.tail.is_empty() {
             return Ok(());
         }
-        // Full pages amortize radix scratch. Drop it before allocating the run.
-        if self.tail.len() == EDGE_PAGE {
-            blaze_sort::sort_in(Alloc::from(self.alloc), &mut self.tail).map_err(ReaderIndexOverflow::SortScratch)?;
-        } else {
-            blaze_sort::sort(&mut self.tail);
-        }
+        self.tail.sort_unstable();
         let unique = newest_by(&self.tail, |&edge| tail_pair_key(edge)).count();
         let mut run = EdgeRun::new(unique, self.alloc)?;
         self.allocations = self.allocations.saturating_add(2);
@@ -1321,8 +1300,7 @@ impl<'a> Paired<'a> {
         drop(names);
 
         // Remap each cell's owner to its canonical `name_rank` once, then sort `cell_order` by
-        // `(of, cell)` using LSD radix partitioning only when a separate `scratch` allocator is
-        // supplied (otherwise in-place comparison sort avoids committing sort scratch in `alloc`).
+        // `(of, cell)` using an in-place comparison sort.
         for cc in cells.iter_mut() {
             cc.of = rank_of(&name_rank, cc.of)?;
         }
@@ -1332,32 +1310,11 @@ impl<'a> Paired<'a> {
         for i in 0..cells.len() {
             {  cell_order.push(cell_index(i)?) };
         }
-        if let Some(radix_scratch) = scratch {
-            blaze_sort::sort_by_key_in(radix_scratch, &mut cell_order, |&id| {
-                cells.get(usize::try_from(id).unwrap_or(usize::MAX)).map_or(0, |cc| cc.of)
-            })
-            .map_err(ReaderIndexOverflow::SortScratch)?;
-            let mut start = 0usize;
-            while let Some(&first_id) = cell_order.get(start) {
-                let group_of = cells.get(usize::try_from(first_id).unwrap_or(usize::MAX)).map_or(0, |cc| cc.of);
-                let mut end = start + 1;
-                while cell_order.get(end).is_some_and(|&next_id| {
-                    cells.get(usize::try_from(next_id).unwrap_or(usize::MAX)).map_or(0, |cc| cc.of) == group_of
-                }) {
-                    end += 1;
-                }
-                if let Some(group) = cell_order.get_mut(start..end).filter(|g| g.len() > 1) {
-                    group.sort_unstable_by_key(|&id| cells.get(usize::try_from(id).unwrap_or(usize::MAX)).map(|cc| cc.cell));
-                }
-                start = end;
-            }
-        } else {
-            cell_order.sort_unstable_by(|&a, &b| {
-                let ca = cells.get(usize::try_from(a).unwrap_or(usize::MAX)).map(|cc| (cc.of, cc.cell));
-                let cb = cells.get(usize::try_from(b).unwrap_or(usize::MAX)).map(|cc| (cc.of, cc.cell));
-                ca.cmp(&cb)
-            });
-        }
+        cell_order.sort_unstable_by(|&a, &b| {
+            let ca = cells.get(usize::try_from(a).unwrap_or(usize::MAX)).map(|cc| (cc.of, cc.cell));
+            let cb = cells.get(usize::try_from(b).unwrap_or(usize::MAX)).map(|cc| (cc.of, cc.cell));
+            ca.cmp(&cb).then(a.cmp(&b))
+        });
         for (rank, &id) in cell_order.iter().enumerate() {
             let missing = ReaderIndexOverflow::MissingRank(id);
             let idx = sat_usize(id);
@@ -1383,11 +1340,7 @@ impl<'a> Paired<'a> {
                     let nr = rank_of(&name_rank, edge_reader(*edge))?;
                     *edge = try_edge_pack(cr, nr, edge_reads(*edge))?;
                 }
-                if scratch.is_some() || page.len() == EDGE_PAGE {
-                    blaze_sort::sort_in(tmp, page.as_mut_slice()).map_err(ReaderIndexOverflow::SortScratch)?;
-                } else {
-                    blaze_sort::sort(page.as_mut_slice());
-                }
+                page.sort_unstable();
                 // The page moves without copying, so its run keeps the original allocator.
                 let mut sorted = EdgeRun::new(page.len(), run.alloc)?;
                 sorted.len = page.len();
@@ -1709,7 +1662,7 @@ use super::{
         Kind, MAX_READER_ID, Mapped, Name, NameKey, Paired, Plant, ReaderEdits, ReaderIndex,
         ReaderIndexOverflow, SMap, TailEdge, canonicalize, cell_index, edge_cell, edge_pages,
         edge_pair_key, edge_reader, edge_reads, guard_column, merge_compact_runs, merge_readers,
-        name_index, name_order, rank_of, tail_into_compact, tail_pair_key, try_edge_pack,
+        name_index, rank_of, tail_into_compact, tail_pair_key, try_edge_pack,
         try_guarded_column, try_tail_pack,
     };
     use crate::test_support::Require;
@@ -1732,7 +1685,7 @@ use super::{
     }
 
     #[test]
-    fn radix_reader_order_matches_derived_order_across_kinds() -> Result<(), ReaderIndexOverflow> {
+    fn reader_order_matches_derived_order_across_kinds() -> Result<(), ReaderIndexOverflow> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut pairs = guard_column(CapVec::new(), alloc);
         for kind in Kind::ALL.into_iter().rev() {
@@ -1743,7 +1696,7 @@ use super::{
         }
         let mut expected = guard_column(pairs.clone(), alloc);
         expected.sort_unstable();
-        canonicalize(&mut pairs, alloc, |&(id, reader)| (name_order(id.of), id.cell.0, name_order(reader)))?;
+        canonicalize(&mut pairs);
         assert_eq!(pairs.as_slice(), expected.as_slice());
         Ok(())
     }
@@ -2104,7 +2057,7 @@ use super::{
     }
 
     #[test]
-    fn radix_sort_tail_and_compact_edge_boundary_and_equivalence() {
+    fn sort_tail_and_compact_edge_boundary_and_equivalence() {
         let alloc = blaze_own::testing::heap().shared();
         let cells = [0u32, 1, 255, 256, 65_535, 65_536, u32::MAX - 1, u32::MAX];
         let readers = [0u32, 1, 127, 128, 0x3FFF_FFFF, MAX_READER_ID - 1, MAX_READER_ID];
@@ -2116,7 +2069,7 @@ use super::{
         let mut raw_compact = guard_column(CapVec::<(u32, u32, bool)>::new(), alloc.local());
         let mut packed_compact = guard_column(CapVec::<CompactEdge>::new(), alloc.local());
 
-        // Push in scrambled order plus >= 8,192 synthetic records to force the LSD radix kernel.
+        // Push scrambled records across multiple page boundaries.
         for &c in cells.iter().rev() {
             for &r in readers.iter().rev() {
                 for &p in places.iter().rev() {
@@ -2148,14 +2101,14 @@ use super::{
         }
 
         raw_tail.sort_unstable();
-        blaze_sort::sort_in(Alloc::from(alloc), &mut packed_tail).require("tail radix sort");
+        packed_tail.sort_unstable();
         assert_eq!(packed_tail.len(), raw_tail.len());
         for (&got, &want) in packed_tail.iter().zip(raw_tail.iter()) {
             assert_eq!(tail_unpack(got), want);
         }
 
         raw_compact.sort_unstable();
-        blaze_sort::sort_in(Alloc::from(alloc), &mut packed_compact).require("compact radix sort");
+        packed_compact.sort_unstable();
         assert_eq!(packed_compact.len(), raw_compact.len());
         for (&got, &want) in packed_compact.iter().zip(raw_compact.iter()) {
             assert_eq!((edge_cell(got), edge_reader(got), edge_reads(got)), want);
@@ -2163,7 +2116,7 @@ use super::{
     }
 
     #[test]
-    fn paired_seal_and_finish_radix_matches_reference_csr() -> Result<(), ReaderIndexOverflow> {
+    fn paired_seal_and_finish_matches_reference_csr() -> Result<(), ReaderIndexOverflow> {
         let alloc = blaze_own::testing::heap().shared();
         let mut paired = Paired::new_in(alloc, Plant::None);
         let mut mapped = Mapped::new_in(alloc, Plant::None);
@@ -2198,24 +2151,24 @@ use super::{
 
         let compact = paired.try_finish(alloc)?;
         let flat = mapped.try_finish(alloc)?;
-        assert!(compact.pairs().eq(flat.pairs()), "radix-sorted Paired::try_finish must match Mapped::try_finish");
+        assert!(compact.pairs().eq(flat.pairs()), "Paired::try_finish must match Mapped::try_finish");
 
         // Feed both into `Readers` CSR and verify byte-for-byte identical CSR structure.
         let mut csr_compact = crate::engine::Readers::new_in(alloc);
         let mut csr_flat = crate::engine::Readers::new_in(alloc);
         csr_compact.apply_edits(&compact);
         csr_flat.apply_edits(&flat);
-        assert_eq!(csr_compact, csr_flat, "CSR built from radix-sorted Paired::try_finish must match reference");
+        assert_eq!(csr_compact, csr_flat, "CSR built from Paired::try_finish must match reference");
         Ok(())
     }
 
     #[test]
-    fn control_tail_radix_pack_bug_is_caught() {
+    fn control_tail_pack_bug_is_caught() {
         use blaze_sim::{Broke, Config as SimConfig, Tape, control};
         use crate::sim::broke_oracle;
 
         let alloc = blaze_own::testing::heap().shared();
-        const MISMATCH: &str = "tail radix order differs from reference";
+        const MISMATCH: &str = "tail order differs from reference";
         control(SimConfig::cases(32), false, true, MISMATCH, |tape: &Tape, drop_place_msb: bool| -> Result<(), Broke> {
             let mut raw = guard_column(CapVec::<(u32, u32, u32, bool)>::new(), alloc.local());
             let mut packed = guard_column(CapVec::<TailEdge>::new(), alloc.local());
@@ -2238,7 +2191,7 @@ use super::{
                 {  packed.push(edge) };
             }
             raw.sort_unstable();
-            blaze_sort::sort_in(Alloc::from(alloc), &mut packed).require("radix sort");
+            packed.sort_unstable();
             for (&got, &want) in packed.iter().zip(raw.iter()) {
                 let got_pair_reads = (got.0, got.1 >> 1, (got.2 & 1) != 0);
                 let want_pair_reads = (want.0, want.1, want.3);

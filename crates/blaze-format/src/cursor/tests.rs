@@ -1,6 +1,6 @@
 use blaze_sim::{Config, Tape};
 
-use super::{Error, LebError, Put, Reader, Wanted};
+use super::{Error, LebFault, Put, Reader, Wanted};
 use crate::{must_err, must_ok};
 
 /// The copies this module replaced, kept as the spec: `blaze-history`'s `Bytes` (fixed-width
@@ -113,23 +113,27 @@ fn by_reference<'a>(bytes: &'a [u8], at: &mut usize, op: Op) -> Option<Value<'a>
     value
 }
 
-type Leb<T> = fn(&[u8], &mut usize) -> Result<T, LebError>;
-
-/// [`Reader`]'s LEB128 read against blaze-leb128's, from the start of `bytes`.
+/// [`Reader`]'s LEB128 read against upstream's bounded decoder.
 fn same_leb<T: PartialEq + std::fmt::Debug>(
     bytes: &[u8],
-    theirs: Leb<T>,
+    max: usize,
+    theirs: impl FnOnce(&mut &[u8]) -> Result<T, leb128::read::Error>,
     ours: impl Fn(&mut Reader<'_>) -> Result<T, Error>,
 ) {
-    let mut at = 0;
+    let mut bounded = &bytes[..bytes.len().min(max)];
     let mut reader = Reader::new(bytes);
-    match (theirs(bytes, &mut at), ours(&mut reader)) {
+    match (theirs(&mut bounded), ours(&mut reader)) {
         (Ok(theirs), Ok(ours)) => {
             assert_eq!(theirs, ours);
-            assert_eq!(reader.at(), at);
+            assert_eq!(reader.at(), bytes.len().min(max) - bounded.len());
         }
         (Err(theirs), Err(ours)) => {
-            assert_eq!(ours, Error { at: 0, wanted: Wanted::Leb(theirs) });
+            let kind = match theirs {
+                leb128::read::Error::Overflow => LebFault::Overflow,
+                leb128::read::Error::IoError(_) if bytes.len() < max => LebFault::Truncated,
+                leb128::read::Error::IoError(_) => LebFault::Overflow,
+            };
+            assert_eq!(ours, Error { at: 0, wanted: Wanted::Leb(kind) });
             assert_eq!(reader.at(), 0);
         }
         (theirs, ours) => panic!("leb {:?}, reader {:?}", theirs, ours),
@@ -236,11 +240,17 @@ fn reads_back_what_put_wrote() {
 fn lebs_read_as_leb_reads_them() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let bytes: Vec<u8> = tape.bytes(0..=15, "bytes");
-        same_leb(&bytes, blaze_leb128::read_u64, |read: &mut Reader<'_>| read.uleb());
-        same_leb(&bytes, blaze_leb128::read_i64, |read: &mut Reader<'_>| read.sleb());
-        same_leb(&bytes, blaze_leb128::read_u32, |read: &mut Reader<'_>| read.uleb32());
-        same_leb(&bytes, blaze_leb128::read_i32, |read: &mut Reader<'_>| read.sleb32());
-        same_leb(&bytes, blaze_leb128::skip, |read: &mut Reader<'_>| read.skip_leb());
+        same_leb(&bytes, 10, |input| leb128::read::unsigned(input), |read: &mut Reader<'_>| read.uleb());
+        same_leb(&bytes, 10, |input| leb128::read::signed(input), |read: &mut Reader<'_>| read.sleb());
+        same_leb(&bytes, 5, |input| leb128::read::unsigned(input).and_then(|n| u32::try_from(n).map_err(|_| leb128::read::Error::Overflow)), |read: &mut Reader<'_>| read.uleb32());
+        same_leb(&bytes, 5, |input| leb128::read::signed(input).and_then(|n| i32::try_from(n).map_err(|_| leb128::read::Error::Overflow)), |read: &mut Reader<'_>| read.sleb32());
+        same_leb(&bytes, 10, |input| {
+            let saved = *input;
+            leb128::read::unsigned(input).map(|_| ()).or_else(|_| {
+                *input = saved;
+                leb128::read::signed(input).map(|_| ())
+            })
+        }, |read: &mut Reader<'_>| read.skip_leb());
     });
 }
 
@@ -371,10 +381,10 @@ fn seeking_and_the_end() {
 fn a_bad_leb_names_its_byte() {
     let mut read = Reader::new(&[0, 0x80, 0x80]);
     must_ok(read.u8(), "read u8");
-    assert_eq!(read.uleb(), Err(Error { at: 1, wanted: Wanted::Leb(LebError::Truncated) }));
+    assert_eq!(read.uleb(), Err(Error { at: 1, wanted: Wanted::Leb(LebFault::Truncated) }));
     assert_eq!(read.at(), 1);
     let mut read = Reader::new(&[0xff; 11]);
-    assert_eq!(read.uleb(), Err(Error { at: 0, wanted: Wanted::Leb(LebError::Overflow) }));
+    assert_eq!(read.uleb(), Err(Error { at: 0, wanted: Wanted::Leb(LebFault::Overflow) }));
     assert_eq!(must_err(read.uleb(), "reject uleb").as_str(), "a LEB128 past the bits of its type");
 }
 
@@ -390,7 +400,7 @@ fn uleb_limits() {
     let over = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02];
     assert_eq!(
         Reader::new(&over).uleb(),
-        Err(Error { at: 0, wanted: Wanted::Leb(LebError::Overflow) })
+        Err(Error { at: 0, wanted: Wanted::Leb(LebFault::Overflow) })
     );
 }
 

@@ -147,7 +147,7 @@ pub(crate) fn encode_export_trie<'n>(
         }
     }
     let leb_len = |value| {
-        u64::try_from(blaze_leb128::len_u64(value)).map_err(|cause| TrieError::Integer {
+        u64::try_from(leb128::write::unsigned_len(value)).map_err(|cause| TrieError::Integer {
             what: "export trie ULEB width", len: u64::MAX, cause,
         })
     };

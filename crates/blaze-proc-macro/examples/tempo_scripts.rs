@@ -199,7 +199,7 @@ struct Folder {
 
 impl Records<'static> for Folder {
     fn record(&mut self, source: &SourceId<'_>) -> Option<&'static [u8]> {
-        let path = self.records.join(blaze_hex::Hex(&source.key().0).to_string());
+        let path = self.records.join(const_hex::display(&source.key().0).to_string());
         match std::fs::read(&path) {
             Ok(bytes) => Some(Box::leak(bytes.into_boxed_slice())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -512,7 +512,7 @@ fn export_record(dir: &Path, store: &Path, unit: &blaze_unit_graph::Unit<'_>, fo
     let files = dir.join("files");
     std::fs::create_dir_all(&files).unwrap_or_else(|e| panic!("{}: {e}", files.display()));
     for file in outputs.stored.iter() {
-        let hex = blaze_hex::Hex(&file.sha256).to_string();
+        let hex = const_hex::display(&file.sha256).to_string();
         let to = files.join(&hex);
         if !to.exists() {
             let from = area.join(&hex);

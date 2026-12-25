@@ -3,7 +3,6 @@
 use core::fmt::{self, Write as _};
 
 use blaze_cas::plain::{self, Entry, PlaceName, ENTRY, FOOTER, HEADER};
-use blaze_cli_spec::blaze_app::BLAZE_APP;
 use blaze_own::{Alloc, Erased, String, Vec};
 use blaze_paths::home::names::{BINS, BINS_CURRENT, BINS_GENERATIONS, BINS_PREVIOUS};
 use blaze_report::frame::{self, Caps, FixBox, FixOption};
@@ -11,7 +10,6 @@ use blaze_report::palette::{Depth, Ground, Token};
 use blaze_report::ui::Theme;
 use blaze_toolchain::shelf::{self, Shelf};
 use bstd::args::Args;
-use bstd::cli::{ParseOutcome, parse_in};
 use bstd::clock::Clock;
 use bstd::data::{Int, Map, Value};
 use bstd::entry::Status;
@@ -724,7 +722,7 @@ fn render_doctor_json<'a>(report: &DoctorReport, alloc: Alloc<'a>) -> Result<Str
         ], alloc));
     }
     let root = json_object([("summary", summary), ("checks", Value::List(checks))], alloc);
-    bstd::json::to_string_in(&root, bstd::json::WriteOptions::COMPACT, alloc)
+    serde_json::to_string(&root).map(|json| String::from_str_in(&json, alloc))
         .map_err(|_| CliError::Text { what: "blaze doctor: could not encode the report" })
 }
 
@@ -741,10 +739,8 @@ pub(crate) fn run(
     let alloc = erased.handle();
     let mut argv = Vec::with_capacity_in(args.len(), frame);
     argv.extend(args.each().skip(1));
-    let parsed = match parse_in(&BLAZE_APP, argv.as_slice(), alloc).map_err(crate::parse_error_to_cli)? {
-        ParseOutcome::Matched(matches) => matches,
-        ParseOutcome::Help { .. } | ParseOutcome::Version { .. } => return crate::print_help(cx, Some("doctor"), out),
-    };
+    let parsed = blaze_cli_spec::clap_app::parse(argv.as_slice())
+        .map_err(|error| CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&error)))?;
     let snapshot = collect_doctor_snapshot(cx, fs, env, clock, parsed.flag("verify-store"), alloc)?;
     let report = evaluate_doctor(&snapshot);
     if parsed.flag("json") {
@@ -761,9 +757,9 @@ pub(crate) fn run(
 #[cfg(test)]
 mod tests {
     use super::{
-        BLAZE_APP, BinsFacts, Caps, CheckStatus, Committed, DoctorReport, DoctorSnapshot, Erased,
-        Frame, HEADER, Looked, ParseOutcome, SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY,
-        Status, StoreFacts, TOOLCHAIN_WARM, Value, Vec, Verification, evaluate_doctor, parse_in,
+        BinsFacts, Caps, CheckStatus, Committed, DoctorReport, DoctorSnapshot, Erased,
+        Frame, HEADER, Looked, SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY,
+        Status, StoreFacts, TOOLCHAIN_WARM, Value, Vec, Verification, evaluate_doctor,
         plain, render_doctor_human, render_doctor_json, verify_segment,
     };
     use blaze_ids::ContentId;
@@ -897,12 +893,11 @@ mod tests {
         let output = render_doctor_json(&evaluate_doctor(&snapshot), alloc).expect("encode");
         let text = output.as_str();
         assert!(!text.contains('\x1b') && !text.contains('╭') && !text.contains('│'));
-        let parsed = bstd::json::read_in(output.as_bytes(), bstd::json::Limits::SHIPPED, alloc).expect("decode");
-        let root = parsed.as_map().expect("root object");
-        let summary = root.get("summary").and_then(Value::as_map).expect("summary object");
-        assert_eq!(summary.get("fail").and_then(Value::as_u64), Some(1));
-        assert_eq!(summary.get("healthy").and_then(Value::as_bool), Some(false));
-        assert_eq!(root.get("checks").and_then(Value::as_list).expect("checks").len(), 5);
+        let root: serde_json::Value = serde_json::from_slice(output.as_bytes()).expect("decode");
+        let summary = root.get("summary").expect("summary object");
+        assert_eq!(summary.get("fail").and_then(serde_json::Value::as_u64), Some(1));
+        assert_eq!(summary.get("healthy").and_then(serde_json::Value::as_bool), Some(false));
+        assert_eq!(root.get("checks").and_then(serde_json::Value::as_array).expect("checks").len(), 5);
     }
 
     #[test]
@@ -921,7 +916,7 @@ mod tests {
         for remedy in [SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY, TOOLCHAIN_WARM, "blaze gc --dry-run", "blaze doctor --json"] {
             let mut words = Vec::new_in(&frame);
             words.extend(remedy.split_ascii_whitespace().skip(1));
-            assert!(matches!(parse_in(&BLAZE_APP, words.as_slice(), alloc), Ok(ParseOutcome::Matched(_))), "{remedy}");
+            assert!(blaze_cli_spec::clap_app::parse(words.as_slice()).is_ok(), "{remedy}");
         }
     }
 }

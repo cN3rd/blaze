@@ -80,8 +80,8 @@ pub const fn unzigzag(value: u64) -> i64 {
 /// Encode into caller scratch and expose only the initialized prefix.
 #[inline]
 fn uleb128(value: u64, buf: &mut [u8; 10]) -> Result<&[u8], AllocFailure> {
-    let (bytes, mut n) = blaze_leb128::encode_u64(value);
-    *buf = bytes;
+    let mut n = leb128::write::unsigned(&mut &mut buf[..], value)
+        .map_err(|_| overflow("blaze_kit::codec LEB128 buffer", 0, 10))?;
     if n == 10 && plant::on(Plant::LebDropsLastByte) {
         n -= 1;
     }
@@ -98,11 +98,21 @@ pub fn write_uleb128(value: u64, out: &mut cap::Vec<u8>) -> Result<(), AllocFail
 #[inline]
 pub fn read_uleb128(bytes: &[u8], at: &mut usize, index: usize) -> Result<u64, CodecError> {
     let start = *at;
-    blaze_leb128::read_u64_shortest(bytes, at).map_err(|error| match error {
-        blaze_leb128::LebError::Overflow | blaze_leb128::LebError::NotShortest { .. } => CodecError::Overlong { at: start },
-        blaze_leb128::LebError::Truncated
-        | blaze_leb128::LebError::PlaceTooSmall { .. } => CodecError::Truncated { at: start, index },
-    })
+    let rest = bytes.get(start..).ok_or(CodecError::Truncated { at: start, index })?;
+    let mut cursor = &rest[..rest.len().min(10)];
+    match leb128::read::unsigned(&mut cursor) {
+        Ok(value) => {
+            let length = rest.len().min(10) - cursor.len();
+            if length != leb128::write::unsigned_len(value) {
+                return Err(CodecError::Overlong { at: start });
+            }
+            *at = start + length;
+            Ok(value)
+        }
+        Err(leb128::read::Error::Overflow) => Err(CodecError::Overlong { at: start }),
+        Err(leb128::read::Error::IoError(_)) if rest.len() < 10 => Err(CodecError::Truncated { at: start, index }),
+        Err(leb128::read::Error::IoError(_)) => Err(CodecError::Overlong { at: start }),
+    }
 }
 
 /// Appends `values` as a delta column (see the module); refused with nothing written.
@@ -110,7 +120,7 @@ pub fn delta_encode<A: core::alloc::Allocator>(values: &[i64], out: &mut Vec<u8,
     let mut size = 0usize;
     let mut last = 0i64;
     for &value in values {
-        let width = blaze_leb128::len_u64(zigzag(value.wrapping_sub(last)));
+        let width = leb128::write::unsigned_len(zigzag(value.wrapping_sub(last)));
         size = size.checked_add(width).ok_or_else(|| overflow("blaze_kit::codec delta", size, width))?;
         last = value;
     }

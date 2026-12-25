@@ -16,7 +16,7 @@
 
 use core::fmt;
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::{Alloc, Heap4};
 use blaze_surface::{
@@ -450,9 +450,9 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
     let prelude = if include_prelude && !world.no_implicit_prelude(caller) { head.prelude } else { None };
     // Process narrower routes later. The buckets are indexed by the first
     // caller ancestor shared by every importer. A hop can only increase it.
-    let mut positions = guard(Map::new(), alloc);
+    let mut positions = guard(Map::empty(), alloc);
     for (i, &key) in chain.iter().enumerate() {
-        positions.0.insert(key, i, alloc);
+        positions.0.insert(key, i);
     }
     let admits = |cut: usize, vis: Visibility| match vis {
         Visibility::Public => true,
@@ -478,17 +478,17 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
             });
             continue;
         }
-        let mut bindings = guard(Map::<(ItemKey, &'w str), Option<(ItemKey, Visibility)>>::new(), alloc);
-        let mut blockers = guard(Map::<&'w str, Option<ItemKey>>::new(), alloc);
+        let mut bindings = guard(Map::<(ItemKey, &'w str), Option<(ItemKey, Visibility)>>::empty(), alloc);
+        let mut blockers = guard(Map::<&'w str, Option<ItemKey>>::empty(), alloc);
         let mut named = GuardedVec::new_in(alloc);
         // Walk once for all traits. Only spellings with a possible shadow need
         // a separate reachability query. Stop at the first direct binding on
         // each route, so a blocker on one arm cannot hide a diamond's other arm.
         // Each module's edges and ancestry are read once. Cache the widest
         // outgoing cut and only narrow it on a shadow-sensitive replay.
-        let mut routes = guard(Map::<ItemKey, (usize, usize, usize)>::new(), alloc);
+        let mut routes = guard(Map::<ItemKey, (usize, usize, usize)>::empty(), alloc);
         let mut edges = GuardedVec::new_in(alloc);
-        let mut seen = guard(Map::<ItemKey, Option<&'w str>>::new(), alloc);
+        let mut seen = guard(Map::<ItemKey, Option<&'w str>>::empty(), alloc);
         let unbounded = PathError { module: caller, at: 0, why: Why::Unbounded };
         // Each distinct disputed spelling earns a small walk. Larger walks
         // share one overflow budget per layer, so even a cyclic graph costs
@@ -504,7 +504,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                 while let Some(i) = buckets[cut] {
                     let (m, next) = pending[i];
                     buckets[cut] = next;
-                    if seen.0.insert(m, spelling, alloc) == Some(spelling) {
+                    if seen.0.insert(m, spelling) == Some(spelling) {
                         continue;
                     }
                     if seen.0.len() > blaze_surface::MAX_REACHED {
@@ -546,11 +546,11 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                                     if let Some(owner) = blockers.0.get_mut(&name) {
                                         *owner = None;
                                     } else {
-                                        blockers.0.insert(name, Some(m), alloc);
+                                        blockers.0.insert(name, Some(m));
                                     }
                                 }
                                 if imports || value.is_some() {
-                                    bindings.0.insert((m, name), value, alloc);
+                                    bindings.0.insert((m, name), value);
                                 }
                             });
                             let floor = if !imports || m == caller || cut == chain.len() {
@@ -567,7 +567,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                                 }
                             }
                             let route = (floor, begin, edges.len());
-                            routes.0.insert(m, route, alloc);
+                            routes.0.insert(m, route);
                             route
                         }
                     };

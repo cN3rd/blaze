@@ -536,7 +536,7 @@ fn properties(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let out = render_drawn(&drawn, drawn.caps, plant);
     let width = usize::from(drawn.caps.width);
     for line in strip(&out).lines() {
-        let w = blaze_unicode::str_width(line);
+        let w = unicode_width::UnicodeWidthStr::width(line);
         if w > width {
             return Err(Broke::Oracle(format!("a line {w} columns wide in {width}: {line:?}")));
         }
@@ -562,8 +562,8 @@ fn properties(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     for pair in lines.windows(2) {
         let (code, under) = (pair[0], pair[1]);
         let (Some(q), Some(c)) = (code.find(" QQ"), under.find('^')) else { continue };
-        let q = blaze_unicode::str_width(&code[..q + 1]);
-        let c = blaze_unicode::str_width(&under[..c]);
+        let q = unicode_width::UnicodeWidthStr::width(&code[..q + 1]);
+        let c = unicode_width::UnicodeWidthStr::width(&under[..c]);
         if under[..under.find('^').unwrap_or(0)].contains(['-', '^']) || q == c {
             continue;
         }
@@ -646,7 +646,7 @@ fn looks(out: &str) -> Vec<Vec<(char, Look, usize)>> {
             c => {
                 let rows_len = rows.len();
                 rows[rows_len - 1].push((c, look, col));
-                col += blaze_unicode::char_width(c).unwrap_or(1);
+                col += unicode_width::UnicodeWidthChar::width(c).unwrap_or(1);
             }
         }
     }
@@ -677,7 +677,7 @@ fn emphasis(out: &str, caps: Caps) -> Result<(), Broke> {
                 ticks += 1;
             }
             // A blank, or a mark of no width (a combining accent alone): nothing to see in any look.
-            if c == ' ' || blaze_unicode::char_width(c) == Some(0) {
+            if c == ' ' || unicode_width::UnicodeWidthChar::width(c) == Some(0) {
                 continue;
             }
             let in_word = at < word;
@@ -857,7 +857,7 @@ fn fix_box_renders_rounded_unicode_ascii_lines_and_handles_hostile_bytes() {
     assert!(r_plain.contains("fs_ro = [\"./fixtures\"]"), "\n{r_plain}");
     assert!(!r_plain.contains('`'), "colored fix_box must not emit raw backticks:\n{r_plain}");
     // Every box row has identical visible width when all lines fit.
-    let widths: Vec<usize> = r_plain.lines().map(blaze_unicode::str_width).collect();
+    let widths: Vec<usize> = r_plain.lines().map(unicode_width::UnicodeWidthStr::width).collect();
     assert!(widths.iter().all(|&w| w == widths[0] && w <= 100), "unaligned box widths {widths:?}:\n{r_plain}");
 
     // 2. ASCII fallback: crisp +-/-| borders, no Unicode box chars, no ANSI escapes when plain.
@@ -1273,7 +1273,7 @@ fn fix_rows_close_at_the_same_column_for_every_terminal_width() {
             assert!(cols <= usize::from(width), "width={width}\n{plain}");
             for (i, (styled, line)) in out.lines().zip(plain.lines()).enumerate() {
                 assert_eq!(visible_width(styled), cols, "width={width}\n{plain}");
-                assert_eq!(blaze_unicode::str_width(line), cols, "width={width}\n{plain}");
+                assert_eq!(unicode_width::UnicodeWidthStr::width(line), cols, "width={width}\n{plain}");
                 let (left, right) = match (caps.unicode, i == 0, i + 1 == count) {
                     (true, true, _) => ('╭', '╮'),
                     (true, _, true) => ('╰', '╯'),
@@ -1322,7 +1322,7 @@ fn fix_keeps_whole_words_and_reopens_colour_inside_each_rail() {
     let short = [FixOption { label: "", command: "rg 界", ..options[0] }];
     out.clear();
     fix_box(&mut out, &FixBox { title: "fix", options: &short }, Caps::ANSI);
-    assert!(strip(out.as_str()).lines().all(|line| blaze_unicode::str_width(line) == 13));
+    assert!(strip(out.as_str()).lines().all(|line| unicode_width::UnicodeWidthStr::width(line) == 13));
 }
 
 #[test]

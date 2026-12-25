@@ -17,10 +17,10 @@
 
 use core::time::Duration;
 
-use crate::sync_shim::{Lock, LockGuard, Signal};
+use parking_lot::{Mutex, MutexGuard, Condvar};
 use blaze_format::FormatError;
 use blaze_hash::{HashMap, HashSet};
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::producer::{Expander, ProducerId};
 use blaze_own::cap::Vec;
@@ -663,7 +663,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
     let mut sites = Vec::new();
     let mut variants = HashMap::new_in(alloc);
     let mut scratch = blaze_surface::ThroughScratch::new_in(alloc);
-    let mut split = guard(Map::new(), alloc);
+    let mut split = guard(Map::empty(), alloc);
     let mut named = HashSet::new_in(alloc);
     let (public, traits) = public_targets(names, built, &mut scratch, alloc);
     let mut targets = Vec::new();
@@ -773,7 +773,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
                 work.push(key);
             }
         }
-        split.0.insert(m, (public_scope, inner), alloc);
+        split.0.insert(m, (public_scope, inner));
     }
     let mut exported = PartTables::new(alloc);
     let mut private = PartTables::new(alloc);
@@ -1161,7 +1161,7 @@ impl<'a> Queue<'a> {
     }
 }
 
-fn locked<'q, 'a>(queue: &'q Lock<Queue<'a>>) -> LockGuard<'q, Queue<'a>> {
+fn locked<'q, 'a>(queue: &'q Mutex<Queue<'a>>) -> MutexGuard<'q, Queue<'a>> {
     queue.lock()
 }
 
@@ -1254,7 +1254,7 @@ fn resolve_queue<'a, S: SourceTexts<'a>, P: Par>(
             ready_now.push(rank_of(at));
         }
     }
-    let queue = Lock::new("names.ready_queue", Queue {
+    let queue = Mutex::new(Queue {
         records: GuardedVec::from_iter_in(crates.iter().map(|_| None), alloc),
         digests: GuardedVec::from_iter_in(crates.iter().map(|_| None), alloc),
         out: GuardedVec::from_iter_in(crates.iter().map(|_| None), alloc),
@@ -1265,7 +1265,7 @@ fn resolve_queue<'a, S: SourceTexts<'a>, P: Par>(
         needs: 0,
         failed: None,
     });
-    let woken = Signal::new("names.ready_queue.woken");
+    let woken = Condvar::new();
     let prepares = Prepares::new_in(bump);
     let worker = |w: usize| {
         loop {
@@ -1278,7 +1278,7 @@ fn resolve_queue<'a, S: SourceTexts<'a>, P: Par>(
                 if q.failed.is_some() || q.left == 0 {
                     return;
                 }
-                if timed_out && q.ready.is_empty() {
+                if timed_out.timed_out() && q.ready.is_empty() {
                     let at = graph.order().iter().map(|id| id.index()).find(|&at| q.out[at].is_none()).unwrap_or(0);
                     Queue::fail(&mut q, 0, at, CrateScopeError::Stalled { krate: crates[at].name, waited: wait });
                     woken.notify_all();

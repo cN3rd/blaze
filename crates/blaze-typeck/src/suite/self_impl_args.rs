@@ -1,6 +1,5 @@
 //! `Self::NAME` in an impl stands at the impl's own arguments, never at fresh ones: the hello
-//! world's left-out `Ctrl::live` (crates/blaze-swiss `impl<const SLOTS: usize> Ctrl<SLOTS>`
-//! reads `Self::HIGH`, `Self::SEVEN`), reduced:
+//! world's left-out generic associated-constant lookup, reduced:
 //!
 //! ```text
 //! struct C<const N: usize>;

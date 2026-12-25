@@ -1260,7 +1260,7 @@ pub fn decode_emit_mode_json<A: Allocator + Clone + core::alloc::AllocatorClone>
 }
 
 /// Encode `mode` as deterministic compact JSON.
-pub fn encode_emit_mode_json<'a>(mode: EmitMode, alloc: Alloc<'a>) -> JsonEncoding<'a> {
+pub fn encode_emit_mode_json(mode: EmitMode, alloc: Alloc<'_>) -> JsonEncoding {
     encode_json(&mode, alloc)
 }
 
@@ -1273,7 +1273,7 @@ pub fn decode_build_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone
 }
 
 /// Encode `spec` as deterministic compact JSON (sorted keys).
-pub fn encode_build_spec_json<'a, A: Allocator>(spec: &BuildSpec<A>, alloc: Alloc<'a>) -> JsonEncoding<'a> {
+pub fn encode_build_spec_json<A: Allocator>(spec: &BuildSpec<A>, alloc: Alloc<'_>) -> JsonEncoding {
     encode_json(spec, alloc)
 }
 
@@ -1299,7 +1299,7 @@ pub fn decode_test_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone>
 }
 
 /// Encode `spec` as deterministic compact JSON.
-pub fn encode_test_spec_json<'a, A: Allocator>(spec: &TestSpec<A>, alloc: Alloc<'a>) -> JsonEncoding<'a> {
+pub fn encode_test_spec_json<A: Allocator>(spec: &TestSpec<A>, alloc: Alloc<'_>) -> JsonEncoding {
     encode_json(spec, alloc)
 }
 
@@ -1325,7 +1325,7 @@ pub fn decode_check_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone
 }
 
 /// Encode `spec` as deterministic compact JSON.
-pub fn encode_check_spec_json<'a, A: Allocator>(spec: &CheckSpec<A>, alloc: Alloc<'a>) -> JsonEncoding<'a> {
+pub fn encode_check_spec_json<A: Allocator>(spec: &CheckSpec<A>, alloc: Alloc<'_>) -> JsonEncoding {
     encode_json(spec, alloc)
 }
 
@@ -1351,7 +1351,7 @@ pub fn decode_run_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
 }
 
 /// Encode `spec` as deterministic compact JSON.
-pub fn encode_run_spec_json<'a, A: Allocator>(spec: &RunSpec<A>, alloc: Alloc<'a>) -> JsonEncoding<'a> {
+pub fn encode_run_spec_json<A: Allocator>(spec: &RunSpec<A>, alloc: Alloc<'_>) -> JsonEncoding {
     encode_json(spec, alloc)
 }
 

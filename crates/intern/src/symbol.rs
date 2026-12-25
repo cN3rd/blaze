@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn declared_indices() {
         use crate::sym::Declared;
-        let ordinal = |d: Declared| Some(u16::try_from(d.ordinal()).unwrap());
+        let ordinal = |declared: Declared| Some(u16::try_from(declared.ordinal()).unwrap());
         assert_eq!(sym::self_.declared_index(), ordinal(Declared::self_));
         assert_eq!(Symbol::intern("self").declared_index(), ordinal(Declared::self_));
         assert_eq!(sym::Self_.declared_index(), ordinal(Declared::Self_));

@@ -1647,14 +1647,22 @@ impl<T> LockFreeReaper<T> {
     fn retire_reserved(&self, mut item: T) {
         // Admission reserves capacity, but a worker can be preempted between claiming
         // and recycling a slot. Keep ownership and retry without burning a CPU on wrap.
-        let mut spin = crate::sync::SpinWait::new();
+        let mut spins = 0u32;
         while let Err(held) = self.ring.try_push(item) {
             item = held;
-            if !spin.pause() {
+            if spins == 6 {
                 match blaze_sys::posix::io::nanosleep(blaze_sys::Timespec { sec: 0, nsec: 1_000_000 }) {
                     Ok(()) | Err(blaze_sys::Errno::Intr) => {}
                     Err(errno) => crate::error::ignored(errno, RtIgnore::ReaperWait),
                 }
+            } else {
+                for _ in 0..1 << spins {
+                    #[cfg(blaze_check)]
+                    blaze_check::hint::spin_loop();
+                    #[cfg(not(blaze_check))]
+                    core::hint::spin_loop();
+                }
+                spins += 1;
             }
         }
         self.published();

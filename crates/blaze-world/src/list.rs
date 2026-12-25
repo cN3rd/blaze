@@ -1306,7 +1306,12 @@ fn planned_source<'w>(
         }
         blaze_manifest::lock::LockSource::Path => Err(missing()),
         blaze_manifest::lock::LockSource::Git { url, commit, .. } => {
-            let id = blaze_hex::decode_array::<20>(commit.as_bytes()).map_err(|cause| plan_error(alloc, format_args!("invalid Git commit for {name}: {cause}")))?;
+            let parsed = if commit.len() == 40 {
+                const_hex::decode_to_array::<_, 20>(commit.as_bytes())
+            } else {
+                Err(const_hex::FromHexError::InvalidStringLength)
+            };
+            let id = parsed.map_err(|cause| plan_error(alloc, format_args!("invalid Git commit for {name}: {cause}")))?;
             let mut source = [0u8; 32];
             source.get_mut(..id.len()).ok_or_else(missing)?.copy_from_slice(&id);
             if !url.as_str().starts_with("https://") {

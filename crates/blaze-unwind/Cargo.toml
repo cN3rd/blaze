@@ -14,7 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-leb128.workspace = true
+leb128.workspace = true
 blaze-own.workspace = true
 
 [dev-dependencies]

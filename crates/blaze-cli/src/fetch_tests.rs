@@ -12,7 +12,6 @@ use blaze_fetch::local::{Miss, Tried, Try};
 use blaze_fetch::plan::Unit;
 use blaze_own::{Alloc, String as OwnString, Vec as OwnVec};
 use blaze_run::guarded::GuardedVec;
-use blaze_tar::{Make, Writer};
 use blaze_text::Writes as _;
 use bstd::cx::Cx;
 use bstd::fs::{Content, Dir, Durable, ReadWrite};
@@ -23,6 +22,18 @@ use bstd::test::BUDGET;
 
 use super::{CargoCache, FetchEnv, Lockfile, STORE_PLACE, adopt_local, record_path, run, sources_dir};
 use crate::work::Did;
+
+fn append_entry(builder: &mut tar::Builder<std::vec::Vec<u8>>, path: &str, kind: tar::EntryType, bytes: &[u8]) {
+    let mut header = tar::Header::new_ustar();
+    header.set_entry_type(kind);
+    header.set_size(bytes.len() as u64);
+    header.set_mode(if kind.is_dir() { 0o755 } else { 0o644 });
+    header.set_mtime(0);
+    header.set_uid(0);
+    header.set_gid(0);
+    header.set_cksum();
+    builder.append_data(&mut header, path, bytes).expect("deterministic tar entry");
+}
 
 /// The checkout, beneath the simulation's root, as `blaze check` started in `/` names it.
 const CHECKOUT: &str = "one";
@@ -37,13 +48,12 @@ const ARCHIVE_AT: &str = "c/registry/cache/index.crates.io-1949cf8c6b5b557f/c-1.
 
 /// A `.crate`: a gzip of a tar whose every entry is under `c-1.0.0/` (the form crates.io serves).
 fn archive() -> OwnVec<u8, Alloc<'static>> {
-    let mut tar = std::vec::Vec::new();
-    let mut w = Writer::new();
-    w.entry("c-1.0.0", Make::Dir, &[], &mut tar).expect("a folder entry");
-    w.entry("c-1.0.0/Cargo.toml", Make::File { exec: false }, b"[package]\nname = \"c\"\nversion = \"1.0.0\"\n", &mut tar)
-        .expect("a manifest entry");
-    w.entry("c-1.0.0/src/lib.rs", Make::File { exec: false }, b"pub fn a() {}\n", &mut tar).expect("a source entry");
-    w.finish(&mut tar).expect("the tar's end");
+    let mut w = tar::Builder::new(std::vec::Vec::new());
+    append_entry(&mut w, "c-1.0.0", tar::EntryType::Directory, &[]);
+    append_entry(&mut w, "c-1.0.0/Cargo.toml", tar::EntryType::Regular,
+        b"[package]\nname = \"c\"\nversion = \"1.0.0\"\n");
+    append_entry(&mut w, "c-1.0.0/src/lib.rs", tar::EntryType::Regular, b"pub fn a() {}\n");
+    let tar = w.into_inner().expect("the tar's end");
     let mut gz = OwnVec::new_in(Alloc::global());
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz
@@ -71,8 +81,6 @@ fn env(io: &Io, checkout: &'static str) -> FetchEnv<'static> {
         clock: io.need_clock().expect("a clock"),
         checkout,
         served: crate::engine_script_reads::Served::Simulated,
-        cert_file: None,
-        cert_dir: None,
         rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
         home: Some(HOME),
         blaze_home: None,

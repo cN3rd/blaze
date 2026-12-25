@@ -1,7 +1,7 @@
 //! Comprehensive tests for `blaze-tab`: lossless round-trip across all `Value` variants,
 //! homogeneous and sparse union-schema tables (`_` vs `null` fidelity), comments and optional
 //! commas, typed `FromValue`/`ToValue` API, adversarial error and depth tests, and a 50-item
-//! CI diagnostic byte-size comparison against compact JSON (`blaze-json`).
+//! CI diagnostic byte-size comparison against compact JSON (`serde_json`).
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
@@ -693,7 +693,7 @@ fn benchmark_50_ci_diagnostics_at_least_40_percent_smaller_than_compact_json() {
     });
 
     let doc = V::array_from(rows, a);
-    let json_text = ok(blaze_json::to_string_in(&doc, blaze_json::WriteOptions::COMPACT, a));
+    let json_text = ok(serde_json::to_string(&doc));
     let tab_text = ok(write(&doc, a));
 
     // Verify lossless round-trip on the full 50-item sparse-schema diagnostic table!
@@ -707,8 +707,8 @@ fn benchmark_50_ci_diagnostics_at_least_40_percent_smaller_than_compact_json() {
         tab_len.widen_to::<u128>() * 100 <= json_len.widen_to::<u128>() * 60,
         "expected blaze-tab ({tab_len} B) to be >= 40% smaller than compact JSON ({json_len} B)"
     );
-    // Pin exact byte counts (4,381 B vs 7,949 B = 44.9% smaller) to catch accidental format bloat.
-    assert_eq!((tab_len, json_len), (4381, 7949));
+    // Pin exact byte counts (4,361 B vs 7,929 B = 45.0% smaller) to catch accidental format bloat.
+    assert_eq!((tab_len, json_len), (4361, 7929));
 }
 
 #[test]

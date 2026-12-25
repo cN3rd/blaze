@@ -26,6 +26,60 @@ pub(crate) fn heap() -> Heap {
 }
 
 #[test]
+fn serde_values_sort_keys_and_refuse_unrepresentable_json() {
+    let nested = Value::object_from(
+        [("z", Value::Bool(true)), ("a", Value::object_from([("y", Value::Null), ("x", Value::Null)], heap()))],
+        heap(),
+    );
+    assert_eq!(ok(serde_json::to_string(&nested)), r#"{"a":{"x":null,"y":null},"z":true}"#);
+    assert!(serde_json::to_string(&Value::<Heap>::Float(f64::NAN)).is_err());
+    assert!(serde_json::to_string(&Value::Bytes(Vec::from_slice_in(b"raw", heap()))).is_err());
+}
+
+#[cfg(feature = "serde-json")]
+#[test]
+fn converting_json_keeps_u64_exact_and_refuses_out_of_range_numbers() {
+    let last: serde_json::Value = ok(serde_json::from_str("18446744073709551615"));
+    let parsed = ok(crate::serde_value::from_json_in(&last, heap()));
+    assert_eq!(parsed.as_u64(), Some(u64::MAX));
+
+    let past: serde_json::Value = ok(serde_json::from_str("18446744073709551616"));
+    assert!(crate::serde_value::from_json_in(&past, heap()).is_err());
+    assert!(serde_json::from_str::<crate::serde_value::UniqueObjectKeys>(
+        r#"{"outer":{"key":1,"key":2}}"#
+    ).is_err());
+    assert!(serde_json::from_str::<crate::serde_value::UniqueObjectKeys>(
+        r#"{"outer":{"key":1},"second":{"key":2}}"#
+    ).is_ok());
+}
+
+#[cfg(feature = "serde-json")]
+#[test]
+fn serde_insertion_order_matches_constructed_object_order_recursively() {
+    let nested = Value::object_from([("b", Value::Bool(true)), ("a", Value::Null)], heap());
+    let value = Value::object_from([("z", nested), ("a", Value::Null)], heap());
+    assert_eq!(
+        ok(serde_json::to_string(&crate::serde_value::Insertion(&value))),
+        r#"{"z":{"b":true,"a":null},"a":null}"#
+    );
+}
+
+#[cfg(feature = "toml-edit")]
+#[test]
+fn toml_subtrees_preserve_datetime_float_and_insertion_order() {
+    let doc = ok(toml_edit::Document::parse(
+        "date = 1979-05-27T07:32:00Z\nvalue = nan\n[package]\nname = 'demo'\ndeps = { z = true, a = false }\n",
+    ));
+    let value = ok(crate::toml_value::from_item_in(doc.as_item(), heap()));
+    let root = some(value.as_map());
+    assert_eq!(root.get("date").and_then(Value::as_str), Some("1979-05-27T07:32:00Z"));
+    assert!(root.get("value").and_then(Value::as_f64).is_some_and(f64::is_nan));
+    let deps = some(some(root.get("package")).as_map()).get("deps");
+    let keys = Vec::from_iter_in(some(some(deps).as_map()).iter().map(|(key, _)| key), heap());
+    assert_eq!(keys.as_slice(), ["z", "a"]);
+}
+
+#[test]
 fn extracting_list_and_bytes_transfers_the_original_buffers() {
     let bytes = Vec::from_slice_in(b"hi", heap());
     let data = bytes.as_ptr();

@@ -29,7 +29,7 @@ fn machine_grants_require_absolute_paths_below_root_on_every_target() {
             r#"{{"host_tools":{{"other":{{"nm":{{"path":"{path}","reads":"{reads}","runs":"{runs}","needed_by":"pkg","runs_out_dir":"no"}},"names":"nm"}},"host":{{"names":""}}}}}}"#
         );
         let error = HostToolError::Malformed { target: "other", tool: "nm", field };
-        assert_eq!(host_tools(&table, "other", alloc).err(), Some(error));
+        assert_eq!(host_tools(&table, "other", alloc).err(), Some(error.clone()));
         assert_eq!(crate::host_tools::missing_for_target(&table, "host", "pkg", alloc), Err(error));
     }
 }

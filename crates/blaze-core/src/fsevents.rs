@@ -42,7 +42,7 @@ use std::{
 
 use blaze_own::FixedVec;
 use blaze_sys::posix::{proc, thread, types::dev_t};
-use crate::lock::{Lock, LockGuard};
+use parking_lot::{Mutex, MutexGuard};
 
 use crate::{Completion, Cursor, DirName, Done, FileName, Journaled, Lost, Tag};
 
@@ -376,12 +376,12 @@ struct Shared<S> {
     /// is never a change.
     cookie_area: PathBuf,
     /// Each flush whose cookie the stream has not heard of yet.
-    flushes: Lock<Vec<Tag>>,
+    flushes: Mutex<Vec<Tag>>,
     /// `cookies`, kept to name a flush's cookie in without allocating ([`with_cookie`]).
-    writing: Lock<PathBuf>,
+    writing: Mutex<PathBuf>,
     /// The callback's buffers, kept for the watch's life: on its queue only, so never waited
     /// for.
-    heard: Lock<Heard>,
+    heard: Mutex<Heard>,
     sink: S,
     stopped: AtomicBool,
     mode: Mode,
@@ -394,7 +394,7 @@ struct Shared<S> {
     /// Every event a journal stream heard, with what became of it: the evidence a journal test
     /// prints when it fails (rule 19). Journals only; taken by [`Watch::take_trace`].
     #[cfg(test)]
-    trace: Lock<Vec<Traced>>,
+    trace: Mutex<Vec<Traced>>,
 }
 
 /// One event a journal heard, as its test reads it back.
@@ -469,7 +469,7 @@ impl Heard {
     }
 }
 
-fn lock<T>(mutex: &Lock<T>) -> LockGuard<'_, T> {
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock()
 }
 
@@ -853,10 +853,10 @@ impl<S: Tell> Watch<S> {
             // alloc: setup, once per watch: the resolved paths, at the size most have.
             root: PathBuf::with_capacity(256),
             real_dir: PathBuf::with_capacity(256), // alloc: as above.
-            writing: Lock::new("core.fsevents.writing", cookie_buffer(&cookies)),
+            writing: Mutex::new(cookie_buffer(&cookies)),
             // alloc: setup, once per watch: the callback's buffers at the size a batch of a
             // few names and cookies needs.
-            heard: Lock::new("core.fsevents.heard", Heard {
+            heard: Mutex::new(Heard {
                 cookies: Vec::with_capacity(4),
                 told: Vec::with_capacity(4),
                 path: cookie_buffer(&cookies),
@@ -866,7 +866,7 @@ impl<S: Tell> Watch<S> {
             }),
             cookies,
             cookie_area,
-            flushes: Lock::new("core.fsevents.flushes", Vec::with_capacity(4)), // alloc: setup, once per watch.
+            flushes: Mutex::new(Vec::with_capacity(4)), // alloc: setup, once per watch.
             sink,
             stopped: AtomicBool::new(true),
             mode: Mode::Watch,
@@ -875,7 +875,7 @@ impl<S: Tell> Watch<S> {
             #[cfg(test)]
             payload: AtomicU64::new(0),
             #[cfg(test)]
-            trace: Lock::new("core.fsevents.trace", Vec::new()),
+            trace: Mutex::new(Vec::new()),
         };
         let shared = Owned::new(shared);
         // SAFETY: a NUL-terminated path; the string is released in `Drop`.

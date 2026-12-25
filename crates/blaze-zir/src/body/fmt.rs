@@ -7,7 +7,7 @@
 //! What stays for the checker: unused arguments, an index past the arguments, and the
 //! format specs' meaning (kept as ranges).
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_lex::SkipOptions;
 use blaze_own::{Alloc, cap};
 use blaze_surface::Range;
@@ -327,7 +327,7 @@ impl Machine<'_, '_, '_, '_> {
         let mut pieces = vector::<(Node, Range)>(alloc);
         let mut args = vector::<(Node, Range)>(alloc);
         let mut captured = vector::<(Node, Range)>(alloc);
-        let mut names = guard(Map::<u64, u32>::new(), alloc);
+        let mut names = guard(Map::<u64, u32>::empty(), alloc);
         let mut i = 0usize;
         let mut run = 0usize;
         while let Some(&byte) = bytes.get(i) {
@@ -467,13 +467,13 @@ impl Machine<'_, '_, '_, '_> {
         // Position the written arguments first. The first spelling wins, and new captures
         // append in template order, so the map never determines the order of the rows.
         let mut args = vector::<(Node, Range)>(alloc);
-        let mut names = guard(Map::<u64, u32>::new(), alloc);
+        let mut names = guard(Map::<u64, u32>::empty(), alloc);
         for &(node, range) in written {
             let Ok(arg) = FmtArg::decode(node) else { return Err(Why::NonStringTemplate) };
             if let Some(name) = arg.name {
                 let index = crate::wide(name.0);
                 let hash = *self.out.buffers.0.names.get(index).ok_or(Why::NonStringTemplate)?;
-                names.entry(hash, alloc).or_insert(idx(args.len()));
+                names.entry(hash).or_insert(idx(args.len()));
             }
             args.push((node, range));
         }
@@ -625,7 +625,7 @@ impl Machine<'_, '_, '_, '_> {
         let e = self.put_expr(e, wr);
         let at = idx(args.len());
         args.push((FmtArg { name: Some(name), expr: e, captured: true }.encode(), wr));
-        names.insert(hash, at, alloc);
+        names.insert(hash, at);
         at
     }
 }

@@ -428,14 +428,23 @@ fn a_changed_archive_checksum_enters_the_body_through_the_graph() {
 
 /// `name` 1.0.0's `.crate` archive with `source` as its lib.rs, and its SHA-256.
 fn crate_archive(name: &str, source: &str) -> ([u8; 32], blaze_own::Vec<u8, blaze_own::Alloc<'static>>) {
-    use blaze_tar::{Make, Writer};
     let alloc = blaze_own::testing::heap().alloc();
-    let mut tar = std::vec::Vec::new();
-    let mut writer = Writer::new();
+    let mut writer = tar::Builder::new(std::vec::Vec::new());
+    let mut append = |path: &str, bytes: &[u8]| {
+        let mut header = tar::Header::new_ustar();
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_mtime(0);
+        header.set_uid(0);
+        header.set_gid(0);
+        header.set_cksum();
+        writer.append_data(&mut header, path, bytes).expect("deterministic tar entry");
+    };
     let manifest = format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2024\"\n");
-    writer.entry(&format!("{name}-1.0.0/Cargo.toml"), Make::File { exec: false }, manifest.as_bytes(), &mut tar).expect("manifest");
-    writer.entry(&format!("{name}-1.0.0/src/lib.rs"), Make::File { exec: false }, source.as_bytes(), &mut tar).expect("library");
-    writer.finish(&mut tar).expect("tar trailer");
+    append(&format!("{name}-1.0.0/Cargo.toml"), manifest.as_bytes());
+    append(&format!("{name}-1.0.0/src/lib.rs"), source.as_bytes());
+    let tar = writer.into_inner().expect("tar trailer");
     let mut archive = blaze_own::Vec::new_in(alloc);
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(&tar)?; archive.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("a .crate archive");
     (<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive)), archive)

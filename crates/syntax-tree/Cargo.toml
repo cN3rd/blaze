@@ -21,8 +21,8 @@ blaze-mem.workspace = true
 text-size.workspace = true
 
 [dev-dependencies]
+parking_lot.workspace = true
 blaze-alloc-count.workspace = true
-blaze-spin.workspace = true
 
 [lints]
 workspace = true

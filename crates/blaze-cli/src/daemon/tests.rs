@@ -99,7 +99,7 @@ fn control_and_internal_commands_stay_local() {
     for action in ["serve", "start", "stop", "status"] {
         assert!(route(&["daemon".into(), action.into()]).is_none());
     }
-    for command in ["daemon", "repl", "eval", "help", "--help", "version", "--version", "__complete", "journal-helper", "jit-exec"] {
+    for command in ["daemon", "repl", "eval", "help", "--help", "version", "--version", "journal-helper", "jit-exec"] {
         assert!(route(&[command.into()]).is_none());
     }
     for option in ["-", "@-", "--live", "--hot", "--watch=true", "--interactive", "--api", "--fix",

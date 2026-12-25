@@ -139,7 +139,7 @@ pub struct Hex(blaze_own::TextHead<64>);
 impl Hex {
     pub fn of(bytes: &[u8; 32]) -> Hex {
         let mut digits = [0; 64];
-        Hex(blaze_own::TextHead::of(blaze_hex::encode_array_str(bytes, &mut digits)))
+        Hex(blaze_own::TextHead::of(const_hex::encode_to_str(bytes, &mut digits).expect("exact hex output buffer")))
     }
 
     pub fn as_str(&self) -> &str {
@@ -159,7 +159,18 @@ pub const fn parse_hex(text: &[u8]) -> Option<[u8; 32]> {
         [digits @ .., b'\n'] => digits,
         _ => text,
     };
-    match blaze_hex::decode_lower_array::<32>(digits) {
+    if digits.len() != 64 {
+        return None;
+    }
+    let mut at = 0;
+    while at < digits.len() {
+        let c = digits[at];
+        if !((c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f')) {
+            return None;
+        }
+        at += 1;
+    }
+    match const_hex::const_decode_to_array::<32>(digits) {
         Ok(bytes) => Some(bytes),
         Err(_) => None,
     }

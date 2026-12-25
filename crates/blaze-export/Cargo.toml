@@ -30,7 +30,7 @@ blaze-own.workspace = true
 # O(1) symbol, data, and import index tables (`FixedState` SwissTable, `#![no_std]`).
 blaze-hash = { path = "../blaze-hash", default-features = false }
 # The report's profile and identity digits; a pinned dylib's digest checked as lowercase hex.
-blaze-hex.workspace = true
+const-hex.workspace = true
 # The domain-separated BLAKE3 `Hasher`: fold digests, the file's identity (`LC_UUID`, build id).
 # By path, as blaze-code takes it: the workspace entry turns on its `serde` adapter.
 blaze-ids = { path = "../blaze-ids", default-features = false }
@@ -39,7 +39,7 @@ sha2.workspace = true
 # Bundle diagnostics use the native Show interface.
 blaze-text.workspace = true
 # LEB128 of `.eh_frame`, Mach-O's dyld opcodes and export trie, and wasm: the one home.
-blaze-leb128.workspace = true
+leb128.workspace = true
 # The `bzcode02` code record (`RecordView`, `read`, `from_v1`) and its placer's two shared rules
 # (`page_offset`, `calls`): unified bzcode10 export pipeline.
 blaze-tier.workspace = true

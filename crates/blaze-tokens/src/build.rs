@@ -2,11 +2,9 @@
 //! [`TokensBuilder::finish`] writes the record's bytes once. Everything [`crate::Tokens::open`]
 //! checks is checked here first, by the same functions, so a finished record always opens.
 //!
-//! The builder's columns live in the arena its caller borrows for `'b` and do not carry it:
-//! each method that may grow one takes the [`Arena`] first, and nothing is freed (the arena's
-//! reset frees it all). The record's bytes are written once, by [`Writer`] over the arena's
-//! [`Bump`](blaze_own::Bump) handle, and handed back as a slice of the arena, so they are the
-//! bytes the allocator-carrying builder wrote.
+//! The builder's columns live in its caller's arena; the two transient lookup maps use
+//! hashbrown on the global heap and free on drop. The record's bytes are written once by
+//! [`Writer`] over the arena's [`Bump`](blaze_own::Bump) handle and returned as its slice.
 
 use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
@@ -15,7 +13,8 @@ use core::hash::BuildHasher;
 use core::mem::size_of_val;
 
 use blaze_format_core::{Own, Placed, Slice, Unfit, Writer, WriterOpts};
-use blaze_hash::{FixedState, FrameMap};
+use blaze_hash::{FixedState, Map};
+use core::marker::PhantomData;
 use blaze_own::cap::CompactVec;
 use blaze_own::{Alloc, Arena, LinearGuard, replace_linear};
 
@@ -83,7 +82,7 @@ impl fmt::Display for BuildError {
 impl core::error::Error for BuildError {}
 
 /// The writer of one token record, every column in the arena borrowed for `'b` (passed to each
-/// method that may grow one): 11 columns of 16 bytes and two 24-byte tables, 224 bytes.
+/// method that may grow one): 11 columns and two hashbrown-backed indexes.
 pub struct TokensBuilder<'b> {
     words: CompactVec<u32>,
     lexeme_of: CompactVec<u32>,
@@ -95,11 +94,12 @@ pub struct TokensBuilder<'b> {
     lexeme_bytes: CompactVec<u8>,
     /// A lexeme's hash to the last lexeme of that hash; `chain[k]` the one before `k`. Only
     /// looked up and inserted, never walked: its order reaches no byte of the record.
-    lexeme_heads: FrameMap<'b, u64, u32>,
+    lexeme_heads: Map<u64, u32>,
     chain: CompactVec<u32>,
     nodes: CompactVec<NodeRow>,
-    node_indexes: FrameMap<'b, CtxNode, u32>,
+    node_indexes: Map<CtxNode, u32>,
     groups: CompactVec<TokenRange>,
+    _brand: PhantomData<&'b ()>,
 }
 
 // The public builder can be abandoned before finish, including on a failed expansion.
@@ -152,11 +152,12 @@ impl<'b> TokensBuilder<'b> {
             joined: CompactVec::new(),
             lexeme_ends: CompactVec::new(),
             lexeme_bytes: CompactVec::new(),
-            lexeme_heads: FrameMap::new(),
+            lexeme_heads: Map::empty(),
             chain: CompactVec::new(),
             nodes: CompactVec::new(),
-            node_indexes: FrameMap::new(),
+            node_indexes: Map::empty(),
             groups: CompactVec::new(),
+            _brand: PhantomData,
         }
     }
 
@@ -183,7 +184,7 @@ impl<'b> TokensBuilder<'b> {
             .filter(|&index| index < MAX_TOKENS)
             .ok_or(BuildError::TooLarge { what: "contexts" })?;
         {  append_column(&mut self.nodes, &[NodeRow::of(node)])? };
-        let previous = self.node_indexes.insert(&arena, node, index);
+        let previous = self.node_indexes.insert(node, index);
         debug_assert!(previous.is_none());
         Ok(Ctx::of_node(index))
     }
@@ -387,7 +388,7 @@ impl<'b> TokensBuilder<'b> {
             append_column(&mut self.lexeme_bytes, text.as_bytes())?;
             append_column(&mut self.lexeme_ends, &[end])?;
         };
-        let before = self.lexeme_heads.insert(&arena, hash, k);
+        let before = self.lexeme_heads.insert(hash, k);
         {  append_column(&mut self.chain, &[before.unwrap_or(NO_LEXEME)])? };
         Ok(k)
     }
@@ -398,9 +399,6 @@ impl Default for TokensBuilder<'_> {
         TokensBuilder::new()
     }
 }
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<TokensBuilder<'static>>() == 312);
 
 /// Whether group `next` may follow group `last`: a later start, or the same start and an end
 /// no later (the outer group first).

@@ -1,6 +1,6 @@
 //! The run wire's `Up::Fault` with the thread's registers and the code around the pc (run
 //! schema 2, wire/fault.rs): each architecture's form reads back as written, as deterministic
-//! CBOR (blaze-cbor's `check`, the oracle); every cut is refused; a register list of the wrong
+//! CBOR (`blaze_data::cbor::check`, the oracle); every cut is refused; a register list of the wrong
 //! length, code past 32 bytes and an unknown architecture are refused by name.
 
 use crate::tests::deterministic;

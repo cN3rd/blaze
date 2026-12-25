@@ -24,7 +24,8 @@ runner = [
     "dep:blaze-spawn",
     "dep:blaze-surface",
     "dep:blaze-pins",
-    "dep:blaze-json",
+    "dep:serde_json",
+    "dep:blaze-data",
 ]
 
 [dependencies]
@@ -45,12 +46,13 @@ blaze-surface = { workspace = true, optional = true }
 # The pinned nightly's version answers and the clang pin table (pins/, read at compile time).
 blaze-pins = { workspace = true, optional = true }
 # `c_tasks_probe`: pins/answers/clang.json read with the no_std pull reader (no tree built).
-blaze-json = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+blaze-data = { workspace = true, optional = true, features = ["serde-json"] }
 # Hex, its one home: probe subjects, pins, `OUT_DIR` names, refusals' digests.
-blaze-hex.workspace = true
+const-hex.workspace = true
 sha1.workspace = true
 flate2.workspace = true
-blaze-leb128.workspace = true
+leb128.workspace = true
 
 [dev-dependencies]
 # Self dev-dep enables `runner` so `blaze test -p blaze-build-script` runs the full suite.

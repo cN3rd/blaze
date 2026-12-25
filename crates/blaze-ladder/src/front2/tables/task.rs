@@ -39,7 +39,7 @@ use blaze_drive::key::{ABSENT, Kind, Name};
 use blaze_engine::{CellId, Done, Made, SVec, Task};
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::{Alloc, SharedAlloc, cap::{String as CapString, Vec as CapVec}, replace_linear};
-use blaze_hash::cap::{Map as CapMap, Set as CapSet};
+use blaze_hash::{Map as CapMap, Set as CapSet};
 use crate::guarded::{Covariant, SharedVec};
 use blaze_scope::names_cells::NameCell;
 use blaze_surface::ItemKind;
@@ -2214,7 +2214,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     // Deduplicate `facts.rows` by `(row.fact.key, is_impl_or_opaque)` before `fact_read` /
     // `observed.read_once_hint`: `Head`, `Predicates`, `Adt`, `TraitDef`, `Attrs`, `BorrowAdt`,
     // and `BorrowHead` for one item all map to the same `TableRead::Head { item, part: 0 }`.
-    let mut seen_fact_keys = Covariant::new(CapSet::new(), alloc);
+    let mut seen_fact_keys = Covariant::new(CapSet::empty(), alloc);
     let mut local_owners = None;
     for one in reached.iter() {
         recorder.checking(Some("the verdict's dependency facts"));
@@ -2229,7 +2229,7 @@ fn collect_body_reads<'v, 'n, 'w>(
                 continue;
             }
             let is_impl_or_opaque = matches!(row.fact.kind, FactKind::ImplHeader | FactKind::Opaque);
-            if !({ seen_fact_keys.insert((row.fact.key, is_impl_or_opaque), alloc) }) {
+            if !({ seen_fact_keys.insert((row.fact.key, is_impl_or_opaque)) }) {
                 continue;
             }
             // By the records, unrecorded: which cell holds a fact is the plan's, not the body's.
@@ -2339,10 +2339,10 @@ fn local_path<'n, 'a, T>(
     // Only nested diagnostics need an index. Build it once so sibling paths never
     // rescan the reached list looking for the same parent.
     let owners = owners.get_or_insert_with(|| {
-        let mut owners = Covariant::new(CapMap::with_capacity(reached.len() - 1, alloc), alloc);
+        let mut owners = Covariant::new(CapMap::with_capacity(reached.len() - 1), alloc);
         for (i, row) in reached.iter().enumerate().skip(1) {
             if let BodyRef::Free(key) = row.listed.body {
-                owners.insert(key, i, alloc);
+                owners.insert(key, i);
             }
         }
         owners
@@ -2665,9 +2665,9 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
     pub fn new(tables: Tables<'t, 'n>, alloc: Alloc<'a>) -> Self {
         Self {
             tables,
-            ids: Covariant::new(CapMap::new(), alloc),
-            impl_names: Covariant::new(CapMap::new(), alloc),
-            scope_names: Covariant::new(CapMap::new(), alloc),
+            ids: Covariant::new(CapMap::empty(), alloc),
+            impl_names: Covariant::new(CapMap::empty(), alloc),
+            scope_names: Covariant::new(CapMap::empty(), alloc),
             made: 0,
             hits: 0,
         }
@@ -2690,7 +2690,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
                         if self.impl_names.len() == Self::LIMIT {
                             self.impl_names.clear();
                         }
-                        { let alloc = self.impl_names.get().1; self.impl_names.insert(krate, of, alloc); }
+                        { self.impl_names.insert(krate, of); }
                         self.made += 1;
                         of
                     }
@@ -2720,7 +2720,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
                         if self.scope_names.len() == Self::LIMIT {
                             self.scope_names.clear();
                         }
-                        { let alloc = self.scope_names.get().1; self.scope_names.insert(krate, of, alloc); }
+                        { self.scope_names.insert(krate, of); }
                         self.made += 1;
                         of
                     }
@@ -2746,7 +2746,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
         if self.ids.len() == Self::LIMIT {
             self.ids.clear();
         }
-        { let alloc = self.ids.get().1; self.ids.insert(read, id, alloc); }
+        { self.ids.insert(read, id); }
         self.made += u64::from(id.is_some());
         Ok(id)
     }

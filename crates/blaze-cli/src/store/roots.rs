@@ -57,7 +57,7 @@ use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{INDEX_KEYS_MOST, IndexedRootUnion, Lent, LentError, ROOT_LIFE_NS, Sliced, beside_key};
 use blaze_keyed::kind::{ReservedTag, Tag, TagReach, reach_of};
 use blaze_core::Driver;
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_toolchain::ToolchainId;
 
 use crate::guarded::{Scratch, guard};
@@ -179,7 +179,7 @@ impl RootName {
     fn of(word: &[u8; 5], id: &[u8; 32]) -> RootName {
         let mut name = [0u8; ROOT_NAME_LEN];
         name[..5].copy_from_slice(word);
-        name[5..].copy_from_slice(&blaze_hex::encode_array::<32, 64>(id));
+        const_hex::encode_to_slice(id, &mut name[5..]).expect("32 bytes take 64 hex digits");
         RootName(name)
     }
 
@@ -458,7 +458,7 @@ fn toolchain_target<D: Driver>(
 pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) -> Result<(), RootError> {
     for (name, base, expires) in lent.roots_expiring() {
         let Some(id) = name.strip_prefix("tool.") else { continue };
-        let Ok(id) = blaze_hex::decode_lower_array::<32>(id.as_bytes()) else { continue };
+        let Some(id) = blaze_toolchain::parse_hex(id.as_bytes()) else { continue };
         let root = RootName::toolchain(ToolchainId(id));
         if expires <= lent.wall_ns() {
             continue;
@@ -478,7 +478,7 @@ pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) 
             };
             lists.push(keys);
         }
-        let mut missing = guard(Set::new(), alloc);
+        let mut missing = guard(Set::empty(), alloc);
         for list in lists.as_slice() {
             for &raw in *list {
                 let key = CasKey(blaze_ids::ContentId(raw));
@@ -489,7 +489,7 @@ pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) 
                     | Err(RootError::Store { why: LentError::TargetGone { .. }, .. }) => continue,
                     Err(why) => return Err(why),
                 };
-                missing.0.insert(target.0.0, alloc);
+                missing.0.insert(target.0.0);
             }
         }
         for &list in lists.as_slice() {

@@ -181,7 +181,7 @@ pub(crate) fn note_in_reservation(row: Row, is_hot: bool) {
 }
 
 #[cfg(windows)]
-static WRITER: blaze_core::lock::Lock<()> = blaze_core::lock::Lock::unrecorded("launch.fault.edges", ());
+static WRITER: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// Records `regions` for Windows in-process JIT symbolization and tier attribution.
 ///
@@ -218,7 +218,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicPtr, AtomicU64, AtomicUsize, Ordering, fence};
 
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 use blaze_launch::wire::{RecordId, WireError};
 use blaze_launch::wire::fault::{AROUND, Around, Callers, Fault, MOST_CALLERS, NAMED_CALLERS, Placed, Regs, Signal, Spot, WalkEnd};
 #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
@@ -237,7 +237,7 @@ type SignalInfo = os::siginfo_t;
 static ROWS: AtomicPtr<Row> = AtomicPtr::new(ptr::null_mut());
 // Different NativeMemory instances can have different control threads. Serialize only
 // those writers. The handler never takes this lock, even when it interrupts a writer.
-pub(super) static WRITER: Lock<Option<Result<(), RunModeError>>> = Lock::unrecorded("launch.fault.rows", None);
+pub(super) static WRITER: Mutex<Option<Result<(), RunModeError>>> = Mutex::new(None);
 // ROWS is published once, but each subsequent reservation replaces all nine edges.
 // Odd while WRITER updates them. A handler may interrupt that very thread.
 static EDGE_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -1263,7 +1263,7 @@ impl Line {
             let digit = low & 0xf;
             if digit != 0 || started || shift == 0 {
                 started = true;
-                self.put(&[blaze_hex::digit(digit)]);
+                self.put(&[const_hex::HEX_CHARS_LOWER[usize::from(digit & 0xf)]]);
             }
         }
     }
@@ -1288,7 +1288,9 @@ impl Line {
     /// The first eight bytes of `id` in hex, then `..`.
     fn short(&mut self, id: &[u8; 32]) {
         for &byte in id.iter().take(8) {
-            self.put(&blaze_hex::byte(byte));
+            let mut digits = [0u8; 2];
+            const_hex::encode_to_slice([byte], &mut digits).expect("one byte takes two hex digits");
+            self.put(&digits);
         }
         self.put(b"..");
     }

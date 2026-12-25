@@ -328,7 +328,8 @@ pub fn parse_http_request(buf: &[u8]) -> PeerRequest {
 
 /// Parses an exact 64-byte lowercase hexadecimal SHA-256 digest.
 pub fn parse_lower_hex_32(hex: &[u8]) -> Option<[u8; 32]> {
-    blaze_hex::decode_lower_array::<32>(hex).ok()
+    (hex.len() == 64 && hex.iter().all(|&c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+        .then(|| const_hex::decode_to_array::<_, 32>(hex).ok()).flatten()
 }
 
 fn find_crlf(bytes: &[u8]) -> Option<usize> {

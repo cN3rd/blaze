@@ -287,7 +287,7 @@ const TREE_LENS: [usize; 2] = [40, 64];
 const SHA256_LENS: [usize; 1] = [64];
 
 fn hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(bytes).to_string()
+    const_hex::display(bytes).to_string()
 }
 
 /// The one quote in `text` (a file, a pull request's body: other lines around it are allowed,
@@ -1307,7 +1307,10 @@ fn seed_pinned_toolchain_shelf(root: &Path, src_toolchain: &Path, dst_toolchain:
     };
     let pin_hex = raw_pin.trim();
     let mut expected_bytes = [0u8; 32];
-    if pin_hex.len() != 64 || !matches!(blaze_hex::decode_into(pin_hex.as_bytes(), &mut expected_bytes), Ok(32)) {
+    if pin_hex.len() != 64
+        || !pin_hex.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        || const_hex::decode_to_slice(pin_hex.as_bytes(), &mut expected_bytes).is_err()
+    {
         return Err(format!("{}: invalid PINNED toolchain hex `{pin_hex}`", pinned_path.display()));
     }
     let expected_id = ToolchainId(expected_bytes);
@@ -1323,7 +1326,7 @@ fn seed_pinned_toolchain_shelf(root: &Path, src_toolchain: &Path, dst_toolchain:
     let mut packs = std::collections::BTreeMap::new();
     for krate in view.crates() {
         // Multiple crates can share a source pack, but must agree on its kind and size.
-        let name = blaze_hex::Hex(&krate.pack).to_string();
+        let name = const_hex::display(&krate.pack).to_string();
         let claim = (krate.pack_kind, krate.pack_len);
         if let Some((prior, _)) = packs.get(&name) {
             if *prior != claim {
@@ -2056,7 +2059,7 @@ mod tests {
         let path_len = must_ok(u16::try_from(path.len()), "fixture path length");
         let len = must_ok(u64::try_from(source.len()), "fixture source length");
         let file = blaze_blake3::hash(source);
-        let listing = format!("blaze tree 3\nfile {} {len} {path}\n", blaze_hex::Hex(&file));
+        let listing = format!("blaze tree 3\nfile {} {len} {path}\n", const_hex::display(&file));
         let tree = blaze_blake3::hash(listing.as_bytes());
 
         let mut pack = b"BLZFPK05".to_vec();
@@ -2094,7 +2097,7 @@ mod tests {
         let root_file = "src/lib.rs";
         let pack = toolchain_tree_pack(root_file, b"pub fn f() {}");
         let pack_digest = must_ok(blaze_toolchain::shelf::pack_digest(&pack).ok_or("invalid footer"), "pack digest");
-        let pack_hex = blaze_hex::Hex(&pack_digest).to_string();
+        let pack_hex = const_hex::display(&pack_digest).to_string();
         let entry = blaze_toolchain::record::CrateIn {
             name: "core",
             version: "0.0.0",

@@ -208,7 +208,7 @@ fn visual_col_of(row: &str, target: char) -> Option<usize> {
         if ch == target {
             return Some(col);
         }
-        col += blaze_unicode::char_width(ch).unwrap_or(0);
+        col += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
     }
     None
 }
@@ -253,7 +253,7 @@ fn golden_wide_140x40_shows_all_18_workers_aligned_dividers_and_heat_colors() {
     let mut saw_bot_t = false;
     let mut body_pipes = 0usize;
     for (idx, row) in plain.as_str().split("\r\n").enumerate() {
-        let w = blaze_unicode::str_width(row);
+        let w = unicode_width::UnicodeWidthStr::width(row);
         assert!(w < 140, "row {idx} width {w} >= 140: {row:?}");
         if idx == 4 {
             assert_eq!(visual_col_of(row, '┬'), Some(expected_left_w), "row 4 top junction: {row:?}");
@@ -340,7 +340,7 @@ fn golden_medium_80x24_stacks_workers_above_crates_with_compact_pipeline() {
     let mut workers_row = None;
     let mut crates_row = None;
     for (idx, row) in plain.as_str().split("\r\n").enumerate() {
-        let w = blaze_unicode::str_width(row);
+        let w = unicode_width::UnicodeWidthStr::width(row);
         assert!(w < 80, "80x24 row {idx} width {w} >= 80: {row:?}");
         assert!(!row.contains('┬') && !row.contains('│') && !row.contains('┴'), "medium mode must not split");
         if row.contains("WORKERS (18/18)") {
@@ -376,7 +376,7 @@ fn golden_wide_200x50_caps_left_pane_at_64_and_fits_width() {
     let plain = strip_escapes(raw.as_str());
     let mut rows = 0usize;
     for (idx, row) in plain.as_str().split("\r\n").enumerate() {
-        let w = blaze_unicode::str_width(row);
+        let w = unicode_width::UnicodeWidthStr::width(row);
         assert!(w < 200, "200x50 row {idx} width {w} >= 200");
         if idx == 4 {
             assert_eq!(visual_col_of(row, '┬'), Some(64));
@@ -433,7 +433,7 @@ fn exhaustive_sweep_holds_width_invariant_and_never_emits_ed_2j() {
                     assert!(raw_str.contains("\x1b[?2026h") && raw_str.contains("\x1b[?2026l"));
                     let stripped = strip_escapes(raw_str);
                     for (r_idx, row) in stripped.as_str().split("\r\n").enumerate() {
-                        let w = blaze_unicode::str_width(row);
+                        let w = unicode_width::UnicodeWidthStr::width(row);
                         assert!(
                             w < usize::from(cols).max(1),
                             "{cols}x{rows} unicode={unicode} row {r_idx}: width {w} >= {cols}: {row:?}"
@@ -523,7 +523,7 @@ fn resize_transitions_wide_medium_compact_and_back_to_wide() {
     assert!(!status.in_alt_screen());
     let stripped_inline = strip_escapes(raw_inline.as_str());
     for row in stripped_inline.as_str().split("\r\n") {
-        assert!(blaze_unicode::str_width(row) < 50, "compact row overflow: {row:?}");
+        assert!(unicode_width::UnicodeWidthStr::width(row) < 50, "compact row overflow: {row:?}");
     }
 
     // 4. Resize back to Wide (140x40) at 350ms -> EnterAltScreen(Wide) erasing prior inline rows.
@@ -761,7 +761,7 @@ fn breadcrumb_never_chops_stage_names_mid_word_and_header_separates_capped_pct()
 
             // Width & ASCII invariants hold on every single row.
             for (r_idx, row) in text.split("\r\n").enumerate() {
-                let w = blaze_unicode::str_width(row);
+                let w = unicode_width::UnicodeWidthStr::width(row);
                 assert!(w < usize::from(cols), "cols={cols} row {r_idx} overflow {w}: {row:?}");
                 if !unicode {
                     assert!(row.is_ascii(), "cols={cols} ASCII row {r_idx} non-ASCII: {row:?}");
@@ -833,7 +833,7 @@ fn dashboard_with_core_meter_handles_1_8_18_64_128_cores_across_widths() {
             let plain = strip_escapes(raw.as_str());
             let mut rows = 0usize;
             for (r_idx, row) in plain.as_str().split("\r\n").enumerate() {
-                let w = blaze_unicode::str_width(row);
+                let w = unicode_width::UnicodeWidthStr::width(row);
                 assert!(
                     w < usize::from(cols),
                     "cores={core_count} cols={cols} row {r_idx} overflow {w}: {row:?}"

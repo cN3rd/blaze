@@ -11,8 +11,8 @@
 //!
 //! How it differs from the `indexmap` crate it replaces in blaze's own code:
 //!
-//! - The allocator is in the type and has no default, as for every table here, and the hasher
-//!   is named as a value (D125); both are fields of the one constructor's options (D126):
+//! - The allocator is in the type, defaulting to `Global`; other allocators and hashers
+//!   are named explicitly in the constructor's options:
 //!   `OrderMap::new(OrderMapOpts { hasher: FixedState, alloc: frame, capacity: None })`.
 //! - The table holds `u32` indices, not `usize`: half the table's memory, and a lookup's probe
 //!   reads half as many cache lines of it. A map holds at most `u32::MAX` entries, and one
@@ -31,10 +31,11 @@
 
 use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt, ops::Index};
+use alloc::alloc::Global;
 
 use blaze_own::{AllocFailure, Erased, cap::Vec};
 
-use crate::{DropGuard, Equivalent, KeyHash, cap::u32_usize, hash_map::{bucket, bucket_mut, failure}};
+use crate::{DropGuard, Equivalent, KeyHash, raw::u32_usize, hash_map::{bucket, bucket_mut, failure}};
 use hashbrown::HashTable;
 
 /// One entry: the key's hash, kept so that the table is rebuilt and searched without the key.
@@ -64,11 +65,25 @@ impl<K, V> Slot<K, V> {
 
 /// A map that iterates in the order its keys were first inserted, on the hasher `S`, in the
 /// allocator `A`.
-pub struct OrderMap<K, V, S, A: Allocator + Clone> {
+pub struct OrderMap<K, V, S = crate::FixedState, A: Allocator + Clone = Global> {
     entries: Vec<Slot<K, V>>,
     /// The index in `entries` of each entry, found by the entry's hash.
     table: HashTable<u32, A>,
     hasher: S,
+}
+
+impl<K, V> OrderMap<K, V, crate::FixedState, Global> {
+    /// An empty insertion-ordered map with global-heap backing.
+    pub const fn empty() -> Self {
+        Self::with_hasher(crate::FixedState)
+    }
+}
+
+impl<K, V, S> OrderMap<K, V, S, Global> {
+    /// An empty insertion-ordered global-heap table using the caller's hasher.
+    pub const fn with_hasher(hasher: S) -> Self {
+        Self { entries: Vec::new(), table: HashTable::new_in(Global), hasher }
+    }
 }
 
 impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V, S, A> {
@@ -665,7 +680,21 @@ impl<K, V, S, A: Allocator + Clone> Index<usize> for OrderMap<K, V, S, A> {
 /// A set that iterates in the order its values were first inserted, on the hasher `S`, in the
 /// allocator `A`: an [`OrderMap`] of its values to nothing.
 #[derive(Clone)]
-pub struct OrderSet<T, S, A: Allocator + Clone>(OrderMap<T, (), S, A>);
+pub struct OrderSet<T, S = crate::FixedState, A: Allocator + Clone = Global>(OrderMap<T, (), S, A>);
+
+impl<T> OrderSet<T, crate::FixedState, Global> {
+    /// An empty insertion-ordered set with global-heap backing.
+    pub const fn empty() -> Self {
+        Self(OrderMap::empty())
+    }
+}
+
+impl<T, S> OrderSet<T, S, Global> {
+    /// An empty insertion-ordered global-heap set using the caller's hasher.
+    pub const fn with_hasher(hasher: S) -> Self {
+        Self(OrderMap::with_hasher(hasher))
+    }
+}
 
 /// What an [`OrderSet`] is made from ([`OrderSet::new`]), as [`OrderMapOpts`] for a map:
 /// `OrderSet::new(OrderSetOpts { hasher: FixedState, alloc: frame, capacity: None })`.

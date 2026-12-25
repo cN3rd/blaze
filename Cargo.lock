@@ -247,9 +247,10 @@ name = "blaze-api"
 version = "0.0.0"
 dependencies = [
  "blaze-data",
- "blaze-json",
  "blaze-own",
  "blaze-tab",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -271,10 +272,10 @@ name = "blaze-ask"
 version = "0.0.0"
 dependencies = [
  "blaze-core",
- "blaze-hex",
  "blaze-ids",
  "blaze-own",
  "blaze-sim",
+ "const-hex",
 ]
 
 [[package]]
@@ -282,11 +283,11 @@ name = "blaze-base-tools"
 version = "0.0.0"
 dependencies = [
  "blaze-blake3",
- "blaze-data",
- "blaze-hex",
- "blaze-json",
  "blaze-own",
  "blaze-pins",
+ "const-hex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -294,9 +295,9 @@ name = "blaze-blake3"
 version = "0.0.0"
 dependencies = [
  "blake3",
- "blaze-hex",
  "blaze-int",
  "blaze-sim",
+ "const-hex",
 ]
 
 [[package]]
@@ -343,13 +344,11 @@ name = "blaze-build-script"
 version = "0.0.0"
 dependencies = [
  "blaze-build-script",
+ "blaze-data",
  "blaze-expand",
  "blaze-fetch",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
- "blaze-json",
- "blaze-leb128",
  "blaze-manifest",
  "blaze-mem",
  "blaze-own",
@@ -359,7 +358,10 @@ dependencies = [
  "blaze-spawn",
  "blaze-surface",
  "blaze-unit-graph",
+ "const-hex",
  "flate2",
+ "leb128",
+ "serde_json",
  "sha1",
 ]
 
@@ -378,10 +380,10 @@ version = "0.0.0"
 dependencies = [
  "blaze-format-core",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
  "blaze-own",
  "blaze-sim",
+ "const-hex",
 ]
 
 [[package]]
@@ -399,13 +401,10 @@ name = "blaze-cas"
 version = "0.0.0"
 dependencies = [
  "blaze-core",
- "blaze-data",
  "blaze-format",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
  "blaze-int",
- "blaze-json",
  "blaze-keyed",
  "blaze-machine",
  "blaze-mem",
@@ -414,7 +413,11 @@ dependencies = [
  "blaze-std",
  "blaze-sys",
  "blaze-trace",
+ "const-hex",
  "crossbeam-queue",
+ "parking_lot",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -430,17 +433,6 @@ dependencies = [
  "blaze-tab",
  "bytes",
  "parquet",
-]
-
-[[package]]
-name = "blaze-cbor"
-version = "0.0.0"
-dependencies = [
- "blaze-data",
- "blaze-hex",
- "blaze-mem",
- "blaze-own",
- "blaze-sim",
 ]
 
 [[package]]
@@ -516,7 +508,6 @@ dependencies = [
  "blaze-fetch",
  "blaze-format",
  "blaze-hash",
- "blaze-hex",
  "blaze-id",
  "blaze-ids",
  "blaze-keyed",
@@ -543,22 +534,27 @@ dependencies = [
  "blaze-std",
  "blaze-surface",
  "blaze-sys",
- "blaze-tar",
  "blaze-text",
  "blaze-tier",
- "blaze-toml",
  "blaze-tool-rt",
  "blaze-toolchain",
  "blaze-typeck",
  "blaze-unit-graph",
  "blaze-world",
  "blaze-zir",
+ "clap",
+ "const-hex",
  "ed25519-dalek",
  "edition",
  "flate2",
+ "parking_lot",
  "parser",
+ "serde_json",
  "sha1",
  "sha2",
+ "tar",
+ "toml",
+ "toml_edit",
  "ureq",
  "zeroize",
 ]
@@ -572,6 +568,7 @@ dependencies = [
  "blaze-cli-sandbox",
  "blaze-cli-spec",
  "blaze-core",
+ "blaze-data",
  "blaze-env",
  "blaze-own",
  "blaze-report",
@@ -581,6 +578,8 @@ dependencies = [
  "blaze-sys",
  "blaze-text",
  "blaze-tool-rt",
+ "parking_lot",
+ "serde_json",
 ]
 
 [[package]]
@@ -597,7 +596,6 @@ dependencies = [
  "blaze-export",
  "blaze-fetch",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
  "blaze-ladder",
  "blaze-lir",
@@ -621,6 +619,8 @@ dependencies = [
  "blaze-unit-graph",
  "blaze-world",
  "blaze-zir",
+ "const-hex",
+ "parking_lot",
 ]
 
 [[package]]
@@ -632,13 +632,13 @@ name = "blaze-cli-fault"
 version = "0.0.0"
 dependencies = [
  "blaze-code",
- "blaze-hex",
  "blaze-ladder",
  "blaze-launch",
  "blaze-own",
  "blaze-std",
  "blaze-tier",
  "blaze-typeck",
+ "const-hex",
 ]
 
 [[package]]
@@ -661,12 +661,13 @@ dependencies = [
 name = "blaze-cli-journal"
 version = "0.0.0"
 dependencies = [
- "blaze-hex",
  "blaze-own",
  "blaze-paths",
  "blaze-sim",
  "blaze-std",
  "blaze-tool-rt",
+ "const-hex",
+ "minicbor",
 ]
 
 [[package]]
@@ -680,9 +681,9 @@ dependencies = [
  "blaze-own",
  "blaze-std",
  "blaze-surface",
- "blaze-toml",
  "blaze-tool-rt",
  "blaze-zir",
+ "toml_edit",
 ]
 
 [[package]]
@@ -696,7 +697,6 @@ dependencies = [
  "blaze-core",
  "blaze-emit",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
  "blaze-keyed",
  "blaze-ladder",
@@ -711,6 +711,7 @@ dependencies = [
  "blaze-std",
  "blaze-text",
  "blaze-tool-rt",
+ "const-hex",
 ]
 
 [[package]]
@@ -740,13 +741,13 @@ dependencies = [
  "blaze-blake3",
  "blaze-cap",
  "blaze-hash",
- "blaze-hex",
  "blaze-own",
  "blaze-paths",
  "blaze-run",
  "blaze-std",
  "blaze-text",
  "blaze-tool-rt",
+ "const-hex",
 ]
 
 [[package]]
@@ -761,7 +762,6 @@ dependencies = [
  "blaze-data",
  "blaze-export",
  "blaze-fetch",
- "blaze-hex",
  "blaze-ids",
  "blaze-launch",
  "blaze-manifest",
@@ -774,11 +774,17 @@ dependencies = [
  "blaze-std",
  "blaze-sys",
  "blaze-text",
- "blaze-toml",
  "blaze-tool-rt",
  "blaze-toolchain",
  "blaze-unit-graph",
+ "const-hex",
  "edition",
+ "lzma-rs",
+ "parking_lot",
+ "serde_json",
+ "sha2",
+ "tar",
+ "toml",
  "ureq",
 ]
 
@@ -786,8 +792,7 @@ dependencies = [
 name = "blaze-cli-spec"
 version = "0.0.0"
 dependencies = [
- "blaze-own",
- "blaze-std",
+ "clap",
 ]
 
 [[package]]
@@ -805,7 +810,6 @@ dependencies = [
  "blaze-emit",
  "blaze-fetch",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
  "blaze-keyed",
  "blaze-ladder",
@@ -819,12 +823,14 @@ dependencies = [
  "blaze-sys",
  "blaze-text",
  "blaze-tier",
- "blaze-toml",
  "blaze-tool-rt",
  "blaze-toolchain",
  "blaze-typeck",
+ "const-hex",
  "edition",
+ "serde_json",
  "sha1",
+ "zstd",
 ]
 
 [[package]]
@@ -861,10 +867,10 @@ dependencies = [
 name = "blaze-code"
 version = "0.0.0"
 dependencies = [
- "blaze-hex",
  "blaze-ids",
- "blaze-leb128",
  "blaze-own",
+ "const-hex",
+ "leb128",
 ]
 
 [[package]]
@@ -887,10 +893,10 @@ version = "0.0.0"
 dependencies = [
  "blaze-int",
  "blaze-kit",
- "blaze-leb128",
  "blaze-own",
  "blaze-sim",
  "flate2",
+ "leb128",
  "rustc_lexer",
 ]
 
@@ -899,12 +905,12 @@ name = "blaze-comptime"
 version = "0.0.0"
 dependencies = [
  "blaze-blake3",
- "blaze-cbor",
  "blaze-comptime",
  "blaze-own",
  "blaze-roots",
  "blaze-sim",
- "blaze-unicode",
+ "minicbor",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -959,9 +965,7 @@ dependencies = [
  "blaze-alloc-count",
  "blaze-check",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
- "blaze-lock",
  "blaze-machine",
  "blaze-mem",
  "blaze-meter",
@@ -970,9 +974,10 @@ dependencies = [
  "blaze-radix",
  "blaze-rng",
  "blaze-sim",
- "blaze-spin",
  "blaze-sys",
+ "const-hex",
  "crossbeam-queue",
+ "parking_lot",
  "url",
 ]
 
@@ -980,9 +985,14 @@ dependencies = [
 name = "blaze-data"
 version = "0.0.0"
 dependencies = [
- "blaze-hex",
  "blaze-own",
  "blaze-sim",
+ "const-hex",
+ "half",
+ "minicbor",
+ "serde",
+ "serde_json",
+ "toml_edit",
 ]
 
 [[package]]
@@ -991,7 +1001,6 @@ version = "0.0.0"
 dependencies = [
  "blaze-fetch",
  "blaze-hash",
- "blaze-hex",
  "blaze-id",
  "blaze-ids",
  "blaze-manifest",
@@ -999,6 +1008,7 @@ dependencies = [
  "blaze-sim",
  "blaze-text",
  "blaze-unit-graph",
+ "const-hex",
 ]
 
 [[package]]
@@ -1020,6 +1030,7 @@ dependencies = [
  "blaze-world",
  "blaze-zir",
  "edition",
+ "toml_edit",
 ]
 
 [[package]]
@@ -1027,9 +1038,9 @@ name = "blaze-dwarf"
 version = "0.0.0"
 dependencies = [
  "blaze-code",
- "blaze-leb128",
  "blaze-mem",
  "blaze-own",
+ "leb128",
 ]
 
 [[package]]
@@ -1090,7 +1101,6 @@ dependencies = [
  "blaze-id",
  "blaze-own",
  "blaze-sim",
- "blaze-sort",
 ]
 
 [[package]]
@@ -1098,12 +1108,12 @@ name = "blaze-env"
 version = "0.0.0"
 dependencies = [
  "blaze-blake3",
- "blaze-hex",
  "blaze-lex",
  "blaze-mem",
  "blaze-own",
  "blaze-sim",
  "blaze-text",
+ "const-hex",
  "sha2",
 ]
 
@@ -1115,16 +1125,16 @@ dependencies = [
  "blaze-hash",
  "blaze-id",
  "blaze-ids",
- "blaze-leb128",
  "blaze-mem",
  "blaze-own",
  "blaze-pins",
  "blaze-sim",
  "blaze-surface",
  "blaze-tokens",
- "blaze-unicode",
+ "leb128",
  "parser",
  "rustc_lexer",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1139,10 +1149,8 @@ dependencies = [
  "blaze-export",
  "blaze-exttsp",
  "blaze-hash",
- "blaze-hex",
  "blaze-icf",
  "blaze-ids",
- "blaze-leb128",
  "blaze-lir",
  "blaze-mem",
  "blaze-native",
@@ -1153,6 +1161,8 @@ dependencies = [
  "blaze-text",
  "blaze-tier",
  "blaze-unwind",
+ "const-hex",
+ "leb128",
  "sha2",
 ]
 
@@ -1166,10 +1176,10 @@ version = "0.0.0"
 dependencies = [
  "blaze-build-script",
  "blaze-core",
- "blaze-hex",
  "blaze-ids",
  "blaze-own",
  "blaze-sys",
+ "const-hex",
 ]
 
 [[package]]
@@ -1178,9 +1188,7 @@ version = "0.0.0"
 dependencies = [
  "blaze-core",
  "blaze-data",
- "blaze-hex",
  "blaze-ids",
- "blaze-json",
  "blaze-lex",
  "blaze-machine",
  "blaze-manifest",
@@ -1188,16 +1196,18 @@ dependencies = [
  "blaze-own",
  "blaze-pack",
  "blaze-sim",
- "blaze-tar",
  "blaze-text",
- "blaze-unicode",
- "blaze-zstd",
  "bzip2",
+ "const-hex",
  "ed25519-dalek",
  "flate2",
  "semver",
+ "serde",
+ "serde_json",
  "sha1",
  "sha2",
+ "tar",
+ "zstd",
 ]
 
 [[package]]
@@ -1229,9 +1239,9 @@ dependencies = [
  "blaze-alloc-count",
  "blaze-format-core",
  "blaze-ids",
- "blaze-leb128",
  "blaze-own",
  "blaze-sim",
+ "leb128",
 ]
 
 [[package]]
@@ -1252,16 +1262,10 @@ dependencies = [
  "blaze-own",
  "blaze-reclaim",
  "blaze-sim",
- "blaze-swiss",
  "foldhash",
  "hashbrown",
-]
-
-[[package]]
-name = "blaze-hex"
-version = "0.0.0"
-dependencies = [
- "blaze-sim",
+ "parking_lot",
+ "spin",
 ]
 
 [[package]]
@@ -1292,7 +1296,6 @@ dependencies = [
  "blaze-check",
  "blaze-data",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
  "blaze-int",
  "blaze-mem",
@@ -1302,7 +1305,9 @@ dependencies = [
  "blaze-rng",
  "blaze-roots",
  "blaze-sim",
- "blaze-swiss",
+ "const-hex",
+ "hashbrown",
+ "parking_lot",
 ]
 
 [[package]]
@@ -1322,26 +1327,13 @@ name = "blaze-int"
 version = "0.0.0"
 
 [[package]]
-name = "blaze-json"
-version = "0.0.0"
-dependencies = [
- "base64 0.22.1",
- "blaze-data",
- "blaze-lex",
- "blaze-own",
- "blaze-sim",
- "blaze-text",
- "memchr",
-]
-
-[[package]]
 name = "blaze-keyed"
 version = "0.0.0"
 dependencies = [
  "blaze-format",
- "blaze-hex",
  "blaze-ids",
  "blaze-sim",
+ "const-hex",
 ]
 
 [[package]]
@@ -1350,9 +1342,9 @@ version = "0.0.0"
 dependencies = [
  "blaze-hash",
  "blaze-int",
- "blaze-leb128",
  "blaze-own",
  "blaze-sim",
+ "leb128",
 ]
 
 [[package]]
@@ -1380,7 +1372,6 @@ dependencies = [
  "blaze-flow",
  "blaze-format",
  "blaze-hash",
- "blaze-hex",
  "blaze-id",
  "blaze-ids",
  "blaze-impls",
@@ -1407,7 +1398,9 @@ dependencies = [
  "blaze-typeck",
  "blaze-unit-graph",
  "blaze-zir",
+ "const-hex",
  "edition",
+ "parking_lot",
  "parser",
 ]
 
@@ -1416,11 +1409,11 @@ name = "blaze-launch"
 version = "0.0.0"
 dependencies = [
  "blaze-blake3",
- "blaze-cbor",
- "blaze-hex",
- "blaze-leb128",
+ "blaze-data",
  "blaze-own",
  "blaze-sim",
+ "const-hex",
+ "leb128",
 ]
 
 [[package]]
@@ -1435,10 +1428,8 @@ dependencies = [
  "blaze-comptime-sys",
  "blaze-core",
  "blaze-export",
- "blaze-hex",
  "blaze-ids",
  "blaze-launch",
- "blaze-leb128",
  "blaze-mem",
  "blaze-native",
  "blaze-own",
@@ -1448,7 +1439,10 @@ dependencies = [
  "blaze-sim",
  "blaze-sys",
  "blaze-tier",
+ "const-hex",
  "crossbeam-queue",
+ "leb128",
+ "parking_lot",
  "sha1",
 ]
 
@@ -1463,7 +1457,6 @@ dependencies = [
  "blaze-comptime-sys",
  "blaze-core",
  "blaze-export",
- "blaze-hex",
  "blaze-ids",
  "blaze-keyed",
  "blaze-launch",
@@ -1475,6 +1468,7 @@ dependencies = [
  "blaze-text",
  "blaze-tier",
  "clap",
+ "const-hex",
  "sha2",
 ]
 
@@ -1494,24 +1488,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-leb128"
-version = "0.0.0"
-dependencies = [
- "blaze-alloc-count",
- "blaze-int",
- "blaze-sim",
-]
-
-[[package]]
 name = "blaze-lex"
 version = "0.0.0"
 dependencies = [
  "blaze-blake3",
  "blaze-int",
  "blaze-sim",
- "blaze-unicode",
  "memchr",
  "rustc_lexer",
+ "unicode-ident",
+ "unicode-properties",
 ]
 
 [[package]]
@@ -1549,8 +1535,8 @@ dependencies = [
  "blaze-ids",
  "blaze-own",
  "blaze-phf",
- "blaze-swiss",
  "edition",
+ "spin",
 ]
 
 [[package]]
@@ -1561,24 +1547,11 @@ dependencies = [
  "blaze-cert",
  "blaze-format",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
  "blaze-own",
  "blaze-portable-pgo",
  "blaze-sim",
-]
-
-[[package]]
-name = "blaze-lock"
-version = "0.0.0"
-dependencies = [
- "blaze-check",
- "blaze-hash",
- "blaze-meter",
- "blaze-own",
- "blaze-sim",
- "blaze-spin",
- "blaze-sys",
+ "const-hex",
 ]
 
 [[package]]
@@ -1597,16 +1570,16 @@ dependencies = [
  "blaze-c",
  "blaze-cond",
  "blaze-data",
- "blaze-json",
  "blaze-manifest",
  "blaze-mem",
  "blaze-own",
- "blaze-toml",
- "blaze-unicode",
  "edition",
  "glob",
  "globset",
  "semver",
+ "serde_json",
+ "toml_edit",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -1620,7 +1593,6 @@ dependencies = [
  "blaze-reclaim",
  "blaze-rng",
  "blaze-sim",
- "blaze-swiss",
  "blaze-sys",
 ]
 
@@ -1664,9 +1636,9 @@ dependencies = [
  "blaze-data",
  "blaze-manifest",
  "blaze-own",
- "blaze-toml",
  "edition",
  "glob",
+ "toml_edit",
 ]
 
 [[package]]
@@ -1684,13 +1656,13 @@ dependencies = [
 name = "blaze-pack"
 version = "0.0.0"
 dependencies = [
- "blaze-hex",
  "blaze-ids",
  "blaze-manifest",
  "blaze-own",
  "blaze-text",
- "blaze-unicode",
- "blaze-zstd",
+ "const-hex",
+ "unicode-normalization",
+ "zstd",
 ]
 
 [[package]]
@@ -1728,11 +1700,11 @@ dependencies = [
  "blaze-comptime",
  "blaze-comptime-sys",
  "blaze-core",
+ "blaze-data",
  "blaze-expand",
  "blaze-fact-shim",
  "blaze-fetch",
  "blaze-format",
- "blaze-hex",
  "blaze-id",
  "blaze-ids",
  "blaze-lex",
@@ -1754,8 +1726,13 @@ dependencies = [
  "blaze-unit-graph",
  "blaze-world",
  "blaze-zir",
+ "const-hex",
  "edition",
+ "parking_lot",
+ "serde_json",
  "sha2",
+ "unicode-ident",
+ "unicode-normalization",
  "ureq",
 ]
 
@@ -1813,17 +1790,18 @@ dependencies = [
 name = "blaze-report"
 version = "0.0.0"
 dependencies = [
- "blaze-cbor",
  "blaze-data",
- "blaze-hex",
- "blaze-json",
  "blaze-lex",
  "blaze-own",
  "blaze-paths",
  "blaze-sim",
  "blaze-text",
- "blaze-toml",
- "blaze-unicode",
+ "const-hex",
+ "serde",
+ "serde_json",
+ "toml_edit",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]
@@ -1852,11 +1830,11 @@ dependencies = [
  "blaze-code",
  "blaze-format",
  "blaze-hash",
- "blaze-hex",
  "blaze-launch",
  "blaze-own",
  "blaze-paths",
  "blaze-sim",
+ "const-hex",
 ]
 
 [[package]]
@@ -1868,12 +1846,9 @@ dependencies = [
  "blaze-expand",
  "blaze-format",
  "blaze-hash",
- "blaze-hex",
  "blaze-id",
  "blaze-ids",
- "blaze-leb128",
  "blaze-lib-features",
- "blaze-lock",
  "blaze-manifest",
  "blaze-mem",
  "blaze-own",
@@ -1883,12 +1858,16 @@ dependencies = [
  "blaze-sim",
  "blaze-surface",
  "blaze-toolchain",
- "blaze-unicode",
  "blaze-unit-graph",
  "blaze-zir",
- "blaze-zstd",
+ "const-hex",
  "edition",
+ "leb128",
+ "parking_lot",
  "target-features",
+ "unicode-ident",
+ "unicode-normalization",
+ "zstd",
 ]
 
 [[package]]
@@ -1897,7 +1876,8 @@ version = "0.0.0"
 dependencies = [
  "blaze-report",
  "blaze-sim",
- "blaze-unicode",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]
@@ -1906,14 +1886,16 @@ version = "0.0.0"
 dependencies = [
  "blaze-core",
  "blaze-data",
- "blaze-hex",
- "blaze-json",
  "blaze-own",
  "blaze-paths",
  "blaze-pins",
  "blaze-sim",
- "blaze-toml",
- "blaze-unicode",
+ "const-hex",
+ "serde",
+ "serde_json",
+ "toml",
+ "toml_edit",
+ "unicode-general-category",
 ]
 
 [[package]]
@@ -1940,31 +1922,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-sort"
-version = "0.0.0"
-dependencies = [
- "blaze-hash",
- "blaze-own",
- "blaze-rng",
- "blaze-sim",
- "memchr",
-]
-
-[[package]]
 name = "blaze-spawn"
 version = "0.0.0"
 dependencies = [
  "blaze-ids",
  "blaze-own",
  "blaze-sim",
- "blaze-sys",
-]
-
-[[package]]
-name = "blaze-spin"
-version = "0.0.0"
-dependencies = [
- "blaze-check",
  "blaze-sys",
 ]
 
@@ -1977,7 +1940,6 @@ dependencies = [
  "bitflags",
  "blaze-alloc-count",
  "blaze-bytes",
- "blaze-cbor",
  "blaze-check",
  "blaze-columns",
  "blaze-comptime",
@@ -1985,12 +1947,9 @@ dependencies = [
  "blaze-data",
  "blaze-format",
  "blaze-hash",
- "blaze-hex",
  "blaze-ids",
  "blaze-int",
- "blaze-json",
  "blaze-kit",
- "blaze-leb128",
  "blaze-lex",
  "blaze-machine",
  "blaze-mem",
@@ -2004,27 +1963,32 @@ dependencies = [
  "blaze-rng",
  "blaze-roots",
  "blaze-sim",
- "blaze-sort",
- "blaze-spin",
  "blaze-sys",
  "blaze-tab",
- "blaze-tar",
  "blaze-text",
- "blaze-toml",
  "blaze-trace",
- "blaze-unicode",
- "blaze-zstd",
  "bzip2",
+ "const-hex",
  "crc32fast",
  "ed25519-dalek",
  "flate2",
  "glob",
  "hmac",
+ "leb128",
  "memchr",
+ "minicbor",
+ "parking_lot",
  "regex",
  "semver",
+ "serde",
+ "serde_json",
  "sha1",
  "sha2",
+ "tar",
+ "toml",
+ "unicode-normalization",
+ "unicode-width",
+ "zstd",
 ]
 
 [[package]]
@@ -2033,23 +1997,11 @@ version = "0.0.0"
 dependencies = [
  "blaze-format",
  "blaze-hash",
- "blaze-hex",
  "blaze-id",
  "blaze-own",
  "blaze-sim",
- "blaze-unicode",
-]
-
-[[package]]
-name = "blaze-swiss"
-version = "0.0.0"
-dependencies = [
- "blaze-alloc-count",
- "blaze-check",
- "blaze-int",
- "blaze-own",
- "blaze-rng",
- "blaze-sim",
+ "const-hex",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -2064,18 +2016,9 @@ name = "blaze-tab"
 version = "0.0.0"
 dependencies = [
  "blaze-data",
- "blaze-hex",
- "blaze-json",
  "blaze-own",
-]
-
-[[package]]
-name = "blaze-tar"
-version = "0.0.0"
-dependencies = [
- "blaze-own",
- "blaze-sim",
- "tar",
+ "const-hex",
+ "serde_json",
 ]
 
 [[package]]
@@ -2086,10 +2029,10 @@ version = "0.0.0"
 name = "blaze-text"
 version = "0.0.0"
 dependencies = [
- "blaze-hex",
  "blaze-int",
  "blaze-own",
  "blaze-sim",
+ "const-hex",
 ]
 
 [[package]]
@@ -2117,21 +2060,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-toml"
-version = "0.0.0"
-dependencies = [
- "blaze-data",
- "blaze-own",
- "blaze-sim",
- "blaze-text",
- "blaze-toml",
-]
-
-[[package]]
 name = "blaze-tool-env"
 version = "0.0.0"
 dependencies = [
  "blaze-blake3",
+ "blaze-cli-spec",
  "blaze-env",
  "blaze-mem",
  "blaze-own",
@@ -2156,10 +2089,10 @@ dependencies = [
  "blaze-paths",
  "blaze-report",
  "blaze-std",
- "blaze-toml",
  "blaze-tool-rt",
  "blaze-verify",
  "parser",
+ "toml",
 ]
 
 [[package]]
@@ -2175,34 +2108,34 @@ dependencies = [
  "blaze-std",
  "blaze-sys",
  "blaze-text",
+ "clap",
 ]
 
 [[package]]
 name = "blaze-tool-shell"
 version = "0.0.0"
 dependencies = [
- "blaze-build-script",
  "blaze-cli-spec",
- "blaze-core",
- "blaze-fetch",
  "blaze-mem",
  "blaze-own",
- "blaze-paths",
  "blaze-std",
  "blaze-tool-rt",
- "edition",
+ "clap",
+ "clap_complete",
+ "clap_complete_nushell",
+ "clap_mangen",
 ]
 
 [[package]]
 name = "blaze-toolchain"
 version = "0.0.0"
 dependencies = [
- "blaze-hex",
  "blaze-own",
  "blaze-pack",
  "blaze-paths",
  "blaze-text",
  "blaze-unit-graph",
+ "const-hex",
 ]
 
 [[package]]
@@ -2250,35 +2183,28 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-unicode"
-version = "0.0.0"
-dependencies = [
- "blaze-sim",
-]
-
-[[package]]
 name = "blaze-unit-graph"
 version = "0.0.0"
 dependencies = [
  "blaze-cond",
- "blaze-hex",
  "blaze-ids",
  "blaze-manifest",
  "blaze-own",
  "blaze-pack",
  "blaze-sim",
  "blaze-text",
- "blaze-toml",
+ "const-hex",
  "edition",
  "semver",
+ "toml",
 ]
 
 [[package]]
 name = "blaze-unwind"
 version = "0.0.0"
 dependencies = [
- "blaze-leb128",
  "blaze-own",
+ "leb128",
 ]
 
 [[package]]
@@ -2298,7 +2224,6 @@ dependencies = [
  "blaze-core",
  "blaze-expand",
  "blaze-fetch",
- "blaze-hex",
  "blaze-id",
  "blaze-ids",
  "blaze-lex",
@@ -2313,7 +2238,9 @@ dependencies = [
  "blaze-unit-graph",
  "blaze-world",
  "blaze-zir",
+ "const-hex",
  "edition",
+ "parking_lot",
 ]
 
 [[package]]
@@ -2326,24 +2253,14 @@ dependencies = [
  "blaze-format",
  "blaze-hash",
  "blaze-ids",
- "blaze-leb128",
  "blaze-lex",
  "blaze-own",
  "blaze-sim",
  "blaze-surface",
  "blaze-tokens",
+ "leb128",
  "memchr",
  "parser",
-]
-
-[[package]]
-name = "blaze-zstd"
-version = "0.0.0"
-dependencies = [
- "blaze-hex",
- "blaze-own",
- "blaze-sim",
- "zstd",
 ]
 
 [[package]]
@@ -2370,6 +2287,12 @@ name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
+
+[[package]]
+name = "byteorder"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
 name = "bytes"
@@ -2405,6 +2328,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "chacha20"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+ "rand_core",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2437,6 +2371,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "clap_complete"
+version = "4.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a35200383f20018d41c14d1ab19c1727c697f544492143f7d93aa39f0187848"
+dependencies = [
+ "clap",
+]
+
+[[package]]
+name = "clap_complete_nushell"
+version = "4.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2572c7b66e6c875ce4f4b57b852a3238e3f6dadd209798c714d9408a4f892131"
+dependencies = [
+ "clap",
+ "clap_complete",
+]
+
+[[package]]
 name = "clap_derive"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2455,12 +2408,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "clap_mangen"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3b6a8907b1723f211693e27b9af5899b86a9512ef5b08bd4a15b6bceb30da6d"
+dependencies = [
+ "clap",
+ "roff",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "const-hex"
+version = "1.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dec64a10a1f3012c9950a1759c99e09444a61087441a9b1ced0039c21365f859"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+ "proptest",
+ "serde_core",
 ]
 
 [[package]]
@@ -2504,6 +2479,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
+name = "core_detect"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
+
+[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2520,6 +2501,21 @@ checksum = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 
 [[package]]
 name = "crc32fast"
@@ -2656,6 +2652,12 @@ version = "0.0.0"
 dependencies = [
  "blaze-own",
 ]
+
+[[package]]
+name = "equivalent"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "fiat-crypto"
@@ -2972,6 +2974,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "indexmap"
+version = "2.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
+dependencies = [
+ "equivalent",
+ "hashbrown",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2999,6 +3011,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "leb128"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c83bff1d572d6b9aeef67ddfc8448e4a3737909cb28e81f97c791b9018703e52"
+
+[[package]]
 name = "libbz2-rs-sys"
 version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3023,16 +3041,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "lock_api"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "lzma-rs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "297e814c836ae64db86b36cf2a557ba54368d03f6afcd7d947c266692f71115e"
+dependencies = [
+ "byteorder",
+ "crc",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "minicbor"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7244eafd1e09e7c4e33043881997aa6ab6dffff3ed2cee3395a278980481d6e"
+dependencies = [
+ "half",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -3087,6 +3133,28 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "parking_lot"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
+dependencies = [
+ "lock_api",
+ "parking_lot_core",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
+dependencies = [
+ "libc",
+ "redox_syscall",
+ "smallvec",
+ "windows-link",
+]
 
 [[package]]
 name = "parquet"
@@ -3178,6 +3246,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "proptest"
+version = "1.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8530004ccb15eae51c7e40009fbe317f341f804db54dc033eec1c50be28cfa0"
+dependencies = [
+ "bitflags",
+ "chacha20",
+ "core_detect",
+ "num-traits",
+ "rand",
+ "rand_xorshift",
+ "unarray",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3191,6 +3274,39 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "rand"
+version = "0.10.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
+dependencies = [
+ "rand_core",
+]
+
+[[package]]
+name = "rand_core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "rand_xorshift"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60aa6af80be32871323012e02e6e65f8a7cc7890931ae421d217ad8fe0df2ccf"
+dependencies = [
+ "rand_core",
+]
+
+[[package]]
+name = "redox_syscall"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
+dependencies = [
+ "bitflags",
+]
 
 [[package]]
 name = "regex"
@@ -3236,12 +3352,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "roff"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "323c417e1d9665a65b263ec744ba09030cfb277e9daa0b018a4ab62e57bc8189"
+
+[[package]]
 name = "rustc_lexer"
 version = "0.0.0"
 dependencies = [
- "blaze-unicode",
  "memchr",
  "test-utils",
+ "unicode-ident",
+ "unicode-properties",
 ]
 
 [[package]]
@@ -3296,23 +3419,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "scopeguard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
 name = "scripts-release"
 version = "0.0.0"
 dependencies = [
  "blaze-fetch",
- "blaze-hex",
  "blaze-manifest",
  "blaze-mem",
  "blaze-own",
  "blaze-pins",
  "blaze-script",
  "blaze-text",
- "blaze-toml",
  "blaze-toolchain",
  "blaze-unit-graph",
+ "const-hex",
  "edition",
  "hmac",
+ "lzma-rs",
  "sha2",
+ "tar",
+ "toml",
+ "ureq",
 ]
 
 [[package]]
@@ -3334,6 +3466,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]
@@ -3354,6 +3487,30 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.157"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+dependencies = [
+ "foldhash",
+ "indexmap",
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
+]
+
+[[package]]
+name = "serde_spanned"
+version = "1.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
+dependencies = [
+ "serde_core",
 ]
 
 [[package]]
@@ -3407,6 +3564,12 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "spin"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0134f9043ed38b087ac4f7d4af44c79e2c9e5094421fe3164f435ce585953b10"
 
 [[package]]
 name = "spki"
@@ -3496,6 +3659,7 @@ version = "0.0.0"
 dependencies = [
  "blaze-core",
  "blaze-sim",
+ "parking_lot",
  "text-size",
 ]
 
@@ -3525,6 +3689,66 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
+name = "toml"
+version = "1.2.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
+]
+
+[[package]]
+name = "toml_datetime"
+version = "1.1.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
+name = "toml_edit"
+version = "0.25.22+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
+]
+
+[[package]]
+name = "toml_parser"
+version = "1.1.7+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
+dependencies = [
+ "winnow",
+]
+
+[[package]]
+name = "toml_writer"
+version = "1.2.0+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
+
+[[package]]
 name = "twox-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3537,10 +3761,49 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "unarray"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
+
+[[package]]
+name = "unicode-general-category"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
+name = "unicode-properties"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
+
+[[package]]
+name = "unicode-segmentation"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "untrusted"
@@ -3807,6 +4070,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
+name = "winnow"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3914,6 +4186,12 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zstd"

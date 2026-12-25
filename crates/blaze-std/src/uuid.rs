@@ -3,7 +3,9 @@
 
 use core::fmt;
 
-use blaze_hex::{digit, nibble};
+fn nibble(byte: u8) -> Option<u8> {
+    const_hex::HEX_DECODE_LUT.get(usize::from(byte)).copied().filter(|&digit| digit != const_hex::NIL)
+}
 
 /// A 128-bit Universally Unique Identifier (RFC 9562), stored in big-endian network byte order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -246,49 +248,57 @@ impl Uuid {
     pub const fn to_hyphenated_bytes(self) -> [u8; 36] {
         let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] = self.0;
         [
-            digit(b0 >> 4),
-            digit(b0),
-            digit(b1 >> 4),
-            digit(b1),
-            digit(b2 >> 4),
-            digit(b2),
-            digit(b3 >> 4),
-            digit(b3),
+            const_hex::HEX_CHARS_LOWER[((b0 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b0) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b1 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b1) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b2 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b2) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b3 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b3) & 0xf) as usize],
             b'-',
-            digit(b4 >> 4),
-            digit(b4),
-            digit(b5 >> 4),
-            digit(b5),
+            const_hex::HEX_CHARS_LOWER[((b4 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b5 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b5) & 0xf) as usize],
             b'-',
-            digit(b6 >> 4),
-            digit(b6),
-            digit(b7 >> 4),
-            digit(b7),
+            const_hex::HEX_CHARS_LOWER[((b6 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b6) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b7 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b7) & 0xf) as usize],
             b'-',
-            digit(b8 >> 4),
-            digit(b8),
-            digit(b9 >> 4),
-            digit(b9),
+            const_hex::HEX_CHARS_LOWER[((b8 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b8) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b9 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b9) & 0xf) as usize],
             b'-',
-            digit(b10 >> 4),
-            digit(b10),
-            digit(b11 >> 4),
-            digit(b11),
-            digit(b12 >> 4),
-            digit(b12),
-            digit(b13 >> 4),
-            digit(b13),
-            digit(b14 >> 4),
-            digit(b14),
-            digit(b15 >> 4),
-            digit(b15),
+            const_hex::HEX_CHARS_LOWER[((b10 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b10) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b11 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b11) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b12 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b12) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b13 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b13) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b14 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b14) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b15 >> 4) & 0xf) as usize],
+            const_hex::HEX_CHARS_LOWER[((b15) & 0xf) as usize],
         ]
     }
 
     /// Format as 32 lowercase hex ASCII bytes without hyphens (`xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`).
     #[must_use]
     pub const fn to_simple_bytes(self) -> [u8; 32] {
-        blaze_hex::encode_u128(self.as_u128())
+        let encoded = const_hex::const_encode::<16, false>(&self.0);
+        let digits = encoded.as_bytes();
+        let mut out = [0u8; 32];
+        let mut i = 0;
+        while i < out.len() {
+            out[i] = digits[i];
+            i += 1;
+        }
+        out
     }
 
     /// Strictly parse a canonical 36-byte hyphenated UUID (`8-4-4-4-12`).

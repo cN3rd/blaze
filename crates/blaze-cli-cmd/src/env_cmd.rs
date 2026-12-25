@@ -35,8 +35,7 @@ pub fn maybe_warn_outdated_blaze(
     let Some(sub) = args.get(1) else { return };
     if matches!(
         sub,
-        "__complete"
-            | "rpc"
+        "rpc"
             | "mcp"
             | "env"
             | "completions"

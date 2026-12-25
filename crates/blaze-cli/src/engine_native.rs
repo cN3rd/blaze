@@ -161,8 +161,6 @@ pub(crate) struct NativeAsk<'r> {
     pub(crate) fs: bstd::fs::Fs,
     /// Online vs offline policy for on-demand pinned clang shelf fetch (`--offline`, rule 75).
     pub(crate) shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
-    /// TLS certificate overrides read at the command edge (`SSL_CERT_FILE`, `SSL_CERT_DIR`).
-    pub(crate) tls: blaze_proc_macro::clang_shelf::TlsCertPlaces<'r>,
 }
 
 /// Why a library's SDK stub gave no install name.
@@ -668,10 +666,10 @@ fn send_of<'w>(cx: &Cx, key: Key, payload: &[u8], crates: &[CrateIn<'_>], platfo
         let alloc = erased.handle();
         // Index only requested spellings, preserving the first matching export in link order.
         let mut exports = {
-            let mut requested = crate::guarded::guard(blaze_hash::cap::Map::with_capacity(names.len(), alloc), alloc);
+            let mut requested = crate::guarded::guard(blaze_hash::Map::with_capacity(names.len()), alloc);
             for i in 0..names.len() {
                 let Some(name) = names.get(i) else { return Err(refused("a word's name is past its table")) };
-                requested.0.insert(name, None::<blaze_id::ItemKey>, alloc);
+                requested.0.insert(name, None::<blaze_id::ItemKey>);
             }
             requested
         };
@@ -709,21 +707,12 @@ fn send_of<'w>(cx: &Cx, key: Key, payload: &[u8], crates: &[CrateIn<'_>], platfo
     let dir = home_root
         .open_subpath(cx, &ask.fs, crate::run_parent::RECORDS, scratch)
         .map_err(|why| refused(blaze_own::text::format(scratch, core::format_args!("the records folder: {why}")).as_str()))?;
-    let hex = blaze_own::text::format(scratch, core::format_args!("{}", Hex(&key.0.0)));
+    let hex = blaze_own::text::format(scratch, core::format_args!("{}", const_hex::display(&key.0.0)));
     let name = bstd::path::Path::new(hex.as_str()).map_err(|why| refused(blaze_own::text::format(scratch, core::format_args!("{why}")).as_str()))?;
     if dir.stat(cx, &name).map_err(|why| refused(blaze_own::text::format(scratch, core::format_args!("{why}")).as_str()))?.is_none() {
         dir.publish(cx, &name, bstd::fs::Content::bytes(payload), bstd::fs::Durable::No).map_err(|why| refused(blaze_own::text::format(scratch, core::format_args!("the library's file: {why}")).as_str()))?;
     }
     Ok(Some(NativeSend { library: blaze_launch::wire::RecordId(key.0.0), hex: held(hex.as_str(), ask), words: words.into_bump_slice(), items: items.into_bump_slice(), load_mode }))
-}
-
-/// 32 bytes as 64 lowercase hex digits.
-struct Hex<'b>(&'b [u8; 32]);
-
-impl fmt::Display for Hex<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
-    }
 }
 
 impl fmt::Display for NativeError<'_> {
@@ -949,7 +938,6 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
         standing.workers.get(),
         standing.heap,
         ask.shelf_mode,
-        ask.tls,
     ));
 
     // The crate list, in place from the unit graph's record.
@@ -1244,12 +1232,12 @@ fn referenced_exports<'s>(
     if !image.words.is_empty() {
         let strip_underscore = image.platform == Platform::MacosArm64;
         let mut needed = {
-            crate::guarded::guard(blaze_hash::cap::Set::with_capacity(image.words.len(), alloc), alloc)
+            crate::guarded::guard(blaze_hash::Set::with_capacity(image.words.len()), alloc)
         };
-        let mut seen = crate::guarded::guard(blaze_hash::cap::Set::new(), alloc);
+        let mut seen = crate::guarded::guard(blaze_hash::Set::empty(), alloc);
         for &word in image.words.iter() {
             let name = if strip_underscore { word.strip_prefix(b"_").unwrap_or(word) } else { word };
-            needed.0.insert(name, alloc);
+            needed.0.insert(name);
         }
         for krate in linked {
             for export in krate.links.exports.iter() {
@@ -1261,7 +1249,7 @@ fn referenced_exports<'s>(
                 let symbol = blaze_ladder::symbols::fn_symbol(checker, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY, alloc)
                     .map_err(|why| (export.name, why))?;
                 exports.push(blaze_export::CExport { name: raw_name, symbol });
-                if seen.0.insert(export.item, alloc) {
+                if seen.0.insert(export.item) {
                     items.push(export.item);
                 }
             }
@@ -1877,7 +1865,6 @@ mod tests {
             words: &f.words,
             fs: f.io.need_fs().expect("files"),
             shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
-            tls: blaze_proc_macro::clang_shelf::TlsCertPlaces::default(),
         };
         image_in(&cx, store, crates, f.platform, Some((f.sdk, ContentId([1; 32]))), &ask, &f.scratch)
     }
@@ -2176,7 +2163,6 @@ mod tests {
             words: &f.words,
             fs: f.io.need_fs().expect("files"),
             shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
-            tls: blaze_proc_macro::clang_shelf::TlsCertPlaces::default(),
         };
         let empty = leak(table(&[]));
         let with_m = leak(table(&["m"]));

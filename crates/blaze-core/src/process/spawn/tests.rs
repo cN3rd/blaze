@@ -172,7 +172,10 @@ mod held {
         let holder = std::thread::spawn(move || {
             let file = crate::ok(std::fs::OpenOptions::new().write(true).open(&program));
             crate::ok(opened.send(()));
-            blaze_spin::busy(held);
+            let started = std::time::Instant::now();
+            while started.elapsed() < held {
+                std::hint::black_box(());
+            }
             drop(file);
         });
         crate::ok(open.recv_timeout(Duration::from_secs(60)));

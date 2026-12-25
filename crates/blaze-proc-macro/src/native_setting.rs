@@ -280,9 +280,9 @@ impl core::fmt::Display for NativeSettingError<'_> {
                 f.write_str("Linux host sysroot at `")?;
                 f.write_str(path.as_str())?;
                 f.write_str("` changed during execution (expected digest ")?;
-                write!(f, "{}", blaze_hex::Hex(expected))?;
+                write!(f, "{}", const_hex::display(expected))?;
                 f.write_str(", observed ")?;
-                write!(f, "{}", blaze_hex::Hex(observed))?;
+                write!(f, "{}", const_hex::display(observed))?;
                 f.write_str("): refusing to commit outputs under a stale key")
             }
         }
@@ -367,7 +367,7 @@ fn command_paths<'a>(
 ) -> Result<(CapString, CapString), NativeSettingError<'a>> {
     let pin = toolchain::clang_pin(CLANG_JSON, host).map_err(NativeSettingError::Pin)?;
     let mut hex = [0; 64];
-    let digest = blaze_hex::encode_array_str(&pin.sha256, &mut hex);
+    let digest = const_hex::encode_to_str(&pin.sha256, &mut hex).expect("exact hex output buffer");
     {
         let shelf = text(&[home, "/", SHELF_DIR, "/", digest], alloc);
         let work = text(&[home, "/", NATIVE_WORK_DIR, "/", command], alloc);
@@ -1095,7 +1095,7 @@ fn resolve_linux_sysroot_inner<'a>(
     }
     sdk_extra_reads.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
 
-    let sdk_version = GuardedString::from_str_in(blaze_hex::encode_array_str(&sdk_digest, &mut [0; 64]), alloc);
+    let sdk_version = GuardedString::from_str_in(const_hex::encode_to_str(&sdk_digest, &mut [0; 64]).expect("exact hex output buffer"), alloc);
     Ok(ResolvedLinuxSysroot {
         sdk,
         sdk_extra,
@@ -1439,7 +1439,7 @@ fn native_setting_for_pinned_with_shelf<'a>(
     alloc: Alloc<'a>,
 ) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> {
     let sdk = pinned_sdk(verified.path(), alloc)?;
-    let sdk_version = GuardedString::from_str_in(blaze_hex::encode_array_str(&verified.sha256(), &mut [0; 64]), alloc);
+    let sdk_version = GuardedString::from_str_in(const_hex::encode_to_str(&verified.sha256(), &mut [0; 64]).expect("exact hex output buffer"), alloc);
     finish_native_setting(shelf, verified.as_sysroot(), NativeSdk::Single { sdk, sdk_version }, work, alloc)
 }
 
@@ -1461,7 +1461,7 @@ fn validate_shelf_in<'a>(
     let sysroot = toolchain::sysroot(clang_json, host).map_err(NativeSettingError::Pin)?;
 
     let mut hex = [0; 64];
-    let digest = blaze_hex::encode_array_str(&pin.sha256, &mut hex);
+    let digest = const_hex::encode_to_str(&pin.sha256, &mut hex).expect("exact hex output buffer");
     let named = shelf;
     let shelf = {
         resolved_as(named, |path, error| NativeSettingError::NoShelf { path: GuardedString::from_str_in(path, alloc), error }, GuardedString::from_str_in, alloc)
@@ -1529,7 +1529,7 @@ fn finish_native_setting<'a>(
             };
             let version = match sysroot {
                 Sysroot::LinuxHost => own(linux.sdk_version),
-                Sysroot::Pinned { sha256 } => GuardedString::from_str_in(blaze_hex::encode_array_str(&sha256, &mut [0; 64]), alloc),
+                Sysroot::Pinned { sha256 } => GuardedString::from_str_in(const_hex::encode_to_str(&sha256, &mut [0; 64]).expect("exact hex output buffer"), alloc),
                 Sysroot::MacosSdk => {
                     return Err(NativeSettingError::NoSdk {
                         path: own(linux.sdk),
@@ -1648,7 +1648,7 @@ fn native_setting_with_validated_shelf<'a>(
         Sysroot::LinuxHost => NativeSdk::Linux(resolve_linux_sysroot(sdk, link, host, alloc)?),
         Sysroot::Pinned { sha256 } => {
             let sdk = pinned_sdk(sdk, alloc)?;
-            let version = GuardedString::from_str_in(blaze_hex::encode_array_str(&sha256, &mut [0; 64]), alloc);
+            let version = GuardedString::from_str_in(const_hex::encode_to_str(&sha256, &mut [0; 64]).expect("exact hex output buffer"), alloc);
             NativeSdk::Single { sdk, sdk_version: version }
         }
     };

@@ -39,7 +39,7 @@ use super::spell::Spelling;
 use super::types::Why;
 use super::world_items::BodyWorld;
 use crate::front_words::{At, FnKind, FnLang, HOSTED_START, LitTexts, int_value, string_bytes};
-use blaze_hash::{HashMap, cap::Set};
+use blaze_hash::{HashMap, Set};
 use blaze_own::cap::Vec as CapVec;
 use crate::guarded::{Covariant, OwnedVec, dedup_sorted, format_scratch};
 use blaze_zir::body::head;
@@ -708,7 +708,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
     mut left_out: Option<&mut Vec<(Box<str>, LeftOut), Global>>,
 ) -> Result<(), Front2Refusal> {
     let work_alloc = r.store.work_alloc();
-    let mut refused = Covariant::new(Set::new(), work_alloc);
+    let mut refused = Covariant::new(Set::empty(), work_alloc);
     let mut steps = 0;
     while let Some(&k) = asked.last() {
         steps += 1;
@@ -816,7 +816,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
             }
             Err(why) => {
                 asked.retain(|a| *a != k);
-                { let alloc = work_alloc; refused.insert(k, alloc); }
+                { refused.insert(k); }
                 let (trait_, why) = (fn_shown(r, k).into_boxed_str(), why.into_boxed_str());
                 match left_out.as_deref_mut() {
                     Some(out) => {
@@ -1162,17 +1162,17 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // A trait's fn called on a concrete type (`?`'s `Try::branch` on a `Result`, a path
         // call `Tr::f(&x)`) is named by the call as the trait's: the back half reads its ABI at
         // the call, then resolves it to the impl's fn the walk reached. Tabled as declared.
-        let mut met = Covariant::new(Set::new(), self.alloc);
+        let mut met = Covariant::new(Set::empty(), self.alloc);
         for &(key, _) in census.fns.iter() {
-            { let alloc = self.alloc; met.insert(key, alloc); }
+            { met.insert(key); }
         }
         for m in self.mains.iter() {
-            { let alloc = self.alloc; met.insert(m.owner, alloc); }
+            { met.insert(m.owner); }
         }
         for c in self.checked.iter().flatten().chain(census.bodies.iter().map(|(_, c)| c)).chain(self.inline_specs.iter().map(|s| &s.checked)) {
             for &item in c.callees.column::<1>() {
                 let of_trait = matches!(records.keys.origin(item), Some(super::keys::Origin::Member { container, kind: MemberKind::Fn, .. }) if !records.store.impls.contains_key(container));
-                if of_trait && ({ let alloc = self.alloc; met.insert(item, alloc) }) {
+                if of_trait && ({ met.insert(item) }) {
                     self.declared.push((item, super::row_path::row_path_of(records, item)));
                 }
             }
@@ -1180,7 +1180,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // If any test of a suite is entered through the report shim, table `Termination::report`
         // as a declared trait fn so whole-program builds can read its signature and ABI.
         if let Some(report_fn) = self.termination_report_fn {
-            let inserted = { let alloc = self.alloc; met.insert(report_fn, alloc) };
+            let inserted = { met.insert(report_fn) };
             if inserted {
                 self.declared.push((report_fn, super::row_path::row_path_of(records, report_fn)));
             }
@@ -1199,7 +1199,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // body's check needed the row of). Rounds, as a row's fields name more ADTs.
         // In a survey a row that cannot be made is filed in `left_out` and given up on: the
         // builder then refuses each type naming it, by name.
-        let mut given_up = Covariant::new(Set::new(), self.alloc);
+        let mut given_up = Covariant::new(Set::empty(), self.alloc);
         for round in 0.. {
             let mut missing = CapVec::new();
             let views = core::iter::once(records.store.tys.view())
@@ -1244,7 +1244,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                         let class = format!("ADT row: {cut}").into_boxed_str();
                         self.left.insert(k, (&*class).into());
                         out.push((adt, LeftOut::named(class, Front2Refusal::AdtRow { adt: super::item_shown::refused(records, k), why })));
-                        { let alloc = self.alloc; given_up.insert(k, alloc); }
+                        { given_up.insert(k); }
                     }
                     None => return Err(Front2Refusal::AdtRow { adt: super::item_shown::refused(records, k), why }),
                 }

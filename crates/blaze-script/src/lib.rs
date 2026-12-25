@@ -3,7 +3,7 @@
 //!
 //! - [`input`]: a script's one typed input (AGENTS.md rule scripts-take-typed-input), with the
 //!   refusals `tools/typed-input` gave, word for word.
-//! - [`json`]: JSON read and written by blaze-json over blaze-data's value, and the [`json!`]
+//! - [`json`]: JSON read and written by serde_json over blaze-data's value, and the [`json!`]
 //!   macro.
 //! - [`pyjson`]: JSON written as Python's `json.dumps` writes it, so a generated file comes out
 //!   byte for byte as the Python script wrote it.
@@ -23,7 +23,7 @@
 //!   asyncio's tasks under a semaphore.
 //! - [`engine`], [`report`]: harness/v2's `engine.py` and `report.py`, the blaze under test and
 //!   a run's result.
-//! - [`toml`]: TOML read by blaze-toml and lowered to blaze-data's `Value`.
+//! - [`toml`]: span-aware TOML read by toml_edit for scripts' diagnostics.
 //! - [`ratchet`]: what a per-crate ratchet of scripts/ shares: Rust read as text, test code,
 //!   the walk of crates/, the list and the base.
 //! - [`finding`]: the record a ratchet's `findings` command prints.

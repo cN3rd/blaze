@@ -9,13 +9,13 @@
 //!   slice indexing.
 
 use blaze_own::cap::VecCompat;
+use alloc::string::ToString;
 use core::alloc::Allocator;
 use core::fmt;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use blaze_data::{Build, Map, Value};
-use blaze_json::{Duplicates, Event, Limits as JsonLimits, Reader as JsonReader, WriteOptions, to_string_in};
+use blaze_data::{Map, Value};
 use blaze_own::{AllocFailure, String, Vec};
 
 use crate::crypto::ed25519;
@@ -79,7 +79,7 @@ impl JwtLimits {
         most_json_nodes: 4_096,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 
@@ -378,11 +378,11 @@ pub fn sign_hs256_in<A: Allocator + Copy>(
     }
     let header_value = Value::Map(header_map);
 
-    let header_json = match to_string_in(&header_value, WriteOptions::COMPACT, alloc) {
+    let header_json = match serde_json::to_string(&header_value) {
         Ok(text) => text,
         Err(_) => return Err(JwtError::InvalidJson),
     };
-    let claims_json = match to_string_in(claims, WriteOptions::COMPACT, alloc) {
+    let claims_json = match serde_json::to_string(claims) {
         Ok(text) => text,
         Err(_) => return Err(JwtError::InvalidJson),
     };
@@ -692,88 +692,36 @@ fn parse_json_value_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     if bytes.len() > limits.most_token_bytes {
         return Err(JwtError::TokenTooLarge);
     }
-    let json_limits = JsonLimits {
-        most_bytes: limits.most_token_bytes.max(1),
-        most_depth: MAX_JSON_DEPTH,
-        most_number_len: MAX_JSON_NUMBER_LEN,
-        duplicates: Duplicates::Refuse,
-    };
-    let mut reader = match JsonReader::new_in(bytes, json_limits, alloc) {
-        Ok(r) => r,
-        Err(_) => return Err(JwtError::InvalidJson),
-    };
-    let mut build = Build::new_in(alloc, alloc);
-    let mut nodes = 0usize;
+    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes)
+        .map_err(|_| JwtError::InvalidJson)?;
+    let raw: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| JwtError::InvalidJson)?;
 
-    loop {
-        let item = match reader.next() {
-            Ok(Some(item)) => item,
-            Ok(None) => break,
-            Err(_) => return Err(JwtError::InvalidJson),
-        };
-        match item.event {
-            Event::Null => {
-                nodes = nodes.saturating_add(1);
-                if nodes > limits.most_json_nodes {
-                    return Err(JwtError::TokenTooLarge);
-                }
-                build.value(Value::Null);
+    fn check(value: &serde_json::Value, depth: usize, count: &mut usize, limits: JwtLimits) -> Result<(), JwtError> {
+        *count = count.saturating_add(1);
+        if *count > limits.most_json_nodes {
+            return Err(JwtError::TokenTooLarge);
+        }
+        match value {
+            serde_json::Value::Array(items) => {
+                if depth >= MAX_JSON_DEPTH { return Err(JwtError::InvalidJson); }
+                for item in items { check(item, depth + 1, count, limits)?; }
             }
-            Event::Bool(b) => {
-                nodes = nodes.saturating_add(1);
-                if nodes > limits.most_json_nodes {
-                    return Err(JwtError::TokenTooLarge);
-                }
-                build.value(Value::Bool(b));
+            serde_json::Value::Object(fields) => {
+                if depth >= MAX_JSON_DEPTH { return Err(JwtError::InvalidJson); }
+                for item in fields.values() { check(item, depth + 1, count, limits)?; }
             }
-            Event::Int(n) => {
-                nodes = nodes.saturating_add(1);
-                if nodes > limits.most_json_nodes {
-                    return Err(JwtError::TokenTooLarge);
-                }
-                build.value(Value::Int(n));
-            }
-            Event::Float(f) => {
-                nodes = nodes.saturating_add(1);
-                if nodes > limits.most_json_nodes {
-                    return Err(JwtError::TokenTooLarge);
-                }
-                build.value(Value::Float(f));
-            }
-            Event::Text(text) => {
-                nodes = nodes.saturating_add(1);
-                if nodes > limits.most_json_nodes {
-                    return Err(JwtError::TokenTooLarge);
-                }
-                build.value(Value::Text(text.to_string_in(alloc)));
-            }
-            Event::StartList => {
-                nodes = nodes.saturating_add(1);
-                if nodes > limits.most_json_nodes {
-                    return Err(JwtError::TokenTooLarge);
-                }
-                build.start_list(0);
-            }
-            Event::StartMap => {
-                nodes = nodes.saturating_add(1);
-                if nodes > limits.most_json_nodes {
-                    return Err(JwtError::TokenTooLarge);
-                }
-                build.start_map(0);
-            }
-            Event::EndList | Event::EndMap => build.end(),
-            Event::Key(key) => {
-                if build.key(key.to_string_in(alloc)).is_err() {
+            serde_json::Value::Number(number) => {
+                if number.to_string().len() > MAX_JSON_NUMBER_LEN {
                     return Err(JwtError::InvalidJson);
                 }
             }
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::String(_) => {}
         }
+        Ok(())
     }
-
-    match build.finish() {
-        Some(value) => Ok(value),
-        None => Err(JwtError::InvalidJson),
-    }
+    let mut nodes = 0;
+    check(&raw, 0, &mut nodes, limits)?;
+    blaze_data::serde_value::from_json_in(&raw, alloc).map_err(|_| JwtError::InvalidJson)
 }
 
 fn b64url_encode_append<A: Allocator>(input: &[u8], out: &mut String<A>) -> Result<(), JwtError> {

@@ -19,7 +19,7 @@
 
 
 use crate::test_assert::Must;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ladder::Covariant;
 use blaze_ladder::body_ids::EntryBuffer;
 use blaze_ladder::front2::program::lazy::typed::{TypedGap, TypedRecords};
@@ -1789,7 +1789,7 @@ pub extern \"C\" fn main() -> i32 {
 
     // Pre-check every free fn with `ProjectWorld::check_borrows` (the exact path `blaze check`
     // uses to write typed records for `blaze run`).
-    let mut encoded_records = Covariant::new(Map::new(), alloc);
+    let mut encoded_records = Covariant::new(Map::empty(), alloc);
     {
         let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
@@ -1809,7 +1809,7 @@ pub extern \"C\" fn main() -> i32 {
                 assert!(borrows.refused.is_none(), "{fn_name}: borrow refused: {:?}", borrows.refused);
             }
             let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
-            encoded_records.entry(checker_of(item), alloc).or_insert(bytes);
+            encoded_records.entry(checker_of(item)).or_insert(bytes);
         }
     }
 
@@ -2307,7 +2307,7 @@ pub extern \"C\" fn main() -> i32 {
     };
 
     // Pre-check every body (both free fns and impl methods) with `ProjectWorld::check_borrows`.
-    let mut encoded_records = Covariant::new(Map::new(), alloc);
+    let mut encoded_records = Covariant::new(Map::empty(), alloc);
     {
         let Ok(check_frame) = Frame::new(blaze_mem::tag::Tag::Infer) else {
             assert!(false, "check frame");
@@ -2331,7 +2331,7 @@ pub extern \"C\" fn main() -> i32 {
                 assert!(false, "{body_ref:?}: missing clean typed record");
                 return;
             };
-            encoded_records.entry(key, alloc).or_insert(bytes);
+            encoded_records.entry(key).or_insert(bytes);
         }
     }
 
@@ -2739,7 +2739,7 @@ pub extern \"C\" fn main() -> i32 {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("names");
 
-    let mut encoded_records = Covariant::new(Map::new(), alloc);
+    let mut encoded_records = Covariant::new(Map::empty(), alloc);
     {
         let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
@@ -2759,7 +2759,7 @@ pub extern \"C\" fn main() -> i32 {
                 assert!(borrows.refused.is_none(), "{fn_name}: borrow refused: {:?}", borrows.refused);
             }
             let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
-            encoded_records.entry(checker_of(item), alloc).or_insert(bytes);
+            encoded_records.entry(checker_of(item)).or_insert(bytes);
         }
     }
 
@@ -3294,7 +3294,7 @@ pub extern "C" fn main() -> i32 {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("names");
 
-    let mut encoded_records = Covariant::new(Map::new(), alloc);
+    let mut encoded_records = Covariant::new(Map::empty(), alloc);
     {
         let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
@@ -3318,7 +3318,7 @@ pub extern "C" fn main() -> i32 {
             assert!(verdict.gaps.is_empty(), "{fn_name}: check gaps: {:?}", verdict.gaps);
             assert!(verdict.refused.is_none(), "{fn_name}: check refused: {:?}", verdict.refused);
             let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
-            encoded_records.entry(checker_of(item), alloc).or_insert(bytes);
+            encoded_records.entry(checker_of(item)).or_insert(bytes);
         }
         for &imp in &impl_items {
             let mut member_names = CapVec::new();
@@ -3337,7 +3337,7 @@ pub extern "C" fn main() -> i32 {
                 assert!(verdict.refused.is_none(), "impl member {mname}: check refused: {:?}", verdict.refused);
                 let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
                 let mk = blaze_ladder::front2::keys::member_key_of(checker_of(imp), blaze_ladder::front2::keys::MemberKind::Fn, mname);
-                encoded_records.entry(mk, alloc).or_insert(bytes);
+                encoded_records.entry(mk).or_insert(bytes);
             }
         }
     }

@@ -418,7 +418,9 @@ pub fn materialize_verified_to_cache(
     let entry = verified.entry;
     let check = verified.check;
 
-    let digest_hex: [u8; 64] = blaze_hex::encode_array(&entry.content_digest());
+    let mut digest_hex = [0u8; 64];
+    const_hex::encode_to_slice(entry.content_digest(), &mut digest_hex)
+        .expect("32 bytes take 64 hex digits");
     let name_bytes = entry.name().as_bytes();
     let final_len = cache_root
         .len()

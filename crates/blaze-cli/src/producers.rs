@@ -140,7 +140,10 @@ impl StageManifest {
         };
         let digest = |name| {
             let text = lookup(name).ok_or(ManifestError::MissingDigest(name))?;
-            let bytes = blaze_hex::decode_array::<32>(text.as_bytes()).map_err(|_| ManifestError::InvalidDigest(name))?;
+            if text.len() != 64 {
+                return Err(ManifestError::InvalidDigest(name));
+            }
+            let bytes = const_hex::decode_to_array::<_, 32>(text.as_bytes()).map_err(|_| ManifestError::InvalidDigest(name))?;
             if bytes == [0; 32] {
                 return Err(ManifestError::InvalidDigest(name));
             }
@@ -424,7 +427,7 @@ pub(crate) fn scripts_source() -> Result<[u8; 32], &'static str> {
 pub(crate) fn proc_macro_compiler_id(
     producer: blaze_ids::producer::ProducerId<blaze_ids::producer::Scripts>,
 ) -> std::string::String {
-    std::format!("{}", blaze_hex::Hex(&producer.id().0))
+    std::format!("{}", const_hex::display(&producer.id().0))
 }
 
 /// Canonical strongly-typed [`blaze_ladder::run::make_one::export_lto::LtoProducerId`] for this
@@ -560,7 +563,7 @@ mod tests {
 
     fn manifest_from(get: impl Fn(&super::build_id_graph::StageSpec) -> [u8; 32]) -> StageManifest {
         let data: std::collections::BTreeMap<_, _> = super::build_id_graph::SPECS.iter()
-            .map(|spec| (spec.env_var, std::format!("{}", blaze_hex::Hex(&get(spec)))))
+            .map(|spec| (spec.env_var, std::format!("{}", const_hex::display(&get(spec)))))
             .collect();
         StageManifest::read(Some("1"), |name| data.get(name).map(String::as_str)).unwrap_or_else(|why| panic!("stage manifest: {why:?}")).unwrap_or_else(|| panic!("missing stage manifest"))
     }
@@ -707,7 +710,7 @@ mod tests {
             };
             assert_eq!(spec.name, "fixture");
             assert_eq!(
-                std::format!("{}", blaze_hex::Hex(digest)),
+                std::format!("{}", const_hex::display(digest)),
                 "e26c53c7591129f5a28432840f10cbc15671b85379222d1bcf80307a71f88662",
             );
         }
@@ -768,13 +771,14 @@ mod tests {
     fn stage_edges_match_workspace_manifests() -> std::io::Result<()> {
         use std::collections::{BTreeMap, BTreeSet};
         use std::io::Error;
-        use blaze_toml::{Document, Item, Limits};
+        use toml::Value;
 
-        fn read<R>(dir: &Path, visit: impl FnOnce(&Document<'_, '_>) -> R) -> std::io::Result<R> {
+        fn read<R>(dir: &Path, visit: impl FnOnce(&Value) -> R) -> std::io::Result<R> {
             let path = dir.join("Cargo.toml");
             let text = std::fs::read_to_string(&path)?;
-            Document::with_parsed(&text, Limits::CARGO, blaze_own::testing::heap().alloc(), visit)
-                .map_err(|e| Error::other(std::format!("{}: {}", path.display(), e.display(&text))))
+            let doc: Value = toml::from_str(&text)
+                .map_err(|e| Error::other(std::format!("{}: {e}", path.display())))?;
+            Ok(visit(&doc))
         }
 
         fn is_check_target(key: &str) -> bool {
@@ -798,14 +802,14 @@ mod tests {
         let mut inherited = BTreeMap::new();
         let mut roots = BTreeMap::new();
         read(&root, |doc| {
-            if let Some(deps) = doc.root().get("workspace").and_then(|ws| ws.get("dependencies")) {
-                for dep in deps.children() {
-                    let name = dep.get("package").and_then(|p| p.as_str()).unwrap_or(dep.key());
+            if let Some(deps) = doc.get("workspace").and_then(|ws| ws.get("dependencies")).and_then(Value::as_table) {
+                for (key, dep) in deps {
+                    let name = dep.get("package").and_then(Value::as_str).unwrap_or(key);
                     let dir = dep.get("path").and_then(|p| p.as_str()).map(|p| root.join(p));
                     if let Some(path) = &dir {
                         roots.insert(name.to_owned(), path.clone());
                     }
-                    inherited.insert(dep.key().to_owned(), (name.to_owned(), dir));
+                    inherited.insert(key.to_owned(), (name.to_owned(), dir));
                 }
             }
         })?;
@@ -829,18 +833,18 @@ mod tests {
             }
             let mut direct = BTreeSet::new();
             read(&dir, |doc| -> std::io::Result<()> {
-                let package = doc.root().get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str());
+                let package = doc.get("package").and_then(|p| p.get("name")).and_then(Value::as_str);
                 assert_eq!(package, Some(name.as_str()), "{}", dir.display());
-                let mut collect = |table: Item<'_, '_, '_>| -> std::io::Result<()> {
+                let mut collect = |table: &Value| -> std::io::Result<()> {
                     for key in ["dependencies", "build-dependencies", "build_dependencies"] {
                         let Some(deps) = table.get(key) else { continue };
-                        for dep in deps.children() {
+                        for (key, dep) in deps.as_table().into_iter().flat_map(|table| table.iter()) {
                             let (target, path) = if dep.get("workspace").and_then(|v| v.as_bool()) == Some(true) {
-                                inherited.get(dep.key()).ok_or_else(|| {
-                                    Error::other(std::format!("{name}: missing workspace dependency {}", dep.key()))
+                                inherited.get(key).ok_or_else(|| {
+                                    Error::other(std::format!("{name}: missing workspace dependency {key}"))
                                 })?.clone()
                             } else {
-                                let target = dep.get("package").and_then(|v| v.as_str()).unwrap_or(dep.key());
+                                let target = dep.get("package").and_then(Value::as_str).unwrap_or(key);
                                 (target.to_owned(), dep.get("path").and_then(|v| v.as_str()).map(|p| dir.join(p)))
                             };
                             if let Some(path) = path {
@@ -851,9 +855,9 @@ mod tests {
                     }
                     Ok(())
                 };
-                collect(doc.root())?;
-                if let Some(targets) = doc.root().get("target") {
-                    for target in targets.children() {
+                collect(doc)?;
+                if let Some(targets) = doc.get("target").and_then(Value::as_table) {
+                    for target in targets.values() {
                         collect(target)?;
                     }
                 }

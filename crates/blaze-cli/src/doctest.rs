@@ -1054,7 +1054,7 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
     alloc: Alloc<'a>,
 ) -> Result<Scratch<(&'f str, String)>, CliError> {
     // A path is shared by the worklist, visited set and sorted output.
-    let mut visited = guard(blaze_hash::cap::Set::new(), alloc);
+    let mut visited = guard(blaze_hash::Set::empty(), alloc);
     let mut results = Scratch::new(alloc);
     let mut queue = { Scratch::new(alloc) };
     queue.push((join_rel("", lib_root, "", frame)?, true, false));
@@ -1083,7 +1083,7 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
             Err(err) => return Err(err.into()),
         }
         {
-            let _ = visited.0.insert(file_rel, alloc);
+            let _ = visited.0.insert(file_rel);
         }
         let source = core::str::from_utf8(bytes.as_slice())
             .map_err(|_| CliError::Text { what: "a doctest source file is not UTF-8" })?;
@@ -1752,7 +1752,7 @@ fn execute_single_doctest(
         );
         let captured = join_captured(&out_buf, &err_buf);
         match outcome {
-            Ok(Status::OK) => CaseVerdict::Passed { reused: reused_pass(&captured, alloc) },
+            Ok(Status::OK) => CaseVerdict::Passed { reused: reused_pass(&captured) },
             Ok(_) => CaseVerdict::Failed(first_diagnostic_summary(&captured, "doctest execution failed")),
             Err(error) => {
                 let msg = format!("blaze test error: {error}");
@@ -1763,15 +1763,17 @@ fn execute_single_doctest(
     }
 }
 
-fn reused_pass(report: &str, alloc: Alloc<'_>) -> bool {
-    use bstd::data::Value;
+fn reused_pass(report: &str) -> bool {
     report.lines().rev().filter(|line| line.starts_with('{')).any(|line| {
-        let Ok(Value::Map(ref fields)) = bstd::json::read_in(line.as_bytes(), bstd::json::Limits::SHIPPED, alloc) else {
+        if line.len() > 256 << 20 || serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(line).is_err() {
+            return false;
+        }
+        let Ok(fields) = serde_json::from_str::<serde_json::Value>(line) else {
             return false;
         };
-        matches!(fields.get("event"), Some(Value::Text(event)) if event.as_str() == "summary")
-            && matches!(fields.get("reused"), Some(Value::Int(n)) if n.as_u64() == Some(1))
-            && matches!(fields.get("ran"), Some(Value::Int(n)) if n.as_u64() == Some(0))
+        fields.get("event").and_then(serde_json::Value::as_str) == Some("summary")
+            && fields.get("reused").and_then(serde_json::Value::as_u64) == Some(1)
+            && fields.get("ran").and_then(serde_json::Value::as_u64) == Some(0)
     })
 }
 

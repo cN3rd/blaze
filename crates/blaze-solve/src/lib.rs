@@ -17,7 +17,6 @@
 #![register_tool(blaze)]
 #![feature(allocator_ext)]
 
-#[cfg(any(test, feature = "testing"))]
 extern crate alloc;
 #[cfg(any(test, feature = "testing"))]
 extern crate std;

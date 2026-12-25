@@ -40,7 +40,7 @@ use crate::guarded::GuardedVec;
 use crate::head::{le32, le64, word as key};
 use crate::plan::{Address, Failure, NotKept};
 use crate::postings::FnName;
-use crate::{CheckoutKey, Hex, Nanos, TestId};
+use crate::{CheckoutKey, Nanos, TestId};
 
 /// The most of a run's captured output a failure keeps: its LAST bytes, the ones nearest the
 /// failure. The digest covers all of it.
@@ -577,7 +577,7 @@ impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             FileError::NotKept { test, why } => {
-                write!(f, "test {}'s pass is not kept ({}), so it is not filed", Hex(test.0.first_chunk::<8>().ok_or(fmt::Error)?), NotKeptWords(why))
+                write!(f, "test {}'s pass is not kept ({}), so it is not filed", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?), NotKeptWords(why))
             }
         }
     }
@@ -645,11 +645,11 @@ impl Finding {
         write!(
             out,
             "test {} passed and failed at address {}: it passed on checkout {} and {} on checkout {}, so its result rests on something its asks do not name",
-            Hex(flaky.test.0.first_chunk::<8>().ok_or(fmt::Error)?),
-            Hex(flaky.address.0.first_chunk::<8>().ok_or(fmt::Error)?),
-            Hex(flaky.passed.0.first_chunk::<8>().ok_or(fmt::Error)?),
+            const_hex::display(flaky.test.0.first_chunk::<8>().ok_or(fmt::Error)?),
+            const_hex::display(flaky.address.0.first_chunk::<8>().ok_or(fmt::Error)?),
+            const_hex::display(flaky.passed.0.first_chunk::<8>().ok_or(fmt::Error)?),
             Why(flaky.why),
-            Hex(flaky.failed.0.first_chunk::<8>().ok_or(fmt::Error)?),
+            const_hex::display(flaky.failed.0.first_chunk::<8>().ok_or(fmt::Error)?),
         )
     }
 }

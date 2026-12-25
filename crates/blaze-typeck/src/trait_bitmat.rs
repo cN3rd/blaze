@@ -3,7 +3,7 @@
 //! A fingerprint is never evidence for a semantic verdict.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_own::cap::Vec;
 use crate::error::table_alloc;
@@ -246,7 +246,7 @@ impl TraitBitMatrix {
                 bucket.push((key, !builtin && ordinary(&def)));
             }
         }
-        let mut slots = Map::<ItemKey, usize>::new();
+        let mut slots = Map::<ItemKey, usize>::empty();
         let mut columns = crate::scratch_vec::<Column>(alloc);
         let mut tracked = [0; 2];
         let mut blanket_or_wildcard_mask = [0; 2];
@@ -264,7 +264,7 @@ impl TraitBitMatrix {
             if !eligible {
                 *blanket_or_wildcard_mask.get_mut(word).ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
             }
-            let _previous = { slots.try_put(key, slot, alloc) }.map_err(|r| table_alloc(r.why))?;
+            let _previous = { slots.try_insert(key, slot) }.map_err(|r| table_alloc(r.why))?;
             columns.push(Column { key, eligible });
         }
         let mut rows = crate::scratch_vec(alloc);

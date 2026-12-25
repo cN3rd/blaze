@@ -343,7 +343,7 @@ impl Name {
 impl core::fmt::Display for Name {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let prefix = self.subject.0.get(..6).ok_or(core::fmt::Error)?;
-        write!(f, "{}({})", self.kind.name(), blaze_hex::Hex(prefix))
+        write!(f, "{}({})", self.kind.name(), const_hex::display(prefix))
     }
 }
 
@@ -365,7 +365,7 @@ impl blaze_hash::DigestKey for Key {
 impl core::fmt::Display for Key {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let prefix = self.0.0.get(..8).ok_or(core::fmt::Error)?;
-        core::fmt::Display::fmt(&blaze_hex::Hex(prefix), f)
+        core::fmt::Display::fmt(&const_hex::display(prefix), f)
     }
 }
 

@@ -490,14 +490,12 @@ fn literal_parts(text: &str, suffix_len: u32) -> Result<(&str, &str), ServerErro
 
 /// Imported and newly constructed names share the bridge's symbol spelling.
 /// Literal bodies and source paths are never identifiers.
-fn symbol_name<'s>(text: &'s str, limit: usize, scratch: Alloc<'_>) -> Result<std::borrow::Cow<'s, str>, ServerError> {
+fn symbol_name<'s>(text: &'s str, limit: usize) -> Result<std::borrow::Cow<'s, str>, ServerError> {
     if text.is_ascii() {
         return Ok(std::borrow::Cow::Borrowed(text));
     }
-    let mut parts = GuardedVec::new_in(scratch);
-    parts.extend_from_iter(bstd::unicode::nfd_chars(text));
     let mut normalized = String::new();
-    for &ch in bstd::unicode::compose_nfd(&mut parts) {
+    for ch in unicode_normalization::UnicodeNormalization::nfc(text) {
         if ch.len_utf8() > limit - normalized.len() {
             return Err(ServerError::Limit(ProcLimit::Output));
         }
@@ -770,7 +768,7 @@ impl Server {
                 Tok::Open { .. } | Tok::Close { .. } | Tok::Punct { .. } | Tok::Literal { suffix: None, .. } => continue,
             };
             let spelling = self.sym_text(*name);
-            if let std::borrow::Cow::Owned(normalized) = symbol_name(spelling, self.limits.text, self.scratch)? {
+            if let std::borrow::Cow::Owned(normalized) = symbol_name(spelling, self.limits.text)? {
                 if normalized != spelling {
                     *name = self.sym(&normalized)?;
                 }
@@ -1054,11 +1052,11 @@ impl Server {
             Method::SymbolNormalizeAndValidateIdent => {
                 let text = self.read_text(&mut r, method)?;
                 let mut chars = text.chars();
-                if chars.next().map_or(false, |c| c == '_' || bstd::unicode::is_xid_start(c))
-                    && chars.all(bstd::unicode::is_xid_continue)
+                if chars.next().map_or(false, |c| c == '_' || unicode_ident::is_xid_start(c))
+                    && chars.all(unicode_ident::is_xid_continue)
                 {
                     w.ok(true);
-                    reply_string(&mut w, &symbol_name(text, self.limits.text, self.scratch)?)?;
+                    reply_string(&mut w, &symbol_name(text, self.limits.text)?)?;
                 } else {
                     w.ok(false);
                 }
@@ -1138,7 +1136,7 @@ impl Server {
                 if text.starts_with("k#") {
                     return Err(bad(Malformed::ForcedKeyword));
                 }
-                let sym = self.sym(&symbol_name(text, self.limits.text, self.scratch)?)?;
+                let sym = self.sym(&symbol_name(text, self.limits.text)?)?;
                 let raw = match r.u8().map_err(bad)? {
                     0 => false,
                     1 => true,
@@ -1156,7 +1154,7 @@ impl Server {
                 let sym = self.sym(text)?;
                 let suffix = if r.some().map_err(bad)? {
                     let text = self.read_text(r, method)?;
-                    Some(self.sym(&symbol_name(text, self.limits.text, self.scratch)?)?)
+                    Some(self.sym(&symbol_name(text, self.limits.text)?)?)
                 } else {
                     None
                 };
@@ -1320,7 +1318,7 @@ impl Server {
         let suffix = if suffix.is_empty() {
             None
         } else {
-            Some(symbol_name(suffix, self.limits.text, self.scratch)?.into_owned())
+            Some(symbol_name(suffix, self.limits.text)?.into_owned())
         };
         Ok(Some((kind, format!("{minus}{body}"), suffix)))
     }

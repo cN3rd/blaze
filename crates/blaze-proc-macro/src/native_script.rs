@@ -185,7 +185,7 @@ impl core::fmt::Display for NativeScriptError {
                     Exit::Signaled(signal) => write!(f, "was killed by signal {signal} ({})", signal_name(signal))?,
                 }
                 write!(f, " (not retried as wasm, rule 3); it ran confined by ")?;
-                write!(f, "{}", blaze_hex::Hex(confinement.0.get(..8).ok_or(core::fmt::Error)?))?;
+                write!(f, "{}", const_hex::display(confinement.0.get(..8).ok_or(core::fmt::Error)?))?;
                 if stderr.is_empty() {
                     write!(f, "; its standard error is empty")?;
                 } else {
@@ -751,7 +751,7 @@ fn store_out_dir_checked<'a>(
             };
             stage_file(dest, write_error, |stage| {
                 let digest = stream(input, Some(stage))?;
-                let leaf = blaze_hex::Hex(&digest).to_string();
+                let leaf = const_hex::display(&digest).to_string();
                 if let Some(existing) = open_relative(dest, &leaf).map_err(write_error)? {
                     if stream(existing, None)? != digest {
                         return Err(corrupt(&leaf));
@@ -772,7 +772,7 @@ fn store_out_dir_checked<'a>(
             }
             scan(snapshot.as_slice())?;
             let digest = <[u8; 32]>::from(crate::sha256(snapshot.as_slice()));
-            let leaf = blaze_hex::Hex(&digest).to_string();
+            let leaf = const_hex::display(&digest).to_string();
             let to = bstd::path::Path::new(&leaf).map_err(|e| named(e.to_string()))?;
             let present = dest.stat(&cx, &to).map_err(|e| named(e.to_string()))?.is_some();
             if present {
@@ -997,7 +997,7 @@ mod stored_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut outputs = Outputs::new_in("/target/debug/build/librocksdb-sys-0/out", alloc);
         let stored = store(&out, &files, &mut outputs);
-        let in_area = std::fs::metadata(format!("{files}/{}", blaze_hex::Hex(&expected))).map(|m| m.len());
+        let in_area = std::fs::metadata(format!("{files}/{}", const_hex::display(&expected))).map(|m| m.len());
         let left = std::path::Path::new(&format!("{out}/librocksdb.a")).exists();
         _ = std::fs::remove_dir_all(&root);
         let stored = stored.unwrap_or_else(|e| panic!("{e}"));
@@ -1041,7 +1041,7 @@ mod stored_tests {
         let (first, bytes) = record(&out);
         let opened = OutputsRef::open(&bytes).required("the record opens");
         let listed: std::vec::Vec<(std::string::String, u64, FileMode, [u8; 32])> = opened.stored().map(|f| (f.name.to_owned(), f.len, f.mode, *f.sha256)).collect();
-        let area = |sha: &[u8; 32]| std::fs::read(format!("{files}/{}", blaze_hex::Hex(sha))).required("the stored file in the area");
+        let area = |sha: &[u8; 32]| std::fs::read(format!("{files}/{}", const_hex::display(sha))).required("the stored file in the area");
         let read_back: std::vec::Vec<std::vec::Vec<u8>> = listed.iter().map(|f| area(&f.3)).collect();
 
         // The same files from a second folder: the same record.
@@ -1072,7 +1072,7 @@ mod stored_tests {
         let (root, out, files) = folders("corrupt-area");
         let source = root.join("out/input");
         std::fs::write(&source, b"abc").required("input");
-        let target = std::path::Path::new(&files).join(format!("{}", blaze_hex::Hex(&crate::sha256(b"abc"))));
+        let target = std::path::Path::new(&files).join(format!("{}", const_hex::display(&crate::sha256(b"abc"))));
         let alloc = blaze_own::testing::heap().alloc();
         let try_store = || store(&out, &files, &mut Outputs::new_in("/out", alloc));
         std::fs::write(&target, b"xyz").required("corruption");
@@ -1109,7 +1109,7 @@ mod stored_tests {
         store(&out, &files, &mut Outputs::new_in("/out", alloc)).required("store");
         writer.write_all(b"def").required("append after publication");
         drop(writer);
-        let leaf = blaze_hex::Hex(&<[u8; 32]>::from(crate::sha256(b"abc"))).to_string();
+        let leaf = const_hex::display(&<[u8; 32]>::from(crate::sha256(b"abc"))).to_string();
         assert_eq!(std::fs::read(root.join("files").join(leaf)).required("stored bytes"), b"abc");
         std::fs::remove_dir_all(root).required("cleanup");
     }

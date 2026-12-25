@@ -28,6 +28,7 @@ blaze-typeck.workspace = true
 blaze-zir.workspace = true
 blaze-std = { path = "../blaze-std", default-features = false }
 blaze-world = { path = "../blaze-world", default-features = false }
+toml_edit.workspace = true
 edition.workspace = true
 
 [dev-dependencies]

@@ -29,12 +29,12 @@
 //! heap, taken once by the entry ([`blaze_own::Heap::process`], D102) and handed down.
 
 use blaze_own::cap::VecCompat;
+use alloc::string::ToString;
 use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_data::{Cursor, Int, Map, ShapeError, Value};
 use blaze_ids::ContentId;
-use blaze_json::{Duplicates, Limits as JsonLimits, What, WriteOptions};
 use blaze_own::{String, Vec};
 use blaze_text::{Put, Show, Shown, Writes as _};
 
@@ -50,8 +50,9 @@ pub const SPEC_HEADER: &[u8] = b"bstd spec\n";
 pub const MANIFEST_HEADER: &[u8] = b"bstd manifest\n";
 
 /// The bounds a spec's text is read under: a spec is small; a megabyte is a mistake.
-pub const SPEC_LIMITS: JsonLimits =
-    JsonLimits { most_bytes: 1 << 20, most_depth: 8, most_number_len: 24, duplicates: Duplicates::Refuse };
+pub const SPEC_MAX_BYTES: usize = 1 << 20;
+const SPEC_MAX_DEPTH: usize = 8;
+const SPEC_MAX_NUMBER_LEN: usize = 24;
 
 /// The domain of [`RunSpec::digest`].
 const DIGEST_DOMAIN: &str = "bstd.run-spec.v1";
@@ -276,8 +277,8 @@ pub struct RunSpec<A: Allocator> {
 pub enum SpecError<A: Allocator> {
     /// File descriptor 3 held neither [`SPEC_HEADER`] nor [`MANIFEST_HEADER`] first.
     NoHeader,
-    /// The text is no JSON, or passes [`SPEC_LIMITS`].
-    Json { error: blaze_json::Error, line: usize, col: usize },
+    /// The text is no JSON, or passes the spec's input bounds.
+    Json { error: serde_json::Error, line: usize, col: usize },
     /// A key given twice in one object: a grant, a variable or a field.
     Duplicate { key: String<A>, line: usize, col: usize },
     /// The JSON does not fit the spec: an unknown field, a missing one, a wrong kind, a name
@@ -395,24 +396,46 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RunSpec<A> {
 
     /// The spec in `bytes`, strictly (the module's doc).
     pub fn read(bytes: &[u8], alloc: A) -> Result<RunSpec<A>, SpecError<A>> {
-        let value = blaze_json::read_in(bytes, SPEC_LIMITS, alloc.clone()).map_err(|error| {
-            let (line, col) = error.line_col(bytes);
-            match error.what {
-                What::DuplicateKey => SpecError::Duplicate { key: key_at(bytes, error.at, alloc.clone()), line, col },
-                What::Utf8
-                | What::TooLarge { .. }
-                | What::TooDeep { .. }
-                | What::End { .. }
-                | What::Unexpected { .. }
-                | What::Control { .. }
-                | What::BadEscape { .. }
-                | What::LoneSurrogate
-                | What::LeadingZero
-                | What::NumberTooLong { .. }
-                | What::IntegerOutOfRange
-                | What::FloatOutOfRange => SpecError::Json { error, line, col },
+        if bytes.len() > SPEC_MAX_BYTES {
+            return Err(SpecError::Json {
+                error: <serde_json::Error as serde::de::Error>::custom("run spec exceeds 1 MiB"),
+                line: 0,
+                col: 0,
+            });
+        }
+        serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(|error| {
+            let (line, col) = (error.line(), error.column());
+            let message = error.to_string();
+            if let Some(quoted) = message.strip_prefix("a key the object already has: ")
+                .and_then(|rest| rest.rsplit_once(" at line ").map(|(key, _)| key))
+            {
+                if let Ok(key) = serde_json::from_str::<alloc::string::String>(quoted) {
+                    return SpecError::Duplicate { key: String::from_str_in(&key, alloc.clone()), line, col };
+                }
             }
+            SpecError::Json { error, line, col }
         })?;
+        let parsed: serde_json::Value = serde_json::from_slice(bytes)
+            .map_err(|error| SpecError::Json { line: error.line(), col: error.column(), error })?;
+        fn valid(value: &serde_json::Value, depth: usize) -> bool {
+            match value {
+                serde_json::Value::Array(items) => depth < SPEC_MAX_DEPTH && items.iter().all(|item| valid(item, depth + 1)),
+                serde_json::Value::Object(fields) => depth < SPEC_MAX_DEPTH && fields.values().all(|item| valid(item, depth + 1)),
+                serde_json::Value::Number(number) => number.to_string().len() <= SPEC_MAX_NUMBER_LEN,
+                serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::String(_) => true,
+            }
+        }
+        if !valid(&parsed, 0) {
+            return Err(SpecError::Json {
+                error: <serde_json::Error as serde::de::Error>::custom("run spec exceeds JSON depth or number bound"),
+                line: 0,
+                col: 0,
+            });
+        }
+        let value = blaze_data::serde_value::from_json_in(&parsed, alloc.clone())
+            .map_err(|message| SpecError::Json {
+                error: <serde_json::Error as serde::de::Error>::custom(message), line: 0, col: 0,
+            })?;
         let root = Cursor::root(&value, alloc.clone());
         root.fields(|f| {
             let version: u64 = f.take("version")?;
@@ -447,8 +470,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RunSpec<A> {
     /// The spec as compact JSON, keys sorted: one value, one text.
     pub fn write(&self, alloc: A) -> String<A> {
         let value = self.to_value(alloc.clone());
-        match blaze_json::to_string_in(&value, WriteOptions::COMPACT, alloc) {
-            Ok(text) => text,
+        match serde_json::to_string(&value) {
+            Ok(text) => String::from_str_in(&text, alloc),
             // The value holds no bytes and no float, the only things JSON cannot say.
             Err(_) => unreachable!("a run spec's value is text, integers, booleans, lists and maps"),
         }
@@ -492,14 +515,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RunSpec<A> {
         put(&mut root, "streams", Value::Map(streams), &a);
         Value::Map(root)
     }
-}
-
-/// The key that starts at `at` in `bytes` (a duplicate's, where the reader stopped): the text
-/// between its quotes, unescaped bytes only; empty when it is not there.
-fn key_at<A: Allocator + Clone>(bytes: &[u8], at: usize, alloc: A) -> String<A> {
-    let rest = bytes.get(at + 1..).unwrap_or(&[]);
-    let end = rest.iter().position(|b| *b == b'"' || *b == b'\\').unwrap_or(0);
-    String::from_str_in(core::str::from_utf8(&rest[..end]).unwrap_or(""), alloc)
 }
 
 fn text<A: Allocator + Clone>(raw: &str, a: &A) -> Value<A> {

@@ -271,7 +271,7 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone> Loc
             }
             <[u8; 32]>::from(crate::sha256(joined.as_bytes()))
         };
-        Ok(Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc)))
+        Ok(Ok(blaze_own::String::from_str_in(&const_hex::encode(&digest), alloc)))
     }
 }
 
@@ -348,7 +348,7 @@ impl FilesHasher {
     }
 
     pub fn finish_hex_in<A: core::alloc::Allocator>(self, alloc: A) -> blaze_own::String<A> {
-        blaze_own::String::from_str_in(&blaze_hex::encode(&self.hasher.finish()), alloc)
+        blaze_own::String::from_str_in(&const_hex::encode(&self.hasher.finish()), alloc)
     }
 }
 
@@ -364,7 +364,7 @@ pub fn files_digest<B: core::ops::Deref<Target = [u8]>>(files: &mut [(String, B)
     for (path, bytes) in files.iter() {
         hasher.update_file(path.as_str(), bytes);
     }
-    blaze_hex::Hex(&hasher.finish()).to_string()
+    const_hex::display(&hasher.finish()).to_string()
 }
 
 fn io_err(path: &Path, error: IoError) -> ModuleError {
@@ -504,7 +504,7 @@ pub fn package_files<'a>(dir: &Path, alloc: Alloc<'a>) -> Result<GuardedVec<'a, 
 
 /// The SHA-256 of `bytes`, as hex.
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(&<[u8; 32]>::from(crate::sha256(bytes))).to_string()
+    const_hex::display(&<[u8; 32]>::from(crate::sha256(bytes))).to_string()
 }
 
 /// Current proc-macro module identity header (`blaze proc-macro module native 1`): host-arch
@@ -802,7 +802,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
         }
         <[u8; 32]>::from(crate::sha256(joined.as_bytes()))
     };
-    Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc))
+    Ok(blaze_own::String::from_str_in(&const_hex::encode(&digest), alloc))
 }
 
 /// The crate's identity as text: what the module key is the digest of.

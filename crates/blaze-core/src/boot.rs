@@ -52,7 +52,7 @@ pub(crate) fn parse_uuid(source: &'static str, text: &[u8]) -> Result<Boot, NoBo
             }
             continue;
         }
-        let Some(digit) = blaze_hex::nibble(c) else {
+        let Some(digit) = char::from(c).to_digit(16).and_then(|n| u8::try_from(n).ok()) else {
             return Err(refuse("not a hex digit"));
         };
         let byte = bytes.get_mut(nibbles / 2).ok_or_else(|| refuse("too many UUID digits"))?;

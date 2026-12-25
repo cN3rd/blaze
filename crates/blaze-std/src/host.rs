@@ -77,7 +77,7 @@ impl BuildId {
 
 impl core::fmt::Debug for BuildId {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "BuildId({})", blaze_hex::Hex(self.as_bytes()))
+        write!(f, "BuildId({})", const_hex::display(self.as_bytes()))
     }
 }
 

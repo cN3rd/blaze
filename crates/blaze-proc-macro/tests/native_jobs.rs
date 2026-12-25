@@ -164,7 +164,7 @@ fn run_once(name: &str, workers: Option<u32>) -> (std::string::String, Option<(s
     // The file the script left is a stored file of the record: its bytes are in the file area
     // under its digest's lowercase hex.
     let stored = ran.outputs.stored_file("jobs").unwrap_or_else(|| panic!("the script's OUT_DIR/jobs"));
-    let name = blaze_hex::Hex(&stored.sha256);
+    let name = const_hex::display(&stored.sha256);
     let said = std::string::String::from_utf8_lossy(&std::fs::read(format!("{files}/{name}"))
         .unwrap_or_else(|e| panic!("the stored file in the area: {e:?}")))
         .into_owned();

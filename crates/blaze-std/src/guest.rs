@@ -464,8 +464,9 @@ impl Guest {
     fn escape(&mut self, effect: Effect) -> (blaze_core::Tag, Done) {
         let mut bytes = blaze_own::Vec::new_in(self.alloc);
         let (tag, budget) = match codec::effect(&mut bytes, &effect) {
-            Some(it) => it,
-            None => return (effect.tag(), failed("this effect is not on the hosted wire yet")),
+            Ok(Some(it)) => it,
+            Ok(None) => return (effect.tag(), failed("this effect is not on the hosted wire yet")),
+            Err(error) => return (effect.tag(), failed(&alloc::format!("encoding the hosted effect as CBOR failed: {error}"))),
         };
         if bytes.len() > self.table.exchange_len {
             return (tag, failed("the effect's encoding is larger than the host's exchange"));
@@ -516,14 +517,15 @@ fn broken(error: WireError) -> ! {
 }
 
 /// The escape's encoding: an effect as `[kind, fields..]` and a completion as
-/// `[kind, fields..]`, deterministic CBOR (blaze-cbor), the same on both sides. The kinds of
+/// `[kind, fields..]`, deterministic CBOR (minicbor), the same on both sides. The kinds of
 /// this version are the effects a program reaches through the escape today; any other is
 /// refused on the program's side with a typed failure naming it, before it crosses.
 pub(crate) mod codec {
     use alloc::{string::String, vec::Vec};
     use core::time::Duration;
 
-    use blaze_cbor::Reader;
+    use crate::cbor_wire::{Error, Fields};
+    use crate::cbor_wire::{EncodeError, Writer};
     use blaze_core::{Done, Effect, FileName, IoError, RANDOM_MOST, Tag};
     use crate::int::Int;
 
@@ -555,20 +557,22 @@ pub(crate) mod codec {
 
     /// `effect` written to `out`, with its tag and how long the host may wait for it; `None`
     /// for an effect this version does not carry.
-    pub(crate) fn effect<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, effect: &Effect) -> Option<(Tag, u64)> {
+    pub(crate) fn effect<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, effect: &Effect) -> Result<Option<(Tag, u64)>, EncodeError> {
         match effect {
             Effect::Timer { after, tag } => {
-                blaze_cbor::array(out, 2);
-                blaze_cbor::uint(out, TIMER);
+                let mut writer = Writer::new(out);
+                writer.array(2)?;
+                writer.uint(TIMER)?;
                 let ns = u64::try_from(after.as_nanos()).unwrap_or(u64::MAX);
-                blaze_cbor::uint(out, ns);
-                Some((*tag, ns))
+                writer.uint(ns)?;
+                Ok(Some((*tag, ns)))
             }
             Effect::Random { len, tag } => {
-                blaze_cbor::array(out, 2);
-                blaze_cbor::uint(out, RANDOM);
-                blaze_cbor::uint(out, (*len).widen_to::<u64>());
-                Some((*tag, 0))
+                let mut writer = Writer::new(out);
+                writer.array(2)?;
+                writer.uint(RANDOM)?;
+                writer.uint((*len).widen_to::<u64>())?;
+                Ok(Some((*tag, 0)))
             }
             Effect::ReadAll { file, tag } => named(out, READ_ALL, &[file], None, *tag),
             Effect::Write { file, bytes, tag } => named(out, WRITE, &[file], Some(bytes), *tag),
@@ -637,21 +641,22 @@ pub(crate) mod codec {
             | Effect::Swap { .. }
             | Effect::WriteMany { .. }
             | Effect::TruncateExisting { .. }
-            | Effect::SyncExisting { .. } => None,
+            | Effect::SyncExisting { .. } => Ok(None),
         }
     }
 
     /// A file effect: `[kind, name.., bytes?]`.
-    fn named<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, kind: u64, names: &[&FileName], bytes: Option<&[u8]>, tag: Tag) -> Option<(Tag, u64)> {
-        blaze_cbor::array(out, 1 + names.len().widen_to::<u64>() + u64::from(bytes.is_some()));
-        blaze_cbor::uint(out, kind);
+    fn named<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, kind: u64, names: &[&FileName], bytes: Option<&[u8]>, tag: Tag) -> Result<Option<(Tag, u64)>, EncodeError> {
+        let mut writer = Writer::new(out);
+        writer.array(1 + names.len().widen_to::<u64>() + u64::from(bytes.is_some()))?;
+        writer.uint(kind)?;
         for name in names {
-            blaze_cbor::text(out, name.as_str());
+            writer.text(name.as_str())?;
         }
         if let Some(bytes) = bytes {
-            blaze_cbor::bytes(out, bytes);
+            writer.bytes(bytes)?;
         }
-        Some((tag, 0))
+        Ok(Some((tag, 0)))
     }
 
     /// An effect the escape carries, read from the program's bytes before the host has a tag
@@ -675,64 +680,65 @@ pub(crate) mod codec {
 
     /// The effect `bytes` encode: the host's read of the program's bytes, every length
     /// bounded, every name one a driver takes ([`FileName::new`]).
-    pub(crate) fn read_effect(bytes: &[u8]) -> Result<Escaped, blaze_cbor::Error> {
+    pub(crate) fn read_effect(bytes: &[u8]) -> Result<Escaped, Error> {
         let tag = Tag(0);
-        let mut reader = Reader::new(bytes);
+        let mut reader = Fields::new(bytes);
         let len = reader.array(4, "an escaped effect")?;
-        let kind = reader.uint_most(MAKE_DIR, "an escaped effect's kind")?;
+        let kind = reader.u64_max(MAKE_DIR, "an escaped effect's kind")?;
         let fields = match kind {
             TIMER | RANDOM | READ_ALL | REMOVE | MAKE_DIR => 1,
             _ => 2,
         };
         if len != 1 + fields {
-            return Err(blaze_cbor::Error { at: 0, why: "an escaped effect with the wrong number of fields for its kind" });
+            return Err(Error { at: 0, why: "an escaped effect with the wrong number of fields for its kind" });
         }
         let effect = match kind {
-            TIMER => Effect::Timer { after: Duration::from_nanos(reader.uint()?), tag },
+            TIMER => Effect::Timer { after: Duration::from_nanos(reader.u64()?), tag },
             RANDOM => {
-                let len = reader.uint_most(RANDOM_MOST.widen_to::<u64>(), "random bytes asked")?;
+                let len = reader.u64_max(RANDOM_MOST.widen_to::<u64>(), "random bytes asked")?;
                 Effect::Random { len: len.truncate_to::<usize>(), tag }
             }
             READ_ALL => Effect::ReadAll { file: name(&mut reader)?, tag },
-            WRITE => Effect::Write { file: name(&mut reader)?, bytes: Vec::from(reader.bytes(FILE_MOST, "a file's bytes")?), tag },
-            APPEND => Effect::Append { file: name(&mut reader)?, bytes: Vec::from(reader.bytes(FILE_MOST, "a file's bytes")?), tag },
+            WRITE => Effect::Write { file: name(&mut reader)?, bytes: Vec::from(reader.bytes_max(FILE_MOST, "a file's bytes")?), tag },
+            APPEND => Effect::Append { file: name(&mut reader)?, bytes: Vec::from(reader.bytes_max(FILE_MOST, "a file's bytes")?), tag },
             REMOVE => Effect::Remove { file: name(&mut reader)?, tag },
             RENAME => Effect::Rename { from: name(&mut reader)?, to: name(&mut reader)?, tag },
             MAKE_DIR => Effect::MakeDir { dir: name(&mut reader)?, tag },
-            _ => return Err(blaze_cbor::Error { at: 0, why: "an escaped effect's kind this wire does not have" }),
+            _ => return Err(Error { at: 0, why: "an escaped effect's kind this wire does not have" }),
         };
         reader.end()?;
         Ok(Escaped(effect))
     }
 
     /// A file's name, refused when a driver would not take it (empty, absolute, `..`).
-    fn name(reader: &mut Reader<'_>) -> Result<FileName, blaze_cbor::Error> {
+    fn name(reader: &mut Fields<'_>) -> Result<FileName, Error> {
         let at = reader.at();
-        let text = reader.text(NAME_MOST, "a file's name")?;
-        FileName::new(text).ok_or(blaze_cbor::Error { at, why: "a file's name that leaves the root or names nothing" })
+        let text = reader.text_max(NAME_MOST, "a file's name")?;
+        FileName::new(text).ok_or(Error { at, why: "a file's name that leaves the root or names nothing" })
     }
 
     /// `done` written to `out`; `None` for a completion this version does not carry.
-    pub(crate) fn write_done<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, done: &Done) -> Option<()> {
+    pub(crate) fn write_done<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, done: &Done) -> Result<Option<()>, EncodeError> {
+        let mut writer = Writer::new(out);
         let kind = match done {
             Done::Fired => FIRED,
             Done::Random(bytes) => {
-                blaze_cbor::array(out, 2);
-                blaze_cbor::uint(out, DRAWN);
-                blaze_cbor::bytes(out, bytes);
-                return Some(());
+                writer.array(2)?;
+                writer.uint(DRAWN)?;
+                writer.bytes(bytes)?;
+                return Ok(Some(()));
             }
             Done::Failed(IoError(why)) => {
-                blaze_cbor::array(out, 2);
-                blaze_cbor::uint(out, FAILED);
-                blaze_cbor::text(out, why);
-                return Some(());
+                writer.array(2)?;
+                writer.uint(FAILED)?;
+                writer.text(why)?;
+                return Ok(Some(()));
             }
             Done::Read(bytes) => {
-                blaze_cbor::array(out, 2);
-                blaze_cbor::uint(out, READ);
-                blaze_cbor::bytes(out, bytes);
-                return Some(());
+                writer.array(2)?;
+                writer.uint(READ)?;
+                writer.bytes(bytes)?;
+                return Ok(Some(()));
             }
             Done::Written => WRITTEN,
             Done::Appended => APPENDED,
@@ -789,31 +795,31 @@ pub(crate) mod codec {
             | Done::Discarded
             | Done::Advised
             | Done::Swapped
-            | Done::WrittenMany { .. } => return None,
+            | Done::WrittenMany { .. } => return Ok(None),
         };
-        blaze_cbor::array(out, 1);
-        blaze_cbor::uint(out, kind);
-        Some(())
+        writer.array(1)?;
+        writer.uint(kind)?;
+        Ok(Some(()))
     }
 
     /// The completion `bytes` encode: the program's read of the host's answer.
-    pub(crate) fn done(bytes: &[u8]) -> Result<Done, blaze_cbor::Error> {
-        let mut reader = Reader::new(bytes);
+    pub(crate) fn done(bytes: &[u8]) -> Result<Done, Error> {
+        let mut reader = Fields::new(bytes);
         let len = reader.array(2, "an escaped completion")?;
-        let done = match (reader.uint_most(MADE_DIR, "an escaped completion's kind")?, len) {
+        let done = match (reader.u64_max(MADE_DIR, "an escaped completion's kind")?, len) {
             (FIRED, 1) => Done::Fired,
             // alloc: the drawn bytes, the completion's own.
-            (DRAWN, 2) => Done::Random(Vec::from(reader.bytes(RANDOM_MOST, "random bytes drawn")?)),
+            (DRAWN, 2) => Done::Random(Vec::from(reader.bytes_max(RANDOM_MOST, "random bytes drawn")?)),
             // alloc: a failure's words.
-            (FAILED, 2) => Done::Failed(IoError(String::from(reader.text(WORDS_MOST, "a failure's words")?))),
+            (FAILED, 2) => Done::Failed(IoError(String::from(reader.text_max(WORDS_MOST, "a failure's words")?))),
             // alloc: the bytes read, the completion's own.
-            (READ, 2) => Done::Read(Vec::from(reader.bytes(FILE_MOST, "a file's bytes read")?)),
+            (READ, 2) => Done::Read(Vec::from(reader.bytes_max(FILE_MOST, "a file's bytes read")?)),
             (WRITTEN, 1) => Done::Written,
             (APPENDED, 1) => Done::Appended,
             (REMOVED, 1) => Done::Removed,
             (RENAMED, 1) => Done::Renamed,
             (MADE_DIR, 1) => Done::MadeDir,
-            _ => return Err(blaze_cbor::Error { at: 0, why: "an escaped completion of the wrong length" }),
+            _ => return Err(Error { at: 0, why: "an escaped completion of the wrong length" }),
         };
         reader.end()?;
         Ok(done)

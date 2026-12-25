@@ -2126,13 +2126,13 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if len.saturating_sub(first) <= 1 {
             return Ok(());
         }
-        let mut trait_head = crate::zir::Guarded::new(blaze_hash::cap::Map::new(), self.alloc);
+        let mut trait_head = crate::zir::Guarded::new(blaze_hash::Map::empty(), self.alloc);
         let mut trait_entries = crate::scratch_vec(self.alloc);
         for o in self.diags.iter().skip(first) {
             if let (DiagCode::Unsatisfied, Some((PendingGoal::Trait { trait_, args }, _))) = (o.code, o.unmet) {
                 let idx = trait_entries.len();
                 { let alloc = self.alloc;
-                    let prev = trait_head.value_mut().try_put((o.at, trait_), idx, alloc)
+                    let prev = trait_head.value_mut().try_insert((o.at, trait_), idx)
                         .map_err(|r| crate::error::table_alloc(r.why))?.unwrap_or(usize::MAX);
                     trait_entries.push((args, prev));
                 }

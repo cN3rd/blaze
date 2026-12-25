@@ -22,7 +22,7 @@
 //!
 //! Concurrency & determinism invariants:
 //! - Every concurrent table is partitioned into [`SHARDS`] (64) 128-byte cache-line-padded shards
-//!   guarded by named [`blaze_core::lock::ReadLock`]s (Rule 12), held ONLY for O(1) map lookup /
+//!   guarded by named [`parking_lot::RwLock`]s (Rule 12), held ONLY for O(1) map lookup /
 //!   `Arc::clone` / insert and NEVER across lowering, typechecking, or allocation-heavy work.
 //! - Every table is strictly bounded (Rule 18): once a cap is reached, additional puts are cleanly
 //!   dropped without panicking or growing unboundedly.
@@ -38,7 +38,7 @@ use std::sync::Arc;
 
 use blaze_build::data::{DataAlloc, DataRecord, DataTarget};
 use blaze_build::StaticItem;
-use blaze_core::lock::{Lock, ReadLock, Signal};
+use parking_lot::{Mutex, RwLock, Condvar};
 use blaze_core::wait::{Clock as _, Monotonic};
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
@@ -306,11 +306,11 @@ fn count_put(inserted: bool, puts: &AtomicU64) -> bool {
 }
 
 struct MapShard<K, V> {
-    map: ReadLock<Map<K, V, FixedState, SharedAlloc<'static>>>,
+    map: RwLock<Map<K, V, FixedState, SharedAlloc<'static>>>,
     count: AtomicUsize,
 }
 
-/// Bounded append-only 64-shard concurrent map using named [`ReadLock`]s and explicit
+/// Bounded append-only 64-shard concurrent map using named [`RwLock`]s and explicit
 /// [`SharedAlloc`] (Rules 11, 12, 18).
 struct ShardedMap<K, V> {
     shards: SharedVec<CachePadded<MapShard<K, V>>>,
@@ -327,7 +327,7 @@ impl<K: Eq + core::hash::Hash, V> ShardedMap<K, V> {
         for _ in 0..shard_count {
             let map = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
             shards.push_in(CachePadded(MapShard {
-                map: ReadLock::new(lock_name, map),
+                map: RwLock::new(map),
                 count: AtomicUsize::new(0),
             }));
         }
@@ -442,10 +442,10 @@ struct InFlightEntry {
 }
 
 struct SingleflightShard<K> {
-    state: Lock<Map<K, InFlightEntry, FixedState, SharedAlloc<'static>>>,
+    state: Mutex<Map<K, InFlightEntry, FixedState, SharedAlloc<'static>>>,
     active: AtomicUsize,
     waiters: AtomicUsize,
-    sig: Signal,
+    sig: Condvar,
 }
 
 /// 64-shard cache-line-padded bounded singleflight table (Rules 11, 12, 18) preventing 18–128
@@ -521,10 +521,10 @@ impl<K: Copy + Eq + core::hash::Hash> ShardedSingleflight<K> {
         for _ in 0..SHARDS {
             let map = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
             shards.push_in(CachePadded(SingleflightShard {
-                state: Lock::new(lock_name, map),
+                state: Mutex::new(map),
                 active: AtomicUsize::new(0),
                 waiters: AtomicUsize::new(0),
-                sig: Signal::new(sig_name),
+                sig: Condvar::new(),
             }));
         }
         Self { shards, clock: Monotonic::new() }

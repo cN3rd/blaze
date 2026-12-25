@@ -3772,10 +3772,10 @@ fn lower_record_type_in(
     alloc: Alloc<'_>,
 ) -> Result<PTy, Refused> {
     let rows = view.rows(fields)?;
-    use blaze_hash::cap::Map;
+    use blaze_hash::Map;
 
     // Override and omit by name in expected O(1). Canonical order is set after merging.
-    let mut merged = Map::<Name, (Option<&str>, PTy)>::with_capacity(rows.len().min(INITIAL_ROWS), alloc);
+    let mut merged = Map::<Name, (Option<&str>, PTy)>::with_capacity(rows.len().min(INITIAL_ROWS));
     let mut row_tail: Option<PTy> = None;
 
     for &row in rows {
@@ -3805,7 +3805,7 @@ fn lower_record_type_in(
                 let text = raw.strip_prefix("r#").unwrap_or(raw);
                 let name = Name::of(text);
                 types.note_record_field_name(name, text);
-                let _ = merged.insert(name, (Some(text), kid_ty), alloc);
+                let _ = merged.insert(name, (Some(text), kid_ty));
             }
             None => {
                 let tv = tys.view();
@@ -3840,7 +3840,7 @@ fn lower_record_type_in(
                         if let Some(slot) = merged.get_mut(&bnm) {
                             slot.1 = bty;
                         } else {
-                            let _ = merged.insert(bnm, (None, bty), alloc);
+                            let _ = merged.insert(bnm, (None, bty));
                         }
                     }
                 } else {

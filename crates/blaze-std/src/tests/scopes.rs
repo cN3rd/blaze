@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 
 use blaze_sim::{Config, Tape};
 
@@ -72,9 +72,9 @@ enum Did {
 /// panic records one too. Behind locks: a task's closure is `Send`, and under `Threads` runs on
 /// a worker.
 struct Log {
-    started: Lock<Vec<usize>>,
-    ended: Lock<Vec<usize>>,
-    did: Lock<Vec<(usize, Did)>>,
+    started: Mutex<Vec<usize>>,
+    ended: Mutex<Vec<usize>>,
+    did: Mutex<Vec<(usize, Did)>>,
 }
 
 struct Ends<'a>(&'a Log, usize);
@@ -134,9 +134,9 @@ fn run(plan: &Plan, plant: Plant) -> Result<(), String> {
 /// returns while it is live: what is wrong is kept in `wrong` and returned after its join.
 fn scoped(plan: &Plan, io: &Io, cx: &Cx, clock: &Clock, file: &File<ReadWrite>) -> Result<(), String> {
     let log = Log {
-        started: Lock::new("test.started", Vec::new()),
-        ended: Lock::new("test.ended", Vec::new()),
-        did: Lock::new("test.did", Vec::new()),
+        started: Mutex::new(Vec::new()),
+        ended: Mutex::new(Vec::new()),
+        did: Mutex::new(Vec::new()),
     };
     let mut wrong: Vec<String> = Vec::new();
     let scope = cx.scope();

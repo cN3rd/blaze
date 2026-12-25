@@ -12,7 +12,7 @@
 
 use std::process::ExitCode;
 
-use blaze_proc_macro::clang_shelf::{EnsureOutcome, ShelfMode, TlsCertPlaces, ensure_clang_shelf_at_root};
+use blaze_proc_macro::clang_shelf::{EnsureOutcome, ShelfMode, ensure_clang_shelf_at_root};
 
 fn main() -> ExitCode {
     let host = match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -42,7 +42,6 @@ fn main() -> ExitCode {
         shelf_root,
         host,
         ShelfMode::Online,
-        TlsCertPlaces::default(),
         heap,
         Some(&mut on_progress),
     ) {

@@ -11,16 +11,18 @@
 #![feature(register_tool, custom_inner_attributes)]
 // `#![blaze::sans_io]` in each sans-IO module; inert under rustc.
 #![register_tool(blaze)]
-// Shipped code names no `std::` or `alloc::` path (the locks between the solver's threads are
-// blaze_lock's); the tests still do until their collections move (phase 2 of the bstd wave).
+// Shipped code names no `std::` or `alloc::` path; the tests still do until their
+// collections move (phase 2 of the bstd wave).
 #![deny(blaze::std_use)]
 #![feature(allocator_ext)]
 #![feature(box_into_inner)]
 #![feature(btreemap_alloc)]
 
 // The tests' `std` (their collections, threads, `thread_local!` plants); shipped code has none.
-#[cfg(test)]
+#[cfg(any(test, feature = "records"))]
 extern crate std;
+#[cfg(feature = "records")]
+extern crate alloc;
 
 pub mod apart;
 pub mod asked;
@@ -83,7 +85,6 @@ pub mod resolve;
 mod scope;
 pub mod scope_record;
 mod shards;
-pub(crate) mod sync_shim;
 pub mod task;
 pub mod tests_record;
 pub mod tree_record;

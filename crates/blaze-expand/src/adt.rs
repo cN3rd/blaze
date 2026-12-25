@@ -413,7 +413,7 @@ impl Reader<'_> {
         let is_type_param = |at: usize| {
             params.iter().any(|p| {
                 matches!(p.kind, ParamKind::Type { .. })
-                    && blaze_unicode::eq_canonical(self.stream.text_at(p.name.start), self.stream.text_at(at))
+                    && unicode_normalization::UnicodeNormalization::nfd(self.stream.text_at(p.name.start)).eq(unicode_normalization::UnicodeNormalization::nfd(self.stream.text_at(at)))
             })
         };
         if !params.iter().any(|p| matches!(p.kind, ParamKind::Type { .. })) {

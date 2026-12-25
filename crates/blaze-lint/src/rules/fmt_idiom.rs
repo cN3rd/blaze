@@ -1,8 +1,8 @@
 //! `fmt-idiom` (`blaze::fmt_idiom`): detects hand-rolled hex tables, JSON control-character
-//! escapes, and byte-size / duration formatters where `blaze-hex` and `blaze-text` already
+//! escapes, and byte-size / duration formatters where `const-hex` and `blaze-text` already
 //! provide canonical zero-allocation implementations.
 //!
-//! Exempt in `crates/blaze-text/**`, `crates/blaze-hex/**` (`Scope::in_fmt_impl`), and test code
+//! Exempt in `crates/blaze-text/**` (`Scope::in_fmt_impl`), and test code
 //! (`TestBits::ANY`).
 //!
 //! Kinds:
@@ -24,7 +24,7 @@ pub(crate) const RULE: Module = Module {
     kinds: &[
         Kind {
             name: "hex-lut",
-            message: "hand-rolled hex lookup table: use `bstd::hex` or `blaze_text::Writes::hex_bytes` instead",
+            message: "hand-rolled hex lookup table: use `const_hex::display` or `blaze_text::Writes::hex_bytes` instead",
         },
         Kind {
             name: "json-escape",
@@ -370,7 +370,7 @@ mod tests {
             ],
         );
 
-        // Exempt inside crates/blaze-text/** and crates/blaze-hex/** via Scope::in_fmt_impl.
+        // Exempt inside crates/blaze-text/** via Scope::in_fmt_impl.
         let fmt_scope = FILE.in_fmt_impl();
         assert!(found(R, "const HEX: &[u8] = b\"0123456789abcdef\";", fmt_scope).is_empty());
         assert!(
@@ -382,10 +382,10 @@ mod tests {
         );
         assert_ne!(fmt_scope.key(), FILE.key());
 
-        // Path helper covers crates/blaze-text/** and crates/blaze-hex/** only.
+        // Path helper covers crates/blaze-text/** only.
         assert!(is_fmt_impl_path("crates/blaze-text/src/lib.rs"));
         assert!(is_fmt_impl_path("crates/blaze-text/src/escape.rs"));
-        assert!(is_fmt_impl_path("crates/blaze-hex/src/lib.rs"));
+        assert!(!is_fmt_impl_path("crates/blaze-hex/src/lib.rs"));
         assert!(!is_fmt_impl_path("crates/blaze-cli/src/main.rs"));
         assert!(!is_fmt_impl_path("crates/blaze-text-extra/src/lib.rs"));
 

@@ -6,7 +6,7 @@
 //! and its arguments; it never runs the host machine's tools.
 //!
 //! Lives in its own minimal crate so building `blaze-fact-shim` depends only on
-//! `blaze-build-script`, `blaze-core`, `blaze-hex`, `blaze-ids`, `blaze-own`, and `blaze-sys`
+//! `blaze-build-script`, `blaze-core`, `const-hex`, `blaze-ids`, `blaze-own`, and `blaze-sys`
 //! (zero `blaze-cli`, `blaze-proc-macro`, `blaze-http`, `rustls`, or `ring`).
 
 #![feature(register_tool, custom_inner_attributes)]
@@ -478,8 +478,8 @@ pub fn rpc_ask_rustc_probe<'a>(
         }
         let mut key_hex_buf = [0u8; 64];
         let mut dig_hex_buf = [0u8; 64];
-        let key_hex = blaze_hex::encode_array_str(&resp.probe_key, &mut key_hex_buf);
-        let dig_hex = blaze_hex::encode_array_str(&resp.digest, &mut dig_hex_buf);
+        let key_hex = const_hex::encode_to_str(&resp.probe_key, &mut key_hex_buf).expect("exact hex output buffer");
+        let dig_hex = const_hex::encode_to_str(&resp.digest, &mut dig_hex_buf).expect("exact hex output buffer");
         let mut subject = GuardedString::new_in(alloc);
         blaze_own::format_into!(&mut subject, "{RUSTC_PROBE_PREFIX}{key_hex}\n{dig_hex}");
         subject

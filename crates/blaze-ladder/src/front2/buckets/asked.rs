@@ -140,7 +140,7 @@ impl Indexed {
     pub(super) fn new(alloc: blaze_own::Alloc<'static>) -> Indexed {
         Indexed {
             alloc,
-            filed: Covariant::new(Map::new(), alloc),
+            filed: Covariant::new(Map::empty(), alloc),
             unfiled: HashMap::new_in(alloc),
             incoherent: None,
             trait_reads: HashMap::new_in(alloc),
@@ -342,9 +342,9 @@ impl BucketIndex {
                         self.indexed.lookups += 1;
                         let Some(digest) = names.bucket(krate, key, &mut |it| { got.push(it) }) else { continue };
                         for it in got.iter() {
-                            { let alloc = self.alloc; self.krates.insert(it.key, krate, alloc); }
+                            { self.krates.insert(it.key, krate); }
                             if it.blanket {
-                                { let alloc = self.alloc; self.blanket.insert(it.key, alloc); }
+                                { self.blanket.insert(it.key); }
                             }
                             let (how, path_self) = match (*under, trait_) {
                                 (Under::Trait(of), Some(t)) => (Filed::Trait(t, of, it.bare), Some(PathSelf::Trait { of: trait_krate, bare: it.bare })),
@@ -360,7 +360,7 @@ impl BucketIndex {
                             self.indexed.from_index += 1;
                         }
                         filed += got.len();
-                        self.indexed.filed.insert((krate, *key), first8(digest), alloc);
+                        self.indexed.filed.insert((krate, *key), first8(digest));
                         first8(digest)
                     }
                 };

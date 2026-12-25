@@ -614,14 +614,14 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
         }
     }
     let mut work = crate::scratch_vec(alloc);
-    let mut finished = crate::zir::Guarded::new(blaze_hash::cap::Map::new(), alloc);
+    let mut finished = crate::zir::Guarded::new(blaze_hash::Map::empty(), alloc);
     let mut children = crate::scratch_vec::<PTy>(alloc);
     work.push((question, hidden, false));
     while let Some((q, h, leave)) = work.pop() {
         let key = (q, h.ty);
         let node = h.types.node(h.ty)?;
         if leave {
-            let _previous = finished.value_mut().try_put(key, true, alloc).map_err(|r| table_alloc(r.why))?;
+            let _previous = finished.value_mut().try_insert(key, true).map_err(|r| table_alloc(r.why))?;
             if matches!(node, PNode::Closure { .. } | PNode::Coroutine { .. }) {
                 ordered.push((q, h));
             }
@@ -635,7 +635,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
         if finished.len() >= MAX_NODES || work.len() >= MAX_NODES {
             return Err(CheckError::Limit(Limit::HiddenBodyNodes { record: q, node: h.ty, limit: MAX_NODES }).into());
         }
-        let _previous = finished.value_mut().try_put(key, false, alloc).map_err(|r| table_alloc(r.why))?;
+        let _previous = finished.value_mut().try_insert(key, false).map_err(|r| table_alloc(r.why))?;
         work.push((q, h, true));
         children.clear();
         if !matches!(node, PNode::Future(..)) {

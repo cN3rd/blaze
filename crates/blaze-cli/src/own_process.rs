@@ -416,8 +416,6 @@ pub(crate) struct OwnOverrides<'a> {
     pub(crate) external_blzpgo: Option<&'a [u8]>,
     /// BLAKE3 digest of `external_blzpgo` (Rule 74 verified).
     pub(crate) external_blzpgo_digest: Option<[u8; 32]>,
-    /// True when executing an untrusted remote GitHub checkout (`remote_checkout.rs`).
-    pub(crate) is_remote: bool,
     /// Canonical absolute workspace root for local capability sandbox preset.
     pub(crate) workspace_root: Option<&'a str>,
     /// Verified `BZST01` streaming bundle `.blzcap` capability manifest digest when launched via stream exec.
@@ -1984,9 +1982,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     // manifest (monotonically attenuated against any inherited `BLAZE_CAP_MANIFEST`), plus Tier-2
     // OS Seatbelt/Landlock confinement when native C FFI is linked (`native.is_some()`).
     let inherited_cap_manifest = own_var(env, crate::cap_sandbox::BLAZE_CAP_MANIFEST_VAR)?;
-    let cap_run_kind = if overrides.is_remote {
-        crate::cap_sandbox::CapRunKind::RemoteRun
-    } else if let Some(ws_root) = overrides.workspace_root {
+    let cap_run_kind = if let Some(ws_root) = overrides.workspace_root {
         crate::cap_sandbox::CapRunKind::LocalWorkspace { workspace_root: ws_root }
     } else {
         crate::cap_sandbox::CapRunKind::RemoteRun
@@ -2021,7 +2017,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         None
     };
     boot_image_digest = boot_image_record.map(|record| {
-        blaze_own::text::format(frame, core::format_args!("{}", blaze_hex::Hex(&record.0.0)))
+        blaze_own::text::format(frame, core::format_args!("{}", const_hex::display(&record.0.0)))
     });
     if let (Some(path), Some(digest)) = (boot_image_path.as_ref(), boot_image_digest.as_ref()) {
         vars.push((blaze_launch::WARM_BOOT_IMAGE_ENV, path.as_str()));
@@ -2039,7 +2035,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             core::format_args!(
                 "{}-{}",
                 package,
-                blaze_hex::Hex(&cert[..4]),
+                const_hex::display(&cert[..4]),
             ),
         ))
     } else {
@@ -3641,7 +3637,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
     }
 
     fn bind_opt(&mut self, alloc: &BrandedAlloc<'id, Alloc<'_>>, ptr: CasKey, rec: CasKey) {
-        { let alloc = *alloc.alloc(); self.opt_bindings.insert(ptr.0, rec.0, alloc); }
+        self.opt_bindings.insert(ptr.0, rec.0);
     }
 
     fn bind_opts(&mut self, alloc: &BrandedAlloc<'id, Alloc<'_>>, added: &[(CasKey, CasKey)]) {
@@ -3683,7 +3679,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         let idx = self.cols.len();
         { let alloc = *alloc.alloc();
             self.cols.push((sym, SymbolTierFlags::EMPTY, 0, 0, 0, PROMOTED_NONE), alloc);
-            self.index.insert(sym, idx, alloc);
+            self.index.insert(sym, idx);
         }
         idx
     }
@@ -10306,7 +10302,7 @@ use core::num::NonZeroUsize;
             let mut fresh = LtHashMap::new();
             for n in (1u8..=64).rev() {
                 let value = if n == 17 { 201 } else { n + 64 };
-                fresh.insert(key(n).0, key(value).0, alloc);
+                fresh.insert(key(n).0, key(value).0);
             }
             assert_eq!(tiers.opt_bindings.len(), 64);
             assert_eq!(tiers.opt_bindings.state(), fresh.state());
@@ -10325,7 +10321,7 @@ use core::num::NonZeroUsize;
         let publish = |n: u8| {
             let binding = (CasKey(ContentId([n; 32])), CasKey(ContentId([7; 32])));
             let mut bindings = LtHashMap::new();
-            bindings.insert(binding.0.0, binding.1.0, alloc);
+            bindings.insert(binding.0.0, binding.1.0);
             let root = publish_sota_writes(&lent, shape, None, epoch, &bindings).must("marker");
             drop(bindings);
             root

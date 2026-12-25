@@ -1,7 +1,7 @@
 //! A budget exit must not turn an incomplete search into a successful negative answer.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::func_scan::is_for_loop_start;
@@ -79,12 +79,12 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) -> 
 
     { let alloc = sink.alloc;
         let mut scan = Scan {
-            loops: Vec::new(), blocks: Vec::new(), headers: Map::new(), labels: Map::new(), breaks: Vec::new(),
+            loops: Vec::new(), blocks: Vec::new(), headers: Map::empty(), labels: Map::empty(), breaks: Vec::new(),
         };
         let result = scan.check(v, sink, body, end, alloc);
         drop(scan.breaks);
-        scan.labels.free(alloc);
-        scan.headers.free(alloc);
+        drop(scan.labels);
+        drop(scan.headers);
         drop(scan.blocks);
         drop(scan.loops);
         result
@@ -117,7 +117,7 @@ impl<'a> Scan<'a> {
             let Some(block) = blocks.last_mut() else { break };
             if matches!(v.ident(i), Some("while" | "loop")) || is_for_loop_start(v, i) {
                 if let Some(open) = find_loop_body_open(v, i + 1).filter(|&open| open < end) {
-                    let _previous = headers.try_put(open, i, alloc)?;
+                    let _previous = headers.try_insert(open, i)?;
                 }
             } else if v.is_ident(i, "if") {
                 guard_open = budget_body(v, i + 1);
@@ -146,7 +146,7 @@ impl<'a> Scan<'a> {
                 }
                 if labeled {
                     let label = v.str_at(keyword - 2);
-                    child.label = Some((label, labels.try_put(label, blocks.len(), alloc)?));
+                    child.label = Some((label, labels.try_insert(label, blocks.len())?));
                 }
                 blocks.push(child);
             } else if v.punct(i, b'}') {
@@ -154,7 +154,7 @@ impl<'a> Scan<'a> {
                 let Some(parent) = blocks.last_mut() else { break };
                 if let Some((label, previous)) = closed.label {
                     if let Some(target) = previous {
-                        let _previous = labels.try_put(label, target, alloc)?;
+                        let _previous = labels.try_insert(label, target)?;
                     } else {
                         let _removed = labels.remove(label);
                     }

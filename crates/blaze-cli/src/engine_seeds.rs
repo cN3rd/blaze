@@ -855,7 +855,7 @@ impl<'p> PagedHeads<'p> {
             pages,
             files,
             overlay,
-            found: blaze_core::SharedMap::new_in("engine.head task rows found on the stored answer's pages", heap.shared()),
+            found: blaze_core::SharedMap::new_in(heap.shared()),
             records: AtomicU32::new(0),
             fault: bstd::sync::PublishOnce::new(),
             plant,
@@ -1105,7 +1105,7 @@ impl<'p> RequestTable<'p> {
             views: blaze_ladder::front2::borrows::MethodViews::new(shared),
             world: None,
             globals: None,
-            shards: blaze_core::SharedMapBy::new_in("engine.workspace shard offsets", shared),
+            shards: blaze_core::SharedMapBy::new_in(shared),
             snapshot: store.snapshot_in(shared)?,
             heads,
             crates,
@@ -1114,16 +1114,16 @@ impl<'p> RequestTable<'p> {
             had_root,
             listed_from_root,
             added_listed: std::vec::Vec::new_in(shared),
-            members: blaze_core::SharedMapBy::new_in("engine.member heads read from their head tasks' records", shared),
-            taken: blaze_core::SharedSetBy::new_in("engine.member heads taken", shared),
-            dependencies: blaze_core::SharedMapBy::new_in("engine.dependency head records read", shared),
+            members: blaze_core::SharedMapBy::new_in(shared),
+            taken: blaze_core::SharedSetBy::new_in(shared),
+            dependencies: blaze_core::SharedMapBy::new_in(shared),
             decoded_deps: OnceLock::new(),
             reread_fault: OnceLock::new(),
-            fresh: blaze_core::SharedMap::new_in("engine.frozen heads, made this request", shared),
-            read: blaze_core::SharedSet::new_in("engine.heads not in the head tasks' records, read", shared),
-            first_failed: blaze_core::SharedMap::new_in("engine.heads whose first freeze failed, with their reasons", shared),
+            fresh: blaze_core::SharedMap::new_in(shared),
+            read: blaze_core::SharedSet::new_in(shared),
+            first_failed: blaze_core::SharedMap::new_in(shared),
             first_past_cap: AtomicU32::new(0),
-            refused: blaze_core::SharedMapBy::new_in("engine.member heads refused to a body, as said", shared),
+            refused: blaze_core::SharedMapBy::new_in(shared),
             twice: AtomicU32::new(0),
             heap,
             body_locals: BodyLocals::Lowered,
@@ -1683,7 +1683,7 @@ impl core::fmt::Display for UnitWords {
 }
 
 /// Where a stretch's names place a want's head ([`StretchHeads::place`]).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Placed {
     /// A member crate's head, written in a file or by a macro under an entry: its entry's head
     /// task's cell.

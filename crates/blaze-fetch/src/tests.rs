@@ -5,30 +5,51 @@ use crate::digest::{Algo, Blake3, Digest, DigestRefused, WeakAlgo};
 use crate::tree::{self, Entry, Kind};
 
 mod auth;
+mod git_archive;
 mod index;
 mod local_step;
 mod peer_race;
 mod sim;
 mod submodule;
 
+pub(crate) fn append_entry(
+    builder: &mut tar::Builder<std::vec::Vec<u8>>,
+    path: &str,
+    kind: tar::EntryType,
+    bytes: &[u8],
+    link: Option<&str>,
+    mode: u32,
+) {
+    let mut header = tar::Header::new_ustar();
+    header.set_entry_type(kind);
+    header.set_size(bytes.len() as u64);
+    header.set_mode(mode);
+    header.set_mtime(0);
+    header.set_uid(0);
+    header.set_gid(0);
+    if let Some(target) = link {
+        header.set_link_name(target).expect("valid test link");
+    }
+    header.set_cksum();
+    builder.append_data(&mut header, path, bytes).expect("tar test entry");
+}
+
 pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> blaze_own::Vec<u8, blaze_own::Alloc<'static>> {
     use blaze_own::Vec as OwnVec;
-    use blaze_tar::{Make, Writer};
     use blaze_text::{Writes as _, text_in};
 
     let a = blaze_own::testing::heap().alloc();
-    let mut tar = std::vec::Vec::new();
-    let mut w = Writer::new();
+    let mut builder = tar::Builder::new(std::vec::Vec::new());
     let folder = text_in(a, |o| o.str(name).str("-").str(version));
-    w.entry(folder.as_str(), Make::Dir, &[], &mut tar).expect("dir");
+    append_entry(&mut builder, folder.as_str(), tar::EntryType::Directory, &[], None, 0o755);
     let manifest_path = text_in(a, |o| o.str(folder.as_str()).str("/Cargo.toml"));
     let manifest_body = text_in(a, |o| {
         o.str("[package]\nname = \"").str(name).str("\"\nversion = \"").str(version).str("\"\n")
     });
-    w.entry(manifest_path.as_str(), Make::File { exec: false }, manifest_body.as_bytes(), &mut tar).expect("manifest");
+    append_entry(&mut builder, manifest_path.as_str(), tar::EntryType::Regular, manifest_body.as_bytes(), None, 0o644);
     let lib_path = text_in(a, |o| o.str(folder.as_str()).str("/src/lib.rs"));
-    w.entry(lib_path.as_str(), Make::File { exec: false }, lib_rs, &mut tar).expect("lib");
-    w.finish(&mut tar).expect("tar end");
+    append_entry(&mut builder, lib_path.as_str(), tar::EntryType::Regular, lib_rs, None, 0o644);
+    let tar = builder.into_inner().expect("tar end");
     let mut gz = OwnVec::new_in(a);
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz
@@ -44,27 +65,22 @@ pub(crate) fn renew_tar_checksum(header: &mut [u8]) {
 fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
     use crate::unpack::{Limits, TarGzError, UnpackError, stream_tar_gz_strip_first};
     use blaze_own::Vec as OwnVec;
-    use blaze_tar::{Make, Writer};
 
     let a = blaze_own::testing::heap().alloc();
-    for (path, kind) in [
-        ("root/..\\escape", Make::File { exec: false }),
-        ("root/file/", Make::File { exec: false }),
-        ("root/link/", Make::Symlink { target: "file" }),
-        ("root/link", Make::Symlink { target: "..\\escape" }),
+    for (path, kind, target) in [
+        ("root/..\\escape", tar::EntryType::Regular, None),
+        ("root/file/", tar::EntryType::Regular, None),
+        ("root/link/", tar::EntryType::Symlink, Some("file")),
+        ("root/link", tar::EntryType::Symlink, Some("..\\escape")),
     ] {
-        let mut tar = std::vec::Vec::new();
-        let mut writer = Writer::new();
-        let written_kind = match kind {
-            Make::Symlink { target } if target.contains('\\') => Make::Symlink { target: "file" },
-            _ => kind,
-        };
-        writer.entry("root/link", written_kind, &[], &mut tar).expect("entry");
-        writer.finish(&mut tar).expect("tar end");
+        let mut writer = tar::Builder::new(std::vec::Vec::new());
+        append_entry(&mut writer, "root/link", kind, &[],
+            target.map(|it| if it.contains('\\') { "file" } else { it }), 0o644);
+        let mut tar = writer.into_inner().expect("tar end");
         // The writer requires a canonical path. Replace the name and renew the ustar checksum.
         let header = &mut tar.as_mut_slice()[..512];
         header[..path.len()].copy_from_slice(path.as_bytes());
-        if let Make::Symlink { target } = kind {
+        if let Some(target) = target {
             if target.contains('\\') {
                 header[157..257].fill(0);
                 header[157..157 + target.len()].copy_from_slice(target.as_bytes());
@@ -74,53 +90,80 @@ fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
         let mut gz = OwnVec::new_in(a);
         (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
         let result = stream_tar_gz_strip_first(gz.as_slice(), &Limits::REAL, a, &mut |_| Err(()));
-        assert!(matches!(
-            result,
-            Err(TarGzError::Unpack(UnpackError::Outside { .. }))
-            | Err(TarGzError::Unpack(UnpackError::Tar(blaze_tar::Error {
-                why: blaze_tar::Why::Path(blaze_tar::PathWhy::Backslash)
-                    | blaze_tar::Why::Target(blaze_tar::PathWhy::Backslash)
-                    | blaze_tar::Why::Path(blaze_tar::PathWhy::NotNormal),
-                ..
-            })))
-        ), "{path:?}: {result:?}");
+        assert!(matches!(result, Err(TarGzError::Unpack(UnpackError::Outside { .. }))),
+            "{path:?}: {result:?}");
     }
+}
+
+#[test]
+fn tar_refuses_absolute_parent_symlink_traversal_and_oversized_metadata() {
+    use crate::unpack::{Limits, TarGzError, UnpackError, stream_tar_gz_strip_first};
+    use std::io::Write as _;
+
+    let alloc = blaze_own::testing::heap().alloc();
+    let check = |tar: &[u8]| {
+        let mut gzip = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast());
+        gzip.write_all(tar).expect("gzip archive");
+        let archive = gzip.finish().expect("gzip trailer");
+        let got = stream_tar_gz_strip_first(&archive, &Limits::REAL, alloc, &mut |_| Ok::<(), ()>(()));
+        assert!(matches!(got, Err(TarGzError::Unpack(UnpackError::Outside { .. }))), "{got:?}");
+    };
+
+    for path in ["/root/escape", "root/../escape"] {
+        let mut writer = tar::Builder::new(std::vec::Vec::new());
+        append_entry(&mut writer, "root/ordinary", tar::EntryType::Regular, b"x", None, 0o644);
+        let mut bytes = writer.into_inner().expect("tar end");
+        let header = &mut bytes[..512];
+        header[..100].fill(0);
+        header[..path.len()].copy_from_slice(path.as_bytes());
+        renew_tar_checksum(header);
+        check(&bytes);
+    }
+
+    let mut writer = tar::Builder::new(std::vec::Vec::new());
+    append_entry(&mut writer, "root/link", tar::EntryType::Symlink, &[], Some("file"), 0o644);
+    append_entry(&mut writer, "root/link/child", tar::EntryType::Regular, b"x", None, 0o644);
+    check(&writer.into_inner().expect("tar end"));
+
+    let mut writer = tar::Builder::new(std::vec::Vec::new());
+    append_entry(&mut writer, "root/meta", tar::EntryType::XHeader, &[b'a'; 65_537], None, 0o644);
+    check(&writer.into_inner().expect("tar end"));
 }
 
 #[test]
 fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
     use crate::unpack::{Limits, TarGzError, TarGzEvent, UnpackError, stream_tar_gz_strip_first};
     use blaze_own::Vec as OwnVec;
-    use blaze_tar::{Make, Writer};
 
     let a = blaze_own::testing::heap().alloc();
-    let mut tar = std::vec::Vec::new();
-    let mut writer = Writer::new();
-    writer.entry("root/dir", Make::Dir, &[], &mut tar).expect("dir");
-    writer.entry("root/dir/first", Make::File { exec: false }, b"abc", &mut tar).expect("first file");
+    let mut writer = tar::Builder::new(std::vec::Vec::new());
+    append_entry(&mut writer, "root/dir", tar::EntryType::Directory, &[], None, 0o755);
+    append_entry(&mut writer, "root/dir/first", tar::EntryType::Regular, b"abc", None, 0o644);
     // A final component too long for ustar forces a pax path override.
     let path = alloc::format!("root/dir/{}", "x".repeat(120));
-    writer.entry(&path, Make::File { exec: false }, b"x", &mut tar).expect("file");
-    writer.finish(&mut tar).expect("tar end");
+    append_entry(&mut writer, &path, tar::EntryType::Regular, b"x", None, 0o644);
+    let original = writer.into_inner().expect("tar end");
     // Directory header, file header, then the first file's padded data block.
     let extension = 3 * 512;
-    assert_eq!(tar[extension + 156], b'x');
-    let pax = tar.windows(path.len()).position(|s| s == path.as_bytes()).expect("pax name");
+    assert_eq!(original[extension + 156], b'L');
     for (gnu, slash) in [(false, false), (false, true), (true, false), (true, true)] {
-        let start = if gnu {
-            // Reuse the pax block as a NUL-terminated GNU long name with spare zero bytes.
+        let mut tar = original.clone();
+        if !gnu {
+            let mut n = path.len() + 7;
+            let record = loop {
+                let record = alloc::format!("{n} path={path}\n");
+                if record.len() == n { break record };
+                n = record.len();
+            };
             let header = &mut tar.as_mut_slice()[extension..extension + 512];
-            header[156] = b'L';
-            header[124..136].fill(0);
-            header[124..135].copy_from_slice(alloc::format!("{:011o}", path.len() + 1).as_bytes());
+            header[156] = b'x';
+            header[124..136].copy_from_slice(alloc::format!("{:011o}\0", record.len()).as_bytes());
             renew_tar_checksum(header);
             let body = &mut tar.as_mut_slice()[extension + 512..extension + 1024];
             body.fill(0);
-            body[..path.len()].copy_from_slice(path.as_bytes());
-            extension + 512
-        } else {
-            pax
-        };
+            body[..record.len()].copy_from_slice(record.as_bytes());
+        }
+        let start = tar.windows(path.len()).position(|s| s == path.as_bytes()).expect("long path");
         if slash {
             tar[start + path.len() - 1] = b'/';
         }
@@ -143,9 +186,7 @@ fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
             assert!(matches!(
                 result,
                 Err(TarGzError::Unpack(UnpackError::Outside { .. }))
-                    | Err(TarGzError::Unpack(UnpackError::Tar(blaze_tar::Error {
-                        why: blaze_tar::Why::Path(blaze_tar::PathWhy::NotNormal), ..
-                    }))),
+                    | Err(TarGzError::Unpack(UnpackError::Tar(_))),
             ), "{result:?}");
         } else {
             assert_eq!(result.unwrap_or_else(|error| panic!("valid long path, gnu={gnu}: {error:?}")).files, 2);
@@ -308,8 +349,8 @@ fn previous_magic_is_refused() {
     b.file("src/lib.rs", crate::Mode::File, b"pub fn hi() {}\n").expect("add file");
     let mut record = b.finish().expect("finish");
     assert_eq!(&record.as_slice()[..8], crate::pack::MAGIC);
-    // Rewriting header magic to previous BLZFPK04 (with valid BLAKE3 footer) must be refused.
-    record.as_mut_slice()[..8].copy_from_slice(b"BLZFPK04");
+    // Rewriting header magic to previous BLZFPK06 (with valid BLAKE3 footer) must be refused.
+    record.as_mut_slice()[..8].copy_from_slice(b"BLZFPK06");
     let body_len = record.len() - crate::pack::FOOTER;
     let new_digest = Blake3::of(&record.as_slice()[..body_len]).0;
     record.as_mut_slice()[body_len..].copy_from_slice(&new_digest);

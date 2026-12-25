@@ -18,10 +18,8 @@ use bstd::fs::{Dir, Fs, ReadWrite};
 use bstd::host::Host;
 use bstd::mem::{Bytes, Frame};
 use bstd::out::Out;
-use bstd::path::Path;
 
 use crate::CliError;
-use crate::guarded::Guarded;
 
 /// What `blaze run` hands the program: the specific capabilities the launcher uses (`fs`, `env`,
 /// `host`, `clock`, `out`, `err`), which program (`-p`, `--bin`: run_package.rs), whether `--open`
@@ -151,7 +149,7 @@ pub(crate) fn run<'h>(
     // program's, unchanged; a failure of the parent's own is `CliError::OwnProcess`, which
     // `run` ends with `NOT_RUN` (main.rs).
     let roots = blaze_own::Erased::new(frame);
-    let grants_wire = encode_launch_grants_wire_for(&cx, root, overrides.is_remote, launch, roots.handle())?;
+    let grants_wire = encode_launch_grants_wire_for(launch, roots.handle())?;
     // The Rust fns the program's C calls are roots of its walk (run_parent.rs `CommandFront`).
     let exports = native.map_or(&[][..], |send| send.items);
     // The make watch's clock starts here, at the command's edge (rule 75).
@@ -188,42 +186,36 @@ pub(crate) fn run<'h>(
 /// Encodes the child process's `__BLAZE_GRANTS` wire string from parsed CLI `flags` via
 /// [`crate::host_grants::build_grant_spec`]:
 /// - Returns `Ok(Some(wire))` whenever any `--grants` policy or capability `--grant` shorthand was
-///   configured OR `is_remote_checkout` is `true` (yielding fail-closed `"1:"` deny-all on a
-///   remote checkout with no grants);
-/// - Returns `Ok(None)` for local checkouts with no capability grants configured.
+///   configured;
+/// - Returns `Ok(None)` when no capability grants are configured.
 pub(crate) fn encode_grants_wire<'a>(
     flags: &crate::Flags<'_>,
-    is_remote_checkout: bool,
     alloc: blaze_own::Alloc<'a>,
 ) -> Result<Option<String>, CliError> {
     let (spec, any_specified) = crate::host_grants::build_grant_spec(flags, alloc)?;
-    if !any_specified && !is_remote_checkout {
+    if !any_specified {
         return Ok(None);
     }
     let wire = spec.encode_wire(alloc).map_err(CliError::GrantSpec)?;
     Ok(Some(wire))
 }
 
-/// Encodes `__BLAZE_GRANTS` for `launch` against checkout `root` (forwarding `--grants` JSON specs,
+/// Encodes `__BLAZE_GRANTS` for `launch` (forwarding `--grants` JSON specs,
 /// raw `--grant` shorthands including bare tokens like `all`/`time`, and fallback `(k, v)` pairs,
-/// plus fail-closed `"1:"` on remote GitHub checkouts).
+/// and builds the resulting wire value).
 pub(crate) fn encode_launch_grants_wire_for<'a>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
-    is_remote: bool,
     launch: &Launch<'_>,
     alloc: blaze_own::Alloc<'a>,
 ) -> Result<Option<String>, CliError> {
-    encode_launch_grants_wire_parts(launch.grants, launch.grants_specs, launch.raw_grants, is_remote, alloc)
+    encode_launch_grants_wire_parts(launch.grants, launch.grants_specs, launch.raw_grants, alloc)
 }
 
-/// Builds the `__BLAZE_GRANTS` wire string from `Launch`'s grant slices and `is_remote_checkout`
+/// Builds the `__BLAZE_GRANTS` wire string from `Launch`'s grant slices
 /// through [`encode_grants_wire`] / [`crate::host_grants::build_grant_spec`].
 fn encode_launch_grants_wire_parts<'a>(
     launch_grants: &[(&str, &str)],
     grants_specs: &[&str],
     raw_grants: &[&str],
-    is_remote_checkout: bool,
     alloc: blaze_own::Alloc<'a>,
 ) -> Result<Option<String>, CliError> {
     let joined = {
@@ -248,7 +240,7 @@ fn encode_launch_grants_wire_parts<'a>(
             flags.raw_grants.push(item.as_str());
         }
     }
-    encode_grants_wire(&flags, is_remote_checkout, alloc)
+    encode_grants_wire(&flags, alloc)
 }
 
 /// The exit status of `blaze run` and `blaze test` for every failure before the program starts
@@ -323,20 +315,14 @@ mod tests {
     use super::encode_launch_grants_wire_parts;
 
     #[test]
-    fn encode_grants_wire_fails_closed_on_remote_checkout_and_encodes_capabilities() {
+    fn encode_grants_wire_encodes_capabilities() {
         let alloc = blaze_own::testing::heap().alloc();
         // Local checkout with no grants: no `__BLAZE_GRANTS` env var emitted.
-        assert_eq!(encode_launch_grants_wire_parts(&[], &[], &[], false, alloc).expect("local empty"), None);
-        // Remote checkout with no grants: fail-closed `"1:"` deny-all.
-        let remote_empty = encode_launch_grants_wire_parts(&[], &[], &[], true, alloc).expect("remote empty").expect("wire");
-        assert_eq!(remote_empty.as_str(), "1:");
-        // Pure bstd hosted `<param>=whole` is skipped for `__BLAZE_GRANTS` on local checkouts,
-        // and still fail-closed `"1:"` on remote checkouts.
-        assert_eq!(encode_launch_grants_wire_parts(&[("files", "whole")], &[], &[], false, alloc).expect("hosted local"), None);
-        let remote_hosted = encode_launch_grants_wire_parts(&[("files", "whole")], &[], &[], true, alloc).expect("hosted remote").expect("wire");
-        assert_eq!(remote_hosted.as_str(), "1:");
+        assert_eq!(encode_launch_grants_wire_parts(&[], &[], &[], alloc).expect("local empty"), None);
+        // Pure bstd hosted `<param>=whole` is skipped for `__BLAZE_GRANTS`.
+        assert_eq!(encode_launch_grants_wire_parts(&[("files", "whole")], &[], &[], alloc).expect("hosted local"), None);
         // Capability grant shorthand encodes via `host_grants::build_grant_spec`.
-        let cap = encode_launch_grants_wire_parts(&[("fs", "ro:."), ("net", "example.com:443")], &[], &[], false, alloc)
+        let cap = encode_launch_grants_wire_parts(&[("fs", "ro:."), ("net", "example.com:443")], &[], &[], alloc)
             .expect("cap grants")
             .expect("wire");
         assert!(cap.as_str().as_bytes().starts_with(crate::grant_spec::VERSION_PREFIX), "got: {}", cap.as_str());
@@ -347,7 +333,6 @@ mod tests {
             &[],
             &["{\"fs\":{\"ro\":[\".\"]},\"env\":[\"PATH\"]}"],
             &["time"],
-            false,
             alloc,
         )
         .expect("json + bare grant")

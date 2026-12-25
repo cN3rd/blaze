@@ -574,10 +574,10 @@ fn drain(readers: &AtomicUsize) {
 #[cfg(any(target_os = "macos", test))]
 mod active {
     use super::{AtomicUsize, Ordering::SeqCst, Registry, Span, drain};
-    use blaze_core::lock::Lock;
+    use parking_lot::Mutex;
     use core::sync::atomic::AtomicPtr;
 
-    static EDIT: Lock<()> = Lock::unrecorded("launch.unwind.runs", ());
+    static EDIT: Mutex<()> = Mutex::new(());
     static HEAD: AtomicPtr<Registry> = AtomicPtr::new(core::ptr::null_mut());
     static EPOCH: AtomicUsize = AtomicUsize::new(0);
     static READERS: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
@@ -678,9 +678,9 @@ mod macos {
     type AddFind = unsafe extern "C" fn(find: Find) -> c_int;
 
     pub(super) fn install() -> Result<(), RegError> {
-        use blaze_core::lock::Lock;
+        use parking_lot::Mutex;
 
-        static INSTALLED: Lock<bool> = Lock::unrecorded("launch.unwind.finder", false);
+        static INSTALLED: Mutex<bool> = Mutex::new(false);
         let mut installed = INSTALLED.lock();
         if !*installed {
             install_finder()?;

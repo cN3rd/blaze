@@ -33,13 +33,12 @@
 //! [`RustflagsError::NotMerged`]); an `include` inside an included file
 //! ([`RustflagsError::NestedInclude`]).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_cond::{Atom, ParseError, cfg};
 use blaze_own::cap::{BrandedVec, Vec as CapVec};
 use blaze_own::{Alloc, Arena, BrandedAlloc, DropWith, Erased, Inline, LinearGuard, String, Vec, replace_linear, swap_linear, take_option};
-use blaze_toml::{Document, Kind, Limits};
+use toml_edit::{Document, Item};
 
 pub type Text<'a> = String<Alloc<'a>>;
 
@@ -111,20 +110,18 @@ impl<'a> RustflagsConfig<'a> {
     /// merges before the file itself (an included file is of lower precedence). An entry is a
     /// string, or a table with `path` and `optional`.
     pub fn includes(file: &str, text: &str, alloc: Alloc<'a>) -> Result<Vec<Include<'a>, Alloc<'a>>, RustflagsError<'a>> {
-        Document::with_parsed(text, Limits::CARGO, alloc, |doc| {
-            let mut out = Vec::new_in(alloc);
-            let Some(include) = doc.root().get("include") else { return Ok(out) };
-            match include.kind() {
-                Kind::Array => {
-                    for entry in include.children() {
-                        out.push(include_entry(file, entry, alloc)?);
-                    }
-                }
-                Kind::String | Kind::Table | Kind::Integer | Kind::Float | Kind::Bool | Kind::Datetime => out.push(include_entry(file, include, alloc)?),
+        let doc = Document::parse(text)
+            .map_err(|error| RustflagsError::Toml { file: String::from_str_in(file, alloc), error })?;
+        let mut out = Vec::new_in(alloc);
+        let Some(include) = doc.as_table().get("include") else { return Ok(out) };
+        if let Some(array) = include.as_array() {
+            for entry in array.iter() {
+                out.push(include_entry(file, &Item::Value(entry.clone()), alloc)?);
             }
-            Ok(out)
-        })
-        .map_err(|error| RustflagsError::Toml { file: String::from_str_in(file, alloc), error })?
+        } else {
+            out.push(include_entry(file, include, alloc)?);
+        }
+        Ok(out)
     }
 
     /// The file `file` (`text`) merged over what was read before it (it is of higher
@@ -132,9 +129,11 @@ impl<'a> RustflagsConfig<'a> {
     /// over a string (or the reverse) is refused, as cargo's merge refuses it.
     pub fn read(&mut self, file: &str, text: &str) -> Result<(), RustflagsError<'a>> {
         let alloc = self.alloc;
-        Document::with_parsed(text, Limits::CARGO, alloc, |doc| {
-            let root = doc.root();
-            if let Some(flags) = root.get("build").and_then(|build| build.get("rustflags")) {
+        let doc = Document::parse(text)
+            .map_err(|error| RustflagsError::Toml { file: String::from_str_in(file, alloc), error })?;
+        {
+            let root = doc.as_table();
+            if let Some(flags) = root.get("build").and_then(Item::as_table_like).and_then(|build| build.get("rustflags")) {
                 let mut value = value_of(file, "build.rustflags", flags, alloc)?;
                 match &mut self.build {
                     None => self.build = Some(value),
@@ -142,16 +141,16 @@ impl<'a> RustflagsConfig<'a> {
                 }
             }
             if let Some(target) = root.get("target") {
-                for table in target.children() {
-                    let Some(flags) = table.get("rustflags") else { continue };
-                    let key = table.key();
+                let Some(target) = target.as_table_like() else { return Ok(()) };
+                for (key, table) in target.iter() {
+                    let Some(flags) = table.as_table_like().and_then(|table| table.get("rustflags")) else { continue };
                     let mut value = value_of(file, key, flags, alloc)?;
                     match self.tables.binary_search_by(|(k, _)| k.as_str().cmp(key)) {
                         Ok(at) => {
                             let (_, old) = self.tables.get_mut(at).ok_or_else(|| RustflagsError::NotFlags {
                                 file: String::from_str_in(file, alloc),
                                 key: String::from_str_in(key, alloc),
-                                at: flags.span().start,
+                                at: span_start(flags),
                             })?;
                             merge_into(old, &mut value, key, alloc)?;
                         }
@@ -164,25 +163,29 @@ impl<'a> RustflagsConfig<'a> {
                 }
             }
             Ok(())
-        })
-        .map_err(|error| RustflagsError::Toml { file: String::from_str_in(file, alloc), error })?
+        }
     }
 }
 
+fn span_start(item: &Item) -> usize {
+    item.span().map_or(0, |span| span.start)
+}
+
 /// One `include` entry: a path string, or a table with a `path` string and an `optional` bool.
-fn include_entry<'a>(file: &str, entry: blaze_toml::Item<'_, '_, '_>, alloc: Alloc<'a>) -> Result<Include<'a>, RustflagsError<'a>> {
+fn include_entry<'a>(file: &str, entry: &Item, alloc: Alloc<'a>) -> Result<Include<'a>, RustflagsError<'a>> {
     let bad = |at: usize| RustflagsError::Include { file: String::from_str_in(file, alloc), at };
-    let raw = entry.as_str().or_else(|| entry.get("path").and_then(|p| p.as_str())).ok_or_else(|| bad(entry.span().start))?;
+    let raw = entry.as_str().or_else(|| entry.as_table_like().and_then(|t| t.get("path")).and_then(Item::as_str))
+        .ok_or_else(|| bad(span_start(entry)))?;
     // The CLI only reads files under the including folder and refuses any parent segment.
     // A trailing slash or /. requires a directory. Normalizing it away could
     // silently load a regular file that the original path did not designate.
     if raw.ends_with('/') || raw.ends_with("/.") || raw.split('/').any(|part| part == "..") {
-        return Err(bad(entry.span().start));
+        return Err(bad(span_start(entry)));
     }
-    let path = crate::layout::join("", raw, alloc).filter(|p| !p.is_empty()).ok_or_else(|| bad(entry.span().start))?;
-    let optional = match entry.get("optional") {
+    let path = crate::layout::join("", raw, alloc).filter(|p| !p.is_empty()).ok_or_else(|| bad(span_start(entry)))?;
+    let optional = match entry.as_table_like().and_then(|t| t.get("optional")) {
         None => false,
-        Some(flag) => flag.as_bool().ok_or_else(|| bad(flag.span().start))?,
+        Some(flag) => flag.as_bool().ok_or_else(|| bad(span_start(flag)))?,
     };
     Ok(Include { path, optional })
 }
@@ -253,10 +256,10 @@ fn words<'a>(text: &str, alloc: Alloc<'a>, mut emit: impl FnMut(Text<'a>)) -> Re
 fn value_of<'a>(
     file: &str,
     key: &str,
-    item: blaze_toml::Item<'_, '_, '_>,
+    item: &Item,
     alloc: Alloc<'a>,
 ) -> Result<Value<'a>, RustflagsError<'a>> {
-    let not = || RustflagsError::NotFlags { file: String::from_str_in(file, alloc), key: String::from_str_in(key, alloc), at: item.span().start };
+    let not = || RustflagsError::NotFlags { file: String::from_str_in(file, alloc), key: String::from_str_in(key, alloc), at: span_start(item) };
     let mut value = Value { list: CapVec::new(), string: item.as_str().is_some() };
     if let Some(text) = item.as_str() {
         words(text, alloc, |word| {
@@ -264,15 +267,13 @@ fn value_of<'a>(
         }).map_err(|offset| RustflagsError::InvalidWord {
             file: String::from_str_in(file, alloc),
             key: String::from_str_in(key, alloc),
-            at: item.span().start,
+            at: span_start(item),
             offset,
         })?;
         return Ok(value);
     }
-    if item.kind() != Kind::Array {
-        return Err(not());
-    }
-    for entry in item.children() {
+    let Some(array) = item.as_array() else { return Err(not()) };
+    for entry in array.iter() {
         let flag = entry.as_str().filter(|s| !s.contains('\0')).ok_or_else(not)?;
         value.list.push(String::from_str_in(flag, alloc));
     }
@@ -523,7 +524,7 @@ pub enum CfgSpecError {
 /// Why the rustflags could not be read; each names the file, key or variable.
 #[derive(Debug)]
 pub enum RustflagsError<'a> {
-    Toml { file: Text<'a>, error: blaze_toml::Error },
+    Toml { file: Text<'a>, error: toml_edit::TomlError },
     /// Wrong type, embedded NUL, unmatched quote or dangling escape.
     NotFlags { file: Text<'a>, key: Text<'a>, at: usize },
     /// TOML escapes can change the length. Keep the source position and decoded offset separate.

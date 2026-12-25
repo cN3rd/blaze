@@ -6,8 +6,8 @@
 //! explicit-allocator containers, and [`scratch_frame`] for bounded bump-frame APIs.
 //!
 //! This keeps the rest of `blaze-std` strictly `#![no_std]` (even when `std-bridge` is enabled)
-//! while letting ordinary `std` crates adopt audited `bstd::*` batteries (`bstd::json`,
-//! `bstd::toml`, `bstd::glob`, `flate2`, `bstd::digest`, `bstd::tab`,
+//! while letting ordinary `std` crates adopt audited `bstd::*` batteries (`serde_json`,
+//! `bstd::glob`, `flate2`, `bstd::digest`, `bstd::tab`,
 //! `bstd::iter::zip_exact`, ...) incrementally with zero battery duplication.
 //!
 //! Off by default; never enable `std-bridge` in `edition = "blaze-2026.11"` crates.
@@ -35,8 +35,8 @@ use crate::mem::{Frame, MemError, Tag};
 /// `std::alloc::Global`.
 ///
 /// Pass [`STD_HEAP`] (or `&STD_HEAP`) to any generic `bstd::*` battery taking `A: Allocator`
-/// (`bstd::json::read_in`, `flate2::write::GzEncoder`,
-/// `bstd::glob::GlobSet::new`, `bstd::toml::Document::with_parsed`, ...), or pass
+/// (`serde_json::from_slice`, `flate2::write::GzEncoder`,
+/// `bstd::glob::GlobSet::new`, ...), or pass
 /// `STD_HEAP.alloc()` / `STD_HEAP.shared()` to APIs taking an erased [`Alloc`] / [`SharedAlloc`].
 ///
 /// Because `StdHeap` is zero-sized, `blaze_own::Vec<T, StdHeap>` and `blaze_own::String<StdHeap>`
@@ -248,7 +248,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
     use crate::{
         cap::{String as CapString, Vec as CapVec},
         data::{Int, Map, Value},
-        digest, glob, iter, json, mem, tab, toml,
+        digest, glob, iter, mem, tab,
         vec::Vec as OwnVec,
     };
 
@@ -361,33 +361,21 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn end_to_end_std_caller_uses_bstd_batteries_with_zero_duplication() {
-        // 1. `bstd::json`: strict RFC 8259 parse + canonical sorted-key emit
-        let raw_json = br#"{"z": [1, 2, 3], "a": {"ok": true, "name": "blaze"}}"#;
-        let parsed = json::read_in(raw_json, json::Limits::SHIPPED, STD_HEAP)
-            .expect("bstd::json::read_in");
-        let canonical = into_std_string(
-            json::to_string_in(&parsed, json::WriteOptions::COMPACT, STD_HEAP)
-                .expect("bstd::json::to_string_in"),
-        );
-        assert_eq!(canonical, r#"{"a":{"name":"blaze","ok":true},"z":[1,2,3]}"#);
-
-        // 2. `bstd::toml`: TOML 1.1 parse with transient branded scope
+        // 1. TOML 1.1 parse with the upstream reader
         let manifest = "[package]\nname = \"demo\"\nversion = \"1.2.3\"\n";
-        let pkg_name = toml::Document::with_parsed(manifest, toml::Limits::SHIPPED, STD_HEAP, |doc| {
-            let pkg = doc.root().get("package").expect("package table");
-            std::string::String::from(pkg.get("name").and_then(|v| v.as_str()).expect("name"))
-        })
-        .expect("bstd::toml parse");
+        let doc = toml::from_str::<toml::Table>(manifest).expect("TOML parse");
+        let pkg_name = doc.get("package").and_then(|pkg| pkg.get("name")).and_then(toml::Value::as_str)
+            .expect("package name");
         assert_eq!(pkg_name, "demo");
 
-        // 3. `bstd::glob`: include/exclude GlobSet matching
+        // 2. `bstd::glob`: include/exclude GlobSet matching
         let set = glob::GlobSet::new(&["src/**/*.rs", "!src/generated/**"], STD_HEAP)
             .expect("bstd::glob::GlobSet");
         assert!(set.is_match("src/bridge.rs"));
         assert!(set.is_match("src/net/http.rs"));
         assert!(!set.is_match("src/generated/out.rs"));
 
-        // 4. flate2: gzip round-trip
+        // 3. flate2: gzip round-trip
         let payload = b"blaze zero-duplication std-bridge payload repeated repeated repeated!";
         use std::io::{Read as _, Write as _};
         let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::default());
@@ -398,13 +386,13 @@ use core::sync::atomic::{AtomicUsize, Ordering};
             .read_to_end(&mut inflated).expect("decode gzip");
         assert_eq!(inflated.as_slice(), payload);
 
-        // 5. Upstream base64: canonical RFC 4648 encode + decode
+        // 4. Upstream base64: canonical RFC 4648 encode + decode
         let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, payload);
         let decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded.as_bytes())
             .expect("base64 decode");
         assert_eq!(decoded.as_slice(), payload);
 
-        // 6. `bstd::digest`: BLAKE3 + SHA-256 + HMAC-SHA256 + constant-time verify
+        // 5. `bstd::digest`: BLAKE3 + SHA-256 + HMAC-SHA256 + constant-time verify
         let b3 = digest::blake3(payload);
         let s256 = digest::sha256(payload);
         assert_eq!(b3.len(), digest::BLAKE3_LEN);
@@ -414,7 +402,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
         mac.update(payload);
         assert!(mac.verify(&tag));
 
-        // 7. `bstd::tab`: erased `Alloc<'_>` battery via `STD_HEAP.alloc()`
+        // 6. `bstd::tab`: erased `Alloc<'_>` battery via `STD_HEAP.alloc()`
         let alloc = STD_HEAP.alloc();
         let mut row = Map::new_in(alloc);
         row.insert(
@@ -433,14 +421,14 @@ use core::sync::atomic::{AtomicUsize, Ordering};
             tab::read(rendered.as_bytes(), tab::Limits::SHIPPED, alloc).expect("bstd::tab::read");
         assert_eq!(reparsed, doc);
 
-        // 8. `bstd::iter::zip_exact`: single upfront length check, zero silent truncation
+        // 7. `bstd::iter::zip_exact`: single upfront length check, zero silent truncation
         let left = std::vec![1u32, 2, 3];
         let right = std::vec![10u32, 20, 30];
         let sums: std::vec::Vec<u32> = iter::zip_exact(&left, &right).map(|(a, b)| a + b).collect();
         assert_eq!(sums, std::vec![11, 22, 33]);
         assert!(iter::try_zip_exact(&left, &right[..2]).is_err());
 
-        // 9. `scratch_frame`: bounded bump `Frame` + unified `using alloc` `cap::Vec` / `cap::String` / `mem::Bytes`
+        // 8. `scratch_frame`: bounded bump `Frame` + unified `using alloc` `cap::Vec` / `cap::String` / `mem::Bytes`
         let frame = scratch_frame(64 * 1024).expect("scratch_frame");
         { 
             let mut fv: CapVec<u32> = CapVec::new();

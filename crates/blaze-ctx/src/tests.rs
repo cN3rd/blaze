@@ -6,7 +6,7 @@
 //!   freshness, planted-stale exclusion + `--include-stale`, and budgeted KB surfacing
 //! - Dense `EmbeddingStore` cosine similarity, hybrid fusion, and strict error refusal
 //! - Token-budget truncation & lossless `blaze-tab` round-trip/formatting
-//! - Incremental BLAKE3 cache reuse & deterministic `blaze-cbor` round-trip + schema version refusal
+//! - Incremental BLAKE3 cache reuse & deterministic CBOR round-trip + schema version refusal
 
 use blaze_own::{Alloc, DropWith};
 
@@ -163,7 +163,7 @@ Superseded refinement serialization notes.
 
     let kb_facts = FileSnapshot {
         path: "agents/kb/facts.jsonl",
-        bytes: br#"{"id":"ty-serial-gotcha","kind":"gotcha","summary":"Forgetting deterministic key ordering in blaze-ty broke CBOR round-trip.","detail":"Always route through blaze-data and blaze-cbor when persisting RefinedType.","crates":["blaze-ty"],"symbols":["RefinedType"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"abababababababababababababababababababababababababababababababab"},"verified_date":"2026-11-24"}
+        bytes: br#"{"id":"ty-serial-gotcha","kind":"gotcha","summary":"Forgetting deterministic key ordering in blaze-ty broke CBOR round-trip.","detail":"Use blaze_data::cbor's canonical check when persisting RefinedType.","crates":["blaze-ty"],"symbols":["RefinedType"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"abababababababababababababababababababababababababababababababab"},"verified_date":"2026-11-24"}
 {"id":"ty-test-howto","kind":"howto","summary":"Run targeted blaze-ty refinement tests fast with blaze test -p blaze-ty.","detail":"Avoids cold rebuilds when checking PredicateKind.","crates":["blaze-ty"],"symbols":["PredicateKind"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"abababababababababababababababababababababababababababababababab"},"verified_date":"2026-11-25"}
 {"id":"ty-stale-gotcha","kind":"gotcha","summary":"Planted stale quantum-flux warning for blaze-ty that must stay hidden by default.","detail":"Stale anchor hash mismatch should suppress quantum-flux note unless --include-stale.","crates":["blaze-ty"],"symbols":["QuantumFluxStale"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},"verified_date":"2026-11-10"}
 {"id":"host-arm64-invariant","kind":"invariant","scope":"host","summary":"Apple Silicon host invariant: run all agent builds and tests on the Mac.","detail":"Host-scoped facts stay fresh without file path_hashes.","crates":["blaze-data"],"symbols":[],"paths":[],"path_hashes":{},"verified_date":"2026-11-26"}
@@ -458,7 +458,7 @@ fn incremental_blake3_reuse_and_cbor_round_trip() {
     ok(index.embeddings.insert("crate:blaze-ty", &[0.25, 0.75]));
 
     // Deterministic CBOR encode -> decode -> re-encode must be byte-for-byte identical!
-    let cbor1 = index.to_cbor();
+    let cbor1 = ok(index.to_cbor());
     let loaded = ok(CtxIndex::from_cbor(cbor1.as_slice(), a));
     assert_eq!(loaded.schema_version, SCHEMA_VERSION);
     assert_eq!(loaded.crates.len(), index.crates.len());
@@ -482,7 +482,7 @@ fn incremental_blake3_reuse_and_cbor_round_trip() {
     assert!(!loaded_stale.fresh);
     assert_eq!(loaded_stale.line, 3);
     assert_eq!(loaded_stale.ptr(a).as_str(), "agents/kb/facts.jsonl#L3-L3");
-    let cbor2 = loaded.to_cbor();
+    let cbor2 = ok(loaded.to_cbor());
     assert_eq!(cbor1.as_slice(), cbor2.as_slice(), "CBOR encoding must be bit-for-bit deterministic");
 
     // Incremental update where 1 doc changes and 1 doc is removed should reuse all unchanged nodes.
@@ -520,7 +520,7 @@ Everything kept is a record keyed by BLAKE3.
 
     // Schema version mismatch is refused with typed CacheError::SchemaVersionMismatch.
     let bad_map = blaze_data::Value::record(a).field("schema_version", &999u64).build();
-    let bad_cbor = blaze_cbor::to_vec_in(&bad_map, a);
+    let bad_cbor = ok(blaze_data::cbor::to_vec_in(&bad_map, a));
     match CtxIndex::from_cbor(bad_cbor.as_slice(), a) {
         Err(CacheError::SchemaVersionMismatch { found: 999, expected: SCHEMA_VERSION }) => {}
         other => panic!("expected SchemaVersionMismatch, got {:?}", other.err()),
@@ -764,7 +764,7 @@ fn domain_classifier_and_pure_core_math_accuracy() {
     }
     assert_eq!(crate::classify_domain("blaze-c"), "backend");
     assert_eq!(crate::classify_domain("blaze-core"), "runtime-and-exec");
-    assert_eq!(crate::classify_domain("blaze-cbor"), "data-and-formats");
+    assert_eq!(crate::classify_domain("blaze-data"), "data-and-formats");
     assert_eq!(crate::classify_domain("blaze-ctx"), "data-and-formats");
     assert_eq!(crate::classify_domain("blaze-columns"), "std-and-memory");
     assert_eq!(crate::classify_domain("blaze-build-script"), "storage-and-cache");
@@ -801,7 +801,7 @@ fn unicode_queries_and_close_dense_scores_survive_cache_round_trip() {
     let (mut index, _) = CtxIndex::build_incremental(None, &snapshot, a);
     ok(index.embeddings.insert("doc:a.md", &[1.0, 0.02]));
     ok(index.embeddings.insert("doc:z.md", &[1.0, 0.0]));
-    let restored = ok(CtxIndex::from_cbor(index.to_cbor().as_slice(), a));
+    let restored = ok(CtxIndex::from_cbor(ok(index.to_cbor()).as_slice(), a));
     for term in ["数据", "naïve"] {
         let result = ok(search(&restored, &QueryOpts::new(term, 2000), a));
         assert_eq!(result.hits[0].id.as_str(), "doc:z.md");
@@ -840,7 +840,7 @@ fn cache_refuses_misdirected_ids_and_invalid_heading_pointers() {
                 _ => index.docs.as_mut_slice()[0].headings.as_mut_slice()[0].end_line = u32::MAX,
             }
         }
-        assert!(matches!(CtxIndex::from_cbor(index.to_cbor().as_slice(), a), Err(CacheError::Malformed(_))));
+        assert!(matches!(CtxIndex::from_cbor(ok(index.to_cbor()).as_slice(), a), Err(CacheError::Malformed(_))));
     }
 }
 
@@ -949,11 +949,11 @@ where T: Copy {
     }
 
     index.schema_version = 3;
-    assert!(matches!(CtxIndex::from_cbor(index.to_cbor().as_slice(), a),
+    assert!(matches!(CtxIndex::from_cbor(ok(index.to_cbor()).as_slice(), a),
         Err(CacheError::SchemaVersionMismatch { found: 3, expected: 4 })));
     index.schema_version = SCHEMA_VERSION;
     index.crates[0].private_fns[0].end_line = 4;
-    assert!(matches!(CtxIndex::from_cbor(index.to_cbor().as_slice(), a), Err(CacheError::Malformed(_))));
+    assert!(matches!(CtxIndex::from_cbor(ok(index.to_cbor()).as_slice(), a), Err(CacheError::Malformed(_))));
 }
 
 #[test]
@@ -1023,7 +1023,7 @@ r####"unterminated "###
 #[test]
 fn cache_rejects_truncated_trailing_and_hostile_cbor() {
     let a = heap();
-    let mut bytes = CtxIndex::empty_in(a).to_cbor();
+    let mut bytes = ok(CtxIndex::empty_in(a).to_cbor());
     for end in 0..bytes.len() {
         assert!(bytes.as_slice().get(..end).is_some_and(|prefix| CtxIndex::from_cbor(prefix, a).is_err()));
     }
@@ -1043,11 +1043,11 @@ fn cache_rejects_truncated_trailing_and_hostile_cbor() {
         let Some(blaze_data::Value::List(crates)) = root.get_mut("crates") else {
             panic!("fixture needs a crates list")
         };
-        let Ok(item) = blaze_cbor::read_in(&[invalid_item], blaze_cbor::Limits::SHIPPED, a) else {
+        let Ok(item) = blaze_data::cbor::read_in(&[invalid_item], blaze_data::cbor::Limits::SHIPPED, a) else {
             panic!("fixture item must be valid CBOR")
         };
         crates.push(item);
-        let bytes = blaze_cbor::to_vec_in(&root, a);
+        let bytes = ok(blaze_data::cbor::to_vec_in(&root, a));
         assert!(matches!(CtxIndex::from_cbor(bytes.as_slice(), a),
             Err(CacheError::Malformed(reason)) if reason.as_str() == "invalid cache structure"));
     }
@@ -1059,7 +1059,7 @@ fn cache_rejects_unknown_edges_embeddings_and_zero_note_lines() {
     let mut index = fixture_index(a);
     assert!(index.embeddings.insert("crate:missing", &[1.0]).is_ok());
     assert!(index.to_cache_cbor().is_err());
-    assert!(CtxIndex::from_cbor(index.to_cbor().as_slice(), a).is_err());
+    assert!(CtxIndex::from_cbor(ok(index.to_cbor()).as_slice(), a).is_err());
 
     let mut index = fixture_index(a);
     with alloc = a {
@@ -1067,12 +1067,12 @@ fn cache_rejects_unknown_edges_embeddings_and_zero_note_lines() {
         edge.to = Text::from_str("doc:absent.md");
     }
     assert!(index.to_cache_cbor().is_err());
-    assert!(CtxIndex::from_cbor(index.to_cbor().as_slice(), a).is_err());
+    assert!(CtxIndex::from_cbor(ok(index.to_cbor()).as_slice(), a).is_err());
 
     let mut index = fixture_index(a);
     let Some(note) = index.notes.as_mut_slice().first_mut() else { panic!("fixture needs notes") };
     note.line = 0;
-    assert!(CtxIndex::from_cbor(index.to_cbor().as_slice(), a).is_err());
+    assert!(CtxIndex::from_cbor(ok(index.to_cbor()).as_slice(), a).is_err());
 }
 
 #[test]
@@ -1081,7 +1081,7 @@ fn cache_rejects_impossible_dimensions_and_nonfinite_vector_bytes() {
     let mut index = CtxIndex::empty_in(a);
     index.embeddings = EmbeddingStore::with_dim_in(usize::MAX, a);
     assert!(matches!(index.to_cache_cbor(), Err(CacheError::Embed(EmbedError::MalformedCache))));
-    assert!(matches!(CtxIndex::from_cbor(index.to_cbor().as_slice(), a),
+    assert!(matches!(CtxIndex::from_cbor(ok(index.to_cbor()).as_slice(), a),
         Err(CacheError::Embed(EmbedError::MalformedCache))));
     let mut store = EmbeddingStore::new_in(a);
     assert_eq!(store.insert("  ", &[1.0, 2.0]), Err(EmbedError::MalformedCache));

@@ -1161,7 +1161,7 @@ impl<'a> BufWriter<'a> {
             let nibble = u8::try_from((v >> shift) & 0xf).unwrap_or(0);
             if nibble != 0 || started || shift == 0 {
                 started = true;
-                self.bytes(&[blaze_hex::digit(nibble)]);
+                self.bytes(&[const_hex::HEX_CHARS_LOWER[usize::from(nibble & 0xf)]]);
             }
             if shift == 0 {
                 break;
@@ -1294,7 +1294,11 @@ pub fn format_crash_report(
 /// 32-byte symbol hash.
 pub fn fallback_symbol_name(symbol_hash: &[u8; 32]) -> InlineText<SYMBOL_TEXT_CAP> {
     let mut buf = *b"fn_0000000000000000";
-    for (dest, byte) in buf.iter_mut().skip(3).zip(symbol_hash.iter().flat_map(|&b| blaze_hex::byte(b))) {
+    for (dest, byte) in buf.iter_mut().skip(3).zip(symbol_hash.iter().flat_map(|&b| {
+        let mut digits = [0u8; 2];
+        const_hex::encode_to_slice([b], &mut digits).expect("one byte takes two hex digits");
+        digits
+    })) {
         *dest = byte;
     }
     let text = core::str::from_utf8(&buf).unwrap_or("fn_unknown");

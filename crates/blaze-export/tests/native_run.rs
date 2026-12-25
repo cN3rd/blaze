@@ -176,7 +176,7 @@ fn wait(mut child: Child, what: impl Display, deadline: Duration) -> TestResult<
 fn clangxx() -> TestResult<PathBuf> {
     let pin = clang_pin(PIN, HOST).map_err(|error| error.to_string())?;
     let mut digest = [0; 64];
-    let hex = blaze_hex::encode_into(&pin.sha256, &mut digest)?;
+    let hex = const_hex::encode_to_str(&pin.sha256, &mut digest)?;
     let home = std::env::var_os("HOME").ok_or("HOME names the home the shelf is under")?;
     let path = Path::new(&home).join(blaze_paths::home::TOOLCHAIN).join("clang").join(hex).join("bin/clang++");
     assert!(

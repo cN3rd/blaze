@@ -254,10 +254,6 @@ fn cross_pinned_sysroot_sha256(env: &FetchEnv<'_>, target: &str) -> Option<[u8; 
                 home,
                 target,
                 mode: env.shelf_mode,
-                tls: blaze_proc_macro::clang_shelf::TlsCertPlaces {
-                    cert_file: env.cert_file,
-                    cert_dir: env.cert_dir,
-                },
                 heap: env.heap,
             },
             None,
@@ -581,14 +577,20 @@ pub(crate) fn audited_source_pack(env: &FetchEnv<'_>, name: &str, version: &str,
         _other => return false,
     };
     let Some(home) = env.home_root() else { return false };
-    let Ok(sha256) = blaze_hex::decode_array::<32>(checksum.as_bytes()) else { return false };
+    if checksum.len() != 64 {
+        return false;
+    }
+    let Ok(sha256) = const_hex::decode_to_array::<_, 32>(checksum.as_bytes()) else { return false };
     let source = blaze_fetch::SourceId::Crate { name, version, sha256 };
     let key = crate::fetch::key_hex(&source.key());
     let Ok(file) = core::str::from_utf8(&key) else { return false };
     let path = home.store_dir().join(blaze_paths::home::names::SOURCES).join(file);
     let Ok(mapping) = blaze_core::Mapping::map_file(&path) else { return false };
     let bytes = mapping.bytes();
-    let Ok(digest) = blaze_hex::decode_array::<FOOTER>(pin.as_bytes()) else { return false };
+    if pin.len() != FOOTER * 2 {
+        return false;
+    }
+    let Ok(digest) = const_hex::decode_to_array::<_, FOOTER>(pin.as_bytes()) else { return false };
     bytes.ends_with(&digest) && PackView::open_source(&source, bytes).is_ok()
 }
 
@@ -1269,7 +1271,7 @@ impl SharedCommandProbes {
         let slot = self.sdk_hex.get_or_make(cx, |_| {
             let identity = crate::sdk::darwin_tree_digest(sdk.folder()).map(|tree| {
                 let mut hex = [0u8; 64];
-                blaze_own::String::from_str_in(blaze_hex::encode_array_str(&tree.0, &mut hex), shared)
+                blaze_own::String::from_str_in(const_hex::encode_to_str(&tree.0, &mut hex).expect("exact hex output buffer"), shared)
             }).map_err(|why| ProbeSetupError::new(
                 ProbeErrorKind::CProbesOpen,
                 blaze_own::text::format(shared, core::format_args!("hashing Darwin SDK {}: {why}", sdk.folder())),
@@ -1768,10 +1770,6 @@ fn open_native_run(
             shelf_root_str,
             host,
             env.shelf_mode,
-            blaze_proc_macro::clang_shelf::TlsCertPlaces {
-                cert_file: env.cert_file,
-                cert_dir: env.cert_dir,
-            },
             env.heap,
             None,
         )
@@ -1878,10 +1876,6 @@ fn open_native_run(
                         home,
                         target: sysroot_target,
                         mode: env.shelf_mode,
-                        tls: blaze_proc_macro::clang_shelf::TlsCertPlaces {
-                            cert_file: env.cert_file,
-                            cert_dir: env.cert_dir,
-                        },
                         heap: env.heap,
                     },
                     None,
@@ -2061,10 +2055,6 @@ fn open_c_probes_with_sdk(
         host,
         sdk_pair,
         env.shelf_mode,
-        blaze_proc_macro::clang_shelf::TlsCertPlaces {
-            cert_file: env.cert_file,
-            cert_dir: env.cert_dir,
-        },
         env.heap,
         env.heap.shared(),
         alloc,
@@ -3154,8 +3144,6 @@ use core::sync::atomic::{AtomicU32, Ordering};
             clock: io.need_clock().expect("sim clock"),
             checkout: "",
             served: crate::engine_script_reads::Served::Simulated,
-            cert_file: None,
-            cert_dir: None,
             rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
             home: Some("/h"),
             blaze_home: None,

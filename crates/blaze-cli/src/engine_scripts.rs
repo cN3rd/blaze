@@ -717,7 +717,7 @@ struct Running<'s> {
     task: EngineTask,
     drive: blaze_drive::Task<'static>,
     finished: &'s bstd::sync::Flag,
-    output: &'s blaze_core::lock::Lock<Option<(WorkerOutput, u64, u64)>>,
+    output: &'s parking_lot::Mutex<Option<(WorkerOutput, u64, u64)>>,
     handle: bstd::task::Task<'s, ()>,
     lane: ScriptLane,
     reserved_slots: usize,
@@ -875,8 +875,6 @@ impl<'s> ScriptQueue<'s> {
             host_env: crate::native_module_compile::NativeHostEnv {
                 exe_dir: handles.env.exe_dir,
                 shelf_mode: handles.env.shelf_mode,
-                cert_file: handles.env.cert_file,
-                cert_dir: handles.env.cert_dir,
                 linux_sysroot_env: handles.env.linux_sysroot_env,
             },
             worker_budget: None,
@@ -2345,8 +2343,8 @@ impl<'f> ScriptsStage<'f> {
         }
         let finished: &'s bstd::sync::Flag = queue.jobs.alloc(bstd::sync::Flag::new());
         let notice = Notice::One { finished, waiter: queue.waiter };
-        let output: &'s blaze_core::lock::Lock<Option<(WorkerOutput, u64, u64)>> =
-            queue.jobs.alloc(blaze_core::lock::Lock::new("scripts.completed-worker", None));
+        let output: &'s parking_lot::Mutex<Option<(WorkerOutput, u64, u64)>> =
+            queue.jobs.alloc(parking_lot::Mutex::new(None));
         let clock = &handles.env.clock;
         let board = handles.board;
         let heap = handles.env.heap;
@@ -4216,8 +4214,6 @@ mod readiness_tests {
             clock: io.need_clock().expect("sim clock"),
             checkout: "",
             served: crate::engine_script_reads::Served::Simulated,
-            cert_file: None,
-            cert_dir: None,
             rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
             home: Some("/h"),
             blaze_home: None,

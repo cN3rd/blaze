@@ -388,23 +388,8 @@ fn parse_prove_args<'a, 'f>(
         Scratch::with_capacity(args.len().min(MAX_INITIAL_ITEMS), alloc)
     };
     {  argv.extend(args.each()) };
-    let erased = Erased::new(frame);
-    let parsed = match bstd::cli::parse_in(
-        &blaze_cli_spec::blaze_app::BLAZE_APP,
-        argv.as_slice().get(1..).unwrap_or(&[]),
-        erased.handle(),
-    ) {
-        Ok(bstd::cli::ParseOutcome::Matched(cmd)) => cmd,
-        Ok(
-            bstd::cli::ParseOutcome::Help { .. }
-            | bstd::cli::ParseOutcome::Version { .. },
-        ) => {
-            return Err(CliError::Usage(
-                "internal dispatch error: help/version handled before prove_command",
-            ));
-        }
-        Err(error) => return Err(crate::parse_error_to_cli(error)),
-    };
+    let parsed = blaze_cli_spec::clap_app::parse(argv.as_slice().get(1..).unwrap_or(&[]))
+        .map_err(|error| CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&error)))?;
 
     let seed = parsed.opt("seed").map_or(Ok(DEFAULT_SEED), |raw| {
         raw.parse().map_err(|source| CliError::Number {
@@ -8034,18 +8019,17 @@ fn read_manifest_pkg_name<'f>(
     let Ok(text) = core::str::from_utf8(bytes.as_slice()) else {
         return Ok(None);
     };
-    let parsed = blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, |doc| {
-        let name: Option<&'f str> = doc
-            .root()
+    let parsed = toml::from_str::<toml::Value>(text);
+    match parsed {
+        Ok(doc) => {
+            let name: Option<&'f str> = doc
             .get("package")
             .and_then(|pkg| pkg.get("name"))
             .and_then(|item| item.as_str())
             .filter(|s| !s.is_empty())
             .map(|s| &*frame.alloc_str(s));
-        Ok::<Option<&'f str>, CliError>(name)
-    });
-    match parsed {
-        Ok(res) => res,
+            Ok(name)
+        }
         Err(e) => {
             bstd::error::ignored(e, VerifyIgnore::FastManifestProbeFallback);
             Ok(None)
@@ -8198,8 +8182,9 @@ fn resolve_check_verify_scope<'a, 'f>(
     match root.read_all(cx, &Path::new(manifest_rel)?, &mut root_bytes) {
         Ok(_) => match core::str::from_utf8(root_bytes.as_slice()) {
             Ok(root_text) => {
-                if let Err(e) = blaze_toml::Document::with_parsed(root_text, blaze_toml::Limits::CARGO, frame, |doc| {
-                    let tbl = doc.root();
+                let doc: toml::Value = toml::from_str(root_text).map_err(CliError::Manifest)?;
+                (|| {
+                    let tbl = &doc;
                     if let Some(package) = tbl.get("package") {
                         has_root_pkg = true;
                         if let Some(name) = package.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
@@ -8210,11 +8195,11 @@ fn resolve_check_verify_scope<'a, 'f>(
                         is_workspace = true;
                         has_exclude = ws.get("exclude").is_some();
                         if let Some(members) = ws.get("members") {
-                            if !members.is_array() {
+                            let Some(items) = members.as_array() else {
                                 malformed_members = true;
                                 return;
-                            }
-                            for item in members.children() {
+                            };
+                            for item in items {
                                 let Some(raw) = item.as_str().filter(|s| !s.is_empty()) else {
                                     malformed_members = true;
                                     return;
@@ -8236,9 +8221,7 @@ fn resolve_check_verify_scope<'a, 'f>(
                             }
                         }
                     }
-                }) {
-                    return Err(CliError::Manifest(e));
-                }
+                })();
             }
             Err(source) => return Err(CliError::Utf8 { what: "verification manifest is not UTF-8", source }),
         },

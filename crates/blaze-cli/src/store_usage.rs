@@ -1,7 +1,6 @@
 //! Parse and dispatch `blaze store usage`.
 
 use blaze_build_script::guarded::GuardedVec;
-use blaze_cli_spec::blaze_app::BLAZE_APP;
 pub(crate) use blaze_cli_store_ops::store_usage::{
     DEFAULT_DEPTH, DEFAULT_TOP, StoreUsageBy, UsageError, UsageOptions, inspect_store_head,
     open_home_ro, render_dust_tree, render_json, render_tab, scan_blaze_home,
@@ -10,7 +9,6 @@ use blaze_own::Heap;
 use blaze_report::frame::Choice;
 use bstd::Cx;
 use bstd::args::Args;
-use bstd::cli::{ParseOutcome, parse_in};
 use bstd::entry::Status;
 use bstd::env::Env;
 use bstd::fs::Fs;
@@ -44,11 +42,8 @@ pub(crate) fn command(
     let alloc = heap.alloc();
     let mut argv = GuardedVec::with_capacity_in(args.len().saturating_sub(1), alloc);
     argv.extend_from_iter(args.each().skip(1));
-    let ParseOutcome::Matched(parsed) =
-        parse_in(&BLAZE_APP, &argv, alloc).map_err(crate::parse_error_to_cli)?
-    else {
-        return crate::print_help(cx, Some("store"), out);
-    };
+    let parsed = blaze_cli_spec::clap_app::parse(&argv)
+        .map_err(|error| CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&error)))?;
 
     if parsed.positional(0).is_some_and(|action| action != "usage") {
         return Err(CliError::Usage(

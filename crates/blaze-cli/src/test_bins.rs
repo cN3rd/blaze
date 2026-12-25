@@ -637,7 +637,7 @@ struct BinProtocol<'a, S, T> {
     evidence: Scratch<OwnerEvidence>,
     /// The binaries whose code could not be made ([`BinServeWhy::spoils_binary`]), each once:
     /// a later peer of one is refused at its handshake, never served again (no retry).
-    unservable: Covariant<'a, blaze_hash::cap::Set<usize>>,
+    unservable: Covariant<'a, blaze_hash::Set<usize>>,
     tables: Alloc<'static>,
     alloc: Alloc<'a>,
 }
@@ -658,7 +658,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
             conns: { Scratch::new(alloc) },
             free_slots: { Scratch::new(alloc) },
             evidence: { Scratch::new(alloc) },
-            unservable: Covariant::new(blaze_hash::cap::Set::new(), alloc),
+            unservable: Covariant::new(blaze_hash::Set::empty(), alloc),
             tables,
             alloc,
         }
@@ -682,7 +682,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
 
     fn mark_unservable(&mut self, bin_id: usize) {
         { let alloc = self.alloc;
-            self.unservable.insert(bin_id, alloc);
+            self.unservable.insert(bin_id);
         }
     }
 
@@ -1475,7 +1475,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         })?;
 
         let mut store_hex = { String::with_capacity(store.len().saturating_mul(2)) };
-        blaze_own::text::format_into(&mut store_hex, format_args!("{}", blaze_hex::Hex(store.as_bytes())));
+        blaze_own::text::format_into(&mut store_hex, format_args!("{}", const_hex::display(store.as_bytes())));
 
         let boot_geom = if cfg!(target_arch = "aarch64") {
             Some(crate::boot_image::Geometry::for_host().map_err(|why| BinStubError::BootImage {
@@ -1795,7 +1795,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 imgs.last().map(|img| {
                     let p = crate::work::held_str(img.path.as_str(), frame);
                     let h = crate::work::held_str(img.path_hex.as_str(), frame);
-                    let d = blaze_own::text::format(frame, core::format_args!("{}", blaze_hex::Hex(&img.rec_key.0.0)));
+                    let d = blaze_own::text::format(frame, core::format_args!("{}", const_hex::display(&img.rec_key.0.0)));
                     let d = crate::work::held_str(d.as_str(), frame);
                     (p, h, d, img.generation)
                 })
@@ -1899,7 +1899,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             make_err(crate::boot_image::BootImageError::BadSection { what: "BZEX01 file name not UTF-8" })
         })?;
         let path = format_covariant(self.alloc, format_args!("{}/{}", self.store_dir.as_str(), file_name));
-        let path_hex = format_covariant(self.alloc, format_args!("{}", blaze_hex::Hex(path.as_bytes())));
+        let path_hex = format_covariant(self.alloc, format_args!("{}", const_hex::display(path.as_bytes())));
 
         let mut imgs = bin.boot_images.borrow_mut();
         let generation = u32::try_from(imgs.len().saturating_add(1)).unwrap_or(u32::MAX);
@@ -2548,7 +2548,7 @@ fn load_cached_bin_boot_image<'a, 'm>(
     let file_name = core::str::from_utf8(&name_buf)
         .map_err(|_| crate::boot_image::BootImageError::BadSection { what: "BZEX01 file name not UTF-8" })?;
     let path = format_covariant(alloc, format_args!("{}/{}", store.trim_end_matches('/'), file_name));
-    let path_hex = format_covariant(alloc, format_args!("{}", blaze_hex::Hex(path.as_bytes())));
+    let path_hex = format_covariant(alloc, format_args!("{}", const_hex::display(path.as_bytes())));
     Ok(Some((
         BinBootImage {
             generation: 1,
@@ -4313,7 +4313,7 @@ use super::{
 
         let base_config = b"mode=run\nsocket=/tmp/bzb-test/s\nbin=0\nstore_hex=2f746d70\nentry=c-main:11\n";
         let boot_path = "/tmp/fake-store/0123456789abcdef";
-        let boot_hex = format_covariant(alloc, format_args!("{}", blaze_hex::Hex(boot_path.as_bytes())));
+        let boot_hex = format_covariant(alloc, format_args!("{}", const_hex::display(boot_path.as_bytes())));
         let boot_digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
         let mut cached_launcher: Option<LauncherTemplate> = None;

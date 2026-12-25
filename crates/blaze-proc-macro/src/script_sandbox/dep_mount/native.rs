@@ -150,7 +150,7 @@ pub fn lay_with_area<'a>(
             DepMount::Tree { .. } => match &producer.tree {
                 Tree::Mem { files, submodules, .. } => {
                     if let Some((sub, commit)) = submodules.first() {
-                        let hex = blaze_hex::Hex(commit);
+                        let hex = const_hex::display(commit);
                         return Err(LayError::Files {
                             folder: sub.as_str().to_owned(),
                             why: format!("dependency `links = \"{links}\"` contains unpopulated git submodule `{sub}` at commit {hex}"),
@@ -217,7 +217,7 @@ pub fn lay_with_area<'a>(
             for (name, digest) in stored {
                 let mut digits = [0u8; 64];
                 let io_error = |e: std::io::Error| failed(format!("{name}: {e}"));
-                let hex = blaze_hex::encode_into(digest, &mut digits).map_err(|e| failed(format!("{name}: {e}")))?;
+                let hex = const_hex::encode_to_str(digest, &mut digits).map_err(|e| failed(format!("{name}: {e}")))?;
                 let input = open_relative(&source, hex).map_err(io_error)?
                     .ok_or_else(|| failed(format!("{name}: missing stored OUT_DIR file")))?;
                 let mut parts = name.rsplit('/');
@@ -328,7 +328,7 @@ mod tests {
             let digest = <[u8; 32]>::from(crate::sha256(HEADER));
             let area = std::path::Path::new(&work).join("area");
             std::fs::create_dir(&area).required("file area");
-            let source = area.join(blaze_hex::Hex(&digest).to_string());
+            let source = area.join(const_hex::display(&digest).to_string());
             producer.stored = Arc::new(vec!["lib/nested/file".to_owned()]);
             producer.stored_files = Arc::new(vec![("lib/nested/file".to_owned(), digest)]);
             let mount = |rel: &str| super::lay_with_area(&work_dir, &work, rel, Some(&area), &[("lz4", &producer)], &served.deps, alloc);

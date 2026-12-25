@@ -83,7 +83,7 @@
 //! Each form of [`vec`], [`boxed`], [`rows`], [`soa`], [`text`], [`map`], [`set`], [`id`],
 //! [`bits`], [`paths`] and [`mem`] is in a table in its module: what to reach for it instead of,
 //! and its cost (D120: one form per need, its cost said, its allocator named).
-//! | [`sync`], [`cell`] | `Shared`, named and ranked locks, `Swap`, `Frozen`, `Flight`, the bounded `Chan`, named atomics, one-thread cells, token cells, the spin, reclamation | blaze-core, blaze-own, blaze-spin, blaze-reclaim, new |
+//! | [`sync`], [`cell`] | `Shared`, named and ranked locks, `Swap`, `Frozen`, `Flight`, the bounded `Chan`, named atomics, one-thread cells, token cells, reclamation | blaze-core, blaze-own, blaze-reclaim, new |
 //! | [`par`] | `for_each`, `map_into`, `reduce` over disjoint chunks, deterministic in any schedule | new, over [`task::Scope`] |
 //! | [`own`] | ownership properties derived by reflection (`Acyclic`), `Shared` and `Shares` | new |
 //! | [`sort`], [`phf`] | the radix sort; perfect hashes of fixed name sets | blaze-radix, blaze-phf |
@@ -207,8 +207,6 @@ pub mod cache;
     reason = "a token cell's two views of its value and its `Sync`, each with its SAFETY"
 )]
 pub mod cell;
-/// Declarative sans-IO CLI argument parser, subcommand router, and ANSI-styled `--help` formatter.
-pub mod cli;
 /// IPv4/IPv6 CIDR subnet arithmetic, SSRF global-routability classifiers, and binary-trie LPM (`PrefixMap`).
 pub mod cidr;
 pub mod clock;
@@ -264,8 +262,6 @@ pub mod fs;
 pub use blaze_own::ghost;
 /// Unix shell glob matching (`Pattern`, `GlobSet`) and capability-confined directory globbing (`glob_dir`).
 pub mod glob;
-/// Strict RFC 4648 §8 hexadecimal encoding and decoding (`blaze-hex`, the one home).
-pub use blaze_hex as hex;
 /// HTML/XML entity codec, zero-alloc streaming tokenizer, tag stripper, and allowlist XSS sanitizer.
 pub mod html;
 pub mod host;
@@ -463,7 +459,6 @@ pub mod yaml;
 /// Bounded, traversal-safe Store/Deflate ZIP archive reader and writer over [`compress`] and [`digest::Crc32`].
 pub mod zip;
 /// Pure `#![no_std]` RFC 8878 Zstandard compression and decompression (`XXH64` checksums).
-pub use blaze_zstd as zstd;
 /// Pure `#![no_std]` bzip2 decoding: a sans-IO, bounded streaming decoder (decode only).
 pub use bzip2;
 /// A worker's state as a value the pool owns, in typed columns (D171): `Workers`, `Slot<T>`,
@@ -595,7 +590,7 @@ pub mod paths {
 /// every field is written (D126): `Map<K, V, FixedState, A>` made by
 /// `Map::new(MapOpts { hasher: FixedState, alloc: frame, capacity: None })` (`Some(n)` to
 /// reserve room for `n`), [`map::OrderMap`] by `OrderMap::new(OrderMapOpts { .. })` the same
-/// way, and a shared one by `SharedMap::new(SharedMapOpts { name, hasher, alloc, capacity })`.
+/// way, and a shared one by `SharedMap::new(SharedMapOpts { hasher, alloc, capacity })`.
 /// A map of an iterator's pairs is `new` then `extend`. The hashers are in [`hash`]
 /// (`FixedState` for ordinary keys, `SipKey` from [`crate::io::Io::sip_key`] for keys an
 /// outsider picks, `BuildKeyHasher` for keys that are hashes already). The aliases below that
@@ -632,7 +627,7 @@ pub mod map {
     /// The single-owner hash map, its hasher named in the type and at construction (D125), and
     /// what it is made from: `Map::new(MapOpts { hasher, alloc, capacity: None })` (D126).
     pub use blaze_hash::{Map, MapOpts, OrderMapOpts};
-    /// The shared tables' options: `SharedMap::new(SharedMapOpts { name, hasher, alloc,
+    /// The shared tables' options: `SharedMap::new(SharedMapOpts { hasher, alloc,
     /// capacity: None })` (D126).
     pub use blaze_hash::SharedMapOpts;
     /// The hashers, here too so that a map's whole explicit form is under one path.
@@ -674,7 +669,7 @@ pub mod cap {
     };
     pub use crate::mem::{Arena, Frame, FrameArena, Heap};
     pub use crate::soa_reflect::Soa as StructSoa;
-    pub use blaze_hash::cap::{
+    pub use blaze_hash::{
         Entry as MapEntry, Map, OccupiedEntry as OccupiedMapEntry, OrderMap, OrderSet, Set,
         VacantEntry as VacantMapEntry,
     };
@@ -753,17 +748,11 @@ pub mod id {
 pub mod newtype;
 
 /// The stable radix sort (blaze-radix), on workers named at the call ([`sort::on`], with
-/// [`sort::Serial`] for the calling thread alone) and type-selected sorting/searching/comparing
-/// (`blaze-sort`). The free functions that sort on the thread's ambient workers are left out.
+/// [`sort::Serial`] for the calling thread alone). For ordinary sorting, use slice methods.
 pub mod sort {
     pub use blaze_radix::{
         Csr, Key, PARALLEL, Radix, SMALL, Serial, WIDE, Workers, on, pack_32, pack_64, signed_32,
         signed_64,
-    };
-    pub use blaze_sort::{
-        LSD_FROM, RadixKey, TINY, binary_search, cmp, contains, dedup, eq, is_sorted, kernels,
-        lower_bound, lsd_from, max, min, position, sort, sort_by_key_in, sort_in,
-        sort_stable_by_in, sort_stable_in, sort_unstable, sort_unstable_by,
     };
     pub use crate::order::{
         AsciiCaseInsensitiveOrd, ByKeyOrd, EqStrategy, NaturalOrd, OrdStrategy, ReverseOrd,
@@ -779,7 +768,7 @@ pub mod phf {
     };
 }
 
-/// Format-neutral structured data shared across [`json`], [`toml`], and [`cbor`].
+/// Format-neutral structured data shared across JSON, [`toml`], and [`cbor`].
 pub mod data {
     #[cfg(not(blaze_stage0_rustc))]
     pub use blaze_data::pointer;
@@ -792,20 +781,8 @@ pub mod data {
     };
 }
 
-/// Strict RFC 8259 JSON streaming pull reader, writer, and `Value` codec (`blaze-json`).
-pub mod json {
-    pub use blaze_json::*;
-}
+mod cbor_wire;
 
-/// Deterministic RFC 8949 §4.2.1 CBOR reader, streaming encoder/decoder, and `Value` codec (`blaze-cbor`).
-pub mod cbor {
-    pub use blaze_cbor::*;
-}
-
-/// Strict TOML 1.0 parser, writer, and lossless format-preserving editor (`blaze-toml`).
-pub mod toml {
-    pub use blaze_toml::*;
-}
 
 /// LLM-first tabular structured data format (TAB) over [`data::Value`] (`blaze-tab`).
 pub mod tab {
@@ -855,11 +832,6 @@ pub mod semver {
     pub use semver::*;
 }
 
-/// Deterministic ustar tar writer and traversal-safe sans-IO tar reader (`blaze-tar`).
-pub mod tar {
-    pub use blaze_tar::*;
-}
-
 /// SIMD/SWAR byte and substring search (`memchr`, `memchr2`, `memchr3`, `memrchr`, `memmem::Finder`; the `memchr` crate)
 ///.
 pub mod search {
@@ -870,13 +842,6 @@ pub mod search {
 pub mod bitflags {
     pub use bitflags::{Bits, Flags, bitflags, iter, parser};
 }
-
-/// Official UCD Unicode tables: `char_width`, `str_width`, `graphemes`, `nfd_chars`, `is_xid_start`,
-/// `is_xid_continue`, `is_emoji` (`blaze-unicode`).
-pub mod unicode {
-    pub use blaze_unicode::*;
-}
-
 
 /// Named integer conversions (`widen_to`, `narrow`, `truncate_to`, `saturate`; `blaze-int`).
 pub mod int {

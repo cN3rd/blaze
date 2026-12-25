@@ -18,7 +18,7 @@ pub use super::dense_reads::BodyReadScratch;
 
 use blaze_id::ItemKey;
 use blaze_own::{Alloc, cap::{Box, Vec}};
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use crate::guarded::{Covariant, ExtendScratch, dedup_sorted};
 use blaze_scope::cell_key::{BindingKeys, CellKey};
 use blaze_scope::names_cells::{CellSink, NameCell, Section, name_bloom_bits};
@@ -401,8 +401,8 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
         let len = self.inline_len.get();
         if len == u8::MAX {
             let mut overflow = self.overflow.borrow_mut();
-            let set = overflow.get_or_insert_with(|| Covariant::new(Set::new(), alloc));
-            { let alloc = set.get().1; set.insert(key, alloc); }
+            let set = overflow.get_or_insert_with(|| Covariant::new(Set::empty(), alloc));
+            { set.insert(key); }
             if let Some(cell) = self.inline.get(slot & (N - 1)) {
                 cell.set(key);
             }
@@ -418,12 +418,12 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
         // direct-mapped L0 lookups so every inline slot holds a member of `set`.
         let mut overflow = self.overflow.borrow_mut();
         // clear() retains the allocation. Rehydrate on every transition, including reuse.
-        let set = overflow.get_or_insert_with(|| Covariant::new(Set::new(), alloc));
+        let set = overflow.get_or_insert_with(|| Covariant::new(Set::empty(), alloc));
         { let alloc = set.get().1;
             for cell in self.inline.iter() {
-                set.insert(cell.get(), alloc);
+                set.insert(cell.get());
             }
-            set.insert(key, alloc);
+            set.insert(key);
         }
         if let Some(cell) = self.inline.get(slot & (N - 1)) {
             cell.set(key);
@@ -492,7 +492,7 @@ impl<'a> BindingSeenFilter<'a> {
             state: RefCell::new(BindingSeenState {
                 entries: Vec::new(),
                 names: Vec::new(),
-                buckets: Covariant::new(Map::new(), alloc),
+                buckets: Covariant::new(Map::empty(), alloc),
             }),
         }
     }
@@ -583,7 +583,7 @@ impl<'a> BindingSeenFilter<'a> {
                 len,
                 next: prev_head,
             });
-            state.buckets.insert(hash, idx, alloc);
+            state.buckets.insert(hash, idx);
         }
         l0.set(idx.saturating_add(1));
     }
@@ -878,15 +878,15 @@ impl<'a> Recorder<'a> {
             filtered: Cell::new(0),
             covered: Cell::new(0),
             by_kind: [const { Cell::new(0) }; ASK_SLOTS],
-            wholes: RefCell::new(Covariant::new(Set::new(), opts.alloc)),
+            wholes: RefCell::new(Covariant::new(Set::empty(), opts.alloc)),
             full: Cell::new(false),
             dropped: Cell::new(None),
             front_seeded: Cell::new(false),
             binding_keys,
-            bloom_masks: RefCell::new(Covariant::new(Map::new(), opts.alloc)),
+            bloom_masks: RefCell::new(Covariant::new(Map::empty(), opts.alloc)),
             blooms_dirty: Cell::new(false),
             mod_blooms: RefCell::new(Vec::new()),
-            semantic_deps: RefCell::new(Covariant::new(Set::new(), opts.alloc)),
+            semantic_deps: RefCell::new(Covariant::new(Set::empty(), opts.alloc)),
             last_semantic_dep: Cell::new([0u8; 8]),
         }
     }
@@ -899,7 +899,7 @@ impl<'a> Recorder<'a> {
             return;
         }
         self.last_semantic_dep.set(prefix);
-        { let alloc = self.alloc; self.semantic_deps.borrow_mut().insert(prefix, alloc); }
+        { self.semantic_deps.borrow_mut().insert(prefix); }
     }
 
     /// Append this recorder's distinct foreign prefixes in unspecified order.
@@ -1262,7 +1262,7 @@ impl Recorder<'_> {
     fn or_mod_bloom(&self, module: ItemKey, bits: u128) {
         self.allocating.set(Some("the per-module binding bloom table"));
         { let alloc = self.alloc;
-            *self.bloom_masks.borrow_mut().entry(module, alloc).or_insert(0) |= bits;
+            *self.bloom_masks.borrow_mut().entry(module).or_insert(0) |= bits;
         }
         self.allocating.set(None);
         self.blooms_dirty.set(true);
@@ -1512,7 +1512,7 @@ impl Recorder<'_> {
         match cell {
             NameCell::Whole { krate, section: Section::Names } => {
                 self.allocating.set(Some("the whole sections read"));
-                { let alloc = self.alloc; self.wholes.borrow_mut().insert(krate, alloc); }
+                { self.wholes.borrow_mut().insert(krate); }
             }
             NameCell::Binding { .. } | NameCell::Module { .. } | NameCell::Textual { .. } => {
                 let wholes = self.wholes.borrow();

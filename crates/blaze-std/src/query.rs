@@ -41,7 +41,7 @@ impl QueryLimits {
         most_params: 4096,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 
@@ -64,7 +64,7 @@ impl MultipartLimits {
         most_headers_per_part: 32,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 
@@ -214,7 +214,9 @@ const fn is_unreserved(b: u8) -> bool {
 
 #[inline]
 fn pct_triple(b: u8) -> [u8; 3] {
-    let [high, low] = blaze_hex::byte_upper(b);
+    let mut digits = [0u8; 2];
+    const_hex::encode_to_slice_upper([b], &mut digits).expect("one byte takes two hex digits");
+    let [high, low] = digits;
     [b'%', high, low]
 }
 
@@ -324,7 +326,10 @@ fn percent_decode_impl<A: Allocator>(
             let Some(&lo_byte) = bytes.get(i + 2) else {
                 return Err(QueryError::TruncatedPercent { offset: base_offset + i });
             };
-            let (Some(hi), Some(lo)) = (blaze_hex::nibble(hi_byte), blaze_hex::nibble(lo_byte))
+            let (Some(hi), Some(lo)) = (
+                char::from(hi_byte).to_digit(16).and_then(|n| u8::try_from(n).ok()),
+                char::from(lo_byte).to_digit(16).and_then(|n| u8::try_from(n).ok()),
+            )
             else {
                 return Err(QueryError::InvalidPercentHex { offset: base_offset + i });
             };

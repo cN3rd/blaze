@@ -614,7 +614,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         }
         // The pattern checker unifies same-name bindings in or-patterns.
         // Each alternative initializes that local on its own CFG predecessor.
-        let mut named = Guarded::new(blaze_hash::cap::Map::<crate::Name, Local>::new(), alloc);
+        let mut named = Guarded::new(blaze_hash::Map::<crate::Name, Local>::empty(), alloc);
         let mut alternatives = false;
         let mut work = BrandedVec::<Task>::new();
         let incoming = root_source.map_or(self.pat_ty(root)?, |s| s.1);
@@ -653,7 +653,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                                 self.local(Identity::Binding(p), span)?
                             };
                             if alternatives {
-                                let _ = named.value_mut().try_put(name, local, alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                                let _ = named.value_mut().try_insert(name, local).map_err(|r| BorrowAirError::Allocation(r.why))?;
                             }
                             local
                         }

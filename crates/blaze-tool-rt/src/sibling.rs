@@ -1,7 +1,6 @@
 //! Pure sans-IO `git`-style sibling tool resolution, `MissingTool` error model, `FixBox`
 //! renderer, and transparent argv forwarding shared by lean core `blaze` and sibling tool binaries.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::cap::{BTreeSet, String};
@@ -21,7 +20,6 @@ pub enum SiblingTool {
     Update,
     Completions,
     Man,
-    Complete,
 }
 
 struct ToolSpec {
@@ -41,7 +39,6 @@ impl SiblingTool {
         Self::Update,
         Self::Completions,
         Self::Man,
-        Self::Complete,
     ];
 
     pub fn from_subcommand(subcommand: &str) -> Option<Self> {
@@ -85,11 +82,6 @@ impl SiblingTool {
                 command: "man", binary: "blaze-man", package: "blaze-tool-shell",
                 build: "blaze build -p blaze-tool-shell --bin blaze-man",
                 fix: "Build the `blaze-man` sibling binary for `blaze man`",
-            },
-            Self::Complete => ToolSpec {
-                command: "__complete", binary: "blaze-__complete", package: "blaze-tool-shell",
-                build: "blaze build -p blaze-tool-shell --bin blaze-__complete",
-                fix: "Build the `blaze-__complete` sibling binary for `blaze __complete`",
             },
         }
     }
@@ -385,7 +377,7 @@ pub fn forwarded_args<'a>(
 
 /// Normalizes a sibling binary's own argv so BOTH direct invocation (`blaze-prove --fuel 100`)
 /// and transparent dispatch (`blaze prove --fuel 100` -> `blaze-prove prove --fuel 100`) yield
-/// canonical `["blaze", "<subcmd>", ...]` suitable for `bstd::cli::parse_in(&BLAZE_APP, ...)`.
+/// canonical `["blaze", "<subcmd>", ...]` suitable for the shared clap command tree.
 pub fn normalize_tool_argv<'a, 'b>(
     default_sub: &'a str,
     accepted_subs: &[&str],

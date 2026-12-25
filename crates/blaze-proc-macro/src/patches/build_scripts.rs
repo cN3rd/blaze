@@ -275,7 +275,7 @@ pub(crate) fn try_patch_digest<'snapshot>(
 ) -> Option<BuildScriptPatchOutput> {
     let name = input.crate_name;
     let &(_, _, recipe) = AUDITED_SOURCES.iter().find(|&&(krate, hash, _)| {
-        krate == name && blaze_hex::is_encoding(hash, digest)
+        krate == name && crate::native_facts::matches_hex(hash, digest)
     })?;
     let entry = PATCH_REGISTRY.iter().find(|entry| {
         entry.kind == PatchKind::BuildScript && entry.crate_name == name && entry.semver.matches(recipe)
@@ -285,7 +285,7 @@ pub(crate) fn try_patch_digest<'snapshot>(
     // change a probe's outcome if its sibling was replaced.
     let verified = |path: &str, hashes: &[&str]| {
         let digest = <[u8; 32]>::from(crate::sha256(sibling(path)?));
-        hashes.iter().any(|hash| blaze_hex::is_encoding(hash, &digest)).then_some(())
+        hashes.iter().any(|hash| crate::native_facts::matches_hex(hash, &digest)).then_some(())
     };
     if name == "crossbeam-utils" {
         verified("build-common.rs", &[
@@ -692,7 +692,7 @@ fn source_recipe_uses_the_incoming_patch_number_for_private_modules() {
         let (_, hash, _) = AUDITED_SOURCES.iter()
             .find(|&&(krate, _, version)| krate == name && version == "1.0.229")
             .required("audited source");
-        let digest = blaze_hex::decode_array::<32>(hash.as_bytes()).required("SHA-256");
+        let digest = const_hex::decode_to_array::<_, 32>(hash.as_bytes()).required("SHA-256");
         let input = BuildScriptPatchInput {
             crate_name: name, version: "1.0.999", rustc_minor: 101, is_nightly: true,
             target: "aarch64-apple-darwin", features: &[], has_custom_env_override: false,

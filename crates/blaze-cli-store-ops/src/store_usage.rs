@@ -1020,7 +1020,7 @@ pub fn render_json<'a>(
         String::from_str_in("rows", alloc),
         rows_to_data_value(rows.as_slice(), alloc),
     );
-    bstd::json::to_string_in(&Value::Map(root_map), bstd::json::WriteOptions::COMPACT, alloc)
+    serde_json::to_string(&Value::Map(root_map)).map(|json| String::from_str_in(&json, alloc))
         .map_err(|_| UsageError::Text { what: "blaze store: could not encode JSON output" })
 }
 
@@ -2309,9 +2309,9 @@ mod tests {
         let json = render_json(&tree, UsageOptions::default(), alloc).map_err(|_| "render_json")?;
         assert!(!json.as_str().contains('\x1b'));
         assert!(!json.as_str().contains('│') && !json.as_str().contains('█'));
-        let parsed_json = bstd::json::read_in(json.as_bytes(), bstd::json::Limits::SHIPPED, alloc)
+        let parsed_json: serde_json::Value = serde_json::from_slice(json.as_bytes())
             .map_err(|_| "JSON output must parse cleanly")?;
-        assert_eq!(parsed_json.as_map().and_then(|m| m.get("total_bytes")).and_then(|v| v.as_u64()), Some(1_000 * 1024 * 1024));
+        assert_eq!(parsed_json.get("total_bytes").and_then(serde_json::Value::as_u64), Some(1_000 * 1024 * 1024));
         Ok(())
     }
 

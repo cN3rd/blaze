@@ -305,7 +305,7 @@ pub fn ask_rustc_probe<'a>(
             }
             let answered = probe_ask::answer(&compile, host, snippet, table);
             let mut hex = [0; 64];
-            let key_hex = blaze_hex::encode_array_str(&answered.key.0, &mut hex);
+            let key_hex = const_hex::encode_to_str(&answered.key.0, &mut hex).expect("exact hex output buffer");
             match answered.verdict {
                 Verdict::Accepted(_) => Reply {
                     code: 0,

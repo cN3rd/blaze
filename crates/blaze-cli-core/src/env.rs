@@ -15,9 +15,9 @@ pub const WINDOWS_EXPERIMENTAL_BANNER: &str =
     "note: Windows support is experimental in v0.2 — please report issues on #1389 or https://discord.gg/KWnzdyJpZ3";
 
 /// Whether `subcommand` emits [`WINDOWS_EXPERIMENTAL_BANNER`] on stderr on Windows hosts.
-/// Machine-consumed and installer-hook commands (`__complete`, `rpc`, `mcp`, `toolchain`) stay clean.
+/// Machine-consumed and installer-hook commands (`rpc`, `mcp`, `toolchain`) stay clean.
 pub fn show_windows_banner(subcommand: &str) -> bool {
-    !matches!(subcommand, "__complete" | "rpc" | "mcp" | "toolchain" | "sysroot")
+    !matches!(subcommand, "rpc" | "mcp" | "toolchain" | "sysroot")
 }
 
 /// A manifest refusal whose diagnostic outlives the frame used to format it.

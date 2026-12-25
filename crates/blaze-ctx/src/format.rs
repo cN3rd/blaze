@@ -1,4 +1,4 @@
-//! `blaze-data::Value` builders and compact `blaze-tab` / `blaze-json` renderers.
+//! `blaze-data::Value` builders and compact `blaze-tab` / serde_json renderers.
 //!
 //! Every command result converts into a structured `blaze_data::Value` shaped for automatic
 //! sparse/homogeneous columnar table compression in `blaze-tab` (`[[col1 col2 ...]; [row1] ...]`).
@@ -6,7 +6,7 @@
 use core::fmt;
 
 use blaze_data::{Map, ToValue, Value};
-use blaze_json::{BytesAs, KeyOrder as JsonKeyOrder, Style as JsonStyle, WriteOptions as JsonWriteOptions};
+use blaze_data::serde_value::Insertion;
 use blaze_own::{Alloc, String as DataString};
 use blaze_tab::{KeyOrder as TabKeyOrder, Style as TabStyle, TableMode, WriteOptions as TabWriteOptions};
 
@@ -38,7 +38,7 @@ impl<'a> ToValue<Alloc<'a>> for Text<'_> {
 pub enum OutputFormat {
     /// Compact LLM-first `blaze-tab` format (default).
     Tab,
-    /// Standard RFC 8259 JSON via `blaze-json`.
+    /// Standard RFC 8259 JSON via serde_json.
     Json,
 }
 
@@ -55,14 +55,14 @@ impl OutputFormat {
 /// Errors formatting a [`Value`] as `blaze-tab` or JSON.
 pub enum FormatError<'a> {
     Tab(blaze_tab::WriteError<Alloc<'a>>),
-    Json(blaze_json::WriteError<Alloc<'a>>),
+    Json(serde_json::Error),
 }
 
 impl fmt::Display for FormatError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FormatError::Tab(e) => write!(f, "blaze-tab format error: {e}"),
-            FormatError::Json(e) => write!(f, "blaze-json format error: {e}"),
+            FormatError::Json(e) => write!(f, "JSON format error: {e}"),
         }
     }
 }
@@ -89,23 +89,19 @@ pub(crate) fn render_tab<'a>(
     blaze_tab::write_with(value, opts, alloc)
 }
 
-/// Renders any [`blaze_data::Value`] as compact tabular `blaze-tab` or pretty `blaze-json`.
+/// Renders any [`blaze_data::Value`] as compact tabular `blaze-tab` or pretty JSON.
 pub fn render_value<'a>(
     value: &Value<Alloc<'a>>,
     format: OutputFormat,
     alloc: Alloc<'a>,
 ) -> Result<Text<'a>, FormatError<'a>> {
     let rendered = match format {
-        OutputFormat::Tab => render_tab(value, alloc).map_err(FormatError::Tab),
+        OutputFormat::Tab => render_tab(value, alloc).map_err(FormatError::Tab)?,
         OutputFormat::Json => {
-            let opts = JsonWriteOptions {
-                style: JsonStyle::Pretty { indent: 2 },
-                keys: JsonKeyOrder::Insertion,
-                bytes: BytesAs::Refuse,
-            };
-            blaze_json::to_string_in(value, opts, alloc).map_err(FormatError::Json)
+            let text = serde_json::to_string_pretty(&Insertion(value)).map_err(FormatError::Json)?;
+            DataString::from_str_in(&text, alloc)
         }
-    }?;
+    };
     Ok(with alloc = alloc { Text::from_str(rendered.as_str()) })
 }
 

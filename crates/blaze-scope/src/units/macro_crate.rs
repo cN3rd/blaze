@@ -16,7 +16,7 @@
 
 #![blaze::sans_io]
 
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_manifest::lock::LockId;
 use blaze_own::Alloc;
 use blaze_unit_graph::{Implicit, Unit, UnitKind, implicit};
@@ -30,10 +30,10 @@ pub(super) struct MacroCrates<'a> {
 
 impl<'a> MacroCrates<'a> {
     pub(super) fn new(units: &[Unit<'_>], alloc: Alloc<'a>) -> Self {
-        let mut packages = guard(Set::new(), alloc);
+        let mut packages = guard(Set::empty(), alloc);
         for u in units {
             if u.kind == UnitKind::ProcMacro {
-                packages.0.insert(u.package, alloc);
+                packages.0.insert(u.package);
             }
         }
         Self { packages }

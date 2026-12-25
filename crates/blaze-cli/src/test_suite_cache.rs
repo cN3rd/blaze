@@ -1755,7 +1755,7 @@ impl<'h> SuiteCache<'h> {
         let mut flat_datums = { let alloc = scratch; CapScratch::new(alloc) };
         let mut group_meta = { let alloc = scratch; CapScratch::with_capacity(syms.len(), alloc) };
         let mut queue = { let alloc = scratch; CapScratch::new(alloc) };
-        let mut seen_statics = guard(blaze_hash::cap::Set::with_hasher(BuildKeyHasher::default()), scratch);
+        let mut seen_statics = guard(blaze_hash::Set::with_hasher(BuildKeyHasher::default()), scratch);
 
         for &sym in syms.iter() {
             let Some(entry) = self.pubs.get(&sym) else {
@@ -1810,7 +1810,7 @@ impl<'h> SuiteCache<'h> {
                     names_tls_desc = true;
                     continue;
                 }
-                if !({ let alloc = scratch; seen_statics.0.insert(static_sym, alloc) }) {
+                if !({ seen_statics.0.insert(static_sym) }) {
                     continue;
                 }
                 let Some(datum) = self.datums.get(&static_sym) else {
@@ -1936,7 +1936,7 @@ fn encode_boot_frontier(
     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) {
-    let mut row_to_idx = guard(blaze_hash::cap::Map::new(), alloc);
+    let mut row_to_idx = guard(blaze_hash::Map::empty(), alloc);
     let mut ordered = CapScratch::new(alloc);
     let mut chain = CapScratch::new(alloc);
 
@@ -1969,7 +1969,7 @@ fn encode_boot_frontier(
             let Ok(idx) = u32::try_from(ordered.len()) else {
                 break;
             };
-            row_to_idx.0.insert(r, idx, alloc);
+            row_to_idx.0.insert(r, idx);
             ordered.push((r, parent_idx));
         }
     }

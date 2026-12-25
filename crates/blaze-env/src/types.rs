@@ -34,13 +34,16 @@ impl Digest32 {
     /// Encodes all 32 bytes as 64 lowercase hex ASCII bytes into `out`.
     #[inline]
     pub fn encode_hex_into<'o>(&self, out: &'o mut [u8; 64]) -> &'o str {
-        blaze_hex::encode_array_str(&self.0, out)
+        const_hex::encode_to_str(&self.0, out).expect("32 bytes take 64 hex digits")
     }
 
     /// Decodes exactly 64 lowercase hex ASCII digits into a [`Digest32`].
     #[inline]
     pub fn decode_hex(text: &str) -> Option<Digest32> {
-        match blaze_hex::decode_lower_array::<32>(text.as_bytes()) {
+        if text.len() != 64 || !text.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+            return None;
+        }
+        match const_hex::decode_to_array::<_, 32>(text.as_bytes()) {
             Ok(bytes) => Some(Digest32(bytes)),
             Err(_) => None,
         }

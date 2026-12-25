@@ -15,7 +15,7 @@
 //! blaze-ids depends on this crate, so as a dev-dependency it would bring a second copy of it
 //! whose `PlainKey` is another trait.
 
-#![feature(min_specialization, register_tool)]
+#![feature(min_specialization, register_tool, hint_prefetch)]
 #![register_tool(blaze)]
 
 use std::{
@@ -221,7 +221,7 @@ fn miss_costs(words: usize) -> (f64, f64) {
         let mut sum = 0u64;
         for (at, &pick) in picks.iter().enumerate() {
             if let Some(&ahead) = picks.get(at + 16) {
-                blaze_swiss::prefetch(next.as_ptr().wrapping_add(ahead));
+                core::hint::prefetch_read(next.as_ptr().wrapping_add(ahead), core::hint::Locality::L1);
             }
             sum = sum.wrapping_add(next[pick]);
         }
@@ -290,7 +290,7 @@ fn shape_batched<const B: usize>(
             let values = map.get_many(keys);
             if shape == Shape::TwoStep {
                 for &id in values.iter().flatten() {
-                    blaze_swiss::prefetch(records.as_ptr().wrapping_add(ok(usize::try_from(*id))));
+                    core::hint::prefetch_read(records.as_ptr().wrapping_add(ok(usize::try_from(*id))), core::hint::Locality::L1);
                 }
             }
             for (&key, value) in chunk.iter().zip(values) {

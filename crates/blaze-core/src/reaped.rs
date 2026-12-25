@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::lock::Lock;
+use parking_lot::Mutex;
 
 use crate::Tag;
 
@@ -68,7 +68,7 @@ pub const MOST_LABELS: usize = 4096;
     blaze::process_static,
     reason = "capped at MOST_LABELS, each taken by its reap; the process's one reaper owns the children it labels"
 )]
-static LABELS: Lock<Vec<(Tag, Label)>> = Lock::new("core.reaped.labels", Vec::new());
+static LABELS: Mutex<Vec<(Tag, Label)>> = Mutex::new(Vec::new());
 
 /// Where a reaped child goes, and what says the build and span a label is asked inside.
 struct Observer {

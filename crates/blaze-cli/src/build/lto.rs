@@ -400,12 +400,17 @@ impl ParDagState {
 
     fn wait_for_work(&self, worker_idx: usize, clock: &bstd::clock::Clock) {
         use core::sync::atomic::Ordering;
-        let mut spin = bstd::sync::SpinWait::new();
-        for _ in 0..8 {
+        for round in 0..8 {
             if self.non_empty_mask.load(Ordering::Acquire) != 0 || self.is_stopped() {
                 return;
             }
-            spin.spin();
+            if round < 6 {
+                for _ in 0..1 << round {
+                    core::hint::spin_loop();
+                }
+            } else {
+                std::thread::yield_now();
+            }
         }
         let (Some(flag), Some(parker)) = (self.parked.get(worker_idx), self.parkers.get(worker_idx)) else {
             return;
@@ -1083,7 +1088,7 @@ struct HomeLtoSyncReader {
     snapshot: blaze_cas::plain::Snapshot<blaze_own::SharedAlloc<'static>>,
     // ErrorText owns a thread-local Alloc. Send the first diagnostic through the shared heap.
     shared: SharedAlloc<'static>,
-    fault: blaze_core::lock::Lock<Option<([u8; 32], blaze_own::String<SharedAlloc<'static>>)>>,
+    fault: parking_lot::Mutex<Option<([u8; 32], blaze_own::String<SharedAlloc<'static>>)>>,
     clock: bstd::clock::Clock,
     began: bstd::clock::Instant,
 }
@@ -1173,7 +1178,7 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
                 Ok(snapshot) => Some(HomeLtoSyncReader {
                     snapshot,
                     shared: heap.shared(),
-                    fault: blaze_core::lock::Lock::new("export LTO snapshot fault", None),
+                    fault: parking_lot::Mutex::new(None),
                     clock: phases.clock().clone(),
                     began,
                 }),

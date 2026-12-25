@@ -25,7 +25,7 @@ pub enum DiffError {
     Allocation { field: &'static str, cause: blaze_own::AllocFailure },
     Integer { field: &'static str, cause: core::num::TryFromIntError },
     Encoding { field: &'static str, cause: core::str::Utf8Error },
-    ExportTrieLeb(blaze_leb128::LebError),
+    ExportTrieLeb(&'static str),
     UnknownFormat,
     Malformed(&'static str),
     Unsupported(&'static str),
@@ -305,15 +305,15 @@ pub fn diff_images(
             items.push(DiffItem::EntryMismatch { left: left.entry, right: right.entry });
         }
         for (source, other, added) in [(left, right, false), (right, left, true)] {
-            let mut names = blaze_hash::cap::Set::<&str>::with_capacity(other.dylibs.len(), alloc);
+            let mut names = blaze_hash::Set::<&str>::new(blaze_hash::SetOpts { hasher: blaze_hash::FixedState, alloc: alloc::alloc::Global, capacity: Some(other.dylibs.len()) });
             for name in other.dylibs.iter() {
-                names.insert(name.as_str(), alloc);
+                names.insert(name.as_str());
             }
             for name in source.dylibs.iter().filter(|name| !names.contains(&name.as_str())) {
                 let name = String::from(name.as_str());
                 items.push(if added { DiffItem::DylibAdded(name) } else { DiffItem::DylibRemoved(name) });
             }
-            names.free(alloc);
+            drop(names);
         }
         diff_sections(left, left_bytes, right, right_bytes, &mut items, alloc);
         diff_symbols(&left.symbols, &right.symbols, &mut items, alloc);

@@ -51,12 +51,12 @@
 //! command's records do not rebuild. It exits after `IDLE` without an ask, when its checkout
 //! is gone, when its binary is replaced, or on any fault of its stream (the core's deaths).
 
-use blaze_own::cap::VecInCompat;
+use blaze_own::cap::{VecCompat, VecInCompat};
 use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_own::{AllocFailure, Vec};
-use bstd::cbor;
+use minicbor::{Decoder, Encoder, encode::Write};
 
 use super::Nanos;
 use super::since::{self, Answer, AskId, CannotVouch, Death, Fault, Place, SinceError, Step, Watcher};
@@ -90,7 +90,8 @@ pub fn socket_path(key: &CheckoutKey) -> [u8; SOCKET_PATH_BYTES] {
     out[folder.len()] = b'/';
     let name = &mut out[folder.len() + 1..];
     let [a, b, c, d, e, f, g, h, ..] = key.0;
-    name[..16].copy_from_slice(&blaze_hex::encode_array::<8, 16>(&[a, b, c, d, e, f, g, h]));
+    const_hex::encode_to_slice([a, b, c, d, e, f, g, h], &mut name[..16])
+        .expect("eight bytes take 16 hex digits");
     name[16..].copy_from_slice(b".sock");
     out
 }
@@ -468,7 +469,7 @@ impl Asking {
 /// Why a frame was refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WireError {
-    Cbor(cbor::Error),
+    Cbor(CborError),
     OutOfMemory(AllocFailure),
     /// The frame's form is not `FORM`.
     Form(u64),
@@ -494,15 +495,58 @@ impl fmt::Display for WireError {
     }
 }
 
-impl From<cbor::Error> for WireError {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CborError {
+    at: usize,
+    why: &'static str,
+}
+
+impl fmt::Display for CborError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "CBOR at byte {}: {}", self.at, self.why)
+    }
+}
+
+impl From<CborError> for WireError {
     #[inline]
-    fn from(error: cbor::Error) -> Self {
+    fn from(error: CborError) -> Self {
         Self::Cbor(error)
     }
 }
 
+struct Sink<'a, A: Allocator>(&'a mut Vec<u8, A>);
+
+impl<A: Allocator> Write for Sink<'_, A> {
+    type Error = AllocFailure;
+
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.0.try_extend_from_slice(bytes)
+    }
+}
+
+fn encoded(error: minicbor::encode::Error<AllocFailure>) -> WireError {
+    match error.into_write() {
+        Some(why) => WireError::OutOfMemory(why),
+        None => WireError::Field("minicbor rejected a journal frame"),
+    }
+}
+
+fn head_len(value: u64) -> usize {
+    match value {
+        0..=23 => 1,
+        24..=0xff => 2,
+        0x100..=0xffff => 3,
+        0x1_0000..=0xffff_ffff => 5,
+        _ => 9,
+    }
+}
+
 /// The frame's length word, then its body, appended: `body` writes the CBOR array.
-fn framed<A: Allocator>(out: &mut Vec<u8, A>, names_len: usize, body: impl FnOnce(&mut Vec<u8, A>)) -> Result<(), WireError> {
+fn framed<A: Allocator>(
+    out: &mut Vec<u8, A>,
+    names_len: usize,
+    body: impl FnOnce(&mut Encoder<Sink<'_, A>>) -> Result<(), WireError>,
+) -> Result<(), WireError> {
     // At most nine CBOR heads (array and eight fields) and two 32-byte strings
     // outside the names. Each CBOR head occupies at most nine bytes.
     const FIXED: usize = 4 + 9 * 9 + 2 * 32;
@@ -513,7 +557,11 @@ fn framed<A: Allocator>(out: &mut Vec<u8, A>, names_len: usize, body: impl FnOnc
     let at = out.len();
     out.extend_from_slice(&[0; 4]);
     let start = out.len();
-    body(out);
+    let written = body(&mut Encoder::new(Sink(out)));
+    if let Err(error) = written {
+        out.truncate(at);
+        return Err(error);
+    }
     let len = out.len().checked_sub(start).ok_or(WireError::Field("frame writer shortened its output"))?;
     if len > MOST_FRAME {
         out.truncate(at);
@@ -532,7 +580,106 @@ pub fn frame_len(head: &[u8]) -> Option<Result<usize, WireError>> {
     Some(if len > MOST_FRAME { Err(WireError::Length(u64::from(word))) } else { Ok(len) })
 }
 
-fn head(reader: &mut cbor::Reader<'_>, items: usize, kind: u64) -> Result<(), WireError> {
+struct Fields<'b> {
+    decoder: Decoder<'b>,
+}
+
+impl<'b> Fields<'b> {
+    fn new(bytes: &'b [u8]) -> Result<Self, WireError> {
+        if bytes.len() > MOST_FRAME {
+            return Err(WireError::Length(bstd::int::Cast::<usize, u64>::widen(bytes.len())));
+        }
+        Ok(Self { decoder: Decoder::new(bytes) })
+    }
+
+    fn uint(&mut self) -> Result<u64, WireError> {
+        let at = self.decoder.position();
+        let number = self.decoder.u64().map_err(decoded)?;
+        canonical_head(self.decoder.input(), at, number)?;
+        Ok(number)
+    }
+
+    fn array(&mut self, most: usize, why: &'static str) -> Result<usize, WireError> {
+        let at = self.decoder.position();
+        let count = self.decoder.array().map_err(decoded)?
+            .ok_or(WireError::Cbor(CborError { at, why: "indefinite CBOR array" }))?;
+        canonical_head(self.decoder.input(), at, count)?;
+        let count = usize::try_from(count).map_err(|_| WireError::Cbor(CborError { at, why }))?;
+        if count > most || count > self.decoder.input().len().saturating_sub(self.decoder.position()) {
+            return Err(WireError::Cbor(CborError { at, why }));
+        }
+        Ok(count)
+    }
+
+    fn array_of(&mut self, items: usize) -> Result<(), WireError> {
+        let found = self.array(items, "frame fields")?;
+        if found != items {
+            return Err(WireError::Cbor(CborError { at: self.decoder.position(), why: "wrong number of frame fields" }));
+        }
+        Ok(())
+    }
+
+    fn bytes(&mut self, most: usize, why: &'static str) -> Result<&'b [u8], WireError> {
+        let at = self.decoder.position();
+        let bytes = self.decoder.bytes().map_err(decoded)?;
+        canonical_head(self.decoder.input(), at, bstd::int::Cast::<usize, u64>::widen(bytes.len()))?;
+        if bytes.len() > most {
+            return Err(WireError::Cbor(CborError { at, why }));
+        }
+        Ok(bytes)
+    }
+
+    fn text(&mut self, most: usize, why: &'static str) -> Result<&'b str, WireError> {
+        let at = self.decoder.position();
+        let text = self.decoder.str().map_err(decoded)?;
+        canonical_head(self.decoder.input(), at, bstd::int::Cast::<usize, u64>::widen(text.len()))?;
+        if text.len() > most {
+            return Err(WireError::Cbor(CborError { at, why }));
+        }
+        Ok(text)
+    }
+
+    fn fixed<const N: usize>(&mut self) -> Result<[u8; N], WireError> {
+        let at = self.decoder.position();
+        self.bytes(N, "fixed byte string")?.try_into()
+            .map_err(|_| WireError::Cbor(CborError { at, why: "fixed byte string has wrong length" }))
+    }
+
+    fn end(&self) -> Result<(), WireError> {
+        if self.decoder.position() == self.decoder.input().len() {
+            Ok(())
+        } else {
+            Err(WireError::Cbor(CborError { at: self.decoder.position(), why: "bytes after journal frame" }))
+        }
+    }
+}
+
+fn decoded(error: minicbor::decode::Error) -> WireError {
+    let at = error.position().unwrap_or(0);
+    let why = if error.is_end_of_input() { "truncated CBOR field" }
+        else if error.is_type_mismatch() { "wrong CBOR field type" }
+        else { "invalid CBOR field" };
+    WireError::Cbor(CborError { at, why })
+}
+
+fn canonical_head(input: &[u8], at: usize, value: u64) -> Result<(), WireError> {
+    let first = input.get(at).ok_or(WireError::Cbor(CborError { at, why: "missing CBOR head" }))?;
+    let width = match first & 0x1f {
+        0..=23 => 1,
+        24 => 2,
+        25 => 3,
+        26 => 5,
+        27 => 9,
+        _ => return Err(WireError::Cbor(CborError { at, why: "indefinite CBOR field" })),
+    };
+    if width == head_len(value) {
+        Ok(())
+    } else {
+        Err(WireError::Cbor(CborError { at, why: "CBOR field head is not shortest" }))
+    }
+}
+
+fn head(reader: &mut Fields<'_>, items: usize, kind: u64) -> Result<(), WireError> {
     reader.array_of(items)?;
     let form = reader.uint()?;
     if form != FORM {
@@ -545,26 +692,27 @@ fn head(reader: &mut cbor::Reader<'_>, items: usize, kind: u64) -> Result<(), Wi
     Ok(())
 }
 
-fn version_of(reader: &mut cbor::Reader<'_>) -> Result<Version, WireError> {
+fn version_of(reader: &mut Fields<'_>) -> Result<Version, WireError> {
     Version::of(reader.bytes(32, "a version")?).ok_or(WireError::Field("a version of no bytes"))
 }
 
 impl Hello {
     /// `[FORM, 0, version, instance, checkout]`, framed.
     pub fn encode<A: Allocator>(&self, out: &mut Vec<u8, A>) -> Result<(), WireError> {
-        framed(out, 0, |out| {
-            cbor::array(out, 5);
-            cbor::uint(out, FORM);
-            cbor::uint(out, HELLO);
-            cbor::bytes(out, self.version.as_bytes());
-            cbor::uint(out, self.instance);
-            cbor::bytes(out, &self.checkout.0);
+        framed(out, 0, |encoder| {
+            encoder.array(5).map_err(encoded)?;
+            encoder.u64(FORM).map_err(encoded)?;
+            encoder.u64(HELLO).map_err(encoded)?;
+            encoder.bytes(self.version.as_bytes()).map_err(encoded)?;
+            encoder.u64(self.instance).map_err(encoded)?;
+            encoder.bytes(&self.checkout.0).map_err(encoded)?;
+            Ok(())
         })
     }
 
     /// Of a frame's body (after its length word).
     pub fn decode(body: &[u8]) -> Result<Hello, WireError> {
-        let mut reader = cbor::Reader::new(body);
+        let mut reader = Fields::new(body)?;
         head(&mut reader, 5, HELLO)?;
         let version = version_of(&mut reader)?;
         let instance = reader.uint()?;
@@ -578,18 +726,19 @@ impl Ask {
     /// `[FORM, 1, version, instance, seq]` (seq 0: no place), framed.
     pub fn encode<A: Allocator>(&self, out: &mut Vec<u8, A>) -> Result<(), WireError> {
         let place = self.since.unwrap_or(Place { instance: 0, seq: 0 });
-        framed(out, 0, |out| {
-            cbor::array(out, 5);
-            cbor::uint(out, FORM);
-            cbor::uint(out, ASK);
-            cbor::bytes(out, self.version.as_bytes());
-            cbor::uint(out, place.instance);
-            cbor::uint(out, place.seq);
+        framed(out, 0, |encoder| {
+            encoder.array(5).map_err(encoded)?;
+            encoder.u64(FORM).map_err(encoded)?;
+            encoder.u64(ASK).map_err(encoded)?;
+            encoder.bytes(self.version.as_bytes()).map_err(encoded)?;
+            encoder.u64(place.instance).map_err(encoded)?;
+            encoder.u64(place.seq).map_err(encoded)?;
+            Ok(())
         })
     }
 
     pub fn decode(body: &[u8]) -> Result<Ask, WireError> {
-        let mut reader = cbor::Reader::new(body);
+        let mut reader = Fields::new(body)?;
         head(&mut reader, 5, ASK)?;
         let version = version_of(&mut reader)?;
         let instance = reader.uint()?;
@@ -660,20 +809,21 @@ pub fn encode_answer<'n, A: Allocator>(out: &mut Vec<u8, A>, answer: Answer, jou
         check_name(name)?;
         let len = bstd::int::Cast::<usize, u64>::widen(name.len());
         // MOST_NAMES * (MOST_NAME + 9) fits even on 32-bit targets.
-        names_len += cbor::head_len(len) + name.len();
+        names_len += head_len(len) + name.len();
     }
-    framed(out, names_len, |out| match answer {
+    framed(out, names_len, |encoder| {
+        match answer {
         Answer::Vouched { since, place } => {
-            cbor::array(out, 7);
-            cbor::uint(out, FORM);
-            cbor::uint(out, VOUCHED);
-            cbor::uint(out, place.instance);
-            cbor::uint(out, since.seq);
-            cbor::uint(out, place.seq);
-            cbor::bytes(out, journal.as_bytes());
-            cbor::array(out, bstd::int::Cast::<usize, u64>::widen(names.len()));
+            encoder.array(7).map_err(encoded)?;
+            encoder.u64(FORM).map_err(encoded)?;
+            encoder.u64(VOUCHED).map_err(encoded)?;
+            encoder.u64(place.instance).map_err(encoded)?;
+            encoder.u64(since.seq).map_err(encoded)?;
+            encoder.u64(place.seq).map_err(encoded)?;
+            encoder.bytes(journal.as_bytes()).map_err(encoded)?;
+            encoder.array(bstd::int::Cast::<usize, u64>::widen(names.len())).map_err(encoded)?;
             for name in names {
-                cbor::text(out, name);
+                encoder.str(name).map_err(encoded)?;
             }
         }
         Answer::CannotVouch { why, place } => {
@@ -682,22 +832,24 @@ pub fn encode_answer<'n, A: Allocator>(out: &mut Vec<u8, A>, answer: Answer, jou
                 Some(place) => (place, journal),
                 None => (Place { instance: 0, seq: 0 }, JournalAt::NONE),
             };
-            cbor::array(out, 8);
-            cbor::uint(out, FORM);
-            cbor::uint(out, REFUSED);
-            cbor::uint(out, code);
-            cbor::uint(out, a);
-            cbor::uint(out, b);
-            cbor::uint(out, place.instance);
-            cbor::uint(out, place.seq);
-            cbor::bytes(out, journal.as_bytes());
+            encoder.array(8).map_err(encoded)?;
+            encoder.u64(FORM).map_err(encoded)?;
+            encoder.u64(REFUSED).map_err(encoded)?;
+            encoder.u64(code).map_err(encoded)?;
+            encoder.u64(a).map_err(encoded)?;
+            encoder.u64(b).map_err(encoded)?;
+            encoder.u64(place.instance).map_err(encoded)?;
+            encoder.u64(place.seq).map_err(encoded)?;
+            encoder.bytes(journal.as_bytes()).map_err(encoded)?;
         }
+        }
+        Ok(())
     })
 }
 
 /// Read an answer and borrow its names directly from the frame body.
 pub fn decode_answer<'b>(body: &'b [u8], frame: &'b bstd::mem::Frame) -> Result<(AskAnswer, &'b [&'b str]), WireError> {
-    let mut reader = cbor::Reader::new(body);
+    let mut reader = Fields::new(body)?;
     let items = reader.array(8, "an answer's fields")?;
     let form = reader.uint()?;
     if form != FORM {

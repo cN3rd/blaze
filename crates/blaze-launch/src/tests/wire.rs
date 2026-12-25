@@ -1,5 +1,5 @@
 //! The patch protocol's bytes: every message, written by this crate's hand codec, is one item
-//! of RFC 8949's core deterministic encoding as blaze-cbor's `check` holds it, and reads back
+//! of RFC 8949's core deterministic encoding as `blaze_data::cbor::check` holds it, and reads back
 //! as the message it was; and what is not a message of this schema is refused.
 
 use crate::tests::deterministic;
@@ -405,7 +405,7 @@ fn invalid_reader_ranges_neither_read_nor_finish() {
 
 /// The control of the invariant above: bytes that differ from a message only in what the
 /// deterministic encoding forbids (a number in a longer head than it needs, two keys in the
-/// other order) are refused by blaze-cbor's check, the oracle, and by this crate's reader.
+/// other order) are refused by the canonical CBOR checker and by this crate's reader.
 #[test]
 fn the_oracle_catches_a_longer_head_and_keys_out_of_order() {
     assert_eq!(deterministic(&NEED[4..]).map_err(|it| it.to_string()), Ok(()));
@@ -523,7 +523,7 @@ fn a_hello_of_five_fields_holds_nothing_and_is_not_running() {
     assert!(Ask::decode(&five(6)).is_err(), "a hello of 6 fields was read");
 }
 
-/// The hand writer's heads are blaze-cbor's shortest form, byte for byte, at each edge of each
+/// The wire writer's heads are RFC 8949's shortest form, byte for byte, at each edge of each
 /// head size (one byte, then 1, 2, 4 and 8 bytes after it), for a number and for a length.
 /// The control: the writer's bytes are refused by the oracle once a head is one byte longer.
 #[test]
@@ -543,7 +543,7 @@ fn the_writer_heads_are_these_bytes() {
         let mut out = Vec::new();
         crate::wire::cbor::Writer::new(&mut out).uint(n);
         assert_eq!(out, want, "{n}");
-        assert_eq!(deterministic(&out), Ok(()), "{n}");
+        assert_eq!(deterministic(&out).map_err(|error| error.to_string()), Ok(()), "{n}");
         if let Ok(count) = usize::try_from(n) {
             let mut out = Vec::new();
             crate::wire::cbor::Writer::new(&mut out).array(count);

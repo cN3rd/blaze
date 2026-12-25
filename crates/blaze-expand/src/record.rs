@@ -23,7 +23,6 @@ use crate::atoms::wide;
 use crate::guarded::{Guarded, guard};
 
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts};
-use blaze_leb128::LebError;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_tokens::{OpenError, Tokens};
 
@@ -70,6 +69,33 @@ pub enum RecordColumn {
     Notes,
     /// The rule that matched: 0 for none, else its index plus one.
     Arm,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LebFault {
+    Truncated,
+    Overflow,
+}
+
+impl fmt::Display for LebFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Truncated => f.write_str("truncated LEB128"),
+            Self::Overflow => f.write_str("LEB128 integer overflow"),
+        }
+    }
+}
+
+pub(crate) fn read_uleb(bytes: &[u8], at: &mut usize) -> Result<u64, LebFault> {
+    let rest = bytes.get(*at..).ok_or(LebFault::Truncated)?;
+    let mut cursor = &rest[..rest.len().min(10)];
+    let value = leb128::read::unsigned(&mut cursor).map_err(|error| match error {
+        leb128::read::Error::Overflow => LebFault::Overflow,
+        leb128::read::Error::IoError(_) if rest.len() < 10 => LebFault::Truncated,
+        leb128::read::Error::IoError(_) => LebFault::Overflow,
+    })?;
+    *at += rest.len().min(10) - cursor.len();
+    Ok(value)
 }
 
 impl RecordColumn {
@@ -151,7 +177,7 @@ pub enum RecordError {
     /// The entry at byte `at` of `column` is not one this crate writes: `what` says why.
     Invalid { column: RecordColumn, at: usize, what: &'static str },
     /// The LEB128 at byte `at` of `column` does not read.
-    Leb { column: RecordColumn, at: usize, error: LebError },
+    Leb { column: RecordColumn, at: usize, error: LebFault },
     /// The tokens or contexts do not make a stream (a context not yet in the table, a table
     /// past `u32::MAX`).
     Stream { column: RecordColumn, error: StreamError },
@@ -250,8 +276,9 @@ impl<'a> Columns {
     }
 
     fn leb(&mut self, column: RecordColumn, value: u64) {
-        let (bytes, len) = blaze_leb128::encode_u64(value);
-        column.select(&mut self.columns).extend(bytes.into_iter().take(len));
+        let mut bytes = [0u8; 10];
+        let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+        column.select(&mut self.columns).extend_from_slice(&bytes[..len]);
     }
 
     fn put(&mut self, column: RecordColumn, bytes: &[u8]) {
@@ -637,7 +664,7 @@ impl<'b> Col<'b> {
 
     fn u64(&mut self) -> Result<u64, RecordError> {
         let start = self.at;
-        blaze_leb128::read_u64(self.bytes, &mut self.at).map_err(|error| RecordError::Leb {
+        read_uleb(self.bytes, &mut self.at).map_err(|error| RecordError::Leb {
             column: self.column,
             at: start,
             error,

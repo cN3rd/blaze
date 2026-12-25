@@ -35,7 +35,6 @@
 use alloc::string::String;
 use core::{alloc::Allocator, fmt, ops::{Deref, Range}};
 
-use blaze_hex::Hex;
 use blaze_ids::ContentId;
 
 use crate::{
@@ -394,11 +393,11 @@ pub enum Refused {
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refused::Untrusted { signer } => write!(f, "its signer {} is not a builder trusted for its namespace", Hex(signer)),
+            Refused::Untrusted { signer } => write!(f, "its signer {} is not a builder trusted for its namespace", const_hex::display(signer)),
             Refused::Expired { signer, issued } => {
-                write!(f, "its signer {} was not trusted when it was issued, at {issued}", Hex(signer))
+                write!(f, "its signer {} was not trusted when it was issued, at {issued}", const_hex::display(signer))
             }
-            Refused::Signature { signer } => write!(f, "its signature does not hold under its signer {}", Hex(signer)),
+            Refused::Signature { signer } => write!(f, "its signature does not hold under its signer {}", const_hex::display(signer)),
             Refused::Namespace { found, wanted } => {
                 write!(f, "it is of namespace {:016x}, and it was asked of {:016x}", found.0, wanted.0)
             }
@@ -414,8 +413,8 @@ impl fmt::Display for Refused {
             Refused::Digest { found, wanted } => {
                 write!(f, "the fetched bytes digest to {found:?}, not the segment's id {:?}", wanted.0)
             }
-            Refused::Revoked { signer } => write!(f, "its signer {} was revoked by its namespace's key list", Hex(signer)),
-            Refused::Role { signer } => write!(f, "its signer {} is not in the role that may sign it", Hex(signer)),
+            Refused::Revoked { signer } => write!(f, "its signer {} was revoked by its namespace's key list", const_hex::display(signer)),
+            Refused::Role { signer } => write!(f, "its signer {} is not in the role that may sign it", const_hex::display(signer)),
         }
     }
 }

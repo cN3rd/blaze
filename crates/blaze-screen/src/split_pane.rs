@@ -1235,7 +1235,7 @@ fn encode_teardown(geom: SplitGeometry, caps: Caps, sink: &mut dyn SplitSink) ->
 }
 
 /// Renders all bottom dock rows strictly inside `geom.dock_start..=geom.term_rows`, clamped to
-/// `geom.term_cols - 1` display columns via `blaze_unicode` with EL (`\x1b[K`) clearing.
+/// `geom.term_cols - 1` display columns via `unicode-width` with EL (`\x1b[K`) clearing.
 fn encode_dock_rows(ctx: &DockRenderCtx<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
     let budget = usize::from(ctx.geom.term_cols).saturating_sub(1);
 
@@ -2694,7 +2694,7 @@ mod tests {
                     let g = pane.geometry().expect("valid geom");
                     let lines = extract_dock_lines(sink.as_str(), g.dock_start, g.dock_rows);
                     for (idx, line) in lines.iter().enumerate() {
-                        let w = blaze_unicode::str_width(line.as_str());
+                        let w = unicode_width::UnicodeWidthStr::width(line.as_str());
                         assert!(
                             w <= budget,
                             "cols={cols} unicode={unicode} row={idx} overflowed budget {budget} with {w}: {line:?}"
@@ -2876,7 +2876,7 @@ mod tests {
                                 let budget = usize::from(g.term_cols).saturating_sub(1);
                                 let lines = extract_dock_lines(sink.as_str(), g.dock_start, g.dock_rows);
                                 for (row_i, line) in lines.iter().enumerate() {
-                                    let w = blaze_unicode::str_width(line.as_str());
+                                    let w = unicode_width::UnicodeWidthStr::width(line.as_str());
                                     assert!(
                                         w <= budget,
                                         "sim dock row {row_i} overflowed budget {budget} with {w}: {line:?}"

@@ -226,7 +226,7 @@ impl FaultLine {
             let nibble = u8::try_from((value >> shift) & 0xf).unwrap_or(0);
             if nibble != 0 || started || shift == 0 {
                 started = true;
-                self.put(&[blaze_hex::digit(nibble)]);
+                self.put(&[const_hex::HEX_CHARS_LOWER[usize::from(nibble & 0xf)]]);
             }
             if shift == 0 {
                 break;
@@ -240,7 +240,7 @@ impl FaultLine {
         let mut shift = 12u32;
         loop {
             let nibble = u8::try_from((value >> shift) & 0xf).unwrap_or(0);
-            self.put(&[blaze_hex::digit(nibble)]);
+            self.put(&[const_hex::HEX_CHARS_LOWER[usize::from(nibble & 0xf)]]);
             if shift == 0 {
                 break;
             }

@@ -617,7 +617,7 @@ mod tests {
         let plain = strip_ansi(raw_s);
         let p = plain.as_str();
         assert_eq!(p, " cores [██▇█▆█▇██▅▇██▁▂▁█▆] 71% · 16/18 active");
-        assert!(blaze_unicode::str_width(p) < 80);
+        assert!(unicode_width::UnicodeWidthStr::width(p) < 80);
     }
 
     #[test]
@@ -641,7 +641,7 @@ mod tests {
                     write_core_meter(&util, budget, wide, unicode, &term, &mut raw).expect("fits");
                     let plain = strip_ansi(raw.as_str());
                     let s = plain.as_str();
-                    let w = blaze_unicode::str_width(s);
+                    let w = unicode_width::UnicodeWidthStr::width(s);
                     assert!(
                         w <= budget,
                         "count={count} cols={cols} unicode={unicode} overflowed budget {budget} with {w}: {s:?}"
@@ -711,7 +711,7 @@ mod tests {
             let mut raw = LineBuf::<2048>::new();
             write_core_meter(&util, budget, cols >= 110, unicode, &term, &mut raw).expect("fits");
             let plain = strip_ansi(raw.as_str());
-            let w = blaze_unicode::str_width(plain.as_str());
+            let w = unicode_width::UnicodeWidthStr::width(plain.as_str());
             assert!(
                 w <= budget,
                 "sim overflow: count={count} cols={cols} unicode={unicode} w={w} > budget={budget}: {:?}",

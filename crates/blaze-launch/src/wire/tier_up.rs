@@ -402,7 +402,7 @@ impl<'a> TierUpDown<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_cbor as cbor;
+    use blaze_data::cbor;
     use blaze_own::{DropWith, LinearGuard, cap::Vec as CapVec};
 
     use super::*;

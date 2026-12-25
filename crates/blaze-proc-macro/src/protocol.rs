@@ -6,18 +6,18 @@
 
 /// Each file of the bridge, by its name, with its text.
 pub(crate) const SOURCES: &[(&str, &str)] = &[
-    ("arena.rs", include_str!("../../../library/proc_macro/src/bridge/arena.rs")),
-    ("buffer.rs", include_str!("../../../library/proc_macro/src/bridge/buffer.rs")),
-    ("client.rs", include_str!("../../../library/proc_macro/src/bridge/client.rs")),
-    ("closure.rs", include_str!("../../../library/proc_macro/src/bridge/closure.rs")),
-    ("fxhash.rs", include_str!("../../../library/proc_macro/src/bridge/fxhash.rs")),
-    ("handle.rs", include_str!("../../../library/proc_macro/src/bridge/handle.rs")),
-    ("mod.rs", include_str!("../../../library/proc_macro/src/bridge/mod.rs")),
-    ("panic_message.rs", include_str!("../../../library/proc_macro/src/bridge/panic_message.rs")),
-    ("rpc.rs", include_str!("../../../library/proc_macro/src/bridge/rpc.rs")),
-    ("selfless_reify.rs", include_str!("../../../library/proc_macro/src/bridge/selfless_reify.rs")),
-    ("server.rs", include_str!("../../../library/proc_macro/src/bridge/server.rs")),
-    ("symbol.rs", include_str!("../../../library/proc_macro/src/bridge/symbol.rs")),
+    ("arena.rs", include_str!("../../../toolchain/bridge/arena.rs")),
+    ("buffer.rs", include_str!("../../../toolchain/bridge/buffer.rs")),
+    ("client.rs", include_str!("../../../toolchain/bridge/client.rs")),
+    ("closure.rs", include_str!("../../../toolchain/bridge/closure.rs")),
+    ("fxhash.rs", include_str!("../../../toolchain/bridge/fxhash.rs")),
+    ("handle.rs", include_str!("../../../toolchain/bridge/handle.rs")),
+    ("mod.rs", include_str!("../../../toolchain/bridge/mod.rs")),
+    ("panic_message.rs", include_str!("../../../toolchain/bridge/panic_message.rs")),
+    ("rpc.rs", include_str!("../../../toolchain/bridge/rpc.rs")),
+    ("selfless_reify.rs", include_str!("../../../toolchain/bridge/selfless_reify.rs")),
+    ("server.rs", include_str!("../../../toolchain/bridge/server.rs")),
+    ("symbol.rs", include_str!("../../../toolchain/bridge/symbol.rs")),
 ];
 
 /// The server's methods in the pinned bridge's `with_api!` order.

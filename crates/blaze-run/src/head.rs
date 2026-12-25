@@ -47,7 +47,7 @@ use blaze_own::{Alloc, DropWith, LinearGuard};
 use crate::guarded::GuardedVec;
 use crate::plan::{Address, Kept, Last, NotKept};
 use crate::postings::{Ask, FnName, ReadName};
-use crate::{Hex, TestId};
+use crate::{TestId};
 
 /// What an outside read answered when the head was written: the digest of what it read.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -143,16 +143,16 @@ impl fmt::Display for HeadError {
                 write!(f, "suite head read {read} is not after the read before it: sorted by name and each once (rule 25)")
             }
             HeadError::TwoRows { test } => {
-                write!(f, "two suite head rows for test {} (rule 21: two values under one key)", Hex(test.0.first_chunk::<8>().ok_or(fmt::Error)?))
+                write!(f, "two suite head rows for test {} (rule 21: two values under one key)", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?))
             }
             HeadError::TwoDigests { read } => {
-                write!(f, "two digests for read {} in one suite head (rule 21: two values under one key)", Hex(read.0.first_chunk::<8>().ok_or(fmt::Error)?))
+                write!(f, "two digests for read {} in one suite head (rule 21: two values under one key)", const_hex::display(read.0.first_chunk::<8>().ok_or(fmt::Error)?))
             }
             HeadError::Unanswered { test, read } => write!(
                 f,
                 "test {} asks read {}, which the suite head's reads do not answer",
-                Hex(test.0.first_chunk::<8>().ok_or(fmt::Error)?),
-                Hex(read.0.first_chunk::<8>().ok_or(fmt::Error)?)
+                const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?),
+                const_hex::display(read.0.first_chunk::<8>().ok_or(fmt::Error)?)
             ),
             HeadError::TooMany { what, count } => write!(f, "suite head too large to encode ({count} {what})"),
         }

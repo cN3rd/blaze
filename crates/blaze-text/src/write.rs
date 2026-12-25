@@ -273,14 +273,13 @@ pub trait Writes: Put {
     /// Each byte as two lowercase hex digits.
     #[inline]
     fn hex_bytes(&mut self, bytes: &[u8]) -> &mut Self {
-        // blaze-hex's encode (sixteen bytes at a time by a vector table lookup), 32 bytes into a
-        // 64-digit stack piece, each piece pushed as one `&str`.
+        // Encode 32 bytes at a time into a stack piece, including the shorter last chunk.
         let mut piece = [0u8; 64];
         for chunk in bytes.chunks(32) {
-            match blaze_hex::encode_into(chunk, &mut piece) {
-                Ok(text) => self.put_str(text),
-                Err(_) => unreachable!("64 digits hold 32 bytes"),
-            }
+            let end = chunk.len() * 2;
+            let text = const_hex::encode_to_str(chunk, &mut piece[..end])
+                .expect("two hex digits per input byte");
+            self.put_str(text);
         }
         self
     }

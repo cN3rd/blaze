@@ -875,7 +875,7 @@ impl Line {
             if digit != 0 || started || shift == 0 {
                 started = true;
                 let [nibble, ..] = digit.to_le_bytes();
-                self.put(&[blaze_hex::digit(nibble)]);
+                self.put(&[const_hex::HEX_CHARS_LOWER[usize::from(nibble & 0xf)]]);
             }
         }
     }

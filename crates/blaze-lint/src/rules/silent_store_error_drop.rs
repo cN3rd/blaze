@@ -4,7 +4,7 @@
 
 use blaze_own::cap::VecCompat;
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, path_end};
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::Vec};
 use crate::engine::K;
 use crate::loop_tokens::is_map_or_set_type_name;
@@ -48,19 +48,19 @@ pub(crate) struct Bindings<'u> {
 impl<'u> Bindings<'u> {
     pub(crate) fn new() -> Self {
         Self {
-            next: 0, active: Map::new(), restore: Vec::new(),
-            scopes: Vec::new(), functions: Vec::new(), last_use: Map::new(),
-            declarations: Map::new(),
+            next: 0, active: Map::empty(), restore: Vec::new(),
+            scopes: Vec::new(), functions: Vec::new(), last_use: Map::empty(),
+            declarations: Map::empty(),
         }
     }
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.active.free(alloc);
+        drop(self.active);
         drop(self.restore);
         drop(self.scopes);
         drop(self.functions);
-        self.last_use.free(alloc);
-        self.declarations.free(alloc);
+        drop(self.last_use);
+        drop(self.declarations);
     }
 
     fn advance(&mut self, v: &View<'u, '_>, through: usize, alloc: Alloc<'_>) {
@@ -76,7 +76,7 @@ impl<'u> Bindings<'u> {
             while self.restore.last().is_some_and(|&(end, _, _)| end <= at) {
                 let Some((_, name, previous)) = self.restore.pop() else { break };
                 if let Some(old) = previous {
-                    self.active.insert(name, old, alloc);
+                    self.active.insert(name, old);
                 } else {
                     self.active.remove(name);
                 }
@@ -98,16 +98,16 @@ impl<'u> Bindings<'u> {
                 continue;
             }
             if !v.colons(at + 1) && !v.is_ident(at - 1, "let") {
-                self.last_use.insert(name, at, alloc);
+                self.last_use.insert(name, at);
             }
             if let Some(&decl) = self.active.get(name) {
                 // In `let x = x.ok()` the receiver still names the previous binding.
                 if at == decl + 2 && v.punct(decl + 1, b'=') {
                     if let Some(&previous) = self.declarations.get(&decl) {
-                        self.declarations.insert(at, previous, alloc);
+                        self.declarations.insert(at, previous);
                     }
                 } else {
-                    self.declarations.insert(at, decl, alloc);
+                    self.declarations.insert(at, decl);
                 }
             }
             let typed = v.punct(at + 1, b':') && !v.colons(at + 1);
@@ -121,7 +121,7 @@ impl<'u> Bindings<'u> {
             };
             if typed || assigned || closure.is_some() {
                 let end = closure.map_or(scope_end, |last| last + 1);
-                let previous = self.active.insert(name, at, alloc);
+                let previous = self.active.insert(name, at);
                 self.restore.push((end, name, previous));
             }
         }
@@ -470,7 +470,7 @@ mod tests {
             "fn f() { let r#x = r#store.get(k); x.ok() }",
             "fn f(x: Result<T, StoreError>) { x.ok() }",
             "fn f() { { let store = HashMap::new(); } store.get(k).ok() }",
-            "fn f() { { let snap = Map::new(); } let _ = snap.read(k); }",
+            "fn f() { { let snap = Map::empty(); } let _ = snap.read(k); }",
             "fn f() { self.keyed.get_hinted(k, h).ok() }",
         ] {
             assert_eq!(kinds(R, src), ["discard"], "{src}");

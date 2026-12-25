@@ -15,7 +15,8 @@ doctest = false
 [dependencies]
 blaze-int.workspace = true
 memchr.workspace = true
-blaze-unicode.workspace = true
+unicode-ident.workspace = true
+unicode-properties.workspace = true
 
 [dev-dependencies]
 # examples/cost.rs: the CPU's AVX2, by the tree's one detection (`blaze_blake3::cpu`).

@@ -70,7 +70,7 @@ fn codec_refusal_preserves_the_writer_error() {
     let a = heap();
     match { let alloc = a; crate::encode_json(&f64::INFINITY, alloc) } {
         Err(ApiEncodeError::Write(error)) => {
-            assert!(matches!(error.what, blaze_json::Unwritable::NonFinite(_)));
+            assert!(blaze_own::text::format(a, core::format_args!("{error}")).as_str().contains("non-finite"));
         }
         Err(other) => panic!("wrong encoding error: {other:?}"),
         Ok(text) => {
@@ -104,6 +104,7 @@ fn expect_schema_err(json: &str) -> (String<Alloc<'static>>, Shape, String<Alloc
         ApiDecodeError::Syntax(syntax_err) => {
             panic!("expected schema error, got syntax error: {syntax_err} for input: {json}")
         }
+        ApiDecodeError::TooLarge { len, most } => panic!("expected schema error, got oversized JSON {len}/{most}"),
     }
 }
 
@@ -437,9 +438,8 @@ fn request_byte_limit_includes_whitespace_before_decoding() {
             must_err(decode_test_spec_json(input, a), "test"),
         ] {
             match error {
-                ApiDecodeError::Syntax(e) => {
-                    assert_eq!(e.what, blaze_json::What::TooLarge { len: most + 1, most });
-                }
+                ApiDecodeError::TooLarge { len, most: limit } => assert_eq!((len, limit), (most + 1, most)),
+                ApiDecodeError::Syntax(e) => panic!("oversized JSON reached syntax parser: {e}"),
                 ApiDecodeError::Schema(e) => panic!("parsed oversized JSON: {e}"),
             }
         }

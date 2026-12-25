@@ -4,7 +4,7 @@
 use blaze_own::cap::BTreeSet;
 use blaze_own::{Alloc, DropWith};
 use blaze_tool_rt::guarded::Scratch;
-use bstd::unicode::{is_xid_continue, is_xid_start};
+use unicode_ident::{is_xid_continue, is_xid_start};
 
 use crate::{ExportItem, Text};
 

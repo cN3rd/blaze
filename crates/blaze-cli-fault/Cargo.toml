@@ -15,7 +15,7 @@ doctest = false
 
 [dependencies]
 blaze-code.workspace = true
-blaze-hex.workspace = true
+const-hex.workspace = true
 blaze-ladder.workspace = true
 blaze-launch.workspace = true
 blaze-own.workspace = true

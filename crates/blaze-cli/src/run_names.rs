@@ -31,7 +31,7 @@ use blaze_ladder::front2::body_host::Sourced;
 use blaze_ladder::front2::source::{Log, Records};
 use blaze_ladder::run::make_one::NamesRecords;
 use blaze_own::{Alloc, Vec};
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_core::SharedSet;
 use blaze_scope::items_record::ItemsRecordError;
 use blaze_scope::tests_record::{ShouldPanic, TestRow, TestsRecord, TestsRecordError};
@@ -1044,23 +1044,23 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
         rows_cap: usize,
         alloc: Alloc<'a>,
     ) -> Self {
-        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len(), alloc), alloc) };
+        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len()), alloc) };
         for unit in units {
             if let Some(sig) = unit_member_sig(unit) {
                 match unit_counts.0.get_mut(&sig) {
                     Some(count) => *count = count.saturating_add(1),
                     None => {
-                        unit_counts.0.insert(sig, 1u32, alloc);
+                        unit_counts.0.insert(sig, 1u32);
                     }
                 }
             }
         }
-        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap, alloc), alloc) };
+        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap), alloc) };
         for (r, sig) in rows {
             match by_sig.0.get_mut(&sig) {
                 Some(slot) => *slot = MemberRowSlot::Ambiguous,
                 None => {
-                    by_sig.0.insert(sig, MemberRowSlot::One(r), alloc);
+                    by_sig.0.insert(sig, MemberRowSlot::One(r));
                 }
             }
         }
@@ -1079,25 +1079,25 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
     }
 
     pub(crate) fn build_scanned(units: &[blaze_unit_graph::record::ScannedUnit<'k>], list: &'k CrateList<'_>, alloc: Alloc<'a>) -> Self {
-        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len(), alloc), alloc) };
+        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len()), alloc) };
         for unit in units {
             if let Some(sig) = scanned_unit_member_sig(unit) {
                 match unit_counts.0.get_mut(&sig) {
                     Some(count) => *count = count.saturating_add(1),
                     None => {
-                        unit_counts.0.insert(sig, 1u32, alloc);
+                        unit_counts.0.insert(sig, 1u32);
                     }
                 }
             }
         }
         let rows_cap = CrateGraph::len(list);
-        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap, alloc), alloc) };
+        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap), alloc) };
         for r in 0..rows_cap {
             if let Some(sig) = list_member_sig(list, r) {
                 match by_sig.0.get_mut(&sig) {
                     Some(slot) => *slot = MemberRowSlot::Ambiguous,
                     None => {
-                        by_sig.0.insert(sig, MemberRowSlot::One(r), alloc);
+                        by_sig.0.insert(sig, MemberRowSlot::One(r));
                     }
                 }
             }
@@ -1353,7 +1353,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
     let alloc = heap.alloc();
     let mut suites = { Scratch::new(alloc) };
     let mut bins = { Scratch::new(alloc) };
-    let mut bin_packages = guard(Set::new(), alloc);
+    let mut bin_packages = guard(Set::empty(), alloc);
     for unit in units.iter() {
         let index = unit.index;
         let Some((kind, target_name, harness)) = scanned_test_target(unit) else { continue };
@@ -1435,7 +1435,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             blaze_unit_graph::record::ScannedKind::IntegrationTest { .. } | blaze_unit_graph::record::ScannedKind::Bench { .. }
         );
         if expose_bins {
-            bin_packages.0.insert(package, alloc);
+            bin_packages.0.insert(package);
         }
         suites.push((
             Found::Stood(answer, blaze_own::Share::share(&snapshot)),

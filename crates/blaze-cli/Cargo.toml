@@ -16,6 +16,8 @@ path = "src/main.rs"
 doctest = false
 
 [dependencies]
+serde_json.workspace = true
+parking_lot.workspace = true
 ureq = { workspace = true, optional = true }
 blaze-driver.workspace = true
 # The request machine, its records and keys, the line table and the profile.
@@ -35,7 +37,7 @@ blaze-cas.workspace = true
 blaze-keyed.workspace = true
 blaze-hash.workspace = true
 # Hex, its one home: record and root names, digests in findings and errors, the JIT manifest.
-blaze-hex.workspace = true
+const-hex.workspace = true
 # Safe POSIX syscalls (`openat`, `fchmod`, `stat_at`, `kill`).
 blaze-sys.workspace = true
 # The system, reached only through bstd: the files, the output, the host's core count, frames.
@@ -92,6 +94,7 @@ blaze-cli-sandbox.workspace = true
 blaze-cli-source.workspace = true
 # Declarative CLI schema, argv parser, and help/usage renderer (single source of truth, rule 30).
 blaze-cli-spec.workspace = true
+clap.workspace = true
 blaze-cli-store-ops.workspace = true
 blaze-cli-test-cone.workspace = true
 blaze-cli-ui.workspace = true
@@ -105,7 +108,7 @@ blaze-api.workspace = true
 # Shared no_std runtime helpers for core `blaze` and `git`-style sibling tool binaries (`tool_dispatch.rs`, `guarded`, `checkout`).
 blaze-tool-rt = { workspace = true, features = ["auth", "host-path", "monitor", "pkg-index"] }
 # Canonical dynamic data `Value` / `ToValue` for structured encoding (`bin_shelf.rs`, `engine_heads_once.rs`).
-blaze-data.workspace = true
+blaze-data = { workspace = true, features = ["serde-json"] }
 # Causal rebuild provenance, O(E) causal-forest attribution, Parquet & `blaze-tab` queries (`blaze why`).
 blaze-causal.workspace = true
 # The run parent (run_parent.rs): the run wire to the launcher's run mode, the records' ISA, and
@@ -162,9 +165,10 @@ blaze-core.workspace = true
 # A unit's and a refusal's words (`Show`), as blaze-fetch writes them.
 blaze-text.workspace = true
 # `check`'s lints (lints.rs): the rules over a file's lint units, their findings and words; the
-# root manifest's `[workspace.metadata.blaze] lints` step read with blaze-toml.
+# root manifest's `[workspace.metadata.blaze] lints` step read with toml_edit.
 blaze-lint.workspace = true
-blaze-toml.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
 
 [features]
 default = ["fetch", "sandbox"]
@@ -184,6 +188,7 @@ sandbox = ["blaze-proc-macro/runtime"]
 publish = [ "blaze-cli-store-ops/publish"]
 
 [dev-dependencies]
+tar.workspace = true
 # pkg_selector.rs tests: git object ids for a minimal `.git`.
 sha1.workspace = true
 blaze-cli-inputs = { workspace = true, features = ["test-support"] }
@@ -201,7 +206,6 @@ blaze-sim.workspace = true
 # `blaze_own::testing::heap()`: the tests' root allocator capability (D102).
 blaze-own = { workspace = true, features = ["std", "testing"] }
 # fetch_tests.rs: a `.crate` made in the test (a gzip of a tar) and its SHA-256, the lock's pin.
-blaze-tar.workspace = true
 flate2.workspace = true
 # world_run.rs: a program's LIR run on the reference evaluator, with fuel.
 blaze-lir = { workspace = true, features = ["eval"] }

@@ -26,7 +26,7 @@ use blaze_own::{Alloc, cap::{BTreeSet, Heap4}};
 
 use crate::guarded::{Guard, GuardedVec, guard};
 use crate::postings::{Ask, Postings};
-use crate::{Hex, Nanos, TestId, UnifiedDispatch, UnifiedSimEvidence, UnifiedSimRejection, UnifiedSimRun};
+use crate::{Nanos, TestId, UnifiedDispatch, UnifiedSimEvidence, UnifiedSimRejection, UnifiedSimRun};
 
 /// Where a result is filed: H(test id, asks, answers), computed by the driver.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -352,12 +352,12 @@ impl fmt::Display for PlanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             PlanError::NoWidth => write!(f, "a test plan of width 0 would start nothing (rule 18)"),
-            PlanError::TwoAsked { test } => write!(f, "test {} is asked twice", Hex(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
+            PlanError::TwoAsked { test } => write!(f, "test {} is asked twice", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
             PlanError::HeadOrder { row } => write!(f, "the suite head's row {row} is not after the row before it"),
-            PlanError::NotLooking { test } => write!(f, "an answer for test {}, which waits for none", Hex(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
-            PlanError::NotRunning { test } => write!(f, "an end for test {}, which is not running", Hex(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
+            PlanError::NotLooking { test } => write!(f, "an answer for test {}, which waits for none", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
+            PlanError::NotRunning { test } => write!(f, "an end for test {}, which is not running", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
             PlanError::KilledUnasked { test } => {
-                write!(f, "test {} ended killed, but its deadline had not passed (rule 18: only the plan kills)", Hex(test.0.first_chunk::<8>().ok_or(fmt::Error)?))
+                write!(f, "test {} ended killed, but its deadline had not passed (rule 18: only the plan kills)", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?))
             }
             PlanError::Decided => write!(f, "a test plan decides once"),
         }

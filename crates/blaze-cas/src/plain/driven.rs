@@ -162,13 +162,16 @@ impl Source for LocalDir {
                 })?;
                 let name = entry.file_name();
                 if let Some(stem) = name.to_str().and_then(|it| it.strip_suffix(".seg")) {
-                    let digest = match blaze_hex::decode_array::<32>(stem.as_bytes()) {
+                    let digest = match if stem.len() == 64 {
+                        const_hex::decode_to_array::<_, 32>(stem.as_bytes())
+                    } else {
+                        Err(const_hex::FromHexError::InvalidStringLength)
+                    } {
                         Ok(bytes) => ContentId(bytes),
                         Err(
-                            blaze_hex::DecodeError::Length { .. }
-                            | blaze_hex::DecodeError::NotADigit { .. }
-                            | blaze_hex::DecodeError::OddLength { .. }
-                            | blaze_hex::DecodeError::OutputTooSmall(..),
+                            const_hex::FromHexError::InvalidStringLength
+                            | const_hex::FromHexError::InvalidHexCharacter { .. }
+                            | const_hex::FromHexError::OddLength,
                         ) => continue,
                     };
                     let len = entry

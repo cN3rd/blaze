@@ -17,7 +17,7 @@
 //!     Runner { what: &'static str, error: crate::RunnerError },
 //!     IncompleteWorker { what: &'static str },
 //!     Integer { what: &'static str, len: u64, at: Option<u64>, cause: core::num::TryFromIntError },
-//!     Identifier { len: usize, cause: blaze_hex::DecodeError },                      // not 64 lowercase hex digits
+//!     Identifier { len: usize, cause: const_hex::FromHexError },                      // not 64 lowercase hex digits
 //!     TlsRelocs { count: usize },                     // ELF TLS relocations in a Mach-O image
 //!     Shape { what: &'static str, at: u64 },          // the image breaks a promise of image.rs
 //!     HeaderRoom { need: u64, room: u64 },
@@ -63,7 +63,7 @@
 //! UUID a digest of the content, the signature's identifier the record's hex id.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ids::Hasher;
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Image, Placed, Region};
@@ -98,7 +98,7 @@ pub enum DylibError<'a> {
     /// Integer conversion for a Mach-O field, with its image address when known.
     Integer { what: &'static str, len: u64, at: Option<u64>, cause: core::num::TryFromIntError },
     /// The identifier is not a record id's 64 lowercase hex digits (NATIVE.md 3.10).
-    Identifier { len: usize, cause: blaze_hex::DecodeError },
+    Identifier { len: usize, cause: const_hex::FromHexError },
     /// The image carries ELF TLS relocations, which Mach-O has no form for (NATIVE.md 3.6).
     TlsRelocs { count: usize },
     /// The image breaks a promise image.rs makes (`what`), at image address `at`.
@@ -173,7 +173,17 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     if image.platform != Platform::MacosArm64 {
         return Err(DylibError::NotMac);
     }
-    blaze_hex::decode_lower_array::<32>(identifier.as_bytes())
+    let id = identifier.as_bytes();
+    let decoded = if id.len() == 64 {
+        if let Some((index, &byte)) = id.iter().enumerate().find(|&(_, &byte)| byte.is_ascii_uppercase()) {
+            Err(const_hex::FromHexError::InvalidHexCharacter { c: char::from(byte), index })
+        } else {
+            const_hex::decode_to_array::<_, 32>(id)
+        }
+    } else {
+        Err(const_hex::FromHexError::InvalidStringLength)
+    };
+    decoded
         .map_err(|cause| DylibError::Identifier { len: identifier.len(), cause })?;
     if !image.tls.is_empty() {
         return Err(DylibError::TlsRelocs { count: image.tls.len() });
@@ -366,13 +376,13 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
 
     // The libraries: libSystem first, then each distinct install name in the image's order.
     let mut paths = <[_]>::to_vec(&[macho::LIB_SYSTEM]);
-    let mut seen = Map::<&str, ()>::new();
+    let mut seen = Map::<&str, ()>::empty();
     for library in image.libraries.iter() {
         if library.platform() != Platform::MacosArm64 {
             return Err(DylibError::Library { name: library.library().name });
         }
         let install = library.install();
-        if install != macho::LIB_SYSTEM && seen.try_put(install, (), alloc).map_err(|e| DylibError::Alloc(e.why))?.is_none() {
+        if install != macho::LIB_SYSTEM && seen.try_insert(install, ()).map_err(|e| DylibError::Alloc(e.why))?.is_none() {
             paths.push(install);
         }
     }

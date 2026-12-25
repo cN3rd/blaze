@@ -22,7 +22,7 @@
 use alloc::{collections::VecDeque, sync::Arc};
 use core::{fmt, num::NonZero};
 
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 
 use crate::{
     Plant, Stopped,
@@ -88,9 +88,9 @@ struct Pipe {
 struct Link {
     name: &'static str,
     /// From the first end to the second.
-    forth: Lock<Pipe>,
+    forth: Mutex<Pipe>,
     /// From the second end to the first.
-    back: Lock<Pipe>,
+    back: Mutex<Pipe>,
 }
 
 /// One end of an in-memory pair, finished with [`End::finish`]. Linear (see the module's doc).
@@ -110,12 +110,12 @@ struct Half {
 
 impl Half {
     /// The pipe this end writes to.
-    fn out(&self) -> &Lock<Pipe> {
+    fn out(&self) -> &Mutex<Pipe> {
         if self.first { &self.link.forth } else { &self.link.back }
     }
 
     /// The pipe this end reads from.
-    fn inward(&self) -> &Lock<Pipe> {
+    fn inward(&self) -> &Mutex<Pipe> {
         if self.first { &self.link.back } else { &self.link.forth }
     }
 
@@ -153,7 +153,7 @@ pub fn pair(name: &'static str, capacity: NonZero<usize>) -> Pair {
     let pipe = |lock: &'static str| {
         // alloc: once per pair, a direction's buffer, never grown past its capacity.
         let bytes = VecDeque::with_capacity(capacity);
-        Lock::new(lock, Pipe { bytes, capacity, writer_gone: false, reader_gone: false })
+        Mutex::new(Pipe { bytes, capacity, writer_gone: false, reader_gone: false })
     };
     // alloc: once per pair, what its two ends share.
     let link = Arc::new(Link { name, forth: pipe("bstd.local.forth"), back: pipe("bstd.local.back") });

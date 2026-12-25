@@ -2,7 +2,7 @@
 //! propagate an error out of the method, but cannot supply its parent's reset.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, AllocFailure, cap::Vec};
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, nested_item_end, scope_track::is_locally_allowed};
@@ -127,7 +127,7 @@ fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, g
         } else if v.is_ident(j, "return") || v.punct(j, b'?') {
             may_exit = true;
         } else if let Some(field) = assigned_field(v, j) {
-            let guard = guards.try_get_or_insert_with(field, |_| (field, Guard::default()), alloc)?;
+            let guard = guards.try_get_or_insert_with(field, |_| (field, Guard::default()))?;
             let value = literal_value(v, j + 4, end).map(|(value, _)| value);
             let direct = j == start || matches!(v.kind(j - 1), Some(K::P(b';' | b'}') | K::Hole));
             guard.observe(site, pipe, value, !may_exit && depth == 0 && direct);
@@ -185,8 +185,8 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
     { let alloc = sink.alloc;
         let mut blocks = Vec::new();
         let mut writes: Vec<Write> = Vec::new();
-        let mut latest: Map<(usize, &str), usize> = Map::new();
-        let mut guards = Guards::new();
+        let mut latest: Map<(usize, &str), usize> = Map::empty();
+        let mut guards = Guards::empty();
         let mut sites = 0usize;
         let mut j = body + 1;
         while j < end {
@@ -230,7 +230,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                     j += 1;
                     continue;
                 };
-                let Some(mut previous) = sink.record(latest.try_put((block, field), writes.len(), alloc)) else { break };
+                let Some(mut previous) = sink.record(latest.try_insert((block, field), writes.len())) else { break };
                 let unguarded_for = |reset: bool| sites - guards.get(field).map_or(0, |g| g.counts[usize::from(reset)]);
                 if previous.is_some_and(|index| writes[index].value != value) {
                     let now = unguarded_for(value);
@@ -251,8 +251,8 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                 sink.report(v.span(write.at, write.last), 0);
             }
         }
-        guards.free(alloc);
-        latest.free(alloc);
+        drop(guards);
+        drop(latest);
         drop(writes);
         drop(blocks);
     }

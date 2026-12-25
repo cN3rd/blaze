@@ -257,7 +257,7 @@ impl<'a> SnapshotPack<'a> {
 impl StoreSnapshot {
     fn new(inner: Snapshot<blaze_mem::Kept>) -> Self {
         Self {
-            pack_checks: core::array::from_fn(|_| bstd::sync::RwLock::new("snapshot FileItems checks", blaze_hash::Map::new(blaze_hash::MapOpts {
+            pack_checks: core::array::from_fn(|_| bstd::sync::RwLock::new(blaze_hash::Map::new(blaze_hash::MapOpts {
                 hasher: blaze_hash::FixedState, alloc: CAS_PAR_ALLOC, capacity: None,
             }))),
             inner,
@@ -1062,7 +1062,7 @@ pub fn old_home<D: Driver>(cx: &Cx, home: &Home, root: &Dir<ReadWrite>, checkout
     checkout_root.push_str(OLD_CHECKOUT_LOOKED);
     let look = ContentId::of("blaze-cli old packs look", checkout.as_bytes());
     let mut digits = [0u8; 16];
-    let digits = blaze_hex::encode_into(&look.0[..8], &mut digits)
+    let digits = const_hex::encode_to_str(&look.0[..8], &mut digits)
         .map_err(|_| CliError::Text { what: "old checkout root id exceeds its hex buffer" })?;
     checkout_root.push_str(digits);
     let mut found = 0u32;

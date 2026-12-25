@@ -30,7 +30,9 @@ pub(crate) fn words<'b>(on: Name, label: Option<(&str, bool)>, held: &'b Frame) 
     let suffix = if macro_side { " (macro side)" } else { "" };
     let mut words = bstd::mem::String::with_capacity_in(NAME_DIGITS + 1 + label.len() + suffix.len(), held);
     for byte in core::iter::once(on.kind.wire_byte()).chain(on.subject.0) {
-        let [high, low] = blaze_hex::byte(byte);
+        let mut pair = [0u8; 2];
+        const_hex::encode_to_slice([byte], &mut pair).expect("one byte takes two hex digits");
+        let [high, low] = pair;
         words.push(char::from(high));
         words.push(char::from(low));
     }
@@ -47,7 +49,10 @@ pub(crate) fn read(words: &[u8]) -> Result<(Name, &str), CliError> {
     let (Some(digits), Some(&LABEL_SEPARATOR)) = (words.get(..NAME_DIGITS), words.get(NAME_DIGITS)) else { return Err(refused) };
     // Lowercase only, as `words` writes: a table lookup a digit (66 a finding, and tempo's no-op
     // reads 31,000).
-    let Ok(bytes) = blaze_hex::decode_lower_array::<33>(digits) else { return Err(refused) };
+    if !digits.iter().all(|&c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+        return Err(refused);
+    }
+    let Ok(bytes) = const_hex::decode_to_array::<_, 33>(digits) else { return Err(refused) };
     let Some(kind) = Kind::from_u8(bytes[0]) else { return Err(refused) };
     let mut subject = [0u8; 32];
     subject.copy_from_slice(&bytes[1..]);

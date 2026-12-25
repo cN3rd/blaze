@@ -143,7 +143,7 @@ fn canonical<'a>(text: &str, bump: Bump<'a>) -> &'a str {
         return bump.alloc_str(text);
     }
     let mut normalized = GuardedString::new_in(bump.alloc());
-    for ch in blaze_unicode::nfd_chars(text) {
+    for ch in unicode_normalization::UnicodeNormalization::nfd(text) {
         normalized.push(ch);
     }
     bump.alloc_str(&normalized)
@@ -440,7 +440,7 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
             if segment.is_ascii() {
                 path.push_str(segment);
             } else {
-                for ch in blaze_unicode::nfd_chars(segment) {
+                for ch in unicode_normalization::UnicodeNormalization::nfd(segment) {
                     path.push(ch);
                 }
             }
@@ -602,7 +602,8 @@ impl<'t, 'a> WrittenNames<'t, 'a> {
 
     fn contains(&self, name: &str) -> bool {
         self.ascii.binary_search(&name).is_ok()
-            || self.non_ascii.iter().any(|w| blaze_unicode::eq_canonical(w, name))
+            || self.non_ascii.iter().any(|w| unicode_normalization::UnicodeNormalization::nfd(*w)
+                .eq(unicode_normalization::UnicodeNormalization::nfd(name)))
     }
 }
 

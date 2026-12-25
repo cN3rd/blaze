@@ -20,7 +20,7 @@ commands = ["dep:blaze-lex", "dep:sha2"]
 
 [dependencies]
 blaze-blake3.workspace = true
-blaze-hex.workspace = true
+const-hex.workspace = true
 blaze-lex = { workspace = true, optional = true }
 blaze-own.workspace = true
 sha2 = { workspace = true, optional = true }

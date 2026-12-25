@@ -12,11 +12,10 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 
-use blaze_data::Value;
 use blaze_manifest::layout::{DepKind, Entry, GitRef, Layout, LayoutError, Member, Need, Pass, Source, Units};
 use blaze_own::Alloc;
 
-type Json = Value<Alloc<'static>>;
+type Json = serde_json::Value;
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn fixtures() -> &'static Path {
@@ -69,7 +68,7 @@ fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
 }
 
 fn strings(value: &Json) -> TestResult<Vec<String>> {
-    let list = value.as_list().ok_or("expected an array")?;
+    let list = value.as_array().ok_or("expected an array")?;
     list.iter().map(|v| v.as_str().map(str::to_owned).ok_or_else(|| "expected a string".into())).collect()
 }
 
@@ -81,8 +80,8 @@ type DepRow = (String, Option<String>, Option<String>, Option<String>, String, b
 
 fn expected_targets(package: &Json) -> TestResult<BTreeSet<TargetRow>> {
     let mut out = BTreeSet::new();
-    for target in package.get("targets").and_then(Json::as_list).ok_or("missing targets array")? {
-        let kinds = target.get("kind").and_then(Json::as_list).ok_or("missing target kinds")?;
+    for target in package.get("targets").and_then(Json::as_array).ok_or("missing targets array")? {
+        let kinds = target.get("kind").and_then(Json::as_array).ok_or("missing target kinds")?;
         let kinds: Vec<&str> = kinds.iter().map(Json::as_str).collect::<Option<_>>().ok_or("non-string target kind")?;
         let kind = match kinds.as_slice() {
             ["bin"] => "bin",
@@ -100,7 +99,7 @@ fn expected_targets(package: &Json) -> TestResult<BTreeSet<TargetRow>> {
 
 fn expected_deps(package: &Json) -> TestResult<BTreeSet<DepRow>> {
     let mut out = BTreeSet::new();
-    for dep in package.get("dependencies").and_then(Json::as_list).ok_or("missing dependencies array")? {
+    for dep in package.get("dependencies").and_then(Json::as_array).ok_or("missing dependencies array")? {
         let field = |key| dep.get(key).ok_or_else(|| format!("missing dependency field {key}"));
         let mut features = strings(field("features")?)?;
         features.sort();
@@ -184,11 +183,11 @@ fn actual_deps(units: &Units<'_>, member: &Member<'_>) -> TestResult<BTreeSet<De
 fn check(fixture: &str, start: &str) -> TestResult<()> {
     let root = fixtures().join(fixture);
     let expected_text = std::fs::read(root.join("expected.json"))?;
-    let expected: Json = blaze_json::read_in(&expected_text, blaze_json::Limits::DEFAULT, blaze_own::testing::heap().alloc())?;
+    let expected: Json = serde_json::from_slice(&expected_text)?;
     let units = read(&root, start)?;
 
-    let packages = expected.get("packages").and_then(Json::as_list).ok_or("missing packages array")?;
-    let ids = expected.get("workspace_members").and_then(Json::as_list).ok_or("missing workspace members")?;
+    let packages = expected.get("packages").and_then(Json::as_array).ok_or("missing packages array")?;
+    let ids = expected.get("workspace_members").and_then(Json::as_array).ok_or("missing workspace members")?;
     assert_eq!(units.members.len(), ids.len(), "{fixture}: member count");
     for (member, id) in units.members.iter().zip(ids) {
         let id = id.as_str().ok_or("invalid workspace member id")?;
@@ -223,7 +222,7 @@ fn check(fixture: &str, start: &str) -> TestResult<()> {
             .map(|f| (f.name.as_str().to_owned(), f.enables.iter().map(|e| e.as_str().to_owned()).collect()))
             .collect();
         let mut expected_features = BTreeSet::new();
-        for (name, enables) in package.get("features").and_then(Json::as_map).ok_or("missing features map")?.iter() {
+        for (name, enables) in package.get("features").and_then(Json::as_object).ok_or("missing features map")?.iter() {
             expected_features.insert((name.to_owned(), strings(enables)?));
         }
         assert_eq!(features, expected_features, "{fixture}: {} features", member.name.as_str());

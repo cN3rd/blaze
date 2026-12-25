@@ -18,15 +18,15 @@ doctest = false
 blaze-own.workspace = true
 # pins/base-tools.json read with the tree's no_std pull reader and written with its event
 # writer (the schema's round trip).
-blaze-json.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 # `Int`: the archive's size as a JSON integer, exactly.
-blaze-data.workspace = true
 # The checked-in pins/base-tools.json (the one crate that includes a pin file).
 blaze-pins.workspace = true
 # A step's tools part: the set's digest and what came from the machine, hashed under one domain.
 blaze-blake3.workspace = true
 # A row's 64-digit digest read and written, and the set's folder name.
-blaze-hex.workspace = true
+const-hex.workspace = true
 
 [dev-dependencies]
 # `blaze_own::testing::heap()`: a test's root allocator (D102), in place of `Global`.

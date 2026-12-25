@@ -21,7 +21,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::Write as _;
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, Erased, String as OwnString};
 use crate::guarded::SharedVec;
@@ -1011,16 +1011,16 @@ fn resolve_slice_docs<A: Allocator + Copy>(
     // - `method_by_name`: method name -> Some(idx) if unambiguous across indexed defs, None if ambiguous
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut by_qualified = guard(Map::<&str, usize>::new(), scratch);
-    let mut by_short = guard(Map::<&str, usize>::new(), scratch);
-    let mut method_by_name = guard(Map::<&str, Option<usize>>::new(), scratch);
+    let mut by_qualified = guard(Map::<&str, usize>::empty(), scratch);
+    let mut by_short = guard(Map::<&str, usize>::empty(), scratch);
+    let mut method_by_name = guard(Map::<&str, Option<usize>>::empty(), scratch);
 
     for (idx, def) in defs.iter().enumerate() {
         let q = def.qualified_name.as_str();
         match by_qualified.0.get(q).and_then(|&idx| defs.get(idx)) {
             Some(prev) if !should_prefer_def(def, prev) => {}
             Some(_) | None => {
-                { let alloc = scratch; by_qualified.0.insert(q, idx, alloc) };
+                { by_qualified.0.insert(q, idx) };
             }
         }
         if !def.is_method && def.kind != "variant" {
@@ -1028,20 +1028,20 @@ fn resolve_slice_docs<A: Allocator + Copy>(
             match by_short.0.get(s).and_then(|&idx| defs.get(idx)) {
                 Some(prev) if !should_prefer_def(def, prev) => {}
                 Some(_) | None => {
-                    { let alloc = scratch; by_short.0.insert(s, idx, alloc) };
+                    { by_short.0.insert(s, idx) };
                 }
             }
         } else if def.is_method {
             let m = def.short_name.as_str();
             match method_by_name.0.get(m).copied() {
                 None => {
-                    { let alloc = scratch; method_by_name.0.insert(m, Some(idx), alloc) };
+                    { method_by_name.0.insert(m, Some(idx)) };
                 }
                 Some(Some(prev)) => {
                     // Two methods with the same name: prefer local if only one is local, else mark ambiguous.
                     let Some(prev_def) = defs.get(prev) else { return };
                     if def.is_local && !prev_def.is_local {
-                        { let alloc = scratch; method_by_name.0.insert(m, Some(idx), alloc) };
+                        { method_by_name.0.insert(m, Some(idx)) };
                     } else if !def.is_local && prev_def.is_local {
                         // keep local
                     } else if def.defined_file == prev_def.defined_file
@@ -1049,7 +1049,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                     {
                         // same definition
                     } else {
-                        { let alloc = scratch; method_by_name.0.insert(m, None, alloc) };
+                        { method_by_name.0.insert(m, None) };
                     }
                 }
                 Some(None) => {}
@@ -1058,7 +1058,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
     }
 
     // Map explicit `use ... as Alias` bindings to their resolved `DefRecord` index.
-    let mut import_alias = guard(Map::new(), scratch);
+    let mut import_alias = guard(Map::empty(), scratch);
     for imp in imports {
         let Some(&last) = imp.path.last() else { continue };
         let candidate = imp
@@ -1071,12 +1071,12 @@ fn resolve_slice_docs<A: Allocator + Copy>(
             })
             .or_else(|| by_short.0.get(last).copied());
         if let Some(def_idx) = candidate {
-            { let alloc = scratch; import_alias.0.insert(imp.alias, def_idx, alloc) };
+            { import_alias.0.insert(imp.alias, def_idx) };
         }
     }
 
     // Track `def_idx -> output symbol_index` so each symbol is deduplicated.
-    let mut emitted_map = guard(Map::<usize, usize>::new(), scratch);
+    let mut emitted_map = guard(Map::<usize, usize>::empty(), scratch);
 
     let Some((slice_start, _)) = line_index.line_bounds(source, view_range.start) else { return };
     let Some((_, slice_end)) = line_index.line_bounds(source, view_range.end) else { return };
@@ -1194,7 +1194,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                             }
                         } else {
                             let sym_idx = out_symbols.len();
-                            { let alloc = scratch; emitted_map.0.insert(def_idx, sym_idx, alloc) };
+                            { emitted_map.0.insert(def_idx, sym_idx) };
                             let mut ref_lines = SharedVec::new_in(alloc);
                             ref_lines.push_in(line_num);
                             out_symbols.push_in(SymbolDoc {

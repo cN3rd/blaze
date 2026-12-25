@@ -20,7 +20,7 @@ use blaze_cli_core::store_consts::StoreAlloc;
 use blaze_cli_ui::util::adjacent_runs;
 use blaze_core::Driver;
 use blaze_hash::{BuildKeyHasher, ByHash};
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::ReservedTag;
 use blaze_lir::body::BodyId;
@@ -611,11 +611,11 @@ pub fn merge_jit_call_counts<'a>(
         }
         let prev = weights.0.get(&sym).copied().unwrap_or(0);
         if w > prev {
-            weights.0.insert(sym, w, alloc);
+            weights.0.insert(sym, w);
         }
     }
     for &sym in hot_symbols {
-        weights.0.insert(sym, JIT_HOT_BODY_WEIGHT, alloc);
+        weights.0.insert(sym, JIT_HOT_BODY_WEIGHT);
     }
     let bodies = {
         let mut bodies = Scratch::with_capacity(weights.0.len(), alloc);
@@ -948,7 +948,7 @@ pub fn project_blzpgo_body_weights<'a>(
             }
             let sym = row.key.item_body_digest;
             let prev = by_sym.0.get(&sym).copied().unwrap_or(0u64);
-            by_sym.0.insert(sym, prev.saturating_add(row.weight), alloc);
+            by_sym.0.insert(sym, prev.saturating_add(row.weight));
         }
         let weights = by_sym.0.iter().map(|(&sym, &weight)| (sym, weight));
         Ok(ranked_body_entries(weights, alloc))
@@ -978,7 +978,7 @@ pub fn project_blzpgo_body_weights_stale<'a>(
                 let sym = query.key.item_body_digest;
                 let prev = by_sym.0.get(&sym).copied().unwrap_or(0);
                 if m.decayed_weight > prev {
-                    by_sym.0.insert(sym, m.decayed_weight, alloc);
+                    by_sym.0.insert(sym, m.decayed_weight);
                 }
             }
         }
@@ -1011,7 +1011,7 @@ pub fn merge_bpg1_with_blzpgo<'a>(
         identities.extend_from_slice(prev.identity_entries());
         for entry in prev.body_entries() {
             if entry.weight > 0 {
-                weights.0.insert(entry.body.0, entry.weight, alloc);
+                weights.0.insert(entry.body.0, entry.weight);
             }
         }
     }
@@ -1025,7 +1025,7 @@ pub fn merge_bpg1_with_blzpgo<'a>(
             }
             let sym = row.key.item_body_digest;
             let prev = blzpgo_by_sym.0.get(&sym).copied().unwrap_or(0u64);
-            blzpgo_by_sym.0.insert(sym, prev.saturating_add(row.weight), alloc);
+            blzpgo_by_sym.0.insert(sym, prev.saturating_add(row.weight));
             let id = BodyIdentity {
                 body: BodyId(sym),
                 item_path_hash: [0u8; 32],
@@ -1043,7 +1043,7 @@ pub fn merge_bpg1_with_blzpgo<'a>(
         for (&sym, &weight) in blzpgo_by_sym.0.iter() {
             let prev = weights.0.get(&sym).copied().unwrap_or(0);
             if weight > prev {
-                weights.0.insert(sym, weight, alloc);
+                weights.0.insert(sym, weight);
             }
         }
         let mut bodies = Scratch::with_capacity(weights.0.len(), alloc);
@@ -1078,7 +1078,7 @@ fn home_pgo_dir_rel() -> FixedString<32> {
 /// Computes `<64-hex(program_shape)>.blzpgo` filename.
 fn portable_pgo_file_name(program_shape: ContentId) -> FixedString<80> {
     let mut hex_buf = [0u8; 64];
-    let hex_str = blaze_hex::encode_array_str::<32, 64>(&program_shape.0, &mut hex_buf);
+    let hex_str = const_hex::encode_to_str(&program_shape.0, &mut hex_buf).expect("exact hex output buffer");
     let mut name = FixedString::<80>::new();
     let _ = name.str(hex_str).str(".blzpgo");
     name

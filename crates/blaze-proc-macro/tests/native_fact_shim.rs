@@ -178,12 +178,12 @@ fn run_once(name: &str, pins: Option<&FactPins>) -> Run {
     let ran = run_script(&script, alloc).unwrap_or_else(|e| panic!("{e}"));
     // A stored file of the record: its bytes in the file area under its digest.
     let stored = ran.outputs.stored_file("answer").unwrap_or_else(|| panic!("the script's OUT_DIR/answer"));
-    let name = blaze_hex::Hex(&stored.sha256);
+    let name = const_hex::display(&stored.sha256);
     let answer = std::string::String::from_utf8_lossy(&std::fs::read(format!("{files}/{name}"))
         .unwrap_or_else(|e| panic!("the stored answer in the area: {e:?}")))
         .into_owned();
     let stored = ran.outputs.stored_file("env").unwrap_or_else(|| panic!("the script's OUT_DIR/env"));
-    let name = blaze_hex::Hex(&stored.sha256);
+    let name = const_hex::display(&stored.sha256);
     let seen = std::string::String::from_utf8_lossy(&std::fs::read(format!("{files}/{name}"))
         .unwrap_or_else(|e| panic!("the stored env in the area: {e:?}")))
         .into_owned();
@@ -424,7 +424,7 @@ fn run_probe_case(
     let rpc_report = rpc_server.map(|s| s.finish().unwrap_or_else(|e| panic!("{e}")));
     let stored = ran.outputs.stored_file("probe_report").unwrap_or_else(|| panic!("OUT_DIR/probe_report"));
     let report = std::string::String::from_utf8_lossy(
-        &std::fs::read(format!("{files}/{}", blaze_hex::Hex(&stored.sha256)))
+        &std::fs::read(format!("{files}/{}", const_hex::display(&stored.sha256)))
             .unwrap_or_else(|e| panic!("stored probe_report: {e:?}")),
     )
     .into_owned();

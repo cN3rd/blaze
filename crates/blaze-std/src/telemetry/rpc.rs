@@ -7,7 +7,8 @@
 
 use core::{alloc::Allocator, fmt};
 
-use blaze_cbor::{Decoder, Event, Limits, array, boolean, int, null, text, uint};
+use minicbor::{Decoder, data::Type};
+use crate::cbor_wire::{EncodeError, Error as CborError, Writer};
 use blaze_data::Int;
 use crate::int::{Cast, idx};
 use crate::safety::IntNarrowExt;
@@ -60,16 +61,40 @@ pub enum RpcError {
     /// Fewer than `need` payload bytes are available (`have` present).
     TruncatedPayload { have: usize, need: usize },
     /// Deterministic CBOR decoder refusal.
-    Cbor(blaze_cbor::Error),
+    Cbor(CborError),
+    Encode(blaze_own::AllocFailure),
+    Encoding,
+    Telemetry(super::TelemetryError),
     /// Wire schema version mismatch.
     UnsupportedVersion { got: u64, expected: u64 },
     /// Out-of-range enum discriminant, array length, or integer value.
     InvalidValue { what: &'static str },
 }
 
-impl From<blaze_cbor::Error> for RpcError {
-    fn from(err: blaze_cbor::Error) -> RpcError {
+impl From<CborError> for RpcError {
+    fn from(err: CborError) -> RpcError {
         RpcError::Cbor(err)
+    }
+}
+
+impl From<minicbor::decode::Error> for RpcError {
+    fn from(error: minicbor::decode::Error) -> Self {
+        Self::Cbor(CborError::from(error))
+    }
+}
+
+impl From<EncodeError> for RpcError {
+    fn from(error: EncodeError) -> Self {
+        match error.into_write() {
+            Some(error) => Self::Encode(error),
+            None => Self::Encoding,
+        }
+    }
+}
+
+impl From<super::TelemetryError> for RpcError {
+    fn from(error: super::TelemetryError) -> Self {
+        Self::Telemetry(error)
     }
 }
 
@@ -85,6 +110,9 @@ impl fmt::Display for RpcError {
                 write!(f, "telemetry rpc: truncated payload ({have} of {need} bytes)")
             }
             RpcError::Cbor(err) => write!(f, "telemetry rpc: {err}"),
+            RpcError::Encode(err) => write!(f, "telemetry rpc: CBOR output allocation: {err}"),
+            RpcError::Encoding => f.write_str("telemetry rpc: CBOR encoder refused a value"),
+            RpcError::Telemetry(err) => write!(f, "telemetry rpc: {err}"),
             RpcError::UnsupportedVersion { got, expected } => {
                 write!(f, "telemetry rpc: unsupported version {got} (expected {expected})")
             }
@@ -389,387 +417,433 @@ pub fn decode_frame_prefix(buf: &[u8]) -> Result<(&[u8], &[u8]), RpcError> {
 
 // ---- Deterministic CBOR encoding helpers ----------------------------------------------------
 
-fn write_process_meta<A: Allocator, B: Allocator>(out: &mut Vec<u8, B>, meta: &ProcessMeta<A>) {
-    array(out, 5);
-    uint(out, u64::from(meta.pid));
-    text(out, meta.program.as_str());
-    uint(out, meta.mode.code());
-    uint(out, meta.started_unix_secs);
-    uint(out, meta.uptime_ns);
+fn write_process_meta<A: Allocator, B: Allocator>(writer: &mut Writer<'_, B>, meta: &ProcessMeta<A>) -> Result<(), RpcError> {
+    writer.array(5)?;
+    writer.uint(u64::from(meta.pid))?;
+    writer.text(meta.program.as_str())?;
+    writer.uint(meta.mode.code())?;
+    writer.uint(meta.started_unix_secs)?;
+    writer.uint(meta.uptime_ns)?;
+    Ok(())
 }
 
-fn write_opt_jit<B: Allocator>(out: &mut Vec<u8, B>, jit: Option<JitStats>) {
+fn write_opt_jit<B: Allocator>(writer: &mut Writer<'_, B>, jit: Option<JitStats>) -> Result<(), RpcError> {
     match jit {
-        None => null(out),
+        None => writer.null()?,
         Some(j) => {
-            array(out, 7);
-            uint(out, j.compiled_fns);
-            uint(out, j.compile_ns);
-            uint(out, j.tier2_fns);
-            uint(out, j.tier2_ns);
-            uint(out, j.exec_ns);
-            uint(out, j.cache_hits);
-            uint(out, j.cache_misses);
+            writer.array(7)?;
+            writer.uint(j.compiled_fns)?;
+            writer.uint(j.compile_ns)?;
+            writer.uint(j.tier2_fns)?;
+            writer.uint(j.tier2_ns)?;
+            writer.uint(j.exec_ns)?;
+            writer.uint(j.cache_hits)?;
+            writer.uint(j.cache_misses)?;
         }
     }
+    Ok(())
 }
 
-fn write_custom_metric<A: Allocator, B: Allocator>(out: &mut Vec<u8, B>, m: &CustomMetric<A>) {
-    array(out, 11);
-    text(out, m.name.as_str());
-    text(out, m.unit.as_str());
-    uint(out, m.kind.code());
-    uint(out, m.count);
-    uint(out, m.sum);
-    uint(out, m.min);
-    uint(out, m.max);
-    int(out, Int::from_i64(m.last));
-    uint(out, m.hits);
-    uint(out, m.total);
+fn write_custom_metric<A: Allocator, B: Allocator>(writer: &mut Writer<'_, B>, m: &CustomMetric<A>) -> Result<(), RpcError> {
+    writer.array(11)?;
+    writer.text(m.name.as_str())?;
+    writer.text(m.unit.as_str())?;
+    writer.uint(m.kind.code())?;
+    writer.uint(m.count)?;
+    writer.uint(m.sum)?;
+    writer.uint(m.min)?;
+    writer.uint(m.max)?;
+    writer.int(Int::from_i64(m.last))?;
+    writer.uint(m.hits)?;
+    writer.uint(m.total)?;
     match &m.dist {
-        Some(d) => encode_dist(out, d),
-        None => null(out),
+        Some(d) => encode_dist(writer, d)?,
+        None => writer.null()?,
     }
+    Ok(())
 }
 
-fn write_custom_snapshot<A: Allocator, B: Allocator>(out: &mut Vec<u8, B>, snap: &CustomSnapshot<A>) {
-    array(out, 5);
-    array(out, Cast::<usize, u64>::widen(snap.metrics.len()));
+fn write_custom_snapshot<A: Allocator, B: Allocator>(writer: &mut Writer<'_, B>, snap: &CustomSnapshot<A>) -> Result<(), RpcError> {
+    writer.array(5)?;
+    writer.array(Cast::<usize, u64>::widen(snap.metrics.len()))?;
     for metric in snap.metrics.iter() {
-        write_custom_metric(out, metric);
+        write_custom_metric(writer, metric)?;
     }
-    array(out, Cast::<usize, u64>::widen(snap.marks.len()));
+    writer.array(Cast::<usize, u64>::widen(snap.marks.len()))?;
     for mark in snap.marks.iter() {
-        array(out, 3);
-        uint(out, mark.at_ns);
-        text(out, mark.tag.as_str());
-        text(out, mark.note.as_str());
+        writer.array(3)?;
+        writer.uint(mark.at_ns)?;
+        writer.text(mark.tag.as_str())?;
+        writer.text(mark.note.as_str())?;
     }
-    uint(out, snap.dropped_marks);
-    uint(out, snap.overflow_metrics);
-    write_opt_jit(out, snap.jit);
+    writer.uint(snap.dropped_marks)?;
+    writer.uint(snap.overflow_metrics)?;
+    write_opt_jit(writer, snap.jit)?;
+    Ok(())
 }
 
-fn write_profile_summary<A: Allocator, B: Allocator>(out: &mut Vec<u8, B>, summary: &ProfileSummary<A>) {
-    array(out, 9);
-    uint(out, summary.wall_ns);
-    uint(out, summary.cpu_ns);
-    uint(out, u64::from(summary.workers));
+fn write_profile_summary<A: Allocator, B: Allocator>(writer: &mut Writer<'_, B>, summary: &ProfileSummary<A>) -> Result<(), RpcError> {
+    writer.array(9)?;
+    writer.uint(summary.wall_ns)?;
+    writer.uint(summary.cpu_ns)?;
+    writer.uint(u64::from(summary.workers))?;
 
-    array(out, Cast::<usize, u64>::widen(summary.top_spans.len()));
+    writer.array(Cast::<usize, u64>::widen(summary.top_spans.len()))?;
     for s in summary.top_spans.iter() {
-        array(out, 4);
-        text(out, s.path.as_str());
-        uint(out, s.count);
-        uint(out, s.wall_ns);
-        uint(out, s.wall_most_ns);
+        writer.array(4)?;
+        writer.text(s.path.as_str())?;
+        writer.uint(s.count)?;
+        writer.uint(s.wall_ns)?;
+        writer.uint(s.wall_most_ns)?;
     }
 
-    array(out, Cast::<usize, u64>::widen(summary.top_waits.len()));
+    writer.array(Cast::<usize, u64>::widen(summary.top_waits.len()))?;
     for w in summary.top_waits.iter() {
-        array(out, 6);
-        text(out, w.name.as_str());
-        uint(out, w.count);
-        uint(out, w.total_ns);
-        uint(out, w.p50_ns);
-        uint(out, w.p99_ns);
-        uint(out, w.max_ns);
+        writer.array(6)?;
+        writer.text(w.name.as_str())?;
+        writer.uint(w.count)?;
+        writer.uint(w.total_ns)?;
+        writer.uint(w.p50_ns)?;
+        writer.uint(w.p99_ns)?;
+        writer.uint(w.max_ns)?;
     }
 
-    array(out, Cast::<usize, u64>::widen(summary.effects.len()));
+    writer.array(Cast::<usize, u64>::widen(summary.effects.len()))?;
     for e in summary.effects.iter() {
-        array(out, 6);
-        text(out, e.kind.as_str());
-        boolean(out, e.is_sync);
-        uint(out, e.calls);
-        uint(out, e.bytes);
-        uint(out, e.total_ns);
-        uint(out, e.max_ns);
+        writer.array(6)?;
+        writer.text(e.kind.as_str())?;
+        writer.boolean(e.is_sync)?;
+        writer.uint(e.calls)?;
+        writer.uint(e.bytes)?;
+        writer.uint(e.total_ns)?;
+        writer.uint(e.max_ns)?;
     }
 
-    array(out, Cast::<usize, u64>::widen(summary.top_sites.len()));
+    writer.array(Cast::<usize, u64>::widen(summary.top_sites.len()))?;
     for s in summary.top_sites.iter() {
-        array(out, 3);
-        text(out, s.site.as_str());
-        uint(out, s.allocs);
-        uint(out, s.bytes);
+        writer.array(3)?;
+        writer.text(s.site.as_str())?;
+        writer.uint(s.allocs)?;
+        writer.uint(s.bytes)?;
     }
 
-    write_opt_jit(out, summary.jit);
-    write_custom_snapshot(out, &summary.custom);
+    write_opt_jit(writer, summary.jit)?;
+    write_custom_snapshot(writer, &summary.custom)?;
+    Ok(())
 }
 
-fn write_advice_list<A: Allocator, B: Allocator>(out: &mut Vec<u8, B>, items: &[Advice<A>]) {
-    array(out, Cast::<usize, u64>::widen(items.len()));
+fn write_advice_list<A: Allocator, B: Allocator>(writer: &mut Writer<'_, B>, items: &[Advice<A>]) -> Result<(), RpcError> {
+    writer.array(Cast::<usize, u64>::widen(items.len()))?;
     for item in items {
-        array(out, 6);
-        uint(out, item.severity.code());
-        uint(out, item.category.code());
-        text(out, item.subject.as_str());
-        uint(out, u64::from(item.impact_pct));
-        text(out, item.summary.as_str());
-        text(out, item.suggestion.as_str());
+        writer.array(6)?;
+        writer.uint(item.severity.code())?;
+        writer.uint(item.category.code())?;
+        writer.text(item.subject.as_str())?;
+        writer.uint(u64::from(item.impact_pct))?;
+        writer.text(item.summary.as_str())?;
+        writer.text(item.suggestion.as_str())?;
     }
+    Ok(())
 }
 
-fn write_stored_snapshot<A: Allocator, B: Allocator>(out: &mut Vec<u8, B>, snap: &StoredSnapshot<A>) {
-    array(out, 8);
-    uint(out, SNAPSHOT_VERSION);
-    uint(out, snap.id);
-    uint(out, snap.captured_unix_secs);
-    write_process_meta(out, &snap.meta);
-    uint(out, snap.level.code());
-    boolean(out, snap.sampler_enabled);
-    write_profile_summary(out, &snap.summary);
-    write_advice_list(out, &snap.advice);
+fn write_stored_snapshot<A: Allocator, B: Allocator>(writer: &mut Writer<'_, B>, snap: &StoredSnapshot<A>) -> Result<(), RpcError> {
+    writer.array(8)?;
+    writer.uint(SNAPSHOT_VERSION)?;
+    writer.uint(snap.id)?;
+    writer.uint(snap.captured_unix_secs)?;
+    write_process_meta(writer, &snap.meta)?;
+    writer.uint(snap.level.code())?;
+    writer.boolean(snap.sampler_enabled)?;
+    write_profile_summary(writer, &snap.summary)?;
+    write_advice_list(writer, &snap.advice)?;
+    Ok(())
 }
 
 /// Encode a [`StoredSnapshot`] into deterministic CBOR (shared by live RPC and `.cbor` files).
-pub fn encode_snapshot_in<A: Allocator, B: Allocator>(snap: &StoredSnapshot<A>, alloc: B) -> Vec<u8, B> {
+pub fn encode_snapshot_in<A: Allocator, B: Allocator>(snap: &StoredSnapshot<A>, alloc: B) -> Result<Vec<u8, B>, RpcError> {
     let mut out = Vec::new_in(alloc);
-    write_stored_snapshot(&mut out, snap);
-    out
+    let mut writer = Writer::new(&mut out);
+    write_stored_snapshot(&mut writer, snap)?;
+    drop(writer);
+    Ok(out)
 }
 
 /// Encode an [`RpcRequest`] into deterministic CBOR.
-pub fn encode_request_in<A: Allocator, B: Allocator>(req: &RpcRequest<A>, alloc: B) -> Vec<u8, B> {
+pub fn encode_request_in<A: Allocator, B: Allocator>(req: &RpcRequest<A>, alloc: B) -> Result<Vec<u8, B>, RpcError> {
     let mut out = Vec::new_in(alloc);
+    let mut raw = Writer::new(&mut out);
+    let writer = &mut raw;
     match req {
         RpcRequest::Status => {
-            array(&mut out, 2);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 0);
+            writer.array(2)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(0)?;
         }
         RpcRequest::SetProfiling { enabled, level, sampler } => {
-            array(&mut out, 5);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 1);
-            boolean(&mut out, *enabled);
+            writer.array(5)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(1)?;
+            writer.boolean(*enabled)?;
             match level {
-                Some(l) => uint(&mut out, l.code()),
-                None => null(&mut out),
+                Some(l) => writer.uint(l.code())?,
+                None => writer.null()?,
             }
             match sampler {
-                Some(s) => boolean(&mut out, *s),
-                None => null(&mut out),
+                Some(s) => writer.boolean(*s)?,
+                None => writer.null()?,
             }
         }
         RpcRequest::Snapshot { reset, include_advice } => {
-            array(&mut out, 4);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 2);
-            boolean(&mut out, *reset);
-            boolean(&mut out, *include_advice);
+            writer.array(4)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(2)?;
+            writer.boolean(*reset)?;
+            writer.boolean(*include_advice)?;
         }
         RpcRequest::ListSnapshots { limit } => {
-            array(&mut out, 3);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 3);
-            uint(&mut out, u64::from(*limit));
+            writer.array(3)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(3)?;
+            writer.uint(u64::from(*limit))?;
         }
         RpcRequest::GetSnapshot { id } => {
-            array(&mut out, 3);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 4);
-            uint(&mut out, *id);
+            writer.array(3)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(4)?;
+            writer.uint(*id)?;
         }
         RpcRequest::Analyze { id } => {
-            array(&mut out, 3);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 5);
+            writer.array(3)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(5)?;
             match id {
-                Some(id) => uint(&mut out, *id),
-                None => null(&mut out),
+                Some(id) => writer.uint(*id)?,
+                None => writer.null()?,
             }
         }
         RpcRequest::Annotate { tag, note } => {
-            array(&mut out, 4);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 6);
-            text(&mut out, tag.as_str());
-            text(&mut out, note.as_str());
+            writer.array(4)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(6)?;
+            writer.text(tag.as_str())?;
+            writer.text(note.as_str())?;
         }
     }
-    out
+    drop(raw);
+    Ok(out)
 }
 
 /// Encode an [`RpcResponse`] into deterministic CBOR.
-pub fn encode_response_in<A: Allocator, B: Allocator>(resp: &RpcResponse<A>, alloc: B) -> Vec<u8, B> {
+pub fn encode_response_in<A: Allocator, B: Allocator>(resp: &RpcResponse<A>, alloc: B) -> Result<Vec<u8, B>, RpcError> {
     let mut out = Vec::new_in(alloc);
+    let mut raw = Writer::new(&mut out);
+    let writer = &mut raw;
     match resp {
         RpcResponse::Status(reply) => {
-            array(&mut out, 3);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 0);
-            array(&mut out, 7);
-            write_process_meta(&mut out, &reply.meta);
-            boolean(&mut out, reply.profiling_enabled);
-            uint(&mut out, reply.level.code());
-            boolean(&mut out, reply.sampler_enabled);
-            uint(&mut out, reply.generation);
-            uint(&mut out, u64::from(reply.custom_metrics));
-            uint(&mut out, u64::from(reply.snapshots_kept));
+            writer.array(3)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(0)?;
+            writer.array(7)?;
+            write_process_meta(writer, &reply.meta)?;
+            writer.boolean(reply.profiling_enabled)?;
+            writer.uint(reply.level.code())?;
+            writer.boolean(reply.sampler_enabled)?;
+            writer.uint(reply.generation)?;
+            writer.uint(u64::from(reply.custom_metrics))?;
+            writer.uint(u64::from(reply.snapshots_kept))?;
         }
         RpcResponse::ProfilingSet { enabled, level, sampler, generation } => {
-            array(&mut out, 6);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 1);
-            boolean(&mut out, *enabled);
-            uint(&mut out, level.code());
-            boolean(&mut out, *sampler);
-            uint(&mut out, *generation);
+            writer.array(6)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(1)?;
+            writer.boolean(*enabled)?;
+            writer.uint(level.code())?;
+            writer.boolean(*sampler)?;
+            writer.uint(*generation)?;
         }
         RpcResponse::Snapshot(snap) => {
-            array(&mut out, 3);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 2);
-            write_stored_snapshot(&mut out, snap);
+            writer.array(3)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(2)?;
+            write_stored_snapshot(writer, snap)?;
         }
         RpcResponse::Snapshots(items) => {
-            array(&mut out, 3);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 3);
-            array(&mut out, Cast::<usize, u64>::widen(items.len()));
+            writer.array(3)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(3)?;
+            writer.array(Cast::<usize, u64>::widen(items.len()))?;
             for item in items.iter() {
-                array(&mut out, 6);
-                uint(&mut out, item.id);
-                uint(&mut out, item.captured_unix_secs);
-                text(&mut out, item.program.as_str());
-                uint(&mut out, item.mode.code());
-                uint(&mut out, item.wall_ns);
+                writer.array(6)?;
+                writer.uint(item.id)?;
+                writer.uint(item.captured_unix_secs)?;
+                writer.text(item.program.as_str())?;
+                writer.uint(item.mode.code())?;
+                writer.uint(item.wall_ns)?;
                 match &item.top_advice {
-                    Some(adv) => text(&mut out, adv.as_str()),
-                    None => null(&mut out),
+                    Some(adv) => writer.text(adv.as_str())?,
+                    None => writer.null()?,
                 }
             }
         }
         RpcResponse::Analysis { snapshot_id, advice } => {
-            array(&mut out, 4);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 4);
-            uint(&mut out, *snapshot_id);
-            write_advice_list(&mut out, advice);
+            writer.array(4)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(4)?;
+            writer.uint(*snapshot_id)?;
+            write_advice_list(writer, advice)?;
         }
         RpcResponse::Annotated { at_ns } => {
-            array(&mut out, 3);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 5);
-            uint(&mut out, *at_ns);
+            writer.array(3)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(5)?;
+            writer.uint(*at_ns)?;
         }
         RpcResponse::Error { code, message } => {
-            array(&mut out, 4);
-            uint(&mut out, RPC_VERSION);
-            uint(&mut out, 6);
-            uint(&mut out, u64::from(*code));
-            text(&mut out, message.as_str());
+            writer.array(4)?;
+            writer.uint(RPC_VERSION)?;
+            writer.uint(6)?;
+            writer.uint(u64::from(*code))?;
+            writer.text(message.as_str())?;
         }
     }
-    out
+    drop(raw);
+    Ok(out)
 }
 
 // ---- Deterministic CBOR decoding helpers ----------------------------------------------------
 
 struct CborDec<'a, A: Allocator> {
-    dec: Decoder<'a, A>,
+    dec: Decoder<'a>,
+    remaining: [usize; MAX_DECODE_DEPTH],
+    depth: usize,
+    values_left: usize,
+    alloc: core::marker::PhantomData<A>,
 }
 
 impl<'a, A: Allocator> CborDec<'a, A> {
-    fn new(bytes: &'a [u8], alloc: A) -> Result<CborDec<'a, A>, RpcError> {
-        let limits = Limits { most_bytes: MAX_RPC_FRAME_BYTES, most_depth: MAX_DECODE_DEPTH };
-        Ok(CborDec { dec: Decoder::new_in(bytes, limits, alloc)? })
+    fn new(bytes: &'a [u8], _alloc: A) -> Result<CborDec<'a, A>, RpcError> {
+        if bytes.len() > MAX_RPC_FRAME_BYTES {
+            return Err(RpcError::FrameTooLarge { len: bytes.len(), max: MAX_RPC_FRAME_BYTES });
+        }
+        Ok(CborDec {
+            dec: Decoder::new(bytes),
+            remaining: [0; MAX_DECODE_DEPTH],
+            depth: 0,
+            values_left: 1 << 20,
+            alloc: core::marker::PhantomData,
+        })
     }
 
-    fn next_event(&mut self) -> Result<Event<'a>, RpcError> {
-        match self.dec.next()? {
-            Some(item) => Ok(item.event),
-            None => Err(RpcError::Cbor(blaze_cbor::Error {
-                at: self.dec.at(),
-                why: blaze_cbor::why::END_AT_VALUE,
-            })),
+    fn consume(&mut self) -> Result<(), RpcError> {
+        self.values_left = self.values_left.checked_sub(1)
+            .ok_or(RpcError::InvalidValue { what: "too many CBOR values" })?;
+        if self.depth > 0 {
+            let remaining = &mut self.remaining[self.depth - 1];
+            *remaining = remaining.checked_sub(1).ok_or(RpcError::InvalidValue { what: "array has too many values" })?;
         }
+        Ok(())
+    }
+
+    fn canonical_head(&self, at: usize, value: u64) -> Result<(), RpcError> {
+        let first = self.dec.input().get(at).ok_or(RpcError::InvalidValue { what: "missing CBOR head" })?;
+        let actual = match first & 0x1f {
+            0..=23 => 1,
+            24 => 2,
+            25 => 3,
+            26 => 5,
+            27 => 9,
+            _ => return Err(RpcError::InvalidValue { what: "indefinite CBOR head" }),
+        };
+        let shortest = match value {
+            0..=23 => 1,
+            24..=0xff => 2,
+            0x100..=0xffff => 3,
+            0x1_0000..=0xffff_ffff => 5,
+            _ => 9,
+        };
+        if actual == shortest { Ok(()) } else { Err(RpcError::InvalidValue { what: "noncanonical CBOR head" }) }
+    }
+
+    fn is_null(&self) -> Result<bool, RpcError> {
+        Ok(self.dec.datatype()? == Type::Null)
+    }
+
+    fn null(&mut self) -> Result<(), RpcError> {
+        self.consume()?;
+        self.dec.null()?;
+        Ok(())
     }
 
     fn finish(&mut self) -> Result<(), RpcError> {
-        match self.dec.next()? {
-            None => Ok(()),
-            Some(item) => Err(RpcError::Cbor(blaze_cbor::Error {
-                at: item.at,
-                why: blaze_cbor::why::BYTES_AFTER,
-            })),
+        if self.depth != 0 {
+            return Err(RpcError::InvalidValue { what: "unfinished CBOR arrays" });
         }
+        if self.dec.position() != self.dec.input().len() {
+            return Err(RpcError::Cbor(CborError { at: self.dec.position(), why: "bytes after the CBOR value" }));
+        }
+        Ok(())
     }
 
     fn start_array_exact(&mut self, expected: usize, what: &'static str) -> Result<(), RpcError> {
-        let Event::StartList { len } = self.next_event()? else {
-            return Err(RpcError::InvalidValue { what });
-        };
-        if len != expected {
-            return Err(RpcError::InvalidValue { what });
-        }
+        let len = self.start_array_bounded(expected, what)?;
+        if len != expected { return Err(RpcError::InvalidValue { what }); }
         Ok(())
     }
 
     fn start_array_bounded(&mut self, max: usize, what: &'static str) -> Result<usize, RpcError> {
-        let Event::StartList { len } = self.next_event()? else {
-            return Err(RpcError::InvalidValue { what });
-        };
-        if len > max {
+        let at = self.dec.position();
+        self.consume()?;
+        let len = self.dec.array()?.ok_or(RpcError::InvalidValue { what })?;
+        self.canonical_head(at, len)?;
+        let len = usize::try_from(len).map_err(|_| RpcError::InvalidValue { what })?;
+        if len > max || len > self.values_left
+            || len > self.dec.input().len().saturating_sub(self.dec.position()) || self.depth >= MAX_DECODE_DEPTH {
             return Err(RpcError::InvalidValue { what });
         }
+        self.remaining[self.depth] = len;
+        self.depth += 1;
         Ok(len)
     }
 
     fn opt_array_exact(&mut self, expected: usize, what: &'static str) -> Result<bool, RpcError> {
-        let event = self.next_event()?;
-        if let Event::Null = event {
+        if self.is_null()? {
+            self.null()?;
             return Ok(false);
         }
-        let Event::StartList { len } = event else {
-            return Err(RpcError::InvalidValue { what });
-        };
-        if len != expected {
-            return Err(RpcError::InvalidValue { what });
-        }
+        self.start_array_exact(expected, what)?;
         Ok(true)
     }
 
     fn opt_array_bounded(&mut self, max: usize, what: &'static str) -> Result<Option<usize>, RpcError> {
-        let event = self.next_event()?;
-        if let Event::Null = event {
+        if self.is_null()? {
+            self.null()?;
             return Ok(None);
         }
-        let Event::StartList { len } = event else {
-            return Err(RpcError::InvalidValue { what });
-        };
-        if len > max {
-            return Err(RpcError::InvalidValue { what });
-        }
-        Ok(Some(len))
+        self.start_array_bounded(max, what).map(Some)
     }
 
     fn end_array(&mut self) -> Result<(), RpcError> {
-        let Event::EndList = self.next_event()? else {
+        if self.depth == 0 || self.remaining[self.depth - 1] != 0 {
             return Err(RpcError::InvalidValue { what: "array end" });
-        };
+        }
+        self.depth -= 1;
         Ok(())
     }
 
     fn u64(&mut self) -> Result<u64, RpcError> {
-        let Event::Int(n) = self.next_event()? else {
-            return Err(RpcError::InvalidValue { what: "u64" });
-        };
-        n.as_u64().ok_or(RpcError::InvalidValue { what: "u64" })
+        let at = self.dec.position();
+        self.consume()?;
+        let n = self.dec.u64()?;
+        self.canonical_head(at, n)?;
+        Ok(n)
     }
 
     fn opt_u64(&mut self) -> Result<Option<u64>, RpcError> {
-        let event = self.next_event()?;
-        if let Event::Null = event {
+        if self.is_null()? {
+            self.null()?;
             return Ok(None);
         }
-        let Event::Int(n) = event else {
-            return Err(RpcError::InvalidValue { what: "optional u64" });
-        };
-        n.as_u64().map(Some).ok_or(RpcError::InvalidValue { what: "optional u64" })
+        self.u64().map(Some)
     }
 
     fn u32(&mut self) -> Result<u32, RpcError> {
@@ -781,37 +855,37 @@ impl<'a, A: Allocator> CborDec<'a, A> {
     }
 
     fn i64(&mut self) -> Result<i64, RpcError> {
-        let Event::Int(n) = self.next_event()? else {
-            return Err(RpcError::InvalidValue { what: "i64" });
+        let at = self.dec.position();
+        self.consume()?;
+        let n = self.dec.i64()?;
+        let magnitude = if n < 0 {
+            u64::try_from(-1_i128 - i128::from(n)).map_err(|_| RpcError::InvalidValue { what: "i64" })?
+        } else {
+            u64::try_from(n).map_err(|_| RpcError::InvalidValue { what: "i64" })?
         };
-        n.as_i64().ok_or(RpcError::InvalidValue { what: "i64" })
+        self.canonical_head(at, magnitude)?;
+        Ok(n)
     }
 
     fn bool(&mut self) -> Result<bool, RpcError> {
-        let Event::Bool(b) = self.next_event()? else {
-            return Err(RpcError::InvalidValue { what: "bool" });
-        };
-        Ok(b)
+        self.consume()?;
+        self.dec.bool().map_err(Into::into)
     }
 
     fn opt_bool(&mut self) -> Result<Option<bool>, RpcError> {
-        let event = self.next_event()?;
-        if let Event::Null = event {
+        if self.is_null()? {
+            self.null()?;
             return Ok(None);
         }
-        let Event::Bool(b) = event else {
-            return Err(RpcError::InvalidValue { what: "optional bool" });
-        };
-        Ok(Some(b))
+        self.bool().map(Some)
     }
 
     fn string_in<B: Allocator>(&mut self, max: usize, what: &'static str, alloc: B) -> Result<String<B>, RpcError> {
-        let Event::Text(s) = self.next_event()? else {
-            return Err(RpcError::InvalidValue { what });
-        };
-        if s.len() > max {
-            return Err(RpcError::InvalidValue { what });
-        }
+        let at = self.dec.position();
+        self.consume()?;
+        let s = self.dec.str()?;
+        self.canonical_head(at, u64::try_from(s.len()).unwrap_or(u64::MAX))?;
+        if s.len() > max { return Err(RpcError::InvalidValue { what }); }
         Ok(String::from_str_in(s, alloc))
     }
 
@@ -821,17 +895,11 @@ impl<'a, A: Allocator> CborDec<'a, A> {
         what: &'static str,
         alloc: B,
     ) -> Result<Option<String<B>>, RpcError> {
-        let event = self.next_event()?;
-        if let Event::Null = event {
+        if self.is_null()? {
+            self.null()?;
             return Ok(None);
         }
-        let Event::Text(s) = event else {
-            return Err(RpcError::InvalidValue { what });
-        };
-        if s.len() > max {
-            return Err(RpcError::InvalidValue { what });
-        }
-        Ok(Some(String::from_str_in(s, alloc)))
+        self.string_in(max, what, alloc).map(Some)
     }
 }
 
@@ -1766,7 +1834,7 @@ mod tests {
         ];
 
         for req in &requests {
-            let bytes = encode_request_in(req, alloc);
+            let bytes = encode_request_in(req, alloc).expect("encode RPC request");
             let frame = encode_frame_in(&bytes, alloc).unwrap();
             let (payload, rest) = decode_frame_prefix(&frame).unwrap();
             assert!(rest.is_empty());
@@ -1804,7 +1872,7 @@ mod tests {
         };
 
         // Standalone snapshot CBOR round-trip (on-disk .cbor schema).
-        let snap_bytes = encode_snapshot_in(&snap, alloc);
+        let snap_bytes = encode_snapshot_in(&snap, alloc).expect("encode snapshot");
         let snap_back = decode_snapshot_in(&snap_bytes, alloc).unwrap();
         assert_eq!(snap_back, snap);
 
@@ -1816,7 +1884,7 @@ mod tests {
 
         let mut json_out = String::new_in(alloc);
         format_snapshot_json_into(&snap, &mut json_out).unwrap();
-        let parsed = blaze_json::read_in(json_out.as_bytes(), blaze_json::Limits::SHIPPED, alloc);
+        let parsed = serde_json::from_slice::<serde_json::Value>(json_out.as_bytes());
         assert!(parsed.is_ok(), "invalid JSON emitted: {}", json_out.as_str());
 
         let mut metas = Vec::new_in(alloc);
@@ -1853,7 +1921,7 @@ mod tests {
         ];
 
         for resp in &responses {
-            let bytes = encode_response_in(resp, alloc);
+            let bytes = encode_response_in(resp, alloc).expect("encode RPC response");
             let decoded = decode_response_in(&bytes, alloc).unwrap();
             assert_eq!(&decoded, resp);
         }
@@ -1885,23 +1953,25 @@ mod tests {
         fn status_req<A: Allocator>(_alloc: A) -> RpcRequest<A> {
             RpcRequest::Status
         }
-        let mut valid = encode_request_in(&status_req(alloc), alloc);
+        let mut valid = encode_request_in(&status_req(alloc), alloc).expect("encode RPC request");
         valid.push(0x00);
         assert!(decode_request_in(&valid, alloc).is_err());
 
         let mut bad_ver = Vec::new_in(alloc);
-        array(&mut bad_ver, 2);
-        uint(&mut bad_ver, 99);
-        uint(&mut bad_ver, 0);
+        let mut w = Writer::new(&mut bad_ver);
+        w.array(2).expect("cbor");
+        w.uint(99).expect("cbor");
+        w.uint(0).expect("cbor");
         assert_eq!(
             decode_request_in(&bad_ver, alloc),
             Err(RpcError::UnsupportedVersion { got: 99, expected: RPC_VERSION })
         );
 
         let mut bad_tag = Vec::new_in(alloc);
-        array(&mut bad_tag, 2);
-        uint(&mut bad_tag, RPC_VERSION);
-        uint(&mut bad_tag, 99);
+        let mut w = Writer::new(&mut bad_tag);
+        w.array(2).expect("cbor");
+        w.uint(RPC_VERSION.into()).expect("cbor");
+        w.uint(99).expect("cbor");
         assert_eq!(decode_request_in(&bad_tag, alloc), Err(RpcError::InvalidValue { what: "RpcRequest tag" }));
     }
 

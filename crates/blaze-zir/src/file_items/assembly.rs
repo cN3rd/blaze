@@ -1,7 +1,7 @@
 //! Putting retained top-level part outlines together.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{BuildKeyHasher, cap::Map};
+use blaze_hash::{BuildKeyHasher, Map};
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
 use crate::scratch::{Guarded, guard, vector};
@@ -106,7 +106,7 @@ impl<'o, 'a> Assembled<'o> {
                 occupied_end = occupied_end.max(error.range.checked_shifted(base)?.end);
             }
             for &(at, key) in outline.keys.iter() {
-                let seen = siblings.entry(key, alloc).or_insert(0);
+                let seen = siblings.entry(key).or_insert(0);
                 let item = outline.items.get(at.at())?;
                 occupied_end = occupied_end.max(item.range.checked_shifted(base)?.end);
                 let own = item.disambiguator;

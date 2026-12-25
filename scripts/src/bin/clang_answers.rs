@@ -95,7 +95,7 @@ impl Input for Given {
 
 /// `hex` of `bytes`, lowercase.
 fn hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(bytes).to_string()
+    const_hex::display(bytes).to_string()
 }
 
 /// A row's string field, or the script fails naming the row and the field.

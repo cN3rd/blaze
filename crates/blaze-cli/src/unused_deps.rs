@@ -447,9 +447,9 @@ pub(crate) fn crate_ident_in<'f>(key: &str, frame: &'f Frame) -> &'f str {
 }
 
 /// Reads an unused-dependency lint override from a TOML `[lints]` or `[workspace.lints]` table.
-fn read_lints_table(lints: blaze_toml::Item<'_, '_, '_>) -> Option<UnusedDepLevel> {
+fn read_lints_table(lints: &toml::Value) -> Option<UnusedDepLevel> {
     let mut level: Option<UnusedDepLevel> = None;
-    let read_entry = |entry: blaze_toml::Item<'_, '_, '_>| -> Option<UnusedDepLevel> {
+    let read_entry = |entry: &toml::Value| -> Option<UnusedDepLevel> {
         if let Some(s) = entry.as_str() {
             return UnusedDepLevel::from_toml_level(s);
         }
@@ -476,33 +476,23 @@ pub(crate) fn parse_manifest_lint_level(
     root_manifest_text: &str,
 ) -> Option<UnusedDepLevel> {
     let mut inherit_workspace = false;
-    let member_level = blaze_toml::Document::with_parsed(
-        manifest_text,
-        blaze_toml::Limits::CARGO,
-        std::alloc::Global,
-        |doc| {
-            let lints = doc.root().get("lints")?;
+    let member_level = toml::from_str::<toml::Value>(manifest_text)
+        .ok()
+        .and_then(|doc| {
+            let lints = doc.get("lints")?;
             if lints.get("workspace").and_then(|v| v.as_bool()) == Some(true) {
                 inherit_workspace = true;
             }
             read_lints_table(lints)
-        },
-    )
-    .ok()
-    .flatten();
+        });
 
     let workspace_level = if inherit_workspace && !root_manifest_text.is_empty() {
-        blaze_toml::Document::with_parsed(
-            root_manifest_text,
-            blaze_toml::Limits::CARGO,
-            std::alloc::Global,
-            |doc| {
-                let ws_lints = doc.root().get("workspace")?.get("lints")?;
+        toml::from_str::<toml::Value>(root_manifest_text)
+            .ok()
+            .and_then(|doc| {
+                let ws_lints = doc.get("workspace")?.get("lints")?;
                 read_lints_table(ws_lints)
-            },
-        )
-        .ok()
-        .flatten()
+            })
     } else {
         None
     };

@@ -11,7 +11,6 @@ use crate::guarded::{Scratch, guard};
 use blaze_spawn::{Executor, Files, Seen, SpawnAnswer, SpawnRefused, SpawnRequest, Status};
 
 use crate::record::{DirStore, MAX_RECORD, SEAL_LEN};
-use blaze_hex::Hex;
 
 /// Size of bzspawn1 including the seal. The store bound also proves every
 /// length and count fits the encoder's u32 fields before encoding or hashing.
@@ -62,12 +61,12 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         };
         let lookup = || {
             let bytes = self.records.get_spawn(&key)
-                .map_err(|error| refused(format!("the spawn record {}: {error}", Hex(&key.0))))?;
+                .map_err(|error| refused(format!("the spawn record {}: {error}", const_hex::display(&key.0))))?;
             match bytes {
                 None => Ok(None),
                 Some(bytes) => SpawnAnswer::decode(&bytes, alloc)
                     .map(|answer| Some(guard(answer, alloc)))
-                    .map_err(|why| refused(format!("the spawn record {} is not an answer: {why:?}", Hex(&key.0)))),
+                    .map_err(|why| refused(format!("the spawn record {} is not an answer: {why:?}", const_hex::display(&key.0)))),
             }
         };
         if let Some(answer) = lookup()? {
@@ -81,21 +80,21 @@ impl<E: Executor> Executor for Recorded<'_, E> {
             }
             let answer = guard(self.inner.answer(request, files, alloc)?, alloc);
             if !answer_fits(&answer.0) {
-                return Err(refused(format!("spawn answer {} exceeds record limit", Hex(&key.0))));
+                return Err(refused(format!("spawn answer {} exceeds record limit", const_hex::display(&key.0))));
             }
             let mut encoded = Scratch::new(alloc);
             answer.0.encode(&mut encoded, alloc);
             self.records.put_spawn(&key, encoded.as_slice())
-                .map_err(|error| refused(format!("the spawn record {}: {error}", Hex(&key.0))))?;
+                .map_err(|error| refused(format!("the spawn record {}: {error}", const_hex::display(&key.0))))?;
             Ok(answer)
-        }).map_err(|error| refused(format!("locking spawn {}: {error}", Hex(&key.0))))?;
+        }).map_err(|error| refused(format!("locking spawn {}: {error}", const_hex::display(&key.0))))?;
         match (result, unlocked) {
             (Ok(answer), Ok(())) => Ok(answer.dismiss().0),
             (Err(error), Ok(())) => Err(error),
-            (Ok(_answer), Err(unlock)) => Err(refused(format!("unlocking spawn {}: {unlock}", Hex(&key.0)))),
+            (Ok(_answer), Err(unlock)) => Err(refused(format!("unlocking spawn {}: {unlock}", const_hex::display(&key.0)))),
             (Err(error), Err(unlock)) => {
                 let error = guard(error, alloc);
-                Err(refused(format!("{}; unlocking spawn {} also failed: {unlock}", error.0, Hex(&key.0))))
+                Err(refused(format!("{}; unlocking spawn {} also failed: {unlock}", error.0, const_hex::display(&key.0))))
             }
         }
     }

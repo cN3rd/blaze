@@ -92,7 +92,7 @@ use core::time::Duration;
 use std::sync::OnceLock;
 
 use blaze_cas::plain::Snapshot;
-use blaze_core::lock::{Lock, Signal};
+use parking_lot::{Mutex, Condvar};
 use blaze_drive::{Key, Name};
 use blaze_engine::{CellId, SVec, Task, View};
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
@@ -390,8 +390,8 @@ struct InFlightEntry {
 }
 
 struct FlightShard {
-    entries: Lock<Vec<InFlightEntry, SharedAlloc<'static>>>,
-    signal: Signal,
+    entries: Mutex<Vec<InFlightEntry, SharedAlloc<'static>>>,
+    signal: Condvar,
 }
 
 fn shard_of_crate_key(krate: CrateItemKey) -> u64 {
@@ -844,7 +844,7 @@ pub(crate) struct HeadsOnce<R = CommandRecords> {
     covers_unequal: CachePadded<AtomicU32>,
     /// Only the coordinator appends during shard commit. Direct concurrent puts (including
     /// the model store) use the same collector. No flight guard is held during publication.
-    pending_closed: Lock<Vec<(Key, Key, SliceRef), SharedAlloc<'static>>>,
+    pending_closed: Mutex<Vec<(Key, Key, SliceRef), SharedAlloc<'static>>>,
     flights: Vec<CachePadded<FlightShard>, SharedAlloc<'static>>,
     next_flight_token: CachePadded<AtomicU64>,
     flight_waits: CachePadded<AtomicU32>,
@@ -1000,8 +1000,8 @@ impl<R: HeadRecords> HeadsOnce<R> {
         let mut flights = Vec::with_capacity_in(FLIGHT_SHARDS, shared);
         for _ in 0..FLIGHT_SHARDS {
             flights.push(CachePadded::new(FlightShard {
-                entries: Lock::new("engine.heads singleflight shard", Vec::new_in(shared)),
-                signal: Signal::new("engine.heads singleflight wait"),
+                entries: Mutex::new(Vec::new_in(shared)),
+                signal: Condvar::new(),
             }));
         }
         HeadsOnce {
@@ -1009,19 +1009,19 @@ impl<R: HeadRecords> HeadsOnce<R> {
             globals: None,
             mount_epoch: 0,
             read_fault: OnceLock::new(),
-            looked: blaze_core::SharedMap::new_in("engine.dependency heads looked up by key", shared),
+            looked: blaze_core::SharedMap::new_in(shared),
             looked_count: CachePadded::new(AtomicUsize::new(0)),
             deps_found: CachePadded::new(AtomicU32::new(0)),
             deps_frozen: CachePadded::new(AtomicU32::new(0)),
             deps_sealed: 0,
-            forgot: blaze_core::SharedSet::new_in("engine.dependency heads forgotten at their put (planted)", shared),
+            forgot: blaze_core::SharedSet::new_in(shared),
             sources,
-            cells: blaze_core::SharedMap::new_in("engine.heads frozen or failed once a request, with their reads", shared),
+            cells: blaze_core::SharedMap::new_in(shared),
             cells_count: CachePadded::new(AtomicUsize::new(0)),
             failures_count: CachePadded::new(AtomicUsize::new(0)),
             failed: CachePadded::new(AtomicU32::new(0)),
             failed_twice: CachePadded::new(AtomicU32::new(0)),
-            consts: blaze_core::SharedSet::new_in("engine.head constants evaluated, by unit", shared),
+            consts: blaze_core::SharedSet::new_in(shared),
             heap,
             bytes_slab: SliceSlab::new(shared),
             reads_slab: SliceSlab::new(shared),
@@ -1040,18 +1040,18 @@ impl<R: HeadRecords> HeadsOnce<R> {
             read_lists: CachePadded::new(AtomicU32::new(0)),
             read_cells: CachePadded::new(AtomicU64::new(0)),
             read_most: CachePadded::new(AtomicU32::new(0)),
-            covers: blaze_core::SharedMap::new_in("engine.dependency heads' covers, by cell", shared),
+            covers: blaze_core::SharedMap::new_in(shared),
             covers_count: CachePadded::new(AtomicUsize::new(0)),
             members: CachePadded::new(AtomicU32::new(0)),
             dependencies: CachePadded::new(AtomicU32::new(0)),
             bytes_held: CachePadded::new(AtomicU64::new(0)),
             covers_unequal: CachePadded::new(AtomicU32::new(0)),
-            pending_closed: Lock::new("engine.heads closed dependencies to seal", Vec::new_in(shared)),
+            pending_closed: Mutex::new(Vec::new_in(shared)),
             flights,
             next_flight_token: CachePadded::new(AtomicU64::new(0)),
             flight_waits: CachePadded::new(AtomicU32::new(0)),
             flight_timeouts: CachePadded::new(AtomicU32::new(0)),
-            aux: blaze_core::SharedMap::new_in("engine.heads auxiliary caches (consts + member impl tables)", shared),
+            aux: blaze_core::SharedMap::new_in(shared),
             const_cache_count: CachePadded::new(AtomicUsize::new(0)),
             const_reads_slab: SliceSlab::new(shared),
             closed_const_count: CachePadded::new(AtomicUsize::new(0)),
@@ -1455,7 +1455,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
                 |entries| entries.iter().any(|e| e.key == key && e.token == target_tok),
                 FLIGHT_WAIT_TIMEOUT,
             );
-            if timed_out {
+            if timed_out.timed_out() {
                 self.flight_timeouts.fetch_add(1, Ordering::Relaxed);
             }
             drop(guard);

@@ -156,8 +156,8 @@ and its reads are in the body's read list.
    value of that type linear in all of core's code generic over `Try`.
 
    **`Option` and `Result`.** library/core marks the parameters of the impls whose methods hand
-   the payload on or panic, by writing each type's inherent impl as several (`library/UPSTREAM`
-   has the list; `library/DIGEST` covers it):
+   the payload on or panic, by writing each type's inherent impl as several (`toolchain/UPSTREAM`
+   has the list; `toolchain/DIGEST` covers it):
    - `Option<T>`, `T` marked: `is_some`, `is_none`, `as_ref`, `as_mut`, `expect`, `unwrap`,
      `map`, `ok_or`, `ok_or_else`, `and_then`.
    - `Result<T, E>`, both marked: `is_ok`, `is_err`, `as_ref`, `as_mut`, `map`, `map_err`,

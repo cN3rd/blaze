@@ -1,6 +1,6 @@
 [package]
 name = "blaze-tool-shell"
-description = "Manual pages, shell completion scripts and dynamic completion providers for Blaze"
+description = "Clap-generated manual pages and static shell completion scripts for Blaze"
 publish = false
 version.workspace = true
 authors.workspace = true
@@ -22,22 +22,16 @@ name = "blaze-completions"
 path = "src/completions.rs"
 doctest = false
 
-[[bin]]
-name = "blaze-__complete"
-path = "src/complete.rs"
-doctest = false
-
 [dependencies]
-blaze-build-script.workspace = true
 blaze-cli-spec.workspace = true
-blaze-core.workspace = true
-blaze-fetch.workspace = true
 blaze-mem.workspace = true
 blaze-own.workspace = true
-blaze-paths.workspace = true
 blaze-std.workspace = true
-blaze-tool-rt = { workspace = true, features = ["pkg-index"] }
-edition.workspace = true
+blaze-tool-rt.workspace = true
+clap.workspace = true
+clap_complete.workspace = true
+clap_complete_nushell.workspace = true
+clap_mangen.workspace = true
 
 [dev-dependencies]
 blaze-own = { workspace = true, features = ["std", "testing"] }

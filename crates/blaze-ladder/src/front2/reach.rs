@@ -14,7 +14,7 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_scope::body_macros::Prepares;
 use blaze_own::{Alloc, cap::Vec as CapVec};
 use blaze_typeck::{Checked, ItemKey};
@@ -590,10 +590,10 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
     let items = items_held(r.names);
     let cap = within.most_fns.unwrap_or_else(|| cap_of(items));
     let alloc = Alloc::global();
-    let mut seen = guard(Set::new(), alloc);
+    let mut seen = guard(Set::empty(), alloc);
     // Each entry is walked already: a call back to one is no new fn.
     for s in starts.iter() {
-        seen.0.insert(s.owner, alloc);
+        seen.0.insert(s.owner);
     }
     let mut queue: Vec<(ItemKey, Option<Reached>), Global> = Vec::new_in(Global);
     let mut instances = Instances::default();
@@ -656,7 +656,7 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
         if provided {
             census.fns.retain(|(f, _)| *f != k);
         } else {
-            let first_visit = { seen.0.insert(k, alloc) };
+            let first_visit = { seen.0.insert(k) };
             if !first_visit {
                 continue;
             }

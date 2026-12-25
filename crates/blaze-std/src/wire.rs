@@ -11,7 +11,7 @@
 //! **Shape.** A hot reach (a write to a standard stream, a clock reading, an argument, a grant,
 //! the exit) is one indirect call with integer arguments and an [`Answer`] of two integers: no
 //! allocation and no encoding on either side. Every other effect goes through [`HostTable::effect`],
-//! the general escape: the effect as deterministic CBOR (blaze-cbor), the tree's one strict
+//! the general escape: the effect as deterministic CBOR (minicbor), the tree's one strict
 //! format.
 //!
 //! **Bytes cross through the exchange.** The host owns one buffer, [`HostTable::exchange`],

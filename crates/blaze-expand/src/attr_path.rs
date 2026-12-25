@@ -131,7 +131,7 @@ pub fn same_path(a: &TokenStream<'_>, a_at: Range<usize>, b: &TokenStream<'_>, b
             (None, None) => return true,
             (Some(PathWord::NotAPath), _) | (_, Some(PathWord::NotAPath)) => return false,
             (Some(PathWord::Name(a)), Some(PathWord::Name(b))) => {
-                if !blaze_unicode::eq_canonical(a, b) {
+                if !unicode_normalization::UnicodeNormalization::nfd(a).eq(unicode_normalization::UnicodeNormalization::nfd(b)) {
                     return false;
                 }
             }

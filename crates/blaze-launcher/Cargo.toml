@@ -20,7 +20,7 @@ doctest = false
 # Windows: Rule 30 single canonical codec, zero external tar/gzip/xz/zstd/shasum).
 [dependencies]
 blaze-cas.workspace = true
-blaze-hex.workspace = true
+const-hex.workspace = true
 blaze-ids.workspace = true
 blaze-keyed.workspace = true
 clap.workspace = true

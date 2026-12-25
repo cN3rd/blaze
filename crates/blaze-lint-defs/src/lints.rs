@@ -626,11 +626,11 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::raw_key_bytes", Warn, "detects a key digest fed by hand in a function that names a digest type: `.update(..)`/`.part(..)` of `to_le_bytes`, `to_ne_bytes` or `as_bytes`, or a `u32::MAX`/`u64::MAX`/`usize::MAX` sentinel, where `blaze_ids::key::KeyWriter` writes typed, tagged parts")
         .externally_loaded(),
-    l("blaze::fmt_idiom", Warn, "detects hand-rolled hex lookup tables, JSON control-character escapes, and byte-size/duration unit formatters outside `blaze-text`/`blaze-hex`, where `blaze_hex` and `blaze_text` provide canonical zero-alloc helpers")
+    l("blaze::fmt_idiom", Warn, "detects hand-rolled hex lookup tables, JSON control-character escapes, and byte-size/duration unit formatters; use `const_hex::display` or `blaze_text` instead")
         .externally_loaded(),
     l("blaze::string_dispatch", Warn, "detects a `match` with 5 or more string-literal arms outside parser functions and `#![blaze::spelling_table]` files, where an enum using `bstd::reflect::{EnumMeta, FromKebabStr, FromSnakeStr}` or `bstd::vocab!` belongs")
         .externally_loaded(),
-    l("blaze::parallel_same_key_maps", Warn, "detects 3 or more map or set fields or parameters in non-test code with the same normalized key type that could share one `blaze_hash::cap::Map<K, u32>` index into `blaze_own::cap::Soa<Cols>` (with `bstd::bitflags` for boolean sets)")
+    l("blaze::parallel_same_key_maps", Warn, "detects 3 or more map or set fields or parameters in non-test code with the same normalized key type that could share one `blaze_hash::Map<K, u32>` index into `blaze_own::cap::Soa<Cols>` (with `bstd::bitflags` for boolean sets)")
         .externally_loaded(),
     l("blaze::parallel_buckets", Warn, "detects a non-test struct holding 3 or more vector fields with the same normalized element type that could use `blaze_own::cap::Buckets<T, K>` or, for equal lengths, `blaze_own::cap::Soa<Cols>`")
         .externally_loaded(),

@@ -22,9 +22,9 @@ use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
 /// The record key's domain of a registry crate's files. A change to the record's form
 /// ([`crate::pack`]) or to what is stripped is a new domain.
-pub const CRATE_DOMAIN: &str = "blaze-fetch: a registry crate's files, pack v4";
+pub const CRATE_DOMAIN: &str = "blaze-fetch: a registry crate's files, pack v7";
 /// The record key's domain of a git commit's files.
-pub const GIT_DOMAIN: &str = "blaze-fetch: a git commit's files, pack v4";
+pub const GIT_DOMAIN: &str = "blaze-fetch: a git commit's files, pack v7";
 
 /// One thing to fetch.
 #[derive(Clone, Debug)]
@@ -69,9 +69,23 @@ impl SourceId<'_> {
             SourceId::Crate { name, version, sha256 } => {
                 Hasher::new(CRATE_DOMAIN).part(name.as_bytes()).part(version.as_bytes()).part(sha256).finish()
             }
+
             SourceId::Git { commit } => Hasher::new(GIT_DOMAIN).part(&commit.0).finish(),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn source_keys_change_when_the_pack_format_changes() {
+    let source = SourceId::Crate { name: "sample", version: "1.0.0", sha256: [0x42; 32] };
+    let previous = Hasher::new("blaze-fetch: a registry crate's files, pack v4")
+        .part(b"sample").part(b"1.0.0").part(&[0x42; 32]).finish();
+    assert_ne!(source.key(), previous);
+    let git = SourceId::Git { commit: Oid([0x42; 20]) };
+    let previous_git = Hasher::new("blaze-fetch: a git commit's files, pack v4")
+        .part(&[0x42; 20]).finish();
+    assert_ne!(git.key(), previous_git);
 }
 
 impl Show for Unit<'_, '_> {
@@ -300,7 +314,7 @@ impl<'l, 'a> VerifiedLockEntry<'l, 'a> {
                 if !repo_url(repo) {
                     return Err(PlanRefused::Repo { line, name });
                 }
-                let bytes = blaze_hex::decode_lower_array::<20>(commit.as_str().as_bytes())
+                let bytes = lower_hex::<20>(commit.as_str().as_bytes())
                     .map_err(|_| PlanRefused::Commit { line, name })?;
                 Ok(Self::Git { repo, commit: Oid(bytes) })
             }
@@ -344,8 +358,20 @@ pub fn repo_url(url: &str) -> bool {
 
 /// 64 lowercase hex digits as 32 bytes.
 pub fn hex32(hex: &[u8]) -> Option<[u8; 32]> {
-    match blaze_hex::decode_lower_array::<32>(hex) {
+    match lower_hex::<32>(hex) {
         Ok(bytes) => Some(bytes),
         Err(_) => None,
     }
+}
+
+pub(crate) fn lower_hex<const N: usize>(hex: &[u8]) -> Result<[u8; N], const_hex::FromHexError> {
+    if hex.len() != N * 2 {
+        return Err(const_hex::FromHexError::InvalidStringLength);
+    }
+    if let Some((index, &byte)) = hex.iter().enumerate().find(|&(_, &byte)| {
+        byte.is_ascii_uppercase()
+    }) {
+        return Err(const_hex::FromHexError::InvalidHexCharacter { c: char::from(byte), index });
+    }
+    const_hex::decode_to_array::<_, N>(hex)
 }

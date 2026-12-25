@@ -14,7 +14,7 @@ fn join_equals_split_on_library() -> Result<(), String> {
         .ancestors()
         .nth(2)
         .ok_or("missing workspace root above blaze-zir")?;
-    let root = workspace.join("library");
+    let root = support::pinned_library(workspace)?;
     let alloc = heap().alloc();
     let mut stack = Vec::<std::path::PathBuf>::new();
     stack.push(root.clone());

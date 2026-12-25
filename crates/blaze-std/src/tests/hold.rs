@@ -116,7 +116,8 @@ fn a_program_touching_every_capability_leaves_each_touch_in_its_record() {
 fn a_replay_answers_from_the_record_and_stops_at_the_first_difference() {
     let recorded = host(Io::sim(2), Hold::Record);
     assert_eq!(guest::start(&recorded.table(), toucher), 0);
-    let record = Record::read(&recorded.record().write(blaze_own::testing::heap().alloc())).expect("the record reads back");
+    let bytes = recorded.record().write(blaze_own::testing::heap().alloc()).expect("record encoding");
+    let record = Record::read(&bytes).expect("the record reads back");
 
     let elsewhere = Io::sim(77);
     let replayed = host(elsewhere.clone(), Hold::Replay(record.clone()));
@@ -139,7 +140,7 @@ fn a_replay_answers_from_the_record_and_stops_at_the_first_difference() {
 fn a_record_of_another_version_or_cut_short_is_refused() {
     let hosting = host(Io::sim(3), Hold::Record);
     assert_eq!(guest::start(&hosting.table(), toucher), 0);
-    let bytes = hosting.record().write(blaze_own::testing::heap().alloc());
+    let bytes = hosting.record().write(blaze_own::testing::heap().alloc()).expect("record encoding");
     assert_eq!(Record::read(&bytes), Ok(hosting.record()));
     assert!(Record::read(&bytes[..bytes.len() - 1]).is_err(), "a record cut short");
     let mut longer = bytes.clone();
@@ -206,9 +207,11 @@ fn make(hosting: &Hosting, table: &HostTable, step: &Step) -> Answer {
                 (table.grant)(table.host, 0, kind.len(), kind.len(), name.len())
             }
             Step::Random { len } => {
-                blaze_cbor::array(&mut effect, 2);
-                blaze_cbor::uint(&mut effect, guest::codec::RANDOM);
-                blaze_cbor::uint(&mut effect, *len);
+                let mut writer = crate::cbor_wire::Writer::new(&mut effect);
+                writer.array(2).expect("random effect array");
+                writer.uint(guest::codec::RANDOM).expect("random effect tag");
+                writer.uint(*len).expect("random effect length");
+                drop(writer);
                 hosting.put(0, &effect);
                 (table.effect)(table.host, 0, effect.len(), 0)
             }
@@ -244,7 +247,8 @@ fn run(plan: &(Vec<Step>, usize), plant: Plant) -> Result<(), String> {
         _ => host(Io::sim(5), Hold::Record),
     };
     let first = made(&recorder, steps);
-    let record = Record::read(&recorder.record().write(blaze_own::testing::heap().alloc())).map_err(|error| format!("the record does not read back: {error}"))?;
+    let bytes = recorder.record().write(blaze_own::testing::heap().alloc()).map_err(|error| format!("record encoding: {error}"))?;
+    let record = Record::read(&bytes).map_err(|error| format!("the record does not read back: {error}"))?;
     if record.calls.len() != steps.len() {
         return Err(format!("{} calls made, {} recorded", steps.len(), record.calls.len()));
     }

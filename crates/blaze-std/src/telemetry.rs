@@ -235,6 +235,8 @@ impl Plants for TelemetryPlant {}
 pub enum TelemetryError {
     /// A cell's or report's buffers could not be reserved: `what`, `bytes`.
     Reserve { what: &'static str, bytes: usize },
+    /// The CBOR encoder refused a value that should have a wire form.
+    Encoding,
     /// Worker `worker`'s cell was merged into the report already.
     MergedTwice { worker: u32 },
     /// Worker `worker` is past the report's `most` workers.
@@ -250,10 +252,25 @@ pub enum TelemetryError {
     Unfinished,
 }
 
+impl From<crate::cbor_wire::EncodeError> for TelemetryError {
+    fn from(error: crate::cbor_wire::EncodeError) -> Self {
+        match error.into_write() {
+            Some(blaze_own::AllocFailure::CapacityOverflow { what, len, additional }) => {
+                Self::Reserve { what, bytes: len.saturating_add(additional) }
+            }
+            Some(blaze_own::AllocFailure::Refused { what, layout }) => {
+                Self::Reserve { what, bytes: layout.size() }
+            }
+            None => Self::Encoding,
+        }
+    }
+}
+
 impl fmt::Display for TelemetryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TelemetryError::Reserve { what, bytes } => write!(f, "bstd::telemetry: could not reserve {bytes} bytes for {what}"),
+            TelemetryError::Encoding => f.write_str("bstd::telemetry: CBOR encoder refused a telemetry value"),
             TelemetryError::MergedTwice { worker } => write!(f, "bstd::telemetry: worker {worker}'s cell was merged twice"),
             TelemetryError::WorkerPastMost { worker, most } => {
                 write!(f, "bstd::telemetry: worker {worker} is past the report's {most} workers")

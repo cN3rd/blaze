@@ -2,7 +2,7 @@
 //! the resulting definition key crosses the boundary, never the lookup scope.
 
 use blaze_expand::origin_column::{InputShape, input_places};
-use blaze_hash::cap::Set;
+use blaze_hash::Set;
 use blaze_id::ItemKey;
 use blaze_own::Alloc;
 use blaze_surface::{BuildError, ItemKind, Range};
@@ -48,7 +48,7 @@ pub(super) fn heads<'a>(
     // ZIR gives both kinds of parameter in declaration order as slices of
     // this header. Match those exact tokens so a bound, nested argument or
     // comment cannot be mistaken for a binder. Only types shadow type paths.
-    let mut parameters = guard(Set::new(), alloc);
+    let mut parameters = guard(Set::empty(), alloc);
     let mut pos = i;
     for &param in header.params.iter() {
         while pos < places.len() && token(pos).as_ptr() != param.as_ptr() {
@@ -58,7 +58,7 @@ pub(super) fn heads<'a>(
             return Err(BuildError::Disagrees { table: super::TABLE, what: "impl parameter and token places" });
         }
         if token(pos - 1) != "const" {
-            parameters.0.insert(unraw(param), alloc);
+            parameters.0.insert(unraw(param));
         }
         pos += 1;
     }

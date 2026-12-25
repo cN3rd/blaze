@@ -6,7 +6,7 @@
 
 #![blaze::sans_io]
 
-use blaze_json::{Event, Reader, What};
+use alloc::string::ToString;
 use blaze_own::{Alloc, String};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
@@ -213,9 +213,10 @@ impl RegistryConfig<'_> {
 }
 
 /// Why a `config.json` was refused.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum ConfigRefused {
-    Json { what: What, at: usize },
+    Json(serde_json::Error),
+    TooLarge { len: usize, most: usize },
     NotAnObject,
     Missing { field: &'static str },
     WrongType { field: &'static str },
@@ -225,8 +226,9 @@ pub enum ConfigRefused {
 impl Show for ConfigRefused {
     fn show<P: Put + ?Sized>(&self, out: &mut P) {
         out.str("the registry's config.json: ");
-        match *self {
-            ConfigRefused::Json { what, at } => out.str("not JSON at byte ").int(at).str(": ").put_display(&what),
+        match self {
+            ConfigRefused::Json(error) => out.str("not JSON: ").put_display(error),
+            ConfigRefused::TooLarge { len, most } => out.str("the JSON file is ").int(*len).str(" bytes, past ").int(*most),
             ConfigRefused::NotAnObject => out.str("not a JSON object"),
             ConfigRefused::Missing { field } => out.str("`").str(field).str("` is missing"),
             ConfigRefused::WrongType { field } => out.str("`").str(field).str("` is not of its type"),
@@ -236,77 +238,58 @@ impl Show for ConfigRefused {
 }
 
 /// `config.json` of 1 MiB at most.
-const CONFIG_LIMITS: blaze_json::Limits = blaze_json::Limits {
-    most_bytes: 1 << 20,
-    most_depth: 32,
-    most_number_len: 40,
-    duplicates: blaze_json::Duplicates::Refuse,
-};
+const CONFIG_MAX_BYTES: usize = 1 << 20;
 
 /// `bytes`, a registry's `config.json`, read; its strings in `alloc`.
 pub fn config_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<RegistryConfig<'a>, ConfigRefused> {
-    let mut reader = Reader::new_in(bytes, CONFIG_LIMITS, alloc).map_err(config_json)?;
-    if !matches!(next(&mut reader)?, Event::StartMap) {
-        return Err(ConfigRefused::NotAnObject);
+    if bytes.len() > CONFIG_MAX_BYTES {
+        return Err(ConfigRefused::TooLarge { len: bytes.len(), most: CONFIG_MAX_BYTES });
     }
-    let (mut dl, mut api, mut auth_required) = (None, None, None);
-    let mut key = String::new_in(alloc);
-    loop {
-        let Event::Key(name) = next(&mut reader)? else { break };
-        key.clear();
-        name.decode_into(&mut key);
-        let value = next(&mut reader)?;
-        match key.as_str() {
-            "dl" => {
-                let Event::Text(text) = value else { return Err(ConfigRefused::WrongType { field: "dl" }) };
-                if dl.replace(text.to_string_in(alloc)).is_some() {
-                    return Err(ConfigRefused::Twice { field: "dl" });
-                }
-            }
-            "api" => {
-                let found = match value {
-                    Event::Text(text) => Some(text.to_string_in(alloc)),
-                    Event::Null => None,
-                    Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Key(_)
-                    | Event::StartList | Event::EndList | Event::StartMap | Event::EndMap => {
-                        return Err(ConfigRefused::WrongType { field: "api" });
-                    }
-                };
-                if api.replace(found).is_some() {
-                    return Err(ConfigRefused::Twice { field: "api" });
-                }
-            }
-            "auth-required" => {
-                let Event::Bool(on) = value else { return Err(ConfigRefused::WrongType { field: "auth-required" }) };
-                if auth_required.replace(on).is_some() {
-                    return Err(ConfigRefused::Twice { field: "auth-required" });
-                }
-            }
-            _ => {
-                if matches!(value, Event::StartMap | Event::StartList) {
-                    let base = reader.depth() - 1;
-                    while reader.depth() > base {
-                        next(&mut reader)?;
+    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(|error| {
+        let message = error.to_string();
+        if let Some(quoted) = message.strip_prefix("a key the object already has: ")
+            .and_then(|rest| rest.rsplit_once(" at line ").map(|(key, _)| key))
+        {
+            if let Ok(field) = serde_json::from_str::<alloc::string::String>(quoted) {
+                for known in ["dl", "api", "auth-required"] {
+                    if field == known {
+                        return ConfigRefused::Twice { field: known };
                     }
                 }
             }
         }
+        ConfigRefused::Json(error)
+    })?;
+    let data: serde_json::Value = serde_json::from_slice(bytes).map_err(ConfigRefused::Json)?;
+    fn valid(value: &serde_json::Value, depth: usize) -> bool {
+        match value {
+            serde_json::Value::Array(items) => depth < 32 && items.iter().all(|item| valid(item, depth + 1)),
+            serde_json::Value::Object(fields) => depth < 32 && fields.values().all(|item| valid(item, depth + 1)),
+            serde_json::Value::Number(number) => number.to_string().len() <= 40,
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::String(_) => true,
+        }
     }
-    let Some(dl) = dl else { return Err(ConfigRefused::Missing { field: "dl" }) };
-    Ok(RegistryConfig { dl, api: api.flatten(), auth_required: auth_required.unwrap_or(false) })
-}
-
-fn config_json(error: blaze_json::Error) -> ConfigRefused {
-    ConfigRefused::Json { what: error.what, at: error.at }
-}
-
-/// The next event of a `config.json`: inside its object there is always one.
-fn next<'t>(reader: &mut Reader<'t, Alloc<'_>>) -> Result<Event<'t>, ConfigRefused> {
-    match reader.next() {
-        Ok(Some(item)) => Ok(item.event),
-        Ok(None) => Err(ConfigRefused::NotAnObject),
-        Err(error) => Err(config_json(error)),
+    if !valid(&data, 0) {
+        return Err(ConfigRefused::Json(<serde_json::Error as serde::de::Error>::custom(
+            "registry config exceeds JSON depth or number bound",
+        )));
     }
+    let Some(map) = data.as_object() else {
+        return Err(ConfigRefused::NotAnObject);
+    };
+    let Some(dl) = map.get("dl") else { return Err(ConfigRefused::Missing { field: "dl" }) };
+    let Some(dl) = dl.as_str() else { return Err(ConfigRefused::WrongType { field: "dl" }) };
+    let api = match map.get("api") {
+        Some(value) if !value.is_null() => Some(String::from_str_in(
+            value.as_str().ok_or(ConfigRefused::WrongType { field: "api" })?, alloc,
+        )),
+        Some(_) | None => None,
+    };
+    let auth_required = match map.get("auth-required") {
+        Some(value) => value.as_bool().ok_or(ConfigRefused::WrongType { field: "auth-required" })?,
+        None => false,
+    };
+    Ok(RegistryConfig { dl: String::from_str_in(dl, alloc), api, auth_required })
 }
 
 /// The URL of a `.crate` from a `dl` template (cargo-util's `crate_url`), appended to `out`:
@@ -390,7 +373,7 @@ pub(crate) fn render_crate_url<'a, E>(
             }
             Marker::Sha256 => {
                 let mut encoded = [0; 64];
-                append(out, blaze_hex::encode_array_str::<32, 64>(sha256, &mut encoded))?;
+                append(out, const_hex::encode_to_str(sha256, &mut encoded).expect("exact hex output buffer"))?;
             }
         }
         rest = tail;

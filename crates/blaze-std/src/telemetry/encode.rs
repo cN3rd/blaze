@@ -1,4 +1,4 @@
-//! The report's stored form: deterministic CBOR (blaze-cbor's writers), positional arrays
+//! The report's stored form: deterministic CBOR (minicbor), positional arrays
 //! only, so there is no map and no map order; every row in the order [`Report::finish`] put it
 //! in (by key); no host path, no time of day (times are durations or nanoseconds from the
 //! run's start on the world's clock), no address of this process (the profile's functions are
@@ -16,7 +16,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_cbor::{array, boolean, null, text, uint};
+use crate::cbor_wire::Writer;
 use blaze_meter::{Cells, Waited};
 use crate::int::Cast;
 use blaze_own::Vec;
@@ -26,47 +26,51 @@ use super::{Brief, ChainReport, Dist, Report, SpanPath, SpanRow, TelemetryError,
 /// The encoding's version: the first item of every report.
 pub const ENCODING: u64 = 1;
 
-fn opt<B: Allocator>(out: &mut Vec<u8, B>, n: Option<u64>) {
+fn opt<B: Allocator>(writer: &mut Writer<'_, B>, n: Option<u64>) -> Result<(), TelemetryError> {
     match n {
-        Some(n) => uint(out, n),
-        None => null(out),
+        Some(n) => writer.uint(n)?,
+        None => writer.null()?,
     }
+    Ok(())
 }
 
-fn uints<B: Allocator>(out: &mut Vec<u8, B>, ns: &[u64]) {
-    array(out, Cast::<usize, u64>::widen(ns.len()));
+fn uints<B: Allocator>(writer: &mut Writer<'_, B>, ns: &[u64]) -> Result<(), TelemetryError> {
+    writer.array(Cast::<usize, u64>::widen(ns.len()))?;
     for n in ns {
-        uint(out, *n);
+        writer.uint(*n)?;
     }
+    Ok(())
 }
 
-pub(super) fn dist<B: Allocator>(out: &mut Vec<u8, B>, dist: &Dist) {
+pub(super) fn dist<B: Allocator>(writer: &mut Writer<'_, B>, dist: &Dist) -> Result<(), TelemetryError> {
     let held = dist.buckets().iter().filter(|n| **n > 0).count();
-    array(out, Cast::<usize, u64>::widen(held));
+    writer.array(Cast::<usize, u64>::widen(held))?;
     for (at, n) in dist.buckets().iter().enumerate() {
         if *n > 0 {
-            array(out, 2);
-            uint(out, Cast::<usize, u64>::widen(at));
-            uint(out, *n);
+            writer.array(2)?;
+            writer.uint(Cast::<usize, u64>::widen(at))?;
+            writer.uint(*n)?;
         }
     }
+    Ok(())
 }
 
-fn brief<B: Allocator>(out: &mut Vec<u8, B>, brief: &Brief) {
-    uints(out, &brief.v);
+fn brief<B: Allocator>(writer: &mut Writer<'_, B>, brief: &Brief) -> Result<(), TelemetryError> {
+    uints(writer, &brief.v)
 }
 
-fn cells<B: Allocator>(out: &mut Vec<u8, B>, cells: &Cells) {
-    array(out, 6);
-    uints(out, &cells.counts);
-    uints(out, &cells.sizes);
-    uints(out, &cells.frame_bytes);
-    uints(out, &cells.frame_resets);
-    uints(out, &cells.calls);
-    uints(out, &cells.call_ns);
+fn cells<B: Allocator>(writer: &mut Writer<'_, B>, cells: &Cells) -> Result<(), TelemetryError> {
+    writer.array(6)?;
+    uints(writer, &cells.counts)?;
+    uints(writer, &cells.sizes)?;
+    uints(writer, &cells.frame_bytes)?;
+    uints(writer, &cells.frame_resets)?;
+    uints(writer, &cells.calls)?;
+    uints(writer, &cells.call_ns)?;
+    Ok(())
 }
 
-fn waited<B: Allocator>(out: &mut Vec<u8, B>, waited: &Waited) {
+fn waited<B: Allocator>(writer: &mut Writer<'_, B>, waited: &Waited) -> Result<(), TelemetryError> {
     // Rows by name, so the tally's own row order (first met) never reaches the bytes.
     let mut rows = [None; blaze_meter::WAIT_ROWS];
     let mut held = 0;
@@ -79,76 +83,81 @@ fn waited<B: Allocator>(out: &mut Vec<u8, B>, waited: &Waited) {
         (Some(a), Some(b)) => a.on.cmp(b.on).then(a.id.cmp(&b.id)),
         (None, _) | (Some(_), None) => core::cmp::Ordering::Equal,
     });
-    array(out, 3);
-    array(out, Cast::<usize, u64>::widen(held));
+    writer.array(3)?;
+    writer.array(Cast::<usize, u64>::widen(held))?;
     for row in rows.iter().flatten() {
-        array(out, 4);
-        text(out, row.on);
-        opt(out, row.id);
-        uint(out, row.count);
-        uint(out, row.ns);
+        writer.array(4)?;
+        writer.text(row.on)?;
+        opt(writer, row.id)?;
+        writer.uint(row.count)?;
+        writer.uint(row.ns)?;
     }
-    uint(out, waited.other_count);
-    uint(out, waited.other_ns);
+    writer.uint(waited.other_count)?;
+    writer.uint(waited.other_ns)?;
+    Ok(())
 }
 
-fn path<B: Allocator>(out: &mut Vec<u8, B>, path: &SpanPath) {
-    array(out, 2);
-    array(out, Cast::<usize, u64>::widen(path.names().len()));
+fn path<B: Allocator>(writer: &mut Writer<'_, B>, path: &SpanPath) -> Result<(), TelemetryError> {
+    writer.array(2)?;
+    writer.array(Cast::<usize, u64>::widen(path.names().len()))?;
     for name in path.names() {
-        text(out, name);
+        writer.text(name)?;
     }
-    boolean(out, path.deeper());
+    writer.boolean(path.deeper())?;
+    Ok(())
 }
 
-fn span<B: Allocator>(out: &mut Vec<u8, B>, row: &SpanRow) {
-    array(out, 6);
-    path(out, &row.path);
-    uint(out, row.count);
-    uint(out, row.wall_ns);
-    uint(out, row.wall_most);
-    brief(out, &row.sum);
-    brief(out, &row.most);
+fn span<B: Allocator>(writer: &mut Writer<'_, B>, row: &SpanRow) -> Result<(), TelemetryError> {
+    writer.array(6)?;
+    path(writer, &row.path)?;
+    writer.uint(row.count)?;
+    writer.uint(row.wall_ns)?;
+    writer.uint(row.wall_most)?;
+    brief(writer, &row.sum)?;
+    brief(writer, &row.most)?;
+    Ok(())
 }
 
-fn wait<B: Allocator>(out: &mut Vec<u8, B>, row: &WaitDistRow) {
-    array(out, 5);
-    text(out, row.on);
-    uint(out, row.count);
-    uint(out, row.ns);
-    uint(out, row.most);
-    dist(out, &row.dist);
+fn wait<B: Allocator>(writer: &mut Writer<'_, B>, row: &WaitDistRow) -> Result<(), TelemetryError> {
+    writer.array(5)?;
+    writer.text(row.on)?;
+    writer.uint(row.count)?;
+    writer.uint(row.ns)?;
+    writer.uint(row.most)?;
+    dist(writer, &row.dist)?;
+    Ok(())
 }
 
-fn chain<B: Allocator>(out: &mut Vec<u8, B>, chain: &ChainReport) {
+fn chain<B: Allocator>(writer: &mut Writer<'_, B>, chain: &ChainReport) -> Result<(), TelemetryError> {
     let links = chain.links.iter().flatten().count();
-    array(out, 5);
-    uint(out, chain.total_ns);
-    uint(out, u64::from(chain.len));
-    uint(out, chain.partial.tasks_past);
-    uint(out, chain.partial.waits_past);
-    array(out, Cast::<usize, u64>::widen(links));
+    writer.array(5)?;
+    writer.uint(chain.total_ns)?;
+    writer.uint(u64::from(chain.len))?;
+    writer.uint(chain.partial.tasks_past)?;
+    writer.uint(chain.partial.waits_past)?;
+    writer.array(Cast::<usize, u64>::widen(links))?;
     for link in chain.links.iter().flatten() {
-        array(out, 5);
-        uint(out, link.task);
-        text(out, link.name);
-        uint(out, link.own_ns);
-        uint(out, link.value_ns);
+        writer.array(5)?;
+        writer.uint(link.task)?;
+        writer.text(link.name)?;
+        writer.uint(link.own_ns)?;
+        writer.uint(link.value_ns)?;
         match link.then {
-            Then::Nothing => null(out),
+            Then::Nothing => writer.null()?,
             Then::Task(id) => {
-                array(out, 2);
-                uint(out, 0);
-                uint(out, id);
+                writer.array(2)?;
+                writer.uint(0)?;
+                writer.uint(id)?;
             }
             Then::Wait { on, ns } => {
-                array(out, 3);
-                uint(out, 1);
-                text(out, on);
-                uint(out, ns);
+                writer.array(3)?;
+                writer.uint(1)?;
+                writer.text(on)?;
+                writer.uint(ns)?;
             }
         }
     }
+    Ok(())
 }
 
 impl<A: Allocator + Copy> Report<A> {
@@ -157,97 +166,106 @@ impl<A: Allocator + Copy> Report<A> {
         if !self.finished() {
             return Err(TelemetryError::Unfinished);
         }
-        array(out, 17);
-        uint(out, ENCODING);
-        uint(out, self.level.code());
-        opt(out, self.exit.map(|exit| exit.code()));
-        uint(out, u64::from(self.merges));
-        uint(out, self.open_spans);
-        cells(out, &self.cells);
-        waited(out, &self.waited);
+        let start = out.len();
+        let result = (|| -> Result<(), TelemetryError> {
+        let mut raw = Writer::new(out);
+        let writer = &mut raw;
+        writer.array(17)?;
+        writer.uint(ENCODING)?;
+        writer.uint(self.level.code())?;
+        opt(writer, self.exit.map(|exit| exit.code()))?;
+        writer.uint(u64::from(self.merges))?;
+        writer.uint(self.open_spans)?;
+        cells(writer, &self.cells)?;
+        waited(writer, &self.waited)?;
         match &self.reconciled {
             Some(r) => {
-                array(out, 8);
-                uint(out, r.wall_ns);
-                uint(out, u64::from(r.workers));
-                uint(out, r.lifetime_ns);
-                uint(out, r.accounted_ns);
-                uint(out, r.working_ns);
-                opt(out, r.process_cpu_ns);
-                opt(out, r.span_cpu_ns);
-                opt(out, r.most_resident);
+                writer.array(8)?;
+                writer.uint(r.wall_ns)?;
+                writer.uint(u64::from(r.workers))?;
+                writer.uint(r.lifetime_ns)?;
+                writer.uint(r.accounted_ns)?;
+                writer.uint(r.working_ns)?;
+                opt(writer, r.process_cpu_ns)?;
+                opt(writer, r.span_cpu_ns)?;
+                opt(writer, r.most_resident)?;
             }
-            None => null(out),
+            None => writer.null()?,
         }
-        array(out, Cast::<usize, u64>::widen(self.workers.len()));
+        writer.array(Cast::<usize, u64>::widen(self.workers.len()))?;
         for row in self.workers.iter() {
             let p = &row.pool;
-            array(out, 10);
-            uint(out, u64::from(row.worker));
-            uint(out, p.working_ns);
-            uint(out, p.parked_ns);
-            uint(out, p.idle_ns);
-            uint(out, p.tasks);
-            uint(out, p.failed);
+            writer.array(10)?;
+            writer.uint(u64::from(row.worker))?;
+            writer.uint(p.working_ns)?;
+            writer.uint(p.parked_ns)?;
+            writer.uint(p.idle_ns)?;
+            writer.uint(p.tasks)?;
+            writer.uint(p.failed)?;
             match p.longest {
                 Some(longest) => {
-                    array(out, 2);
-                    text(out, longest.name);
-                    uint(out, longest.ns);
+                    writer.array(2)?;
+                    writer.text(longest.name)?;
+                    writer.uint(longest.ns)?;
                 }
-                None => null(out),
+                None => writer.null()?,
             }
-            opt(out, p.lifetime());
-            uint(out, row.open_spans);
+            opt(writer, p.lifetime())?;
+            writer.uint(row.open_spans)?;
             let samples = p.samples().count();
-            array(out, Cast::<usize, u64>::widen(samples));
+            writer.array(Cast::<usize, u64>::widen(samples))?;
             for sample in p.samples() {
-                array(out, 3);
-                uint(out, sample.at_ns);
-                uint(out, u64::from(sample.depth));
-                opt(out, sample.idle.map(|idle| idle.code()));
+                writer.array(3)?;
+                writer.uint(sample.at_ns)?;
+                writer.uint(u64::from(sample.depth))?;
+                opt(writer, sample.idle.map(|idle| idle.code()))?;
             }
         }
-        array(out, Cast::<usize, u64>::widen(self.effects.len()));
+        writer.array(Cast::<usize, u64>::widen(self.effects.len()))?;
         for (row, distribution) in self.effects.iter().zip(&self.effect_dists) {
-            array(out, 5);
-            uint(out, row.count);
-            uint(out, row.bytes);
-            uint(out, row.ns);
-            uint(out, row.most_ns);
-            dist(out, distribution);
+            writer.array(5)?;
+            writer.uint(row.count)?;
+            writer.uint(row.bytes)?;
+            writer.uint(row.ns)?;
+            writer.uint(row.most_ns)?;
+            dist(writer, distribution)?;
         }
-        array(out, Cast::<usize, u64>::widen(self.spans.len()));
+        writer.array(Cast::<usize, u64>::widen(self.spans.len()))?;
         for row in self.spans.iter() {
-            span(out, row);
+            span(writer, row)?;
         }
-        span(out, &self.other_span);
-        array(out, Cast::<usize, u64>::widen(self.waits.len()));
+        span(writer, &self.other_span)?;
+        writer.array(Cast::<usize, u64>::widen(self.waits.len()))?;
         for row in self.waits.iter() {
-            wait(out, row);
+            wait(writer, row)?;
         }
-        wait(out, &self.other_wait);
+        wait(writer, &self.other_wait)?;
         match &self.chain {
-            Some(c) => chain(out, c),
-            None => null(out),
+            Some(c) => chain(writer, c)?,
+            None => writer.null()?,
         }
         // The sites, then the `other` row last.
-        array(out, Cast::<usize, u64>::widen(self.sites.len()) + 1);
+        writer.array(Cast::<usize, u64>::widen(self.sites.len()) + 1)?;
         for row in self.sites.iter().chain(core::iter::once(&self.other_site)) {
-            array(out, 4);
-            text(out, row.site);
-            uint(out, row.count);
-            uint(out, row.bytes);
-            dist(out, &row.sizes);
+            writer.array(4)?;
+            writer.text(row.site)?;
+            writer.uint(row.count)?;
+            writer.uint(row.bytes)?;
+            dist(writer, &row.sizes)?;
         }
         match &self.profile {
-            Some(profile) => encode_profile(out, profile),
-            None => null(out),
+            Some(profile) => encode_profile(writer, profile)?,
+            None => writer.null()?,
         }
         Ok(())
+        })();
+        if result.is_err() {
+            out.truncate(start);
+        }
+        result
     }
 }
 
-fn encode_profile<B: Allocator>(out: &mut Vec<u8, B>, profile: &Profile) {
-    profile.encode_into(out);
+fn encode_profile<B: Allocator>(writer: &mut Writer<'_, B>, profile: &Profile) -> Result<(), TelemetryError> {
+    profile.encode_into(writer)
 }

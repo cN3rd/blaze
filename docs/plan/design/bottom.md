@@ -531,6 +531,9 @@ tracing 14, libc 12, crossbeam-channel 10); `blaze-id` pulled 58 through `blaze-
 `blaze-hash` (blake3, hashbrown, crossbeam, futures). Since then blaze-blake3 and blaze-swiss
 replace blake3 and the probe; hashbrown is the one edge left under blaze-id ([third-party.md](../third-party.md)).
 
+Historical objective: the standard-Rust migration removed `blaze-swiss`; the
+process-lifetime interner indexes and ordinary maps now use `hashbrown`.
+
 The exceptions, each dated 2026-11-15:
 
 | Exception | What it is | How it ends |

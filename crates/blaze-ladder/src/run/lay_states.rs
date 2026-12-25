@@ -500,8 +500,8 @@ fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     let mut all = CapVec::new();
     // Keep first-seen order in the vectors, with constant-time membership across rounds.
     let key = |c: CoroutineOf| (c.owner, c.owner_args, c.ordinal);
-    let mut ordered = Covariant::new(Set::new(), alloc);
-    let mut queued = Covariant::new(Set::new(), alloc);
+    let mut ordered = Covariant::new(Set::empty(), alloc);
+    let mut queued = Covariant::new(Set::empty(), alloc);
     let mut pending = { <[_]>::to_vec(roots) };
     let mut rounds = 0usize;
     while !pending.is_empty() {
@@ -554,7 +554,7 @@ fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
         pending.clear();
         if include_uses {
             for &c in order.iter() {
-                ordered.insert(key(c), alloc);
+                ordered.insert(key(c));
             }
             for &c in order.iter() {
                 let Some(ci) = owner_of(c) else {
@@ -563,7 +563,7 @@ fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
                 let adts = CachedFront { front: FrontAdts(program, ci, consts, langs, bodies), cache: query_cache };
                 let uses = body_uses(program, bodies, &adts, ci, c, ground, alloc)?;
                 for &u in uses.iter() {
-                    if !ordered.contains(&key(u)) && ({ queued.insert(key(u), alloc) }) {
+                    if !ordered.contains(&key(u)) && ({ queued.insert(key(u)) }) {
                         pending.push(u);
                     }
                 }
@@ -630,12 +630,12 @@ fn build_laid<'a, P: FrontEnd>(
     // its body: a callee coroutine laid and built ahead of its own owner fn has not been pulled
     // by the caller's own `pull_constants`.
     if program.evaluates_at_args() {
-        let mut seen = Covariant::new(Set::new(), alloc);
+        let mut seen = Covariant::new(Set::empty(), alloc);
         let mut missing = CapVec::new();
         let mut needs = crate::front2::const_at::Needs::new_in(alloc);
         for &c in all.iter() {
             let key = (c.owner, c.owner_args);
-            if all.len() > 1 && !({ seen.insert(key, alloc) }) {
+            if all.len() > 1 && !({ seen.insert(key) }) {
                 continue;
             }
             let Some(ci) = checked_owner(program, bodies, c) else {
@@ -847,7 +847,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
             .map_err(|_| BuildError::Malformed { what: "a coroutine environment past the ground table" })?;
         {
             let env_tys = { <[_]>::to_vec(env_slice) };
-            let mut named = Covariant::new(Set::new(), alloc);
+            let mut named = Covariant::new(Set::empty(), alloc);
             for (f, &ty) in done.env_fields_by::<blaze_build::layout::BuildEnv>(block).zip(env_tys.iter()) {
                 if !f.is_whole() || f.how != blaze_typeck::CaptureKind::ByValue {
                     continue;
@@ -870,10 +870,10 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
                     let id = blaze_typeck::borrow_air::identity::Identity::Binding(f.base);
                     if named.is_empty() {
                         for saved in recipe.saved.iter() {
-                            named.insert(saved.identity, alloc);
+                            named.insert(saved.identity);
                         }
                     }
-                    if named.insert(id, alloc) {
+                    if named.insert(id) {
                         upvar_ids.push(id);
                         upvar_has_flag.push(needs);
                         upvar_has_rest.push(needs_rest);

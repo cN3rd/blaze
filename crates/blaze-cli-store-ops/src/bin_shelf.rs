@@ -168,7 +168,15 @@ pub(crate) fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, BinShelfErro
 }
 
 pub(crate) fn digest(bytes: &[u8]) -> [u8; 64] {
-    blaze_hex::encode_array::<32, 64>(&blaze_blake3::hash(bytes))
+    let mut digits = [0u8; 64];
+    const_hex::encode_to_slice(blaze_blake3::hash(bytes), &mut digits)
+        .expect("32 bytes take 64 hex digits");
+    digits
+}
+
+fn is_lower_hex(text: &str, bytes: usize) -> bool {
+    text.len() == bytes * 2
+        && text.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
 pub(crate) fn hash_str(bytes: &[u8]) -> &str {
@@ -184,7 +192,7 @@ fn snapshot_hash_of_bytes(bytes: &[u8]) -> ShortHash {
 }
 
 pub fn is_snapshot_hash_name(name: &str) -> bool {
-    name.len() == SNAPSHOT_HASH_HEX_LEN && blaze_hex::decode_lower_array::<8>(name.as_bytes()).is_ok()
+    is_lower_hex(name, SNAPSHOT_HASH_HEX_LEN / 2)
 }
 
 fn parse_hash_name(name: &str) -> Option<ShortHash> {
@@ -240,7 +248,7 @@ pub(crate) fn json_object<'a, const N: usize>(fields: [(&str, Json<'a>); N], all
 }
 
 pub fn json_encode<'a>(value: &Json<'a>, alloc: Alloc<'a>) -> Result<blaze_own::String<Alloc<'a>>, BinShelfError> {
-    bstd::json::to_string_in(value, bstd::json::WriteOptions::COMPACT, alloc)
+    serde_json::to_string(value).map(|json| blaze_own::String::from_str_in(&json, alloc))
         .map_err(|e| BinShelfError::Json(e.to_string()))
 }
 
@@ -270,7 +278,7 @@ impl GenerationRecord {
         let text = |key| get(key).and_then(Value::as_str);
         let number = |key| get(key).and_then(Value::as_u64);
         let flag = |key| get(key).and_then(Value::as_bool);
-        let is_digest = |s: &str| blaze_hex::decode_lower_array::<32>(s.as_bytes()).is_ok();
+        let is_digest = |s: &str| is_lower_hex(s, 32);
         let short_hash = text("short_hash").and_then(parse_hash_name).ok_or("invalid short_hash")?;
         let binary_blake3 = text("binary_blake3")
             .filter(|s| is_digest(s) && s.starts_with(hash_str(&short_hash)))
@@ -315,8 +323,14 @@ fn decode_generations(path: &Path, bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec
             line: index + 1,
             detail,
         };
-        let value = bstd::json::read_in(line, bstd::json::Limits::SHIPPED, alloc)
+        if line.len() > 256 << 20 {
+            return Err(invalid(String::from("JSON history line exceeds 256 MiB")));
+        }
+        serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(line)
             .map_err(|e| invalid(e.to_string()))?;
+        let parsed: serde_json::Value = serde_json::from_slice(line).map_err(|e| invalid(e.to_string()))?;
+        let value = blaze_data::serde_value::from_json_in(&parsed, alloc)
+            .map_err(|e| invalid(e.to_owned()))?;
         let generation = GenerationRecord::from_json(&value).map_err(|e| invalid(String::from(e)))?;
         if gens.last().map_or(false, |last: &GenerationRecord| last.gen_id >= generation.gen_id) {
             return Err(invalid(String::from("generation IDs must be strictly increasing")));

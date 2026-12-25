@@ -15,7 +15,7 @@ use super::{
 use crate::native::Runner;
 
 fn hex(bytes: &[u8; 32]) -> std::string::String {
-    format!("{}", blaze_hex::Hex(bytes))
+    format!("{}", const_hex::display(bytes))
 }
 
 /// Both rows of the checked-in table, as D69 pins them.
@@ -42,7 +42,7 @@ fn malformed_sysroot_records_retain_the_cause() {
         sysroot(r#"{"sysroots":{"test":"00"}}"#, "test"),
         Err(PinError::Malformed {
             field: "sysroots",
-            why: super::PinWhy::Digest(blaze_hex::DecodeError::Length { expected: 64, actual: 2 }),
+            why: super::PinWhy::Digest(const_hex::FromHexError::InvalidStringLength),
             ..
         })
     ));

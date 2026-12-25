@@ -13,7 +13,7 @@ use blaze_effects::{CapSet, EffectCapBridge, EffectSet};
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_scope::body_macros::Prepares;
-use blaze_hash::cap::{Map, OrderMap, Set};
+use blaze_hash::{Map, OrderMap, Set};
 use blaze_own::{Alloc, cap::{Box as CapBox, String, Vec}};
 use crate::guarded::{Covariant, ExtendScratch, format_covariant, guard};
 use blaze_scope::resolve::Names;
@@ -3417,8 +3417,8 @@ fn resolve_effect_call<'n, 'a, S: NamesSource<'n>>(
             let count = inst_counts.get(&resolved_item).copied().unwrap_or(0);
             if let Some(Ok(list)) = (count < MAX_INSTS_PER_ITEM).then(|| r.store.tys.intern_list(resolved_args)) {
                 let key_vec = { <[_]>::to_vec(resolved_args) };
-                inst_args_cache.insert(key_vec, list, alloc);
-                inst_counts.insert(resolved_item, count + 1, alloc);
+                inst_args_cache.insert(key_vec, list);
+                inst_counts.insert(resolved_item, count + 1);
                 Some(list)
             } else {
                 None
@@ -3512,7 +3512,7 @@ fn collect_closure_rows<'n, S: NamesSource<'n>>(
                 .map_err(|_| Why::Unsupported("closure ordinal out of range", blaze_surface::Range::new(0, 0)))?;
             let mut marks = blaze_effects::MarksReader::for_edition(edition);
             let _ = super::heads::read_effect_row(&view, view.effect_row(index)?, &mut marks)?;
-            rows.insert(EffectInst::closure(body.owner, ordinal), marks.finish(), alloc);
+            rows.insert(EffectInst::closure(body.owner, ordinal), marks.finish());
         }
     }
     Ok(())
@@ -3541,7 +3541,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
         declared,
         blaze_effects::ItemRow::Trusted { bound, trusted } if bound.union(trusted).contains(blaze_effects::EffectSet::HOST_ALL)
     );
-    let mut closure_rows = Covariant::new(OrderMap::new(), alloc);
+    let mut closure_rows = Covariant::new(OrderMap::empty(), alloc);
     if let Err(error) = collect_closure_rows(r.names, body, done, &mut closure_rows, alloc) {
         diagnostics.push(BodyDiagnostic {
             code: EFFECT_CODE,
@@ -3577,16 +3577,16 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
     ];
     let mut solver = Covariant::new(blaze_effects::Solver::new(), alloc);
     let mut last_need: Option<EffectNeed> = None;
-    let mut cached_bodies = Covariant::new(Map::new(), alloc);
-    let mut failed_heads = Covariant::new(Set::new(), alloc);
-    let mut failed_adts = Covariant::new(Set::new(), alloc);
-    let mut failed_statics = Covariant::new(Set::new(), alloc);
-    let mut failed_bodies = Covariant::new(Map::new(), alloc);
-    let mut const_scalars = Covariant::new(Map::new(), alloc);
-    let mut resolved_calls = Covariant::new(Map::new(), alloc);
-    let mut resolved_store_calls = Covariant::new(Map::new(), alloc);
-    let mut inst_args_cache = Covariant::new(Map::new(), alloc);
-    let mut inst_counts = Covariant::new(Map::new(), alloc);
+    let mut cached_bodies = Covariant::new(Map::empty(), alloc);
+    let mut failed_heads = Covariant::new(Set::empty(), alloc);
+    let mut failed_adts = Covariant::new(Set::empty(), alloc);
+    let mut failed_statics = Covariant::new(Set::empty(), alloc);
+    let mut failed_bodies = Covariant::new(Map::empty(), alloc);
+    let mut const_scalars = Covariant::new(Map::empty(), alloc);
+    let mut resolved_calls = Covariant::new(Map::empty(), alloc);
+    let mut resolved_store_calls = Covariant::new(Map::empty(), alloc);
+    let mut inst_args_cache = Covariant::new(Map::empty(), alloc);
+    let mut inst_counts = Covariant::new(Map::empty(), alloc);
 
     for _ in 0..MAX_EFFECT_ROUNDS {
         let outcome = {
@@ -3714,19 +3714,19 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
             EffectCheckOutcome::Need(EffectNeed::Head(key)) => {
                 let failed = ensure_effect_item(r, key).is_err();
                 if failed || r.store.fns.get(&key).is_none() {
-                    failed_heads.insert(key, alloc);
+                    failed_heads.insert(key);
                 }
             }
             EffectCheckOutcome::Need(EffectNeed::Adt(adt)) => {
                 let failed = ensure_effect_item(r, adt).is_err();
                 if failed || r.store.adts.get(&adt).is_none() {
-                    failed_adts.insert(adt, alloc);
+                    failed_adts.insert(adt);
                 }
             }
             EffectCheckOutcome::Need(EffectNeed::Static(key)) => {
                 let failed = ensure_effect_item(r, key).is_err();
                 if failed || r.store.statics.get(&key).is_none() {
-                    failed_statics.insert(key, alloc);
+                    failed_statics.insert(key);
                 }
             }
             EffectCheckOutcome::Need(EffectNeed::ResolveCall { caller, callee, args, is_method }) => {
@@ -3762,7 +3762,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                     });
                     return;
                 };
-                resolved_calls.insert(ResolvedCallKey { caller, callee, args, is_method }, entry, alloc);
+                resolved_calls.insert(ResolvedCallKey { caller, callee, args, is_method }, entry);
             }
             EffectCheckOutcome::Need(EffectNeed::ConstItem(key)) => {
                 let val = if let Some((consts, const_prep)) = r.consts.take() {
@@ -3772,7 +3772,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                 } else {
                     None
                 };
-                const_scalars.insert(key, val, alloc);
+                const_scalars.insert(key, val);
             }
             EffectCheckOutcome::Need(EffectNeed::ResolveStoreCall { callee, args }) => {
                 let Some(entry) = with_effect_scratch(r, diagnostics, alloc, |r, scratch| {
@@ -3784,13 +3784,13 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                 }) else {
                     return;
                 };
-                resolved_store_calls.insert((callee, args), entry, alloc);
+                resolved_store_calls.insert((callee, args), entry);
             }
             EffectCheckOutcome::Need(EffectNeed::Body(inst)) => {
                 let body_key = inst.unspecialized();
                 if body_key == owner_inst {
                     match lower_effect_ir(r, body, done, None, alloc) {
-                        Ok(ir) => { cached_bodies.insert(body_key, ir, alloc); }
+                        Ok(ir) => { cached_bodies.insert(body_key, ir); }
                         Err(EffectLowerError::Binding(err)) => {
                             diagnostics.push(BodyDiagnostic {
                                 code: EFFECT_CODE,
@@ -3832,7 +3832,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                     let closure_expr = usize::try_from(ordinal).ok().and_then(|i| done.closures.column::<0>().get(i)).copied();
                     match closure_expr.map(|expr| lower_effect_ir(r, body, done, Some(expr), alloc)) {
                         Some(Ok(ir)) => {
-                            cached_bodies.insert(body_key, ir, alloc);
+                            cached_bodies.insert(body_key, ir);
                         }
                         Some(Err(EffectLowerError::Binding(err))) => {
                             diagnostics.push(BodyDiagnostic {
@@ -3924,7 +3924,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                                     let closure_key = EffectInst::closure(owner_key, ord_u32);
                                     if !cached_bodies.contains_key(&closure_key) {
                                         if let Ok(cir) = lower_effect_ir(r, &callee_body, &callee_done, Some(expr), alloc) {
-                                            cached_bodies.insert(closure_key, cir, alloc);
+                                            cached_bodies.insert(closure_key, cir);
                                         }
                                     }
                                 }
@@ -3935,7 +3935,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                 };
                 match materialized {
                     Ok(entry) => {
-                        cached_bodies.insert(body_key, entry, alloc);
+                        cached_bodies.insert(body_key, entry);
                     }
                     Err(why) => {
                         if matches!(body_key, EffectInst::Closure { .. }) {
@@ -3948,7 +3948,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                             });
                             return;
                         }
-                        { failed_bodies.insert(body_key, why, alloc); }
+                        { failed_bodies.insert(body_key, why); }
                     }
                 }
             }

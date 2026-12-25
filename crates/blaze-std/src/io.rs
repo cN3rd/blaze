@@ -46,9 +46,9 @@ use core::{
     time::Duration,
 };
 
+use parking_lot::{Mutex, MutexGuard};
 use blaze_core::{
     Completion, Done, Driver, Effect, FileName, Tag,
-    lock::{Lock, LockGuard},
     sim::{Faults, Sim},
     wait::Deadline,
 };
@@ -409,7 +409,7 @@ enum Reach {
     ///
     /// `workers` is the world's per-worker state (D171, [`crate::workers`]): the cells its
     /// tasks' `on_worker` holds, made with the world or handed in ([`Io::on_workers`]).
-    Shared { world: Arc<Lock<World>>, env: Vars, args: ArgList, beside: fast::Beside, workers: crate::workers::Workers },
+    Shared { world: Arc<Mutex<World>>, env: Vars, args: ArgList, beside: fast::Beside, workers: crate::workers::Workers },
     /// A hosted run's ([`crate::guest::Run`]): found through the calling thread's run, never
     /// held, so cloning and dropping an `Io` of it touches nothing. Its hot calls (a write,
     /// the clock, a grant, the exit) go straight to the host's table with no lock; the rest
@@ -419,7 +419,7 @@ enum Reach {
 
 /// A hosted run's world for what is not on its hot path: made at the first effect sent
 /// through the escape ([`crate::guest::Run`] keeps it for the run).
-pub(crate) struct Escape(Lock<World>);
+pub(crate) struct Escape(Mutex<World>);
 
 impl Escape {
     /// The world over the host's `table`: a [`Backend::Guest`] with no environment, no
@@ -453,7 +453,7 @@ impl Escape {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             native_root_dir: None,
         });
-        Escape(Lock::new("bstd.io.world", world))
+        Escape(Mutex::new(world))
     }
 }
 
@@ -840,7 +840,7 @@ impl Io {
         }
     }
 
-    fn world(&self) -> &Lock<World> {
+    fn world(&self) -> &Mutex<World> {
         // The tests' count of reaches of the lock (io/tests.rs, `native_now_takes_no_lock`).
         #[cfg(test)]
         self.counted(|seen| &seen.locks);
@@ -865,7 +865,7 @@ impl Io {
         );
         Io {
             // alloc: once per world.
-            reach: Reach::Shared { world: Arc::new(Lock::new("bstd.io.world", World::new(start))), env, args, beside, workers },
+            reach: Reach::Shared { world: Arc::new(Mutex::new(World::new(start))), env, args, beside, workers },
             offers,
             limits,
             plant,
@@ -2066,7 +2066,7 @@ impl Io {
     /// Acquires the world lock for a short non-polling operation (`submit`, `take`, `forget`,
     /// `fresh`, inline-fallthrough effects): if another thread is blocked inside `driver.poll`,
     /// wakes it via the driver's waker so submitters are never starved behind a poller's timeout.
-    pub(super) fn lock_urgent(&self) -> LockGuard<'_, World> {
+    pub(super) fn lock_urgent(&self) -> MutexGuard<'_, World> {
         let lock = self.world();
         if let Some(guard) = lock.try_lock() {
             if let Some(pw) = self.poll_wake() {
@@ -2090,7 +2090,7 @@ impl Io {
     /// Acquires the world lock for a poll up to `until`: if another thread is already blocked
     /// inside `driver.poll` with a later deadline or buffered answers, wake it. Even an
     /// equal-deadline waiter can have an answer buffered since its last look.
-    fn lock_for_poll(&self, until: Deadline) -> LockGuard<'_, World> {
+    fn lock_for_poll(&self, until: Deadline) -> MutexGuard<'_, World> {
         let lock = self.world();
         if let Some(guard) = lock.try_lock() {
             if let Some(pw) = self.poll_wake() {

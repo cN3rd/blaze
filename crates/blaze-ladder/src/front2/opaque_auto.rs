@@ -45,7 +45,7 @@ use std::boxed::Box;
 use std::format;
 
 use blaze_borrow::lower::InteriorPart;
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::Alloc;
 use crate::guarded::OwnedVec;
@@ -172,8 +172,8 @@ impl<'a> HiddenTable<'a> {
         HiddenTable {
             alloc,
             tys: PortableTys::new_in(alloc),
-            rows: Covariant::new(Map::new(), alloc),
-            opaque_owner: Covariant::new(Map::new(), alloc),
+            rows: Covariant::new(Map::empty(), alloc),
+            opaque_owner: Covariant::new(Map::empty(), alloc),
             definers: super::tait::Definers::new_in(alloc),
             leaking: CapVec::new(),
             defining: CapVec::new(),
@@ -393,9 +393,9 @@ impl<'a> HiddenTable<'a> {
             }
         }
         for &(k, _) in hidden.iter() {
-            self.opaque_owner.insert(k, owner, alloc);
+            self.opaque_owner.insert(k, owner);
         }
-        self.rows.insert(owner, Row { hidden, coroutines }, alloc);
+        self.rows.insert(owner, Row { hidden, coroutines });
         Ok(())
     }
 

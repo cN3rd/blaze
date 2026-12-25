@@ -68,7 +68,7 @@ use blaze_script::{
     pystr::{is_space, is_word, rstrip, splitlines, strip},
     read_text,
     regex::Regex,
-    run, toml, universal_newlines,
+    run, universal_newlines,
 };
 
 const SCRIPT: &str = "lean_gate";
@@ -340,8 +340,8 @@ fn lean_sources(root: &Path) -> Vec<String> {
 }
 
 fn mathlib_rev(lakefile: &str) -> Result<String, String> {
-    let data = toml::parse(lakefile).map_err(|e| format!("lakefile.toml is not TOML: {}", e.display(lakefile)))?;
-    for need in data.get("require").and_then(toml::Value::as_list).into_iter().flatten() {
+    let data = toml::from_str::<toml::Table>(lakefile).map_err(|e| format!("lakefile.toml is not TOML: {e}"))?;
+    for need in data.get("require").and_then(toml::Value::as_array).into_iter().flatten() {
         if need.get("name").and_then(toml::Value::as_str) == Some("mathlib") {
             return match need.get("rev") {
                 None => Ok(String::new()),

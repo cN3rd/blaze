@@ -34,7 +34,7 @@ use std::{
 use blaze_script::{
     expect, fail,
     input::{self, Fields, Input, InputError},
-    run_within, toml,
+    run_within,
 };
 
 #[path = "thirdparty/atomic.rs"]
@@ -100,7 +100,7 @@ fn push_line(buf: &mut String, line: &str) {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string()
+    const_hex::display(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string()
 }
 
 /// Validates and returns the `nightly-YYYY-MM-DD` name from `pins/toolchain` text.
@@ -178,8 +178,8 @@ fn render_rust_txt(
     }
     let manifest_text = std::str::from_utf8(manifest_bytes)
         .map_err(|e| format!("channel manifest is not UTF-8: {e}"))?;
-    let channel = toml::parse(manifest_text)
-        .map_err(|e| format!("channel manifest TOML parse failed: {}", e.display(manifest_text)))?;
+    let channel = toml::from_str::<toml::Table>(manifest_text)
+        .map_err(|e| format!("channel manifest TOML parse failed: {e}"))?;
 
     let date = channel
         .get("date")
@@ -191,23 +191,23 @@ fn render_rust_txt(
 
     let pkg = channel
         .get("pkg")
-        .and_then(toml::Value::as_map)
+        .and_then(toml::Value::as_table)
         .ok_or_else(|| "channel manifest missing table `pkg`".to_owned())?;
     let rustc = pkg
         .get("rustc")
-        .and_then(toml::Value::as_map)
+        .and_then(toml::Value::as_table)
         .and_then(|t| t.get("version"))
         .and_then(toml::Value::as_str)
         .ok_or_else(|| "channel manifest missing `pkg.rustc.version`".to_owned())?;
     let commit = pkg
         .get("rust")
-        .and_then(toml::Value::as_map)
+        .and_then(toml::Value::as_table)
         .and_then(|t| t.get("git_commit_hash"))
         .and_then(toml::Value::as_str)
         .ok_or_else(|| "channel manifest missing `pkg.rust.git_commit_hash`".to_owned())?;
     let cargo_raw = pkg
         .get("cargo")
-        .and_then(toml::Value::as_map)
+        .and_then(toml::Value::as_table)
         .and_then(|t| t.get("version"))
         .and_then(toml::Value::as_str)
         .ok_or_else(|| "channel manifest missing `pkg.cargo.version`".to_owned())?;
@@ -249,11 +249,11 @@ fn render_rust_txt(
             let target = target_override.unwrap_or(host);
             let built = pkg
                 .get(package)
-                .and_then(toml::Value::as_map)
+                .and_then(toml::Value::as_table)
                 .and_then(|t| t.get("target"))
-                .and_then(toml::Value::as_map)
+                .and_then(toml::Value::as_table)
                 .and_then(|t| t.get(target))
-                .and_then(toml::Value::as_map)
+                .and_then(toml::Value::as_table)
                 .ok_or_else(|| format!("{package} has no target entry for {target} in Rust {release}"))?;
             let available = built
                 .get("available")

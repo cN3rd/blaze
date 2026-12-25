@@ -1,8 +1,6 @@
 //! Bounded integer reads and writes backed by the shared LEB128 codec.
 #![forbid(unsafe_code)]
 
-use blaze_leb128::LebError;
-
 /// Each operation uses at most ten bytes. Reads return `None` on truncation
 /// or overflow. Use the `_shortest` readers for canonical keys and records.
 /// Ordinary reads allow padded relocations. Short outputs remain untouched.
@@ -13,49 +11,51 @@ impl CheckedLeb128 {
     /// Read one unsigned value and its byte count. Only 0 and 1 fit in byte ten.
     #[blaze::pure]
     pub fn decode_uleb128(bytes: &[u8]) -> Option<(u64, usize)> {
-        checked(blaze_leb128::decode_u64(bytes))
+        decode(bytes, |input| leb128::read::unsigned(input))
     }
 
     /// Read one signed value and its byte count. Byte ten must be 0 or 0x7f.
     #[blaze::pure]
     pub fn decode_sleb128(bytes: &[u8]) -> Option<(i64, usize)> {
-        checked(blaze_leb128::decode_i64(bytes))
+        decode(bytes, |input| leb128::read::signed(input))
     }
 
     /// Reject redundant high zero groups.
     #[blaze::pure]
     pub fn decode_uleb128_shortest(bytes: &[u8]) -> Option<(u64, usize)> {
-        let mut len = 0;
-        let value = checked(blaze_leb128::read_u64_shortest(bytes, &mut len))?;
-        Some((value, len))
+        let (value, len) = Self::decode_uleb128(bytes)?;
+        (len == leb128::write::unsigned_len(value)).then_some((value, len))
     }
 
     /// Reject redundant sign extension, retaining a required sign group.
     #[blaze::pure]
     pub fn decode_sleb128_shortest(bytes: &[u8]) -> Option<(i64, usize)> {
-        let mut len = 0;
-        let value = checked(blaze_leb128::read_i64_shortest(bytes, &mut len))?;
-        Some((value, len))
+        let (value, len) = Self::decode_sleb128(bytes)?;
+        (len == leb128::write::signed_len(value)).then_some((value, len))
     }
 
     /// Write the shortest unsigned encoding and return its byte count.
     pub fn encode_uleb128(val: u64, out: &mut [u8]) -> Option<usize> {
-        checked(blaze_leb128::put_u64(out, val))
+        if leb128::write::unsigned_len(val) > out.len() {
+            return None;
+        }
+        leb128::write::unsigned(&mut &mut out[..], val).ok()
     }
 
     /// Write the shortest signed encoding and return its byte count.
     pub fn encode_sleb128(val: i64, out: &mut [u8]) -> Option<usize> {
-        checked(blaze_leb128::put_i64(out, val))
+        if leb128::write::signed_len(val) > out.len() {
+            return None;
+        }
+        leb128::write::signed(&mut &mut out[..], val).ok()
     }
 }
 
 #[blaze::pure]
-fn checked<T>(result: Result<T, LebError>) -> Option<T> {
-    match result {
-        Ok(value) => Some(value),
-        Err(LebError::Truncated | LebError::Overflow | LebError::NotShortest { .. }
-            | LebError::PlaceTooSmall { .. }) => None,
-    }
+fn decode<T>(bytes: &[u8], read: impl FnOnce(&mut &[u8]) -> Result<T, leb128::read::Error>) -> Option<(T, usize)> {
+    let mut input = &bytes[..bytes.len().min(10)];
+    let value = read(&mut input).ok()?;
+    Some((value, bytes.len().min(10) - input.len()))
 }
 
 /// See [`CheckedLeb128::decode_uleb128`].

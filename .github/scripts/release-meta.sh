@@ -36,12 +36,12 @@ done
 pin=crates/blaze-toolchain/PINNED
 pinned=$(tr -d '[:space:]' < "$pin")
 [[ "$pinned" =~ ^[0-9a-f]{64}$ ]] || die "$pin must contain 64 lowercase hex digits"
-pin_commit=$(git log -1 --format=%H -- "$pin")
+pin_commit=$(git log -1 --format=%H -- "$pin" toolchain/DIGEST)
 shallow=$(git rev-parse --git-path shallow)
 # Git can report the shallow boundary as the file's creation commit.
 if [[ -f "$shallow" ]] && { [[ -z "$pin_commit" ]] || grep -Fxq -- "$pin_commit" "$shallow"; }; then
   timeout -k 5 60 git -c credential.helper='!gh auth git-credential' fetch --unshallow --quiet
-  pin_commit=$(git log -1 --format=%H -- "$pin")
+  pin_commit=$(git log -1 --format=%H -- "$pin" toolchain/DIGEST)
 fi
 [[ -n "$pin_commit" ]] || die "missing history for $pin"
 
@@ -112,12 +112,12 @@ done < <(awk '
 
 [ "${#bstd_dirs[@]}" -gt 0 ] || { echo "::error::failed to resolve default blaze-std crate closure" >&2; exit 1; }
 
-stale_files=$(git diff --name-only "$pin_commit"..HEAD -- library/ pins/answers/{rustc,own_targets}.json "${bstd_dirs[@]}" |
+stale_files=$(git diff --name-only "$pin_commit"..HEAD -- toolchain/ pins/answers/{rustc,own_targets}.json "${bstd_dirs[@]}" |
   awk '$0 !~ /(^|\/)\./ && $0 !~ /(^|\/)target\//')
 if [ -n "$stale_files" ]; then
   echo "::error::crates/blaze-toolchain/PINNED ($pinned, last updated in ${pin_commit:0:10}) is stale: toolchain source files changed since then!" >&2
   printf '%s\n' "$stale_files" | head -n 30 >&2
-  echo "::error::refresh crates/blaze-toolchain/PINNED via toolchain_cut (write_pin: true) before running a release" >&2
+  echo "::error::verify the cut and refresh crates/blaze-toolchain/PINNED if its identity changed, or toolchain/DIGEST if only patch-bundle bytes changed" >&2
   exit 1
 fi
 

@@ -1036,18 +1036,18 @@ fn non_local_bound(
 
     // Intern only edge endpoints and the root. Prepending in reverse preserves the original
     // edge order even for sparse origin numbers, parallel edges and cycles.
-    let mut ids = guard(blaze_hash::cap::OrderSet::new(), alloc);
+    let mut ids = guard(blaze_hash::OrderSet::empty(), alloc);
     let mut vertices = Vec::new();
     let mut edges = Vec::new();
-    let root = ids.0.insert_full(late, alloc).0;
+    let root = ids.0.insert_full(late).0;
     vertices.push(Vertex::default());
     for &(a, b) in known.iter().rev() {
         let (source, target) = match direction {
             BoundDirection::Upper => (b, a),
             BoundDirection::Lower => (a, b),
         };
-        let from = ids.0.insert_full(source, alloc).0;
-        let to = ids.0.insert_full(target, alloc).0;
+        let from = ids.0.insert_full(source).0;
+        let to = ids.0.insert_full(target).0;
         vertices.resize(ids.0.len(), Vertex::default());
         let index = edges.len();
         let next_out = vertices.as_mut_slice().get_mut(from)?.outgoing.replace(index);

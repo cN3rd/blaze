@@ -168,7 +168,7 @@ impl BundleStamp {
         out[0..3].copy_from_slice(b"bv-");
         let mut prefix = [0u8; 16];
         prefix.copy_from_slice(&name_hash[..16]);
-        out[3..35].copy_from_slice(&blaze_hex::encode_array::<16, 32>(&prefix));
+        const_hex::encode_to_slice(prefix, &mut out[3..35]).expect("16 bytes take 32 hex digits");
         out[35] = 0;
         out
     }
@@ -317,7 +317,8 @@ fn write_boot_marker(
     let mut tmp_bytes = [0u8; 64];
     use std::io::Write as _;
     let mut dst = tmp_bytes.as_mut_slice();
-    let pid_hex = blaze_hex::encode_array::<4, 8>(&pid.to_be_bytes());
+    let mut pid_hex = [0u8; 8];
+    const_hex::encode_to_slice(pid.to_be_bytes(), &mut pid_hex).expect("four bytes take eight hex digits");
     for part in [b".tmp-".as_slice(), filename, b"-", &pid_hex] {
         if dst.write_all(part).is_err() {
             return false;

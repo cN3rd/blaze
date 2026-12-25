@@ -23,8 +23,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
-use blaze_json::Str;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, Int as _, LinearGuard, String};
 use blaze_text::{Put, Show, Writes as _};
@@ -196,12 +194,11 @@ impl<'a> Table<'a> {
         }
     }
 
-    /// `text` decoded into the strings.
-    pub(crate) fn text(&mut self, text: &Str<'_>) -> Result<Span, Bad> {
-        // JSON unescaping never increases the input byte count.
-        self.strings.try_reserve(text.raw().len()).map_err(Bad::Alloc)?;
+    /// Decoded JSON string copied into the record.
+    pub(crate) fn text(&mut self, text: &str) -> Result<Span, Bad> {
+        self.strings.try_reserve(text.len()).map_err(Bad::Alloc)?;
         let at = self.strings.len();
-        text.decode_into(&mut self.strings);
+        self.strings.push_str(text);
         Ok(self.span(at))
     }
 

@@ -15,15 +15,15 @@ doctest = false
 
 [features]
 # `native`: `[workspace.metadata.blaze.native.*]` / `[package.metadata.blaze.native]` reader and
-# pin JSON decoder (`blaze-c`, `blaze-data`, `blaze-json`). Opt-in so minimal/bootstrap graphs
+# pin JSON decoder (`blaze-c`, `blaze-data`, `serde_json`). Opt-in so minimal/bootstrap graphs
 # (including per-crate Stage-1 `mblaze --lib --workspace` compilation) shed `blaze-c` + JSON.
 default = []
-native = ["dep:blaze-c", "dep:blaze-data", "dep:blaze-json", "blaze-toml/data"]
+native = ["dep:blaze-c", "dep:blaze-data", "blaze-data/serde-json", "blaze-data/toml-edit", "dep:serde_json"]
 
 [dependencies]
 blaze-own.workspace = true
 # Cargo.toml and Cargo.lock, read with every key's byte range (`layout`, `lock`, `rustflags`).
-blaze-toml = { path = "../blaze-toml", default-features = false }
+toml_edit.workspace = true
 # `rustflags`: a `--cfg` spec read as one cfg atom, and a `target.'cfg(..)'` table matched, by
 # the one cfg grammar and evaluator (rustflags.rs).
 blaze-cond.workspace = true
@@ -35,11 +35,11 @@ globset.workspace = true
 # Package versions, with cargo's matching (`lock` reads every version with it).
 semver.workspace = true
 # `names`: `XID_Start` and `XID_Continue`, the identifier rule of a package name.
-blaze-unicode.workspace = true
+unicode-ident.workspace = true
 # `native`: the native table and its pin files read strictly (an unknown key named), the pin as
 # JSON. The layout test's `expected.json` reads with them too.
 blaze-data = { workspace = true, optional = true }
-blaze-json = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 # The safety mode shared by package-native declarations and the C frontend.
 blaze-c = { workspace = true, optional = true }
 
@@ -51,7 +51,7 @@ blaze-mem.workspace = true
 # `tests/layout.rs` and `native::tests`: exercise `native` + JSON fixture decoding under `blaze test`.
 blaze-manifest = { workspace = true, features = ["native"] }
 blaze-data.workspace = true
-blaze-json.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

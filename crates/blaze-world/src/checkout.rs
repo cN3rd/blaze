@@ -12,7 +12,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use blaze_core::lock::Lock;
+use parking_lot::Mutex;
 use blaze_own::{Bump, SharedSegs};
 use blaze_own::found::{Found, Unread};
 
@@ -32,9 +32,9 @@ enum EntryKind {
 pub struct Checkout {
     root: PathBuf,
     /// Append-only. The lock protects the index, never a disk read.
-    held: Lock<BTreeMap<StdBox<str>, usize>>,
+    held: Mutex<BTreeMap<StdBox<str>, usize>>,
     slots: SharedSegs<Slot, Global>,
-    directories: Lock<BTreeMap<StdString, Directory>>,
+    directories: Mutex<BTreeMap<StdString, Directory>>,
 }
 
 struct Failed {
@@ -46,9 +46,9 @@ impl Checkout {
     pub fn new(root: PathBuf) -> Checkout {
         Checkout {
             root,
-            held: Lock::new("world.checkout.files", BTreeMap::new()),
+            held: Mutex::new(BTreeMap::new()),
             slots: SharedSegs::new_in(Global),
-            directories: Lock::new("world.checkout.directories", BTreeMap::new()),
+            directories: Mutex::new(BTreeMap::new()),
         }
     }
 

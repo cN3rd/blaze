@@ -21,7 +21,6 @@ pub enum BatteryCategory {
     Search,
     Protocol,
     Concurrency,
-    Cli,
     Data,
     Vcs,
 }
@@ -38,7 +37,6 @@ impl BatteryCategory {
             BatteryCategory::Search => "search",
             BatteryCategory::Protocol => "protocol",
             BatteryCategory::Concurrency => "concurrency",
-            BatteryCategory::Cli => "cli",
             BatteryCategory::Data => "data",
             BatteryCategory::Vcs => "vcs",
         }
@@ -59,7 +57,7 @@ pub struct BatteryReplacement {
     pub external_crate: &'static str,
     /// Audited first-party `bstd` module path (e.g. `"bstd::json"`).
     pub bstd_path: &'static str,
-    /// Underlying `#![no_std]` leaf crate when standalone (e.g. `"blaze_json"`, or `"bstd"` if in-crate).
+    /// Underlying `#![no_std]` leaf crate when standalone (e.g. `"blaze_data"`, or `"bstd"` if in-crate).
     pub leaf_crate: &'static str,
     pub category: BatteryCategory,
     /// True when usable directly from an existing `std` crate (zero capability threading).
@@ -165,22 +163,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::crypto::{ChaCha20Poly1305, XChaCha20Poly1305}` for audited RFC 8439 AEAD encryption",
     },
     BatteryReplacement {
-        external_crate: "ciborium",
-        bstd_path: "bstd::cbor",
-        leaf_crate: "blaze_cbor",
-        category: BatteryCategory::Format,
-        std_drop_in: true,
-        note: "use `bstd::cbor` for deterministic RFC 8949 §4.2.1 CBOR with bounded streaming encode/decode",
-    },
-    BatteryReplacement {
-        external_crate: "clap",
-        bstd_path: "bstd::cli",
-        leaf_crate: "bstd",
-        category: BatteryCategory::Cli,
-        std_drop_in: true,
-        note: "use `bstd::cli` (`CommandSpec`) for `#![no_std]` declarative CLI parsing with zero proc-macro build cost",
-    },
-    BatteryReplacement {
         external_crate: "cookie",
         bstd_path: "bstd::cookie",
         leaf_crate: "bstd",
@@ -251,14 +233,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         category: BatteryCategory::Data,
         std_drop_in: true,
         note: "use `bstd::hash::FixedState` (foldhash) for fast deterministic non-cryptographic hashing",
-    },
-    BatteryReplacement {
-        external_crate: "hex",
-        bstd_path: "bstd::hex",
-        leaf_crate: "blaze_hex",
-        category: BatteryCategory::Encoding,
-        std_drop_in: true,
-        note: "use `bstd::hex` for strict RFC 4648 §8 hex encoding and decoding with zero unsafe",
     },
     BatteryReplacement {
         external_crate: "hkdf",
@@ -413,22 +387,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::hash::FixedState` (foldhash) for higher-quality fast deterministic hashing",
     },
     BatteryReplacement {
-        external_crate: "serde_cbor",
-        bstd_path: "bstd::cbor",
-        leaf_crate: "blaze_cbor",
-        category: BatteryCategory::Format,
-        std_drop_in: true,
-        note: "use `bstd::cbor` to replace unmaintained `serde_cbor` with deterministic RFC 8949 §4.2.1 CBOR",
-    },
-    BatteryReplacement {
-        external_crate: "serde_json",
-        bstd_path: "bstd::json",
-        leaf_crate: "blaze_json",
-        category: BatteryCategory::Format,
-        std_drop_in: true,
-        note: "use `bstd::json` for strict RFC 8259 streaming JSON pull reader/writer and `bstd::data::Value` codec",
-    },
-    BatteryReplacement {
         external_crate: "serde_yaml",
         bstd_path: "bstd::yaml",
         leaf_crate: "bstd",
@@ -453,14 +411,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::digest::{Sha3_256, Sha3_512, Shake128, Shake256}` for FIPS 202 SHA-3 and SHAKE XOFs",
     },
     BatteryReplacement {
-        external_crate: "simd_json",
-        bstd_path: "bstd::json",
-        leaf_crate: "blaze_json",
-        category: BatteryCategory::Format,
-        std_drop_in: true,
-        note: "use `bstd::json` for strict zero-unsafe RFC 8259 JSON parsing without SIMD UB surface",
-    },
-    BatteryReplacement {
         external_crate: "similar",
         bstd_path: "bstd::diff",
         leaf_crate: "bstd",
@@ -483,22 +433,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         category: BatteryCategory::Compression,
         std_drop_in: true,
         note: "use `bstd::snappy` for bounded Google Snappy raw block and framing format compression",
-    },
-    BatteryReplacement {
-        external_crate: "tar",
-        bstd_path: "bstd::tar",
-        leaf_crate: "blaze_tar",
-        category: BatteryCategory::Compression,
-        std_drop_in: true,
-        note: "use `bstd::tar` for deterministic ustar writing and traversal-safe sans-IO tar reading",
-    },
-    BatteryReplacement {
-        external_crate: "toml",
-        bstd_path: "bstd::toml",
-        leaf_crate: "blaze_toml",
-        category: BatteryCategory::Format,
-        std_drop_in: true,
-        note: "use `bstd::toml` for strict TOML 1.0 parsing, writing, and lossless format-preserving editing",
     },
     BatteryReplacement {
         external_crate: "totp_lite",
@@ -527,26 +461,10 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
     BatteryReplacement {
         external_crate: "twox_hash",
         bstd_path: "bstd::digest",
-        leaf_crate: "blaze_zstd",
+        leaf_crate: "blaze_own",
         category: BatteryCategory::Data,
         std_drop_in: true,
         note: "use `bstd::digest::{Xxh32, xxh32, Xxh64, xxh64}` for `#![no_std]` XXH32 and XXH64 hashing",
-    },
-    BatteryReplacement {
-        external_crate: "unicode_segmentation",
-        bstd_path: "bstd::unicode",
-        leaf_crate: "blaze_unicode",
-        category: BatteryCategory::Encoding,
-        std_drop_in: true,
-        note: "use `bstd::unicode::graphemes` for UCD Unicode grapheme cluster segmentation with zero third-party deps",
-    },
-    BatteryReplacement {
-        external_crate: "unicode_width",
-        bstd_path: "bstd::unicode",
-        leaf_crate: "blaze_unicode",
-        category: BatteryCategory::Encoding,
-        std_drop_in: true,
-        note: "use `bstd::unicode::{char_width, str_width}` for official UCD East Asian display widths",
     },
     BatteryReplacement {
         external_crate: "uuid",
@@ -567,7 +485,7 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
     BatteryReplacement {
         external_crate: "xxhash_rust",
         bstd_path: "bstd::digest",
-        leaf_crate: "blaze_zstd",
+        leaf_crate: "blaze_own",
         category: BatteryCategory::Data,
         std_drop_in: true,
         note: "use `bstd::digest::{Xxh32, xxh32, Xxh64, xxh64}` for audited `#![no_std]` XXH32/XXH64 hashing",
@@ -579,14 +497,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         category: BatteryCategory::Compression,
         std_drop_in: true,
         note: "use `bstd::zip` for bounded, traversal-safe Store/Deflate ZIP archive reading and writing",
-    },
-    BatteryReplacement {
-        external_crate: "zstd",
-        bstd_path: "bstd::zstd",
-        leaf_crate: "blaze_zstd",
-        category: BatteryCategory::Compression,
-        std_drop_in: true,
-        note: "use `bstd::zstd` for pure-Rust `#![no_std]` RFC 8878 Zstandard compression with zero C FFI",
     },
 ];
 
@@ -791,7 +701,7 @@ mod tests {
             "thiserror",
             "SERDE_JSON",
             "Serde_json",
-            "blaze_json",
+            "old_json_codec",
             "serde-json",
             "zzzz_nonexistent_crate_name",
         ] {
@@ -809,26 +719,25 @@ mod tests {
         assert_eq!(BatteryCategory::Search.as_str(), "search");
         assert_eq!(BatteryCategory::Protocol.as_str(), "protocol");
         assert_eq!(BatteryCategory::Concurrency.as_str(), "concurrency");
-        assert_eq!(BatteryCategory::Cli.as_str(), "cli");
         assert_eq!(BatteryCategory::Data.as_str(), "data");
         assert_eq!(BatteryCategory::Vcs.as_str(), "vcs");
 
-        let json = lookup_external_crate("serde_json").ok_or("serde_json missing")?;
-        assert_eq!(json.bstd_path, "bstd::json");
-        assert_eq!(json.leaf_crate, "blaze_json");
-        assert!(json.std_drop_in);
+        let yaml = lookup_external_crate("serde_yaml").ok_or("serde_yaml missing")?;
+        assert_eq!(yaml.bstd_path, "bstd::yaml");
+        assert_eq!(yaml.leaf_crate, "bstd");
+        assert!(yaml.std_drop_in);
 
         let mut row = String::new();
-        assert_eq!(format_tab_row(json, &mut row), Ok(()));
+        assert_eq!(format_tab_row(yaml, &mut row), Ok(()));
         let mut cols = row.split('\t');
-        for expected in ["serde_json", "bstd::json", "blaze_json", "format", "true"] {
+        for expected in ["serde_yaml", "bstd::yaml", "bstd", "format", "true"] {
             assert_eq!(cols.next(), Some(expected));
         }
-        assert!(cols.next().is_some_and(|note| note.contains("bstd::json")));
+        assert!(cols.next().is_some_and(|note| note.contains("bstd::yaml")));
         assert_eq!(cols.next(), None);
 
         let mut via_display = String::new();
-        assert_eq!(write!(&mut via_display, "{}", json.tab_row()), Ok(()));
+        assert_eq!(write!(&mut via_display, "{}", yaml.tab_row()), Ok(()));
         assert_eq!(via_display, row);
         Ok(())
     }

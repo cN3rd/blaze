@@ -80,7 +80,7 @@ impl core::fmt::Display for FetchedTreeError {
             Self::Decode { path, why } => write!(f, "`{path}` of the fetched record does not decode: {why:?}"),
             Self::SubmoduleRow { path } => write!(f, "the submodule row `{path}` of the fetched record holds no 20-byte commit"),
             Self::SubmoduleCommit { path, gitlink } => {
-                write!(f, "the record handed for submodule `{path}` is not the git commit its gitlink names ({})", blaze_hex::Hex(gitlink))
+                write!(f, "the record handed for submodule `{path}` is not the git commit its gitlink names ({})", const_hex::display(gitlink))
             }
             Self::SubmoduleUnlinked { path } => write!(f, "a submodule record was handed for `{path}`, which no gitlink of the repository names"),
         }
@@ -325,7 +325,7 @@ impl core::fmt::Display for TreeFault {
                     "`{}` is inside unpopulated git submodule `{}` at commit {}",
                     path.display(),
                     submodule.display(),
-                    blaze_hex::Hex(commit)
+                    const_hex::display(commit)
                 )
             }
             Self::Io { path, op, error } => write!(f, "cannot {op} `{}` in the served tree: {error}", path.display()),

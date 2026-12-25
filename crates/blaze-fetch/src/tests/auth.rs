@@ -237,7 +237,9 @@ fn token_redaction_and_store_key_invariance() {
         sha256: [0x42; 32],
     };
     let unit_key = unit.key();
-    let unit_key_hex: [u8; 64] = blaze_hex::encode_array(&unit_key.0);
+    let mut unit_key_hex = [0u8; 64];
+    const_hex::encode_to_slice(unit_key.0, &mut unit_key_hex)
+        .expect("32 bytes take 64 hex digits");
     let unit_key_str = core::str::from_utf8(&unit_key_hex).expect("hex");
     assert!(!unit_key_str.contains(SECRET_TOKEN));
 
@@ -513,6 +515,15 @@ fn token_from_stdout_and_credential_process_v1_providers() {
     let mut trailing = ScriptedProcess::ok(br#"{"v":1,"ok":true,"token":"valid"}{"v":1}"#);
     let err = resolve_credential(&proc_input, &NoEnv, &mut trailing, a).expect_err("second response refused");
     assert!(matches!(err, AuthError::CredentialProcessProtocol { .. }));
+
+    let duplicate = text_in(a, |o| {
+        o.str(r#"{"v":1,"ok":true,"token":""#).str(SECRET_TOKEN).str(r#"","token":"other"}"#)
+    });
+    let mut duplicate_runner = ScriptedProcess::ok(duplicate.as_bytes());
+    let err = resolve_credential(&proc_input, &NoEnv, &mut duplicate_runner, a).expect_err("duplicate token refused");
+    let message = shown(&err);
+    assert!(message.as_str().contains("duplicate key"));
+    assert!(!message.as_str().contains(SECRET_TOKEN), "duplicate-key error leaked token");
 }
 
 #[test]

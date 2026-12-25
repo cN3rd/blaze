@@ -1,8 +1,11 @@
 ---
-status: current
-summary: Every lock in blaze is a named blaze_core::lock::{Lock, ReadLock, Signal} on blaze's own word locks, recording who waited, behind whom and for how long, on the slow path only; raw std and parking_lot locks are banned in .clippy.toml; each contended wait goes to `blaze_meter::lock_waited` and to an installed probe (none since the profile crate was deleted). When a lock may exist at all is lock-policy.md's.
+status: historical
+summary: Retired blaze-lock design; current mutexes, read-write locks and condition variables use parking_lot.
 ---
 # Named, instrumented locks
+
+Historical design: `blaze-lock` was removed. Current callers use `parking_lot`;
+the cancellable bstd lock retains its deadline handling without named-lock probes.
 
 ## Why
 

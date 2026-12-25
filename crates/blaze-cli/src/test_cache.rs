@@ -4066,7 +4066,7 @@ mod tests {
             assert_eq!(d.result_keys.as_slice(), &results);
             assert_eq!(d.reads.len(), 2);
             assert_eq!(d.item_to_fns.lookup(ItemKey(0x5678)), &[1u32]);
-            assert_eq!(d.item_to_fns.lookup(ItemKey(0x1234)), &[]);
+            assert!(d.item_to_fns.lookup(ItemKey(0x1234)).is_empty());
         }
 
         // Planted control: v3 version byte must be rejected cleanly so old homes rebuild.

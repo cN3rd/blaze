@@ -196,12 +196,12 @@ impl Members {
     /// `apps/Cargo.toml`), normalizing every path relative to the checkout root.
     pub fn of_in(ws_dir: &str, manifest: &str) -> Members {
         let mut out = Members::default();
-        let table = crate::toml::parse(manifest)
-            .unwrap_or_else(|e| fail("ratchet", &format!("{ws_dir}/Cargo.toml: {}", e.display(manifest))));
+        let table: toml::Value = toml::from_str(manifest)
+            .unwrap_or_else(|e| fail("ratchet", &format!("{ws_dir}/Cargo.toml: {e}")));
         let Some(workspace) = table.get("workspace") else { return out };
         for key in ["members", "exclude"] {
             let Some(array) = workspace.get(key) else { continue };
-            let paths = array.as_list().unwrap_or_else(|| fail("ratchet", &format!("workspace.{key} must be an array")));
+            let paths = array.as_array().unwrap_or_else(|| fail("ratchet", &format!("workspace.{key} must be an array")));
             'path: for value in paths {
                 let quoted = value.as_str().unwrap_or_else(|| fail("ratchet", &format!("workspace.{key} requires string paths")));
                 if quoted.starts_with('/') {

@@ -99,7 +99,6 @@ use blaze_drive::record::{Stored, open};
 use blaze_drive::view::{UnitView, ViewKey, at_view};
 use blaze_drive::{Cell, Key, Kind, Name, Tool, WireError};
 use blaze_engine::last::LastError;
-use blaze_hex::Hex;
 pub(crate) use blaze_driver::run_shards::body_bucket;
 use blaze_driver::run_shards::{
     self, CrateDigestRow, RowError, body_row_acc_term, bucket_bit_set, page_masks_intersect,
@@ -110,7 +109,7 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
 use blaze_ladder::code_records::CodeClass;
 use blaze_hash::BuildKeyHasher;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_ladder::Covariant;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, Bump, LinearGuard, Vec};
@@ -617,7 +616,7 @@ impl<'a> ProofSlots<'a> {
         bump.alloc_val(ProofSlots {
             bump,
             by_check: core::cell::RefCell::new(guard(Map::with_hasher(BuildKeyHasher::default()), bump.alloc())),
-            by_fact: core::cell::RefCell::new(guard(Map::new(), bump.alloc())),
+            by_fact: core::cell::RefCell::new(guard(Map::empty(), bump.alloc())),
             all: core::cell::OnceCell::new(),
         })
     }
@@ -636,8 +635,8 @@ impl<'a> ProofSlots<'a> {
         }
         let slot: &'a Slot = self.bump.alloc_val(Slot { fact, check, proof: core::cell::OnceCell::new() });
         { let alloc = self.bump.alloc();
-            self.by_check.borrow_mut().0.insert(check, slot, alloc);
-            self.by_fact.borrow_mut().0.insert(fact, slot, alloc);
+            self.by_check.borrow_mut().0.insert(check, slot);
+            self.by_fact.borrow_mut().0.insert(fact, slot);
         }
         slot
     }
@@ -1007,12 +1006,12 @@ pub(crate) fn unit_roots<'n, 'a>(list: &CrateList<'n>, alloc: Alloc<'a>) -> Resu
 /// The workspace walk accepts every prefix and needs no allocation.
 fn scoped_prefixes<'a>(from: WalkFrom, units: &[UnitRoot], alloc: Alloc<'a>) -> Guarded<'a, Set<[u8; 8]>> {
     if from == WalkFrom::Workspace {
-        return guard(Set::new(), alloc);
+        return guard(Set::empty(), alloc);
     }
     {
-        let mut prefixes = guard(Set::with_capacity(units.len(), alloc), alloc);
+        let mut prefixes = guard(Set::with_capacity(units.len()), alloc);
         for unit in units {
-            prefixes.0.insert(unit.prefix, alloc);
+            prefixes.0.insert(unit.prefix);
         }
         prefixes
     }
@@ -1032,7 +1031,7 @@ fn prepare_frontier(
     for at in 0..frontier.len() {
         let name = frontier[at];
         if !visited.contains(&name) && !(name.kind == Kind::FileItems && skipped(name)) {
-            visited.insert(name, alloc);
+            visited.insert(name);
             frontier[kept] = name;
             kept += 1;
         }
@@ -1090,7 +1089,7 @@ fn views_of_for<'a>(edges: &[Edge], units: &[UnitRoot], from: WalkFrom, alloc: A
             stack.clear();
             stack.push(root);
             while let Some(file) = stack.pop() {
-                if reached.0.insert(file, at, alloc) == Some(at) { continue; }
+                if reached.0.insert(file, at) == Some(at) { continue; }
                 for &(_, is_test, idx, view, prefix) in holders {
                     file_holders.push((file, is_test, idx, view, prefix));
                 }
@@ -1209,7 +1208,7 @@ impl<'a> CutCache<'a> {
         dedup_sorted(&mut body_places);
         file_parts.sort_unstable();
         dedup_sorted(&mut file_parts);
-        self.files.0.insert(file, FileCutInfo { cuts, body_places, file_parts }, alloc);
+        self.files.0.insert(file, FileCutInfo { cuts, body_places, file_parts });
         Ok(())
     }
 
@@ -1225,7 +1224,7 @@ impl<'a> CutCache<'a> {
         let mut stack: Scratch<Name> = { let alloc = self.alloc; Scratch::new(alloc) };
         {  stack.push(root); }
         while let Some(cur) = stack.pop() {
-            let fresh = { let alloc = self.alloc; seen.0.insert(cur, alloc) };
+            let fresh = { seen.0.insert(cur) };
             if !fresh { continue; }
             self.load_with(cur, opener)?;
             let Some(info) = self.files.0.get(&cur) else { continue };
@@ -1286,7 +1285,7 @@ impl<'a> CutCache<'a> {
             queue.clear();
             {  queue.push(file); }
             while let Some(cur) = queue.pop() {
-                let fresh = { let alloc = self.alloc; ancestors.0.insert(cur, alloc) };
+                let fresh = { ancestors.0.insert(cur) };
                 if !fresh { continue; }
                 for parent in self.parents_of(cur) {
                     if parent.kind == Kind::FileItems {
@@ -2441,12 +2440,12 @@ impl fmt::Display for NoRow {
             if i > 0 {
                 f.write_str(", ")?;
             }
-            write!(f, "{}", Hex(prefix))?;
+            write!(f, "{}", const_hex::display(prefix))?;
         }
         if self.workspace > u32::from(self.named) {
             write!(f, ", and {} more", self.workspace - u32::from(self.named))?;
         }
-        write!(f, "); the called prefix {}", Hex(&self.called))?;
+        write!(f, "); the called prefix {}", const_hex::display(&self.called))?;
         match self.reason() {
             NoRowReason::CrateAbsent => f.write_str(" is none of them (crate absent from the workspace table)"),
             NoRowReason::CrateEmpty => f.write_str(" belongs to a crate with no body rows (no row at this unit's view)"),
@@ -2529,7 +2528,7 @@ impl fmt::Display for RunIdsError<'_> {
         let rule = "(blaze-cli run_ids.rs `RunIds::new`)";
         match self {
             RunIdsError::PrefixClash { first, second, prefix } => {
-                write!(f, "crates `{first}` and `{second}` begin with one key prefix {}", Hex(prefix))?;
+                write!(f, "crates `{first}` and `{second}` begin with one key prefix {}", const_hex::display(prefix))?;
                 write!(f, ", so a checker key cannot say which crate it is of (rule 21) {rule}")
             }
             RunIdsError::Unplaced { krate, why } => write!(f, "crate `{krate}` has no grain for `blaze run`'s keys: {why} {rule}"),
@@ -2564,7 +2563,7 @@ impl fmt::Display for RunIdsError<'_> {
             ),
             RunIdsError::TooManyWalked { most } => write!(f, "the walk crossed more than {most} records (blaze-cli run_ids.rs `workspace_of`)"),
             RunIdsError::ViewOfAnotherUnit { check, unit, covered } => {
-                write!(f, "the row of {check}, a body at the view of the unit {}, covers a key of the crate {}", Hex(unit), Hex(covered))?;
+                write!(f, "the row of {check}, a body at the view of the unit {}, covers a key of the crate {}", const_hex::display(unit), const_hex::display(covered))?;
                 f.write_str(": it was checked under another unit, whose keys this unit's calls never name (D191; blaze-cli run_ids.rs `workspace_of`)")
             }
             RunIdsError::UnitRootOutside { krate, root } => {

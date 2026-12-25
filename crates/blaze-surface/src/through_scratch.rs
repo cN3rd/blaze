@@ -212,12 +212,12 @@ impl<'w> Walk<'_, '_, 'w> {
         scratch.keys.push(key);
         if scratch.keys.len() == LINEAR + 1 {
             // Past the linear scan's reach: index every key reached so far, once.
-            scratch.index.0.reserve(scratch.keys.len(), alloc);
+            scratch.index.0.reserve(scratch.keys.len());
             for (i, k) in scratch.keys.iter().enumerate() {
-                scratch.index.0.insert(*k, u32::try_from(i).ok()?, alloc);
+                scratch.index.0.insert(*k, u32::try_from(i).ok()?);
             }
         } else if scratch.keys.len() > LINEAR + 1 {
-            scratch.index.0.insert(key, slot, alloc);
+            scratch.index.0.insert(key, slot);
         }
         let first_edge = self.edges;
         match node {

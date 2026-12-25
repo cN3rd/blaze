@@ -213,12 +213,12 @@ pub fn visible_width(input: &str) -> usize {
 }
 
 /// Terminal column width of a single Unicode scalar (`0`, `1`, `2`, or `3`), delegating to
-/// [`blaze_unicode::char_width`] (official UCD tables — one home, rule 30). Control characters
+/// [`unicode_width::UnicodeWidthChar::width`] (official UCD tables — one home, rule 30). Control characters
 /// return `0`.
 #[inline]
 #[must_use]
 pub fn char_width(ch: char) -> usize {
-    blaze_unicode::char_width(ch).unwrap_or(0)
+    unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0)
 }
 
 /// Terminal ANSI color (4-bit standard, 8-bit 256-palette, or 24-bit RGB truecolor).

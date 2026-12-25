@@ -36,7 +36,7 @@ impl HtmlLimits {
         most_output_bytes: 8 << 20,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 
@@ -236,7 +236,7 @@ pub(crate) fn parse_hex_scalar(digits: &str) -> Option<u32> {
     }
     let mut acc = 0u32;
     for &b in digits.as_bytes() {
-        let d = u32::from(blaze_hex::nibble(b)?);
+        let d = char::from(b).to_digit(16)?;
         acc = acc.saturating_mul(16).saturating_add(d);
         if acc > 0x10_FFFF {
             return None;

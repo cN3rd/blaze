@@ -27,7 +27,7 @@
 //!
 //! # A read of a kept file takes no lock
 //!
-//! Before: one `Lock<Kept>` around the whole table, taken by every read (a hit too, to advance a
+//! Before: one `Mutex<Kept>` around the whole table, taken by every read (a hit too, to advance a
 //! clock of reads and stamp the entry), so every file thread of a driver queued on one mutex per
 //! read (the outside review, thoughts.md 2.4). Now ([`Table`]) the table is two halves:
 //!
@@ -86,10 +86,8 @@ use blaze_own::{
     planted::{NoPlant, Planted, Plants},
 };
 
-use crate::{
-    Cache, FileName, fs,
-    lock::{Lock, SharedMap},
-};
+use crate::{Cache, FileName, SharedMap, fs};
+use parking_lot::Mutex;
 
 #[cfg(test)]
 mod tests;
@@ -180,7 +178,7 @@ pub(crate) struct Opening {
 /// its test), read with no lock: the module's docs say how and what it promises.
 pub(crate) struct Table<H> {
     found: SharedMap<Key, Found<H>, Global>,
-    owned: Lock<Owned<H>>,
+    owned: Mutex<Owned<H>>,
     bound: usize,
     /// Moves once per descriptor kept: what a read stamps its entry with.
     tick: AtomicU64,
@@ -193,9 +191,8 @@ impl<H: Send + Sync + 'static> Table<H> {
     /// on its ring) allocates no shard's table for it.
     pub(crate) fn new(bound: usize) -> Table<H> {
         Table {
-            found: SharedMap::new(SharedMapOpts { name: "core.descriptors.found", hasher: FixedState, alloc: Global, capacity: None }),
-            owned: Lock::new(
-                "core.descriptors",
+            found: SharedMap::new(SharedMapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            owned: Mutex::new(
                 Owned {
                     opened: 0,
                     files: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),

@@ -5,10 +5,11 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_build::l1_tile::L1TileArena;
 use blaze_code::record::{Symbol as CodeSymbol, TrapSource};
-use blaze_core::{SharedMap, SharedSet, lock::Lock};
+use blaze_core::{SharedMap, SharedSet};
+use parking_lot::Mutex;
 use blaze_tier::record::read as read_record;
 use blaze_hash::{FixedState, Map, MapOpts};
-use blaze_hash::cap::{Map as CapMap, Set as CapSet};
+use blaze_hash::{Map as CapMap, Set as CapSet};
 use crate::guarded::{Guarded, Scratch, dedup_sorted, guard};
 use blaze_ladder::body_ids::{DeclaredList, Grant};
 use blaze_ladder::code_records::{
@@ -153,7 +154,7 @@ pub(crate) struct DepBodyIrPool {
 impl DepBodyIrPool {
     pub(crate) fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            attempted: SharedSet::new_in("blaze code_pool: dep AIR writeback", shared),
+            attempted: SharedSet::new_in(shared),
             attempted_count: CachePadded::new(AtomicUsize::new(0)),
         }
     }
@@ -326,7 +327,7 @@ pub(crate) struct BlzlirBodyCache {
     pub(super) admission: Arc<super::sched::TierBudget, SharedAlloc<'static>>,
     entries: SharedMap<[u8; 32], CachedBlzlirEntry, SharedAlloc<'static>>,
     /// Serialize each symbol's budget check and publication without locking readers.
-    writers: [CachePadded<Lock<()>>; 64],
+    writers: [CachePadded<Mutex<()>>; 64],
     entry_count: CachePadded<AtomicUsize>,
     total_bytes: CachePadded<AtomicUsize>,
     max_bytes: usize,
@@ -346,9 +347,9 @@ impl BlzlirBodyCache {
     ) -> Self {
         Self {
             admission: Arc::new_in(super::sched::TierBudget::default(), shared),
-            entries: SharedMap::new_in("blaze code_pool: tier1 blzlir body cache", shared),
+            entries: SharedMap::new_in(shared),
             writers: core::array::from_fn(|_| {
-                CachePadded::new(Lock::new("blaze code_pool: tier1 body admission", ()))
+                CachePadded::new(Mutex::new(()))
             }),
             entry_count: CachePadded::new(AtomicUsize::new(0)),
             total_bytes: CachePadded::new(AtomicUsize::new(0)),
@@ -493,15 +494,15 @@ impl<'r, 'a> BlzlirBodies<'r, 'a> {
         { let alloc = scratch;
             let root_id = BodyId(root_sym.0);
             let mut callees = Scratch::new(alloc);
-            let mut by_id = guard(CapMap::with_capacity(16, alloc), alloc);
-            let mut visited = guard(CapSet::with_capacity(32, alloc), alloc);
-            visited.0.insert(root_sym.0, alloc);
+            let mut by_id = guard(CapMap::with_capacity(16), alloc);
+            let mut visited = guard(CapSet::with_capacity(32), alloc);
+            visited.0.insert(root_sym.0);
 
             // Bounded BFS over direct `BuiltCallee::Symbol` edges up to `TIER1_INLINE_POLICY.max_depth`.
             let mut frontier = Scratch::new(alloc);
             for callee in root.funcs.iter() {
                 let BuiltCallee::Symbol(sym) = *callee else { continue };
-                if visited.0.insert(sym.0, alloc) {
+                if visited.0.insert(sym.0) {
                     frontier.push((sym, 1));
                 }
             }
@@ -535,14 +536,14 @@ impl<'r, 'a> BlzlirBodies<'r, 'a> {
                 if depth < TIER1_INLINE_POLICY.max_depth {
                     for next in decoded.funcs.iter() {
                         let BuiltCallee::Symbol(next_sym) = *next else { continue };
-                        if visited.0.insert(next_sym.0, alloc) {
+                        if visited.0.insert(next_sym.0) {
                             frontier.push((next_sym, depth.saturating_add(1)));
                         }
                     }
                 }
                 let idx = callees.len();
                 callees.push(DecodedBlzlirCallee { sym, digest, built: decoded });
-                by_id.0.insert(BodyId(sym.0), idx, alloc);
+                by_id.0.insert(BodyId(sym.0), idx);
             }
 
             Self { root_id, root, callees, by_id }

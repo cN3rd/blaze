@@ -4050,9 +4050,12 @@ fn parse_staged_segment(leaf: &str) -> Option<(u32, u64, u64)> {
         .or_else(|| leaf.strip_prefix(PULL_STAGED_PREFIX.strip_prefix('/')?))?;
     let (pid, rest) = rest.split_once('-')?;
     let (nonce, id) = rest.split_once('-')?;
-    let pid = u32::from_be_bytes(leaf_hex(blaze_hex::decode_array::<4>(pid.as_bytes()))?);
-    let nonce = leaf_hex(blaze_hex::decode_u64(nonce.as_bytes()))?;
-    let id = leaf_hex(blaze_hex::decode_u64(id.as_bytes()))?;
+    if pid.len() != 8 {
+        return None;
+    }
+    let pid = u32::from_be_bytes(leaf_hex(const_hex::decode_to_array::<_, 4>(pid.as_bytes()))?);
+    let nonce = u64_hex(nonce.as_bytes())?;
+    let id = u64_hex(id.as_bytes())?;
     Some((pid, nonce, id))
 }
 
@@ -4068,21 +4071,24 @@ fn parse_leaf(leaf: &str) -> Option<(u64, bool)> {
         (_, Some(hex)) => (hex, true),
         (None, None) => return None,
     };
-    // Exactly 16 hex digits, read with `blaze_hex` (the one home): a sign or any other byte is
-    // no store file, as `write_hex_u64` never writes one.
-    Some((leaf_hex(blaze_hex::decode_u64(hex.as_bytes()))?, log))
+    // Exactly 16 hex digits: a sign or any other byte is no store file.
+    Some((u64_hex(hex.as_bytes())?, log))
 }
 
-fn leaf_hex<T>(decoded: Result<T, blaze_hex::DecodeError>) -> Option<T> {
+fn leaf_hex<T>(decoded: Result<T, const_hex::FromHexError>) -> Option<T> {
     match decoded {
         Ok(value) => Some(value),
-        Err(
-            blaze_hex::DecodeError::Length { .. }
-            | blaze_hex::DecodeError::NotADigit { .. }
-            | blaze_hex::DecodeError::OddLength { .. }
-            | blaze_hex::DecodeError::OutputTooSmall(..),
-        ) => None,
+        Err(const_hex::FromHexError::InvalidHexCharacter { .. }
+            | const_hex::FromHexError::OddLength
+            | const_hex::FromHexError::InvalidStringLength) => None,
     }
+}
+
+fn u64_hex(text: &[u8]) -> Option<u64> {
+    if text.len() != 16 {
+        return None;
+    }
+    const_hex::decode_to_array::<_, 8>(text).ok().map(u64::from_be_bytes)
 }
 
 impl<A: Allocator + Clone + core::alloc::AllocatorClone> Drop for Plain<A> {

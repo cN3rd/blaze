@@ -9,7 +9,7 @@ pub(crate) use blaze_cli_store_ops::bin_shelf::{
     BinShelfError, DEFAULT_KEEP_RECENT, ShelfGc, doctor_history, is_snapshot_hash_name,
 };
 use blaze_cli_store_ops::bin_shelf::{
-    BinShelfIgnore, PromoteOpts, ShelfRoot, UpgradeStage, gc_generations, json_encode,
+    PromoteOpts, ShelfRoot, UpgradeStage, gc_generations, json_encode,
     list_generations, listing_json, print_listing, promote_generation, rollback_generation, self_upgrade_build_argv,
     sibling_launcher, use_generation,
 };
@@ -35,8 +35,6 @@ pub(crate) fn run_self_command(
     phases: &mut crate::phases::Phases,
     heap: &'static blaze_own::Heap,
 ) -> Result<bstd::entry::Status, crate::CliError> {
-    use blaze_cli_spec::blaze_app::BLAZE_APP;
-    use bstd::cli::{ParseOutcome, format_help_with_path_into, parse_in};
     use bstd::entry::Status;
     use crate::CliError;
 
@@ -47,33 +45,17 @@ pub(crate) fn run_self_command(
         argv.extend(args.each());
         argv
     };
-    let erased = blaze_own::Erased::new(frame);
-    let help = |command: &bstd::cli::CommandSpec<'_>, path: &[&str]| -> Result<Status, CliError> {
-        let mut buf = blaze_own::String::new_in(frame);
-        if let Err(err) = format_help_with_path_into(command, path, out.is_terminal(), &mut buf) {
-            bstd::error::ignored(err, BinShelfIgnore::HelpFormat);
-        }
-        out.write_all(cx, buf.as_bytes())?;
+    let help = |path: &[&str]| -> Result<Status, CliError> {
+        out.write_all(cx, blaze_cli_spec::clap_app::help_path(path.get(1..).unwrap_or(&[])).as_bytes())?;
         out.flush(cx)?;
         Ok(Status::OK)
     };
-    let parsed = match parse_in(&BLAZE_APP, argv.as_slice().get(1..).unwrap_or(&[]), erased.handle())
-        .map_err(crate::parse_error_to_cli)?
-    {
-        ParseOutcome::Matched(parsed) => parsed,
-        ParseOutcome::Help { command, path } => return help(command, path.as_slice()),
-        ParseOutcome::Version { name, version } => {
-            out.line(cx, format_args!("{name} {version}"))?;
-            out.flush(cx)?;
-            return Ok(Status::OK);
-        }
-    };
+    let parsed = blaze_cli_spec::clap_app::parse(argv.as_slice().get(1..).unwrap_or(&[]))
+        .map_err(|error| CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&error)))?;
     let path = parsed.command_path();
     let action = match path {
         ["blaze", "self"] => {
-            let command = BLAZE_APP.subcommands.iter().find(|sub| sub.name == "self")
-                .ok_or_else(|| CliError::Usage("missing blaze self command specification"))?;
-            return help(command.spec, path);
+            return help(path);
         }
         ["blaze", "self", action] => *action,
         _ => return Err(CliError::Usage("expected a blaze self command")),

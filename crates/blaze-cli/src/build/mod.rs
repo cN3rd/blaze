@@ -279,7 +279,7 @@ pub(crate) fn command(
             err.line(
                 cx,
                 format_args!(
-                    "note: prefer `blaze build {preferred}` (or `blaze eval 'crates...build(.{{ emit: ... }})'` for multi-crate pipelines)"
+                    "note: prefer `blaze build {preferred}`"
                 ),
             )?;
         }

@@ -724,7 +724,7 @@ impl<'a> PosixNativeSliceWriter<'a> {
                     .clamp(1, 16)
             });
             let mut ring_lanes = Vec::with_capacity_in(lanes, sink.shared);
-            ring_lanes.resize_with(lanes, || bstd::sync::Lock::new("export: fixed write ring", None));
+            ring_lanes.resize_with(lanes, || bstd::sync::Lock::new(None));
             Ok(Self { fd, path: sink.output_path, shared: sink.shared, lanes: ring_lanes })
         }
         #[cfg(target_os = "macos")]

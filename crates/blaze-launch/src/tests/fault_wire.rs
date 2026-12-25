@@ -1,4 +1,4 @@
-//! The run wire's `Up::Fault` (wire/fault.rs): deterministic CBOR (blaze-cbor's `check`, the
+//! The run wire's `Up::Fault` (wire/fault.rs): deterministic CBOR (`blaze_data::cbor::check`, the
 //! oracle), read back as written with every optional part present and absent, every cut
 //! refused, an unknown signal refused by name.
 

@@ -51,7 +51,7 @@
 //! `write!`. A foreign API that wants `Display` (`core::error::Error`, `{}` in code not yet
 //! moved) gets one through [`Shown`], one line that writes nothing of its own. Its `Debug`
 //! (for `unwrap` and `assert_eq!`) is the derived one, or a [`DebugForm`] bridged the same
-//! way. blaze-toml's `Error`, before:
+//! way. A TOML parser error, before:
 //!
 //! ```text
 //! impl fmt::Display for Error {

@@ -12,7 +12,8 @@
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{ffi::c_void, time::Duration};
 
-use blaze_core::{lock::Lock, wait::Deadline};
+use blaze_core::wait::Deadline;
+use parking_lot::Mutex;
 use blaze_own::SharedAlloc;
 
 use crate::{
@@ -23,6 +24,15 @@ use crate::{
     safety::IntNarrowExt,
     wire::{self, Answer, HostTable, code},
 };
+
+#[derive(Clone, Copy)]
+struct HostCborEncodingFailure;
+
+impl crate::error::Why for HostCborEncodingFailure {
+    fn id(self) -> &'static str {
+        "host-cbor-encoding-failure: the host refused the completion because its CBOR bytes could not be encoded"
+    }
+}
 
 /// What answers a hosted run's calls (run.md, "How a run is held"): a driver the host wraps
 /// around its world, with no change to the program.
@@ -190,8 +200,8 @@ impl core::fmt::Display for RecordError {
 
 impl core::error::Error for RecordError {}
 
-impl From<blaze_cbor::Error> for RecordError {
-    fn from(error: blaze_cbor::Error) -> RecordError {
+impl From<crate::cbor_wire::Error> for RecordError {
+    fn from(error: crate::cbor_wire::Error) -> RecordError {
         RecordError { at: error.at, why: error.why }
     }
 }
@@ -209,66 +219,68 @@ impl Record {
     /// The record as deterministic CBOR: `[MAGIC, VERSION, [call..]]`, each call
     /// `[entry, fields.., code, value, back]` with its entry's index first; made in `alloc`,
     /// the caller's (D102).
-    pub fn write<A: core::alloc::Allocator>(&self, alloc: A) -> blaze_own::Vec<u8, A> {
+    pub fn write<A: core::alloc::Allocator>(&self, alloc: A) -> Result<blaze_own::Vec<u8, A>, crate::cbor_wire::EncodeError> {
         let mut out = blaze_own::Vec::new_in(alloc);
-        blaze_cbor::array(&mut out, 3);
-        blaze_cbor::text(&mut out, Record::MAGIC);
-        blaze_cbor::uint(&mut out, Record::VERSION);
-        blaze_cbor::array(&mut out, self.calls.len().widen_to::<u64>());
+        let mut writer = crate::cbor_wire::Writer::new(&mut out);
+        writer.array(3)?;
+        writer.text(Record::MAGIC)?;
+        writer.uint(Record::VERSION)?;
+        writer.array(self.calls.len().widen_to::<u64>())?;
         for called in &self.calls {
             let fields: u64 = match called.call {
                 Call::Grant { .. } | Call::Write { .. } | Call::Effect { .. } => 2,
                 Call::Clock { .. } | Call::Arg { .. } | Call::Exit { .. } => 1,
             };
-            blaze_cbor::array(&mut out, 1 + fields + 3);
+            writer.array(1 + fields + 3)?;
             match &called.call {
                 Call::Write { stream, bytes } => {
-                    blaze_cbor::uint(&mut out, 0);
-                    blaze_cbor::uint(&mut out, u64::from(*stream));
-                    blaze_cbor::bytes(&mut out, bytes);
+                    writer.uint(0)?;
+                    writer.uint(u64::from(*stream))?;
+                    writer.bytes(bytes)?;
                 }
                 Call::Clock { which } => {
-                    blaze_cbor::uint(&mut out, 1);
-                    blaze_cbor::uint(&mut out, u64::from(*which));
+                    writer.uint(1)?;
+                    writer.uint(u64::from(*which))?;
                 }
                 Call::Arg { index } => {
-                    blaze_cbor::uint(&mut out, 2);
-                    blaze_cbor::uint(&mut out, *index);
+                    writer.uint(2)?;
+                    writer.uint(*index)?;
                 }
                 Call::Grant { kind, name } => {
-                    blaze_cbor::uint(&mut out, 3);
-                    blaze_cbor::bytes(&mut out, kind);
-                    blaze_cbor::bytes(&mut out, name);
+                    writer.uint(3)?;
+                    writer.bytes(kind)?;
+                    writer.bytes(name)?;
                 }
                 Call::Effect { bytes, budget_ns } => {
-                    blaze_cbor::uint(&mut out, 4);
-                    blaze_cbor::bytes(&mut out, bytes);
-                    blaze_cbor::uint(&mut out, *budget_ns);
+                    writer.uint(4)?;
+                    writer.bytes(bytes)?;
+                    writer.uint(*budget_ns)?;
                 }
                 Call::Exit { status } => {
-                    blaze_cbor::uint(&mut out, 5);
+                    writer.uint(5)?;
                     // The status's bits, as the wire carries them.
-                    blaze_cbor::uint(&mut out, u64::from(u32::from_ne_bytes(status.to_ne_bytes())));
+                    writer.uint(u64::from(u32::from_ne_bytes(status.to_ne_bytes())))?;
                 }
             }
-            blaze_cbor::uint(&mut out, u64::from(called.code));
-            blaze_cbor::uint(&mut out, called.value);
-            blaze_cbor::bytes(&mut out, &called.back);
+            writer.uint(u64::from(called.code))?;
+            writer.uint(called.value)?;
+            writer.bytes(&called.back)?;
         }
-        out
+        drop(writer);
+        Ok(out)
     }
 
     /// The record `bytes` hold: every length bounded, the magic, the version and each call's
     /// shape checked, nothing after the record.
     pub fn read(bytes: &[u8]) -> Result<Record, RecordError> {
-        let mut reader = blaze_cbor::Reader::new(bytes);
+        let mut reader = crate::cbor_wire::Fields::new(bytes);
         reader.array_of(3)?;
         let at = reader.at();
-        if reader.text(Record::MAGIC.len(), "a record's magic")? != Record::MAGIC {
+        if reader.text_max(Record::MAGIC.len(), "a record's magic")? != Record::MAGIC {
             return Err(RecordError { at, why: "not a bstd record (its magic is not `bstd.record`)" });
         }
         let at = reader.at();
-        if reader.uint()? != Record::VERSION {
+        if reader.u64()? != Record::VERSION {
             return Err(RecordError { at, why: "a record of another version than this bstd reads (1)" });
         }
         let len = reader.array(Record::CALLS_MOST, "a record's calls")?;
@@ -276,7 +288,7 @@ impl Record {
         for _ in 0..len {
             let at = reader.at();
             let shape = reader.array(6, "a recorded call")?;
-            let entry = reader.uint_most(5, "a recorded call's entry")?;
+            let entry = reader.u64_max(5, "a recorded call's entry")?;
             let fields = match entry {
                 0 | 3 | 4 => 2,
                 _ => 1,
@@ -286,27 +298,27 @@ impl Record {
             }
             let call = match entry {
                 0 => {
-                    let stream = reader.uint_most(u64::from(u32::MAX), "a stream handle")?.trunc_u32();
-                    Call::Write { stream, bytes: reader.bytes(Record::BYTES_MOST, "written bytes")?.to_vec() }
+                    let stream = reader.u64_max(u64::from(u32::MAX), "a stream handle")?.trunc_u32();
+                    Call::Write { stream, bytes: reader.bytes_max(Record::BYTES_MOST, "written bytes")?.to_vec() }
                 }
-                1 => Call::Clock { which: reader.uint_most(u64::from(u32::MAX), "a clock")?.trunc_u32() },
-                2 => Call::Arg { index: reader.uint()? },
+                1 => Call::Clock { which: reader.u64_max(u64::from(u32::MAX), "a clock")?.trunc_u32() },
+                2 => Call::Arg { index: reader.u64()? },
                 3 => {
-                    let kind = reader.bytes(Record::BYTES_MOST, "a grant's kind")?.to_vec();
-                    Call::Grant { kind, name: reader.bytes(Record::BYTES_MOST, "a grant's name")?.to_vec() }
+                    let kind = reader.bytes_max(Record::BYTES_MOST, "a grant's kind")?.to_vec();
+                    Call::Grant { kind, name: reader.bytes_max(Record::BYTES_MOST, "a grant's name")?.to_vec() }
                 }
                 4 => {
-                    let bytes = reader.bytes(Record::BYTES_MOST, "an effect's bytes")?.to_vec();
-                    Call::Effect { bytes, budget_ns: reader.uint()? }
+                    let bytes = reader.bytes_max(Record::BYTES_MOST, "an effect's bytes")?.to_vec();
+                    Call::Effect { bytes, budget_ns: reader.u64()? }
                 }
                 _ => {
-                    let bits = reader.uint_most(u64::from(u32::MAX), "an exit status")?.trunc_u32();
+                    let bits = reader.u64_max(u64::from(u32::MAX), "an exit status")?.trunc_u32();
                     Call::Exit { status: i32::from_ne_bytes(bits.to_ne_bytes()) }
                 }
             };
-            let code = reader.uint_most(u64::from(u32::MAX), "an answer's code")?.trunc_u32();
-            let value = reader.uint()?;
-            let back = reader.bytes(Record::BYTES_MOST, "an answer's bytes")?.to_vec();
+            let code = reader.u64_max(u64::from(u32::MAX), "an answer's code")?.trunc_u32();
+            let value = reader.u64()?;
+            let back = reader.bytes_max(Record::BYTES_MOST, "an answer's bytes")?.to_vec();
             if call.answers_bytes() && code == code::OK && value != back.len().widen_to::<u64>() {
                 return Err(RecordError { at, why: "an answer whose value is not the length of its bytes" });
             }
@@ -375,11 +387,11 @@ struct Held {
 /// A hosted program's host: the world it answers from, the command line and grants it
 /// gives, the exchange it lends, and the status the program ended with.
 pub struct Hosting {
-    held: Lock<Held>,
+    held: Mutex<Held>,
     /// The `dry` and `ask` layers.
-    gate: Lock<Gate>,
+    gate: Mutex<Gate>,
     /// The stand-in providers.
-    fakes: Lock<Fakes>,
+    fakes: Mutex<Fakes>,
     io: Io,
     args: Vec<String>,
     /// `(kind, name)` of each parameter the run grants.
@@ -387,7 +399,7 @@ pub struct Hosting {
     /// The exchange: owned here, lent to the program by pointer for the run. A `Box` of
     /// cells, because the program writes it through the table's pointer while this holds it.
     exchange: Box<[core::cell::UnsafeCell<u8>]>,
-    exited: Lock<Option<i32>>,
+    exited: Mutex<Option<i32>>,
     /// Where the answers' encodings are made: the host's allocator, handed in by its caller
     /// (D102).
     alloc: SharedAlloc<'static>,
@@ -428,14 +440,14 @@ impl Hosting {
         };
         // alloc: once per run, the host.
         Box::new(Hosting {
-            held: Lock::new("bstd.hosting.held", held),
-            gate: Lock::new("bstd.hosting.gate", Gate::new(dry, ask)),
-            fakes: Lock::new("bstd.hosting.fakes", fakes),
+            held: Mutex::new(held),
+            gate: Mutex::new(Gate::new(dry, ask)),
+            fakes: Mutex::new(fakes),
             io,
             args,
             grants,
             exchange,
-            exited: Lock::new("bstd.hosting.exited", None),
+            exited: Mutex::new(None),
             alloc,
             planted_stream_unchecked: false,
         })
@@ -697,8 +709,12 @@ impl Hosting {
     fn answer_done(&self, done: &blaze_core::Done) -> Answer {
         let mut out = blaze_own::Vec::new_in(self.alloc);
         match crate::guest::codec::write_done(&mut out, done) {
-            Some(()) => self.answer_with(&out),
-            None => Answer::refused(code::FAILED),
+            Ok(Some(())) => self.answer_with(&out),
+            Ok(None) => Answer::refused(code::FAILED),
+            Err(error) => {
+                crate::error::ignored(error, HostCborEncodingFailure);
+                Answer::refused(code::FAILED)
+            }
         }
     }
 
@@ -827,8 +843,12 @@ unsafe extern "C" fn effect(host: *mut c_void, at: usize, len: usize, budget_ns:
         };
         let mut out = blaze_own::Vec::new_in(hosting.alloc);
         match crate::guest::codec::write_done(&mut out, &done) {
-            Some(()) => hosting.answer_with(&out),
-            None => Answer::refused(code::FAILED),
+            Ok(Some(())) => hosting.answer_with(&out),
+            Ok(None) => Answer::refused(code::FAILED),
+            Err(error) => {
+                crate::error::ignored(error, HostCborEncodingFailure);
+                Answer::refused(code::FAILED)
+            }
         }
     })
 }

@@ -16,7 +16,7 @@
 //!
 //! Threads: macro expansions can run in batches through the caller's [`Par`]. The declarations,
 //! modules, macros, calls, enums and files added by expansions are held behind
-//! blaze's named locks (`blaze_lock`, the tree's one lock home), each held for a lookup
+//! parking_lot locks, each held for a lookup
 //! or an insert, never across an expansion. Crates of one wave are resolved one after another,
 //! each with the whole `Par`.
 //!
@@ -30,7 +30,7 @@ use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::shards::{CachePadded, SHARDS, ShardedReadMap, shard_of_item_key};
-use crate::sync_shim::{Lock, ReadLock};
+use parking_lot::{Mutex, RwLock};
 
 use blaze_expand::{
     BuiltinAttr, BuiltinDerive, Call, CallSite, Ctx, DefAt, ItemAttrs, ItemAttrsError, NextAttr, DefSite, Delim, Diagnostic, ExpandCx, ExpandError, Expanded,
@@ -40,7 +40,7 @@ use blaze_expand::{
 };
 use blaze_format::FormatError;
 use blaze_hash::HashMap;
-use blaze_hash::cap::{Map, Set};
+use blaze_hash::{Map, Set};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx as u32_to_usize;
 use blaze_own::cap::Vec;
@@ -2199,7 +2199,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     core::mem::swap(&mut base_tables.calls, &mut low.tables.calls);
     core::mem::swap(&mut base_tables.enums, &mut low.tables.enums);
     let run = Run::with_tables_in(set, prepares, low.tables, alloc);
-    let both_files = Lock::new("names.both_files", GuardedVec::new_in(alloc));
+    let both_files = Mutex::new(GuardedVec::new_in(alloc));
     let mut done;
     let added_externs: GuardedVec<'a, (&'a str, ItemKey)>;
     let final_macro_use: Option<blaze_surface::MacroUsePrelude<'a, &'a str>>;
@@ -3534,7 +3534,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
     let cfg = cfg_with_version.as_ref().unwrap_or(cfg);
     let root_dir = containing_dir(input.root);
     let mut dirs = inventory.map(|paths| crate::dir_modules::DirWalk::new(root_dir, paths, bump));
-    let mut tried = guard(Set::<&'a str>::new(), alloc);
+    let mut tried = guard(Set::<&'a str>::empty(), alloc);
     let mut walked = None;
     for _ in 0..MOST_WALKS {
         par.names_part(crate::task::NamesPart::Walk);
@@ -3565,7 +3565,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
                         dirs.synthetic.insert(path, id);
                         continue;
                     }
-                    if !tried.0.insert(path, alloc) {
+                    if !tried.0.insert(path) {
                         return Err(unread(Unread { path, why: &"inventory path already probed but absent" }));
                     }
                     let text = sources.source(index, path).known().map_err(unread)?
@@ -3578,7 +3578,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
                     continue;
                 }
                 let path = keep(path, bump);
-                tried.0.insert(path, alloc);
+                tried.0.insert(path);
                 if let Some(text) = sources.source(index, path).known().map_err(unread)? {
                     read.push((path, text));
                 }
@@ -4003,9 +4003,9 @@ fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a, 'a>, low: &Lowering<'a
 
 /// How many macros each module's own text defines, by the lowered macro table.
 fn macros_by_module<'a, 'b>(macros: &HashMap<ItemKey, MacroSrc<'a>, Alloc<'a>>, alloc: Alloc<'b>) -> Guarded<'b, Map<ItemKey, usize>> {
-    let mut defined = guard(Map::new(), alloc);
+    let mut defined = guard(Map::empty(), alloc);
     for m in macros.values() {
-        *defined.0.entry(m.module, alloc).or_insert(0) += 1;
+        *defined.0.entry(m.module).or_insert(0) += 1;
     }
     defined
 }
@@ -4351,7 +4351,7 @@ struct Base<'r, 'a, S> {
     tree: &'r Tree<'a, 'a>,
     /// Crate solves publish generated Rust module conflicts to the walk after workers finish.
     /// Body solves have only their own names diagnostics.
-    both_files: Option<&'r Lock<GuardedVec<'a, Loc>>>,
+    both_files: Option<&'r Mutex<GuardedVec<'a, Loc>>>,
     /// The tables of the walked modules' own texts.
     tables: &'r Tables<'a>,
     /// Crate-level definitions read on demand by the serial record-backed body solve.
@@ -4618,14 +4618,14 @@ fn shard_of_note(note: &NamesNote<'_>) -> usize {
 /// 64-way cache-line-padded sharded append-only staging log merged deterministically in sorted
 /// key order by callers (Rules 11, 12, 21, 25, 86).
 struct ShardedLog<'a, T> {
-    shards: GuardedVec<'a, CachePadded<Lock<GuardedVec<'a, T>>>>,
+    shards: GuardedVec<'a, CachePadded<Mutex<GuardedVec<'a, T>>>>,
 }
 
 impl<'a, T> ShardedLog<'a, T> {
     fn new_in(lock_name: &'static str, alloc: Alloc<'a>) -> Self {
         let mut shards = GuardedVec::with_capacity_in(SHARDS, alloc);
         for _ in 0..SHARDS {
-            shards.push(CachePadded::new(Lock::new(lock_name, GuardedVec::new_in(alloc))));
+            shards.push(CachePadded::new(Mutex::new(GuardedVec::new_in(alloc))));
         }
         Self { shards }
     }
@@ -4668,7 +4668,7 @@ struct RunFiles<'a> {
     base_index: Option<&'a FileIndex<'a>>,
     initial_files: GuardedVec<'a, &'a SourceFile<'a>>,
     initial_index: FileIndex<'a>,
-    added_files: CachePadded<ReadLock<GuardedVec<'a, &'a SourceFile<'a>>>>,
+    added_files: CachePadded<RwLock<GuardedVec<'a, &'a SourceFile<'a>>>>,
     added_index: ShardedReadMap<'a, &'a str, u32>,
     alloc: Alloc<'a>,
 }
@@ -4681,7 +4681,7 @@ impl<'a> RunFiles<'a> {
             base_index,
             initial_files: files,
             initial_index: index,
-            added_files: CachePadded::new(ReadLock::new("names.run.files.added", GuardedVec::new_in(alloc))),
+            added_files: CachePadded::new(RwLock::new(GuardedVec::new_in(alloc))),
             added_index: ShardedReadMap::new_in("names.run.files.index", alloc),
             alloc,
         }
@@ -4768,10 +4768,10 @@ impl<'a> RunFiles<'a> {
 }
 
 /// Concurrent tables for [`Run`]: hot lookup maps (`macros`, `calls`, `enums`) are 64-way
-/// cache-line-padded `ReadLock`-sharded while bulk post-solve tables (`texts`, `members`, `impls`,
+/// cache-line-padded `RwLock`-sharded while bulk post-solve tables (`texts`, `members`, `impls`,
 /// ...) stay in place without rehashing `low.tables`.
 struct RunTables<'a> {
-    rest: CachePadded<Lock<Tables<'a>>>,
+    rest: CachePadded<Mutex<Tables<'a>>>,
     macros: ShardedReadMap<'a, ItemKey, MacroSrc<'a>>,
     // Keep the search override beside each live call without changing the public CallSrc.
     calls: ShardedReadMap<'a, ItemKey, (CallSrc<'a>, Option<&'a str>)>,
@@ -4785,7 +4785,7 @@ impl<'a> RunTables<'a> {
             "source-file macros/calls/enums belong in immutable base.tables before RunTables::new_in"
         );
         Self {
-            rest: CachePadded::new(Lock::new("names.run.tables.rest", tables)),
+            rest: CachePadded::new(Mutex::new(tables)),
             macros: ShardedReadMap::new_in("names.run.tables.macros", alloc),
             calls: ShardedReadMap::new_in("names.run.tables.calls", alloc),
             enums: ShardedReadMap::new_in("names.run.tables.enums", alloc),
@@ -4924,12 +4924,12 @@ struct Run<'a, 'r, 'p> {
     expansions: ShardedReadMap<'a, ItemKey, Expansion<'a>>,
     made: ShardedReadMap<'a, ItemKey, MadeModule<'a>>,
     // Appended as modules are published. Only the sorted new keys of each round reach the solver.
-    made_keys: Lock<GuardedVec<'a, ItemKey>>,
+    made_keys: Mutex<GuardedVec<'a, ItemKey>>,
     notes: ShardedLog<'a, NamesNote<'a>>,
     /// Each body's outermost block module: where the body is written (`BodySrc::place`), which
     /// its textual scope goes on from. Lookups only.
     block_places: ShardedReadMap<'a, ItemKey, (ItemKey, u32)>,
-    body_sites: Lock<GuardedVec<'a, BodySite>>,
+    body_sites: Mutex<GuardedVec<'a, BodySite>>,
     /// The bodies whose blocks are left to their own solve ([`BlocksAt::Held`]), each with the
     /// expansion that wrote it.
     held: ShardedLog<'a, (crate::task::BodySrc<'a>, Option<HeldBodyWriter<'a>>)>,
@@ -4940,7 +4940,7 @@ struct Run<'a, 'r, 'p> {
     /// Fast-path atomic flag indicating whether [`Self::shadowed_macros`] has been initialized.
     shadowed_init: CachePadded<AtomicBool>,
     /// Incremental sorted set of shadowed (non-builtin) macro names for `expand_batch`.
-    shadowed_macros: CachePadded<ReadLock<ShadowedMacros<'a>>>,
+    shadowed_macros: CachePadded<RwLock<ShadowedMacros<'a>>>,
 }
 
 impl<'a, 'r, 'p> Run<'a, 'r, 'p> {
@@ -4955,13 +4955,13 @@ impl<'a, 'r, 'p> Run<'a, 'r, 'p> {
             tables: RunTables::new_in(tables, alloc),
             expansions: ShardedReadMap::new_in("names.run.expansions", alloc),
             made: ShardedReadMap::new_in("names.run.made", alloc),
-            made_keys: Lock::new("names.run.made_keys", GuardedVec::new_in(alloc)),
+            made_keys: Mutex::new(GuardedVec::new_in(alloc)),
             notes: ShardedLog::new_in("names.run.notes", alloc),
             block_places: ShardedReadMap::new_in("names.run.block_places", alloc),
-            body_sites: Lock::new("names.run.body_sites", GuardedVec::new_in(alloc)),
+            body_sites: Mutex::new(GuardedVec::new_in(alloc)),
             held: ShardedLog::new_in("names.run.held", alloc),
             shadowed_init: CachePadded::new(AtomicBool::new(false)),
-            shadowed_macros: CachePadded::new(ReadLock::new("names.run.shadowed_macros", ShadowedMacros::new_in(alloc))),
+            shadowed_macros: CachePadded::new(RwLock::new(ShadowedMacros::new_in(alloc))),
         }
     }
 
@@ -5600,7 +5600,7 @@ impl<'r, 'a, 'rp, 'p: 'a, S: SourceTexts<'a>> FillCx<'r, 'a, 'rp, 'p, S> {
         let script_missing = true;
         let out_dir_unknown = script_missing
             && crate_env.map_or(false, |e| e.get("OUT_DIR") == Err(crate::crate_env::EnvUnknown));
-        let mut new_macros = guard(Set::<&'a str>::new(), home);
+        let mut new_macros = guard(Set::<&'a str>::empty(), home);
         let mut any_extra_macro = false;
         for ((&(call, def), prep), res) in requests.iter().zip(prepared.iter()).zip(results) {
             let shadowed_conflict = match &res {
@@ -5663,7 +5663,7 @@ impl<'r, 'a, 'rp, 'p: 'a, S: SourceTexts<'a>> FillCx<'r, 'a, 'rp, 'p, S> {
                     }
                     for (_, m) in out.macros.iter() {
                         if !matches!(m.body, MacroBody::BuiltinFn(b) if b == m.name) {
-                            { let alloc = home; new_macros.0.insert(m.name, alloc); }
+                            { new_macros.0.insert(m.name); }
                         }
                     }
                     let before_macros = self.run.tables.macros_len();

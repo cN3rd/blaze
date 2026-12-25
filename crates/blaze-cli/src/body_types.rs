@@ -792,7 +792,7 @@ fn open_row_shared(cx: &Cx, from: PackHome<'_>, row: TreeRow, k: usize, dirs: &S
         PackOrigin::Source { key } => (blaze_paths::home::names::SOURCES, key.0, &dirs.sources),
     };
     let mut digits = [0; 64];
-    let hex = blaze_hex::encode_array_str(&name, &mut digits);
+    let hex = const_hex::encode_to_str(&name, &mut digits).expect("exact hex output buffer");
     let at = blaze_own::text::format(scratch, core::format_args!("tree {k} of the crate list, `<blaze_home>/{rel}/{hex}`"));
     let dir_owned;
     let dir = match slot.get() {
@@ -832,7 +832,7 @@ pub(crate) fn open_row(cx: &Cx, from: PackHome<'_>, row: TreeRow, k: usize, dirs
         PackOrigin::Source { key } => (blaze_paths::home::names::SOURCES, key.0, &mut dirs.sources),
     };
     let mut digits = [0; 64];
-    let hex = blaze_hex::encode_array_str(&name, &mut digits);
+    let hex = const_hex::encode_to_str(&name, &mut digits).expect("exact hex output buffer");
     let at = blaze_own::text::format(scratch, core::format_args!("tree {k} of the crate list, `<blaze_home>/{rel}/{hex}`"));
     if dir.is_none() {
         *dir = Some(open_home_pack_dir(cx, from, rel, at.as_str(), scratch).map_err(|r| r.0)?);

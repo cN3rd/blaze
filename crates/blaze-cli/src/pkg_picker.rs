@@ -1,6 +1,6 @@
 //! Interactive TTY picker & non-TTY loud refusal for `blaze run ~<query>`, using the shared
-//! `$HOME/.blaze/pkg-index.bzix` zero-copy `BZIX01` loader in `blaze_tool_rt` used by both `blaze __complete` and
-//! `blaze run ~<query>` (Rule 30: one home).
+//! `$HOME/.blaze/pkg-index.bzix` zero-copy `BZIX01` loader in `blaze_tool_rt`
+//! used by `blaze run ~<query>`.
 //!
 //! - Paths starting with `~/` or `~\` (or bare `~`) are OS home-directory paths and are NEVER
 //!   treated as tilde package queries.

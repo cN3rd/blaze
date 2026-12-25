@@ -272,9 +272,9 @@ mod tests {
 
     use blaze_sim::{Broke, Config, Tape};
 
+    use parking_lot::Mutex;
     use crate::{
         Driver as _, Effect, Tag,
-        lock::Lock,
         sim::{Faults, Sim},
         wait::Deadline,
     };
@@ -311,8 +311,8 @@ mod tests {
             return Err(Broke::Harness("Sim::give_wakers gave no waker".to_owned()));
         };
         // Locked: another thread's act is `Send` (`Sim::wake_at`).
-        let inbox: Arc<Lock<Vec<(usize, Duration), Global>>, Global> =
-            Arc::new_in(Lock::new("test.inbox", Vec::new_in(Global)), Global);
+        let inbox: Arc<Mutex<Vec<(usize, Duration), Global>>, Global> =
+            Arc::new_in(Mutex::new(Vec::new_in(Global)), Global);
         let gaps = tape.vec(1..=12, "posts", |tape| Duration::from_micros(tape.int_in(0..=30_000u64, "gap us")));
         let mut at = Duration::ZERO;
         for (i, gap) in gaps.iter().enumerate() {

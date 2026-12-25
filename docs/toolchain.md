@@ -18,7 +18,7 @@ binary ships, ignores rust-toolchain, rust-toolchain.toml, rustup's settings and
 ## Why one toolchain, and why blaze's
 
 blaze compiles your code itself (through its own LIR), the standard
-library too (from `library/`, below), and must behave as that nightly's rustc would: how types
+library too (from verified rust-src plus `toolchain/library-overlay/`, below), and must behave as that nightly's rustc would: how types
 are laid out, how functions are called, what a `TypeId` hashes, the names of symbols, libtest's
 entry point, the proc-macro bridge and what rustc answers about targets. blaze knows those facts
 for one toolchain, and that toolchain is the base blaze replaces piece by piece
@@ -36,16 +36,13 @@ the standard library is part of a compiler.
   (written by `scripts/src/bin/toolchain_pins.rs`, read at compile time by `crates/blaze-pins`, the one
   Rust reader of `pins/`; [pins/README.md](../pins/README.md)), with its version line,
   `1.101.0-nightly (16d1ffac1 2026-10-26)`.
-- **Where:** v2 downloads none of these bytes. It reads the toolchain as records from the
-  per-user shelf `~/.blaze/toolchain/` (`crates/blaze-cli/src/toolchain.rs`), cut from the
-  tree by `scripts-release/src/bin/toolchain_cut.rs` ([v2/plan/design/toolchain.md](plan/design/toolchain.md)).
-  `~` is the user's home as `blaze_core::home::user` finds it. rustup's directory is never read.
-- **The standard library's source** is not the toolchain's `rust-src`, which blaze neither
-  downloads nor reads: it is blaze's own `library/` ([below](#the-standard-library-library)).
-  `RUST_SRC_PATH` is not read; the front end reads `library/` from the toolchain shelf
-  (`crates/blaze-toolchain`). Where
-  `rust-src` is still installed it is for something that is not blaze: rust-analyzer
-  in an editor of this repository.
+- **Where:** the cutter stores verified source packs in the per-user shelf
+  `~/.blaze/toolchain/`. At toolchain-cut time it prefers the pinned nightly's locally installed
+  rustup `rust-src`, checking every file against `toolchain/rust-src.sha256` and
+  `toolchain/vendor.sha256`; a mismatched installation is refused, while an absent
+  installation triggers download of the exact tarball and verification of the SHA-256
+  in `toolchain/UPSTREAM`. It caches pristine and patched source under the Blaze source cache.
+  `RUST_SRC_PATH` and a project's Rust pin are not read.
 - **Who uses it:** a build script's `RUSTC` and `RUSTDOC` are answered by blaze itself
   (`crates/blaze-build-script`), from the recorded answers `pins/answers/rustc.json`
   (`crates/blaze-pins`). The user's `cargo`, `rustc` and pins are untouched, and blaze reads none
@@ -66,43 +63,44 @@ libraries, build scripts' `CC`) and the plan to replace it with one hermetic C t
 
 The daily bump workflow was deleted on 2026-11-15 and the legacy Python bump wrappers were
 removed; the pin moves by hand. Update `pins/toolchain` and `pins/rust.txt`
-(`scripts/src/bin/toolchain_pins.rs`), re-vendor upstream crates, update `library/` and `library/DIGEST`
+(`scripts/src/bin/toolchain_pins.rs`), update `toolchain/UPSTREAM`, regenerate the pristine
+file manifests and the changed-file `toolchain/library-overlay/`, refresh
+`toolchain/overlay.sha256`, `toolchain/patched.sha256`, the two executable-file
+inventories, and `toolchain/DIGEST`
 (`scripts-release/src/bin/library_archive.rs`), and regenerate blaze's registry of rustc's lints
 (`crates/blaze-lint-defs/src/rustc.rs`, `scripts/src/bin/lint_table.rs`).
 The gate's `lint_table check` fails a tree whose registry was written from another commit than
-`library/UPSTREAM`'s, or was edited.
+`toolchain/UPSTREAM`'s, or was edited.
 
-## The standard library: library/
+## The standard library: pinned rust-src and a small overlay
 
-The source of the standard library blaze compiles is in the repository, at `library/`, so
-that blaze can change it (Andrew, 2026-10-28: "make a ./library and just make it current
-nightly rustc, and use that, so we use our own Rust source, which allows us to change it in
-the future"). It is the Rust project's at the commit of blaze's nightly, as that nightly's
-`rust-src` has it: `library/` of rust-lang/rust with the `backtrace` submodule, byte for
-byte, and the third-party crates of `library/Cargo.lock` (hashbrown, libc, compiler_builtins'
-deps, addr2line, gimli, object, ...) vendored in `library/vendor` with the
-`library/.cargo/config.toml` that reads them from there. They are vendored rather than fetched
-from crates.io so that a cold build needs no network beyond blaze's store, and so that their
-paths, which panics and `file!()` show, are the ones `rust-src` gives: blaze names a file of
-it `/rustc/<commit>/library/...` as rustc does, wherever it is on disk.
+The repository stores only Blaze's changed library files in `toolchain/library-overlay/`
+and two upstream-only files to omit in `toolchain/library-remove.txt`. The upstream nightly
+and tarball checksum are pinned in `toolchain/UPSTREAM`; the clean base, its 31 registry
+crates in `vendor/`, and the complete patched result each have a file-by-file SHA-256
+inventory (`rust-src.sha256`, `vendor.sha256`, `patched.sha256`) and executable
+mode inventories (`executable-files.txt`, `patched-executable-files.txt`);
+`overlay.sha256` separately checks the tracked patch files. The pinned rust-src tarball
+contains its vendor directory; no separate crates.io download is needed for this nightly.
+The compiler also keeps the small, unchanged compile-time proc-macro bridge in
+`toolchain/bridge/` because its protocol table is compiled into the Blaze binary.
+`bridge.sha256` checks it against the verified rust-src at cut time.
 
-Where blaze reads it (`crates/blaze-toolchain`): as source packs on the toolchain shelf, listed
-by one manifest record whose digest, `crates/blaze-toolchain/PINNED`, is compiled into blaze
-([v2/plan/design/toolchain.md](plan/design/toolchain.md)). `library/DIGEST`
-(`scripts-release/src/bin/library_archive.rs` writes and checks it) names the release's `library-<digest>.tar.xz`.
+At cut time, both the in-process cutter and release cutter verify the source, copy it into
+the Blaze source cache (the patched directory is keyed by the full result inventory), apply
+the overlay, verify the complete patched tree and pack it
+into the toolchain shelf. The generated manifest still has the same
+`crates/blaze-toolchain/PINNED` digest as the old checked-in library. The release's
+`library-<digest>.tar.xz` now contains this small patch bundle, not the upstream
+standard-library source.
 
-- `library/UPSTREAM` says which: the commit, the nightly and the sha256 of its `rust-src`,
-  read from the nightly's channel manifest.
-- It is not a member of blaze's workspace: no fmt or test of blaze's reads it, and
-  `.gitattributes` keeps upstream's bytes.
-- The branch `upstream/library` holds upstream's standard library snapshots so `git diff
-  upstream/library -- library/` shows blaze's changes to `library/`.
-
-To change the standard library, edit it under `library/`, run
-`blaze run -q -p scripts-release --bin library_archive -- '{"command": "digest"}'`, cut the shelf again
-(`scripts-release/src/bin/toolchain_cut.rs`) and commit.
-Nothing checks it against upstream file by file: the smoke corpus and real crates' own tests
-are what hold blaze's behaviour to the nightly's.
+To change the standard library, edit an overlay file, regenerate `overlay.sha256`,
+`patched.sha256` and the executable inventory if modes changed, run
+`blaze run -q -p scripts-release --bin library_archive -- '{"command": "digest"}'`,
+and cut and check the shelf again. A stale file inventory fails closed rather than
+silently consuming a different upstream source.
+For an isolated cold-source check, set `BLAZE_RUST_SRC_DOWNLOAD_ONLY=1`
+with a fresh Blaze source cache; the cutter then downloads the pinned tarball.
 
 ## What it means for a project
 

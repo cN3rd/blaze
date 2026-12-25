@@ -60,8 +60,8 @@
 //! the thread that called [`two_weak`] reads after the run. What the weak world refuses (rule
 //! R1) ends the run as a refusal of [`two`] does.
 //!
-//! The baton: a run is one [`Lock`] (`threads.two.baton`) over the world and whose turn it is,
-//! and one [`Signal`]. A thread that reaches an operation arrives: it records that it stands
+//! The baton: a run is one [`Mutex`] (`threads.two.baton`) over the world and whose turn it is,
+//! and one [`Condvar`]. A thread that reaches an operation arrives: it records that it stands
 //! there (and whether at a wait), gives the turn back if it held it, and waits on the signal
 //! until the turn is its own. Given it, it makes the operation under the lock and keeps the
 //! turn while it runs its own code, to its next arrival or its return. The scheduler gives one
@@ -90,7 +90,7 @@ use std::{
 };
 
 use super::weak;
-use crate::lock::{Lock, LockGuard, Signal};
+use parking_lot::{Mutex, MutexGuard, Condvar};
 
 /// One step of a run: which thread goes, and the world's pick at the step. The model is
 /// `Blaze.Threads.Step`.
@@ -363,8 +363,8 @@ impl Baton {
 
 /// One run of [`two`]: the baton and the signal its waits are on.
 struct Run {
-    baton: Lock<Baton>,
-    signal: Signal,
+    baton: Mutex<Baton>,
+    signal: Condvar,
 }
 
 /// The payload a stopped thread unwinds with; its thread's top catches it.
@@ -421,9 +421,7 @@ impl Run {
             }
         };
         Run {
-            baton: Lock::new(
-                "threads.two.baton",
-                Baton {
+            baton: Mutex::new(Baton {
                     turn: None,
                     ask: Ask::Go(0),
                     at: [At::Starting; 2],
@@ -439,14 +437,14 @@ impl Run {
                     weakly,
                 },
             ),
-            signal: Signal::new("threads.two.baton"),
+            signal: Condvar::new(),
         }
     }
 
     /// Thread `who` arrives at an operation: it stands at `pending`, the step that ran it (if
     /// any) ends here, and it waits for its turn. Unwinds with [`Stopped`] if the run stops
     /// first.
-    fn arrive(&self, who: Who, pending: Pending) -> LockGuard<'_, Baton> {
+    fn arrive(&self, who: Who, pending: Pending) -> MutexGuard<'_, Baton> {
         let mut baton = self.baton.lock();
         *slot(&mut baton.at, who) = At::Arrived(pending);
         if baton.turn == Some(who) {
@@ -471,7 +469,7 @@ impl Run {
 
     /// An operation refused (`World.fits` is false after it, or the weak world refuses it):
     /// the run ends there, and the thread stops without making it.
-    fn refuse(&self, mut baton: LockGuard<'_, Baton>, refused: Refused) -> ! {
+    fn refuse(&self, mut baton: MutexGuard<'_, Baton>, refused: Refused) -> ! {
         baton.refused = Some(refused);
         baton.turn = None;
         self.signal.notify_all();

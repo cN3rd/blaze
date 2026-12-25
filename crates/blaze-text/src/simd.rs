@@ -7,7 +7,7 @@
 //!
 //! - [`next_special`]: the next byte an escape rewrites (`"`, `\`, below 0x20, DEL).
 //!
-//! Bytes as hex digits (`Writes::hex_bytes`) are blaze-hex's vector encode, its one home.
+//! Bytes as hex digits (`Writes::hex_bytes`) use const-hex's encoder.
 
 use core::simd::Simd;
 use core::simd::cmp::{SimdPartialEq, SimdPartialOrd};

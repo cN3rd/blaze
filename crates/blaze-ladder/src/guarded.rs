@@ -1,5 +1,5 @@
 //! Shared lifetime-covariant RAII guards and formatting helpers for `blaze_own::cap::*`
-//! and `blaze_hash::cap::*` linear containers inside `blaze-ladder`.
+//! and `blaze_hash::*` linear containers inside `blaze-ladder`.
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;

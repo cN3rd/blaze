@@ -80,9 +80,9 @@ use blaze_script::{
     input::{self, Fields, Input, InputError},
     json, os_error, py_round,
     pypath::{glob, join, normpath, relpath},
-    toml::{self, Table as TomlTable, Value as TomlValue},
     utc_now,
 };
+use toml::{Table as TomlTable, Value as TomlValue};
 
 #[path = "thirdparty/atomic.rs"]
 mod atomic;
@@ -504,7 +504,7 @@ const APPS_WORKSPACE_DIR: &str = "apps";
 fn read_toml_file(path: &Path) -> Result<TomlTable, String> {
     let shown = path.display().to_string();
     let text = std::fs::read_to_string(path).map_err(|e| os_error(&e, &shown))?;
-    toml::parse(&text).map_err(|e| format!("{shown}: {}", e.display(&text)))
+    toml::from_str::<toml::Table>(&text).map_err(|e| format!("{shown}: {e}"))
 }
 
 fn toml_strs(value: Option<&TomlValue>) -> Vec<&str> {
@@ -1165,7 +1165,7 @@ fn encode_jsonl_lines(values: &[Value]) -> String {
 // ---------------------------------------------------------------------------
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string()
+    const_hex::display(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

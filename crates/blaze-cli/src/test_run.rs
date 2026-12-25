@@ -391,7 +391,7 @@ struct Short(TestId);
 
 impl fmt::Display for Short {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&blaze_hex::Hex(&self.0.0[..6]), f)
+        fmt::Display::fmt(&const_hex::display(&self.0.0[..6]), f)
     }
 }
 

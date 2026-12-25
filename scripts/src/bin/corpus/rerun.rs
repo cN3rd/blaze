@@ -39,7 +39,7 @@ pub(crate) fn compute_blaze_binary_digest(blaze_bin: &str) -> Result<String, Str
         }
         hasher.update(buffer.get(..count).ok_or("invalid executable read length")?);
     }
-    Ok(blaze_hex::Hex(&<[u8; 32]>::from(sha2::Digest::finalize(hasher))).to_string())
+    Ok(const_hex::display(&<[u8; 32]>::from(sha2::Digest::finalize(hasher))).to_string())
 }
 
 #[must_use]

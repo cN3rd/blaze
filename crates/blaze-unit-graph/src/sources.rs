@@ -157,7 +157,7 @@ impl fmt::Display for SourceError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SourceError::NotFetched { package, version, source, key } => {
-                write!(f, "{package} {version}: source not fetched ({source}); the store holds no record {}", blaze_hex::Hex(key))
+                write!(f, "{package} {version}: source not fetched ({source}); the store holds no record {}", const_hex::display(key))
             }
             SourceError::NotFetchable { package, version, why } => write!(f, "{package} {version}: no source blaze can verify: {why}"),
             SourceError::Plan { why } => write!(f, "the lock cannot be fetched: {why}"),
@@ -540,12 +540,14 @@ fn scan<'a>(view: &PackView<'_>, package: &str, version: &Text<'a>, alloc: Alloc
             .read_in(alloc)
             .map_err(|why| SourceError::Refused { package: own(package, alloc), version: own(version.as_str(), alloc), why })?;
         let text = manifest_text(bytes.as_slice(), package, entry.path, alloc)?;
-        let Ok(Some(name)) = blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, alloc, |doc| {
-            doc.root().get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()).map(|name| own(name, alloc))
-        }) else {
+        // A nested malformed manifest does not declare a package in this commit.
+        let Ok(manifest) = toml::from_str::<toml::Value>(text) else {
             continue;
         };
-        out.push((name, own(dir, alloc)));
+        let Some(name) = manifest.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()) else {
+            continue;
+        };
+        out.push((own(name, alloc), own(dir, alloc)));
     }
     out.as_mut_slice().sort_unstable_by(|a, b| (a.0.as_str(), a.1.as_str()).cmp(&(b.0.as_str(), b.1.as_str())));
     Ok(out)

@@ -76,8 +76,8 @@ pub(crate) mod sections {
     /// Tests: the one crate whose dependency payload, as a dependent read it from the store, is
     /// kept for the test to look at ([`watch`]). Set by the one test that reads it.
     #[cfg(test)]
-    pub(crate) static WATCHED: blaze_core::lock::Lock<Watched> =
-        blaze_core::lock::Lock::new("names.watched (tests)", Watched { krate: "", payload: std::vec::Vec::new() });
+    pub(crate) static WATCHED: parking_lot::Mutex<Watched> =
+        parking_lot::Mutex::new(Watched { krate: "", payload: std::vec::Vec::new() });
 
     /// The crate a test watches and its payload once read.
     #[cfg(test)]
@@ -89,8 +89,8 @@ pub(crate) mod sections {
     /// Tests: the first payload WRITTEN with a non-empty tests section, kept for the test to look at
     /// ([`watch_tests`]). A test unit is no dependency of anything, so [`WATCHED`] never sees it.
     #[cfg(test)]
-    pub(crate) static WATCHED_TESTS: blaze_core::lock::Lock<Watched> =
-        blaze_core::lock::Lock::new("names.watched_tests (tests)", Watched { krate: "", payload: std::vec::Vec::new() });
+    pub(crate) static WATCHED_TESTS: parking_lot::Mutex<Watched> =
+        parking_lot::Mutex::new(Watched { krate: "", payload: std::vec::Vec::new() });
 
     /// A payload as the names step wrote it: kept when its crate is the one watched and its tests
     /// section is not empty (the crate's test unit, not its plain library).
@@ -635,9 +635,9 @@ impl core::fmt::Display for FactValue {
             FactValue::Flag(flag) => write!(f, "{flag}"),
             FactValue::At(at) => write!(f, "{at}"),
             FactValue::Count(count) => write!(f, "{count} entries"),
-            FactValue::Id(id) => write!(f, "{}", blaze_hex::Hex(id)),
-            FactValue::Part { kind, subject } => write!(f, "part kind {kind}, subject {}", blaze_hex::Hex(subject)),
-            FactValue::Module { subject, ran_as } => write!(f, "module {} placed {ran_as:?}", blaze_hex::Hex(subject)),
+            FactValue::Id(id) => write!(f, "{}", const_hex::display(id)),
+            FactValue::Part { kind, subject } => write!(f, "part kind {kind}, subject {}", const_hex::display(subject)),
+            FactValue::Module { subject, ran_as } => write!(f, "module {} placed {ran_as:?}", const_hex::display(subject)),
             FactValue::Label { name, macro_side } => write!(f, "`{name}` (macro side {macro_side})"),
             FactValue::Other => f.write_str("another row"),
             FactValue::None => f.write_str("none"),
@@ -1793,7 +1793,7 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
                     message.extend_from_slice(file.path.trim_start_matches("/0/").as_bytes());
                     message.push(0x1F);
                     let chain = crate::work::item_chain(&file.outline, item, text);
-                    message.extend_from_slice(&blaze_hex::encode_u64(chain));
+                    message.extend_from_slice(&chain_hex(chain));
                 }
                 None => message.push(0x1F),
             }
@@ -1864,6 +1864,13 @@ fn path_arg(message: &mut std::vec::Vec<u8, impl core::alloc::Allocator>, kind: 
     }
 }
 
+fn chain_hex(chain: u64) -> [u8; 16] {
+    let mut digits = [0u8; 16];
+    const_hex::encode_to_slice(chain.to_be_bytes(), &mut digits)
+        .expect("eight bytes take 16 hex digits");
+    digits
+}
+
 /// Where a finding recognized by [`placed`] is to be drawn, read from its message alone (no file is
 /// read here): its file, its item's chain and the edition the chain was made in, and the
 /// words. `None` for one with no file: drawn at its crate's name. The item's start in the file
@@ -1878,7 +1885,9 @@ pub(crate) fn place_pieces(message: &[u8]) -> Result<(Option<(&str, u64, blaze_s
         return Ok((None, words));
     }
     let path = core::str::from_utf8(path).map_err(|_| CliError::Text { what: "a path is not UTF-8" })?;
-    let chain = blaze_hex::decode_u64(chain).ok().ok_or_else(|| CliError::Text { what: "an unresolved path's item digest is not hex" })?;
+    let chain = const_hex::decode_to_array::<_, 8>(chain)
+        .map(u64::from_be_bytes)
+        .map_err(|_| CliError::Text { what: "an unresolved path's item digest is not hex" })?;
     let edition = edition.first().and_then(|b| b.checked_sub(b'0')).and_then(blaze_surface::Edition::from_byte).ok_or_else(|| CliError::Text { what: "an unresolved path's finding holds no edition" })?;
     Ok((Some((path, chain, edition)), words))
 }

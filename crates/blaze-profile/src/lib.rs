@@ -2,8 +2,8 @@
 //! Manager, Per-Directory Pinning, Reachability GC & Cross-App Function-Level `CodeRecord`
 //! Deduplication Engine.
 //!
-//! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`, zero external dependencies,
-//! explicit allocation, zero symlink forests, identical across Linux, macOS, and Windows:
+//! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`; hashbrown-backed indexes
+//! use the global allocator, with no symlink forests across Linux, macOS, and Windows:
 //!
 //! 1. **[`dedup`] (`SharedCodeRegistry`, `AppManifest`, `CodeRecordRef`, `DedupStats`)**:
 //!    Content-addressed function-level `CodeRecord` store keyed by
@@ -38,6 +38,8 @@
     blaze::process_static,
     blaze::as_cast
 )]
+
+extern crate alloc;
 
 pub mod dedup;
 pub mod gc;

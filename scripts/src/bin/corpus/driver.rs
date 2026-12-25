@@ -1834,10 +1834,9 @@ fn shrink_entry(
     manifest: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<(String, &'static str), String> {
-    use blaze_script::toml;
 
-    let doc = toml::parse(manifest)
-        .map_err(|e| format!("parse shrink Cargo.toml: {}", e.display(manifest)))?;
+    let doc = toml::from_str::<toml::Table>(manifest)
+        .map_err(|e| format!("parse shrink Cargo.toml: {e}"))?;
     let autolib = doc.get("package").and_then(|p| p.get("autolib")).and_then(toml::Value::as_bool);
     let present = |path: &str| {
         files.get_key_value(path.trim_start_matches("./")).map(|(key, _)| key.clone())
@@ -1848,7 +1847,7 @@ fn shrink_entry(
     {
         return Ok((entry, "lib"));
     }
-    for bin in doc.get("bin").and_then(toml::Value::as_list).into_iter().flatten() {
+    for bin in doc.get("bin").and_then(toml::Value::as_array).into_iter().flatten() {
         if let Some(entry) = bin.get("path").and_then(toml::Value::as_str).and_then(present) {
             return Ok((entry, "bin"));
         }

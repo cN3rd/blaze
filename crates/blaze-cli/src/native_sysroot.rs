@@ -8,7 +8,7 @@
 //!    `edition`, `implicit`, `cfg` (including `STD_SCRIPT_CFG` `backtrace_in_libstd`), and `deps`
 //!    as `Stage::Names`.
 //! 2. **Bounded wave-scoped singleflight (Rule 18):** Concurrent `MacroModule` compiles in the
-//!    same wave synchronize on [`HostSysrootSingleflight`] (`BlazeLock` + per-waiter
+//!    same wave synchronize on [`HostSysrootSingleflight`] (`Mutex` + per-waiter
 //!    `blaze_core::wait::Parker` with explicit deadline and RAII leader-cleanup guard). Only ONE
 //!    leader resolves/maps the host sysroot DAG (using full `cx.workers()` parallelism), then
 //!    every concurrent module borrows `OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>` in O(1)
@@ -31,7 +31,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
 
 use blaze_core::Mapping;
-use blaze_core::lock::{Lock as BlazeLock, Signal as BlazeSignal};
+use parking_lot::{Mutex, Condvar};
 use blaze_core::wait::{Clock as WaitClockTrait, Deadline, Parker, Waited};
 use blaze_fetch::{FileBytes, PackView};
 use blaze_hash::{FixedState, Map, MapOpts};
@@ -844,15 +844,13 @@ enum InFlightCrateState {
 }
 
 struct InFlightCrate {
-    state: BlazeLock<InFlightCrateState>,
+    state: Mutex<InFlightCrateState>,
 }
 
 impl InFlightCrate {
     fn new() -> Self {
         Self {
-            state: BlazeLock::new(
-                "native_sysroot.crate_singleflight.inflight",
-                InFlightCrateState::Running { waiters: std::vec::Vec::new() },
+            state: Mutex::new(InFlightCrateState::Running { waiters: std::vec::Vec::new() },
             ),
         }
     }
@@ -907,15 +905,13 @@ struct HostSysrootBridgeInner {
 }
 
 struct HostSysrootBridge {
-    inner: BlazeLock<HostSysrootBridgeInner>,
+    inner: Mutex<HostSysrootBridgeInner>,
 }
 
 impl HostSysrootBridge {
     fn new() -> Self {
         Self {
-            inner: BlazeLock::new(
-                "native_sysroot.command_bridge",
-                HostSysrootBridgeInner {
+            inner: Mutex::new(HostSysrootBridgeInner {
                     registered_keys: BTreeSet::new(),
                     sysroot_dir: None,
                     crates: BTreeMap::new(),
@@ -926,8 +922,8 @@ impl HostSysrootBridge {
     }
 }
 
-static ACTIVE_HOST_SYSROOT: BlazeLock<Option<Weak<HostSysrootBridge>>> =
-    BlazeLock::new("native_sysroot.active_bridge", None);
+static ACTIVE_HOST_SYSROOT: Mutex<Option<Weak<HostSysrootBridge>>> =
+    Mutex::new(None);
 
 /// Strong command-scoped lease keeping [`HostSysrootBridge`] alive while either `Names<'f>` or
 /// `NativeWaveCache` is live, reclaiming 100% of memory immediately at command end (Rules 51 & 70).
@@ -1402,15 +1398,13 @@ enum InFlightSysrootState {
 }
 
 struct InFlightSysroot {
-    state: BlazeLock<InFlightSysrootState>,
+    state: Mutex<InFlightSysrootState>,
 }
 
 impl InFlightSysroot {
     fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            state: BlazeLock::new(
-                "native_sysroot.singleflight.inflight",
-                InFlightSysrootState::Running { waiters: OwnVec::new_in(shared) },
+            state: Mutex::new(InFlightSysrootState::Running { waiters: OwnVec::new_in(shared) },
             ),
         }
     }
@@ -1490,7 +1484,7 @@ enum SysrootSlot {
 /// `SYSROOT_INIT_LOCK` mutex herd so at most one leader resolves/loads the host sysroot DAG per
 /// wave while followers wait with a bounded `Parker` deadline (Rule 18).
 pub(crate) struct HostSysrootSingleflight {
-    slots: BlazeLock<Map<(ContentId, bool), SysrootSlot, FixedState, SharedAlloc<'static>>>,
+    slots: Mutex<Map<(ContentId, bool), SysrootSlot, FixedState, SharedAlloc<'static>>>,
     shared: SharedAlloc<'static>,
 }
 
@@ -1502,9 +1496,7 @@ const _: fn() = || {
 impl HostSysrootSingleflight {
     pub(crate) fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            slots: BlazeLock::new(
-                "native_sysroot.singleflight.slots",
-                Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
+            slots: Mutex::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
             ),
             shared,
         }
@@ -1837,7 +1829,7 @@ struct SysrootPar<'c> {
     cx: &'c Cx,
     workers: core::num::NonZeroU32,
     shared: SharedAlloc<'static>,
-    failure: BlazeLock<Option<std::string::String>>,
+    failure: Mutex<Option<std::string::String>>,
 }
 
 impl SysrootPar<'_> {
@@ -2140,7 +2132,7 @@ fn resolve_one_sysroot_crate<'tc>(
     };
     let par = SysrootPar {
         cx, workers: per_crate_workers, shared,
-        failure: BlazeLock::new("native_sysroot.solve_failure", None),
+        failure: Mutex::new(None),
     };
     let resolve_opts =
         ResolveOpts { write_inner: false, parallel_bump, par_workers: effective_workers };
@@ -2375,9 +2367,7 @@ fn resolve_missing_sysroot_crates<'tc>(
         .map_err(|e| std::format!("reserve host sysroot prepares arena: {e:?}"))?;
     let shared_prepares = SharedPrepares::new(prepares_bump, shared);
 
-    let queue = BlazeLock::new(
-        "native_sysroot.dag_queue",
-        DagQueue {
+    let queue = Mutex::new(DagQueue {
             blocked,
             ready,
             results: entries,
@@ -2387,7 +2377,7 @@ fn resolve_missing_sysroot_crates<'tc>(
             failed: None,
         },
     );
-    let woken = BlazeSignal::new("native_sysroot.dag_queue.woken");
+    let woken = Condvar::new();
 
     let total_workers = usize::try_from(cx.workers()).unwrap_or(1).max(1);
     let dag_workers = total_workers.min(left).max(1);
@@ -2406,7 +2396,7 @@ fn resolve_missing_sysroot_crates<'tc>(
                 if q.failed.is_some() || q.left == 0 {
                     return;
                 }
-                if timed_out && q.ready.is_empty() {
+                if timed_out.timed_out() && q.ready.is_empty() {
                     q.failed = Some(std::format!(
                         "timed out after {}s waiting on host sysroot DAG dependencies",
                         SYSROOT_DAG_WAIT.as_secs()

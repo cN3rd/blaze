@@ -21,7 +21,7 @@
 //! Every question is a row of the record's read list (`value_reads`, flagged [`BY_USES`]):
 //! [`reads_hold`] asks each again.
 
-use blaze_hash::cap::Map;
+use blaze_hash::Map;
 use blaze_own::{Alloc, cap::Vec};
 use parser::SyntaxKind::USE;
 
@@ -176,7 +176,7 @@ impl<'a, 'b> Lookup<'a, 'b> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
         Self {
             items: resolve_local::Items::new(alloc),
-            lists: crate::scratch::guard(Map::new(), alloc),
+            lists: crate::scratch::guard(Map::empty(), alloc),
         }
     }
 
@@ -193,7 +193,7 @@ impl<'a, 'b> Lookup<'a, 'b> {
         let key = (scope.0, owner.map(|(s, _)| s.0));
         if !self.lists.contains_key(&key) {
             let found = in_scope(v, scope, hash, owner.is_some(), alloc)?;
-            self.lists.insert(key, found, alloc);
+            self.lists.insert(key, found);
         }
         let found = self.lists.get(&key).ok_or(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))?;
         Ok((local, ask_found(v, name, found, names)?))

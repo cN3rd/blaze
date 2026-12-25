@@ -2,13 +2,14 @@
 //! default. The packs' store is gone, so an old file naming `"form"` is refused naming it.
 
 use core::{alloc::Allocator, fmt};
-use std::{alloc::Global, path::Path};
+use std::path::Path;
 
-use blaze_data::{Cursor, FromValue, ShapeError};
 use blaze_keyed::kind::Namespace;
+use serde::Deserialize;
 
 /// `<root>/store.json`: every field optional (the default), unknown fields refused.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// The plain store's byte cap, in MiB (`0` = unlimited): compaction and root-LRU eviction
     /// reclaim past its high watermark. `max_store_bytes` takes precedence when set.
@@ -27,49 +28,48 @@ pub struct Settings {
     pub trusted_writer: bool,
 }
 
-impl<A: core::alloc::Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Settings {
-    fn from_value(c: &Cursor<'_, '_, A>) -> Result<Settings, ShapeError<A>> {
-        c.fields(|f| {
-            let cap_mib = f.take_opt("cap_mib")?;
-            let max_store_bytes = f.take_opt("max_store_bytes")?;
-            let durable = f.take_opt("durable")?.unwrap_or(false);
-            let org = match f.cursor_opt("org")? {
-                Some(org) if !org.is_null() => Some(org.text()?.to_owned()),
-                Some(_) | None => None,
-            };
-            let trusted_writer = f.take_opt("trusted_writer")?.unwrap_or(false);
-            Ok(Settings { cap_mib, max_store_bytes, durable, org, trusted_writer })
-        })
-    }
-}
-
 /// The file's name under a root.
 pub const FILE: &str = "store.json";
 
 /// Why the bytes of [`FILE`] are not [`Settings`] ([`Settings::parse`]).
-pub enum SettingsError<A: Allocator> {
+#[derive(Debug)]
+pub enum SettingsError {
     /// They are not JSON.
-    Json(blaze_json::Error),
-    /// They are JSON of another shape.
-    Shape(ShapeError<A>),
+    Json(serde_json::Error),
+    /// They exceed the input bound.
+    TooLarge { len: usize, most: usize },
 }
 
-impl<A: Allocator> fmt::Display for SettingsError<A> {
+impl fmt::Display for SettingsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SettingsError::Json(error) => write!(f, "{error}")?,
-            SettingsError::Shape(error) => write!(f, "{error}")?,
+            SettingsError::TooLarge { len, most } => write!(f, "{len} bytes exceeds the {most}-byte settings limit")?,
         }
         f.write_str(": it is `{\"cap_mib\": N, \"max_store_bytes\": N, \"durable\": bool, \"org\": \"name\", \"trusted_writer\": bool}`")
     }
 }
 
 impl Settings {
-    /// The settings `bytes` (the text of [`FILE`]) hold, sans-IO: the JSON tree is read in
-    /// `alloc`, the caller's, and dropped before this returns.
-    pub fn parse<A: Allocator + Clone + core::alloc::AllocatorClone>(bytes: &[u8], alloc: A) -> Result<Settings, SettingsError<A>> {
-        let value = blaze_json::read_in(bytes, blaze_json::Limits::DEFAULT, alloc.clone()).map_err(SettingsError::Json)?;
-        Cursor::root(&value, alloc).get::<Settings>().map_err(SettingsError::Shape)
+    /// The settings `bytes` (the text of [`FILE`]) hold, refusing invalid and unknown fields.
+    pub fn parse(bytes: &[u8]) -> Result<Settings, SettingsError> {
+        const MOST: usize = 256 << 20;
+        if bytes.len() > MOST {
+            return Err(SettingsError::TooLarge { len: bytes.len(), most: MOST });
+        }
+
+        #[cfg(test)]
+        #[test]
+        fn settings_reject_duplicate_unknown_and_out_of_range_fields() {
+            assert!(Settings::parse(br#"{"trusted_writer":true,"trusted_writer":false}"#).is_err());
+            assert!(Settings::parse(br#"{"trusted_wirter":true}"#).is_err());
+            assert!(matches!(
+                Settings::parse(br#"{"max_store_bytes":18446744073709551615}"#),
+                Ok(Settings { max_store_bytes: Some(u64::MAX), .. })
+            ));
+            assert!(Settings::parse(br#"{"max_store_bytes":18446744073709551616}"#).is_err());
+        }
+        serde_json::from_slice(bytes).map_err(SettingsError::Json)
     }
 
     /// The settings of `root`: the default when there is no file; a file that does not parse
@@ -80,7 +80,7 @@ impl Settings {
         match std::fs::read(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
             Err(error) => Err(format!("{}: {error}", path.display())),
-            Ok(bytes) => Settings::parse(&bytes, Global).map_err(|error| format!("{}: {error}", path.display())),
+            Ok(bytes) => Settings::parse(&bytes).map_err(|error| format!("{}: {error}", path.display())),
         }
     }
 

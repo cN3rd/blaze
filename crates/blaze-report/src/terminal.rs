@@ -81,21 +81,28 @@ impl Config {
     /// error names the key and what it takes. The document and an error's words are in
     /// `alloc`.
     pub fn from_toml<'a>(text: &str, alloc: Alloc<'a>) -> Result<Config, ConfigError<'a>> {
-        blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, alloc, |doc| {
+        let line_col = |span: Option<core::ops::Range<usize>>| {
+            let before = text.get(..span.map_or(0, |span| span.start)).unwrap_or("");
+            (before.bytes().filter(|byte| *byte == b'\n').count() + 1,
+                before.rsplit('\n').next().map_or(1, |tail| tail.chars().count() + 1))
+        };
+        let doc = toml_edit::Document::parse(text).map_err(|error| {
+            let (line, col) = line_col(error.span());
+            ConfigError::NotToml { line, col, what: error }
+        })?;
             let mut config = Config::DEFAULT;
-            let Some(terminal) = doc.root().get("terminal") else { return Ok(config) };
-            if !terminal.is_table() {
-                let (line, col) = terminal.line_col();
+            let Some(terminal) = doc.as_table().get("terminal") else { return Ok(config) };
+            let Some(terminal_table) = terminal.as_table_like() else {
+                let (line, col) = line_col(terminal.span());
                 return Err(ConfigError::NotATable { line, col });
-            }
-            for value in terminal.children() {
-                let key = value.key();
+            };
+            for (key, value) in terminal_table.iter() {
                 let bad = |wants: &'static str| {
-                    let (line, col) = value.line_col();
+                    let (line, col) = line_col(value.span());
                     ConfigError::Takes {
                         key: Buffer::from_str_in(key, alloc),
                         wants,
-                        found: Buffer::from_str_in(text.get(value.span()).unwrap_or("<invalid TOML span>"), alloc),
+                        found: Buffer::from_str_in(value.span().and_then(|span| text.get(span)).unwrap_or("<invalid TOML span>"), alloc),
                         line,
                         col,
                     }
@@ -147,17 +154,12 @@ impl Config {
                         config.tmux_passthrough = value.as_bool().ok_or_else(|| bad("true or false"))?
                     }
                     _ => {
-                        let (line, col) = value.line_col();
+                        let (line, col) = line_col(value.span());
                         return Err(ConfigError::Unknown { key: Buffer::from_str_in(key, alloc), line, col });
                     }
                 }
             }
             Ok(config)
-        })
-        .map_err(|error| {
-            let (line, col) = error.line_col(text);
-            ConfigError::NotToml { line, col, what: error.what }
-        })?
     }
 }
 
@@ -166,7 +168,7 @@ impl Config {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ConfigError<'a> {
     /// The file is not TOML.
-    NotToml { line: usize, col: usize, what: blaze_toml::What },
+    NotToml { line: usize, col: usize, what: toml_edit::TomlError },
     /// `terminal` is not a table.
     NotATable { line: usize, col: usize },
     /// `terminal.<key>` holds `found` (as written), where it takes `wants`.

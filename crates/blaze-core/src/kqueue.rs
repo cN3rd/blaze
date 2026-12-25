@@ -2199,7 +2199,11 @@ mod tests {
             // clone: the flag and the waker, for the waking thread.
             let (seen, other) = (Arc::clone(&polling), waker.clone());
             let waking = std::thread::spawn(move || {
-                blaze_spin::SpinWait::within("the poll to begin", BOUND, || seen.load(Ordering::SeqCst));
+                let poll_deadline = Instant::now() + BOUND;
+                while !seen.load(Ordering::SeqCst) {
+                    assert!(Instant::now() < poll_deadline, "timed out waiting for the poll to begin");
+                    std::thread::yield_now();
+                }
                 std::thread::sleep(SETTLE);
                 other.wake();
             });

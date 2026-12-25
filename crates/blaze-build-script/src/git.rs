@@ -841,7 +841,7 @@ pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl G
         // The served files are exactly the commit's tree (digest-verified at fetch), and a
         // fetched source is checked out detached at the lock's commit.
         let mut digits = [0; 40];
-        let hex = blaze_hex::encode_array_str(&commit.0, &mut digits);
+        let hex = const_hex::encode_to_str(&commit.0, &mut digits).expect("exact hex output buffer");
         return match question {
             Question::Version => Ok(ok(VERSION)),
             Question::InsideWorkTree => Ok(ok("true")),
@@ -907,7 +907,7 @@ pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl G
             let mut store = crate::git_objects::Store::open(&repo.common.0, files, alloc)?;
             let len = store.abbrev_min(&commit, min_len, files, alloc)?;
             let mut digits = [0; 40];
-            let hex = blaze_hex::encode_array_str(&commit.0, &mut digits);
+            let hex = const_hex::encode_to_str(&commit.0, &mut digits).expect("exact hex output buffer");
             let prefix = hex.get(..len).ok_or(Refused::Malformed(GitFile::Head))?;
             return Ok(ok(prefix));
         }
@@ -957,7 +957,7 @@ pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl G
             let mut store = crate::git_objects::Store::open(&repo.common.0, files, alloc)?;
             let len = store.abbrev(&commit, files, alloc)?;
             let mut digits = [0; 40];
-            let hex = blaze_hex::encode_array_str(&commit.0, &mut digits);
+            let hex = const_hex::encode_to_str(&commit.0, &mut digits).expect("exact hex output buffer");
             let prefix = hex.get(..len).ok_or(Refused::Malformed(GitFile::Head))?;
             let answer = ok(prefix);
             if !dirty {

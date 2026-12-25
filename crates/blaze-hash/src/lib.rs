@@ -1,8 +1,8 @@
 //! What blaze hashes in memory with: one choice per kind of key, so no crate picks its own.
 //!
-//! **A table names its hasher (decision D125)**, in its type and as a value when it is made, as
-//! it names its allocator, and it has one constructor, `new`, taking one options struct whose
-//! every field is written (D126, rule 83 options-struct):
+//! A table names its hasher and allocator in its type. `Map<K, V>` defaults to
+//! `FixedState` and `Global` and starts empty with `Map::empty()`; non-default allocators
+//! and hashers use explicit options:
 //!
 //! ```text
 //! let map: Map<K, V, FixedState, &Frame> =
@@ -10,7 +10,7 @@
 //! let set = Set::new(SetOpts { hasher: key, alloc: frame, capacity: Some(n) }); // key: SipKey
 //! let ordered = OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None });
 //! let shared = shared::Map::new(shared::MapOpts {
-//!     name: "cas.packs", hasher: FixedState, alloc, capacity: None,
+//!     hasher: FixedState, alloc, capacity: None,
 //! });
 //! ```
 //!
@@ -61,7 +61,7 @@
 //!   read takes no lock and writes no shared memory, and nothing is held across a call, so no
 //!   thread waits on another's lookup; a write locks one shard of 64. Its values are lent
 //!   (`map.pin().get(..)`), never moved out: a table whose entries are taken by value stays a
-//!   locked [`HashMap`]. Each takes its allocator from its caller (`blaze_core::SharedMap::new_in(name, Global)`):
+//!   locked [`HashMap`]. Each takes its allocator from its caller (`blaze_core::SharedMap::new_in(Global)`):
 //!   a shared table is long-lived (a daemon's, a view's), so its allocator is one of its
 //!   lifetime, most often the global heap, named by the caller.
 //! - Keys an attacker may pick (a source's names and literals, a tree's file names, a path a
@@ -82,12 +82,11 @@
 //!   only [`Map::with_hasher_in`] with the key, so it cannot be made without one.
 //! - Hashes that are persisted or compared across runs are BLAKE3, never these: a content ID
 //!   is `blaze_ids::Hasher`, and a value's `Hash` is fed to it through [`Blake3Hasher`]. This
-//!   crate depends only on blaze-own and blaze-swiss, which depend on no crate from outside the
-//!   workspace, so every crate can use it; it is `no_std` and uses no `alloc`: memory comes from
-//!   the allocator a table names.
+//!   crate uses hashbrown tables and remains `no_std`; each map names its allocator.
 
 #![no_std]
-#![feature(allocator_ext)]
+#![feature(hint_prefetch)]
+#![cfg_attr(test, feature(allocator_ext))]
 // `#[may_dangle]` on the table's drop, as std's and hashbrown's tables have.
 #![feature(dropck_eyepatch)]
 // `KeyHash` for `FixedState` over a `PlainKey`, within the sound subset (`plain`'s
@@ -96,16 +95,18 @@
 // blaze's lints (`blaze::trust`) name their tool; inert under rustc.
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
-// Tables and hashers use caller-supplied memory. Only `SipKey::random`, also used by
-// `LazyKey::get`, draws entropy from the operating system.
+// Tables use their named allocators; the default Global-backed maps allocate on first insert.
+// Only `SipKey::random`, also used by `LazyKey::get`, draws entropy from the operating system.
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 #![deny(blaze::std_use)]
 #![blaze::trust(
     unsafe,
-    reason = "the table's own memory (`raw`: control words, slots initialized exactly where tagged live, one allocation in the table's allocator; `frame_map`: the same layout in an arena, never freed), a `PlainKey`'s bytes read as `u8`s (`plain`: the trait's contract says none is padding) and libc's `getentropy` for `SipKey::random`; each block names the invariant it relies on"
+    reason = "the shared table's atomic pointer publication and reclamation, the ordered map's pinned drop, a `PlainKey`'s initialized bytes read as `u8`, and libc's `getentropy` for `SipKey::random`; each block names its invariant"
 )]
 #![cfg_attr(test, feature(hashmap_internals))]
+
+extern crate alloc;
 
 // Tests compare against std's tables and hashers and use its processes and clocks; the crate
 // itself sees `core` only.
@@ -172,14 +173,11 @@ mod guard {
 
 pub mod adaptive;
 mod blake3;
-pub mod cap;
 mod digest;
 pub mod fnv;
 mod fold;
-pub mod frame_map;
 pub mod hash_map;
 pub mod hash_set;
-pub mod unmanaged_map;
 mod key;
 pub mod order;
 #[cfg(test)]
@@ -199,17 +197,15 @@ mod tests;
 pub use blake3::{Blake3, Blake3Hasher};
 pub use digest::{DigestKey, DigestState, digest_word, fold_part};
 pub use fnv::{Fnv1a32, Fnv1a64, fnv1a_32, fnv1a_64};
-pub use frame_map::FrameMap;
-pub use unmanaged_map::UnmanagedMap;
 pub use key::{BuildKeyHasher, ByHash, ByHashSet, KeyHasher};
 pub use sip::{LazyKey, SipHasher, SipKey};
 pub use order::{OrderMap, OrderMapOpts, OrderSet, OrderSetOpts};
 pub use plain::{KeyHash, PlainKey, hash_plain};
-pub use hash_map::{Map, MapOpts};
+pub use hash_map::{Entry, Map, MapOpts, OccupiedEntry, VacantEntry};
 pub use hash_set::{Set, SetOpts};
 /// The shared tables' options (`shared::MapOpts`, `shared::SetOpts`), named apart from the
 /// single-owner ones:
-/// `blaze_core::SharedMap::new(SharedMapOpts { name, hasher, alloc, capacity: None })`.
+/// `blaze_core::SharedMap::new(SharedMapOpts { hasher, alloc, capacity: None })`.
 #[cfg(feature = "shared")]
 pub use shared::{MapOpts as SharedMapOpts, SetOpts as SharedSetOpts};
 /// Why a `try_reserve` was refused: blaze-own's, the one allocation failure of the tree.
@@ -273,22 +269,22 @@ pub type KeyedSet<K, A> = Set<K, SipKey, A>;
 /// A map of ordinary keys shared between threads ([`shared`]), in the allocator its caller
 /// names (one that lives as long as the table, as a shared table is long-lived: see the crate's
 /// documentation), its shards locked by `L` (decision D64). Code names blaze-core's
-/// instantiation, `blaze_core::SharedMap`, made by `SharedMap::new_in(name, alloc)`; the root
+/// instantiation, `blaze_core::SharedMap`, made by `SharedMap::new_in(alloc)`; the root
 /// `.clippy.toml` bans naming this one elsewhere. Behind the `shared` feature, which the crates
 /// that share a table turn on (the root manifest's entry).
 ///
 /// D125: goes at the sweep with blaze-core's instantiation; write the hasher in the type, and
-/// make it by `new(SharedMapOpts { name, hasher: FixedState, alloc, capacity: None })`.
+/// make it by `new(SharedMapOpts { hasher: FixedState, alloc, capacity: None })`.
 #[cfg(feature = "shared")]
 #[expect(clippy::disallowed_types, reason = "the generic alias blaze-core instantiates (D64)")]
-pub type SharedMap<K, V, A, L> = shared::Map<K, V, FixedState, A, L>;
+pub type SharedMap<K, V, A, L = shared::ParkingShardLock> = shared::Map<K, V, FixedState, A, L>;
 
 /// A set of ordinary keys shared between threads, as [`SharedMap`]: `blaze_core::SharedSet`.
 ///
 /// D125: goes at the sweep, as [`SharedMap`].
 #[cfg(feature = "shared")]
 #[expect(clippy::disallowed_types, reason = "the generic alias blaze-core instantiates (D64)")]
-pub type SharedSet<K, A, L> = shared::Set<K, FixedState, A, L>;
+pub type SharedSet<K, A, L = shared::ParkingShardLock> = shared::Set<K, FixedState, A, L>;
 
 /// A map on hashes shared between threads, indexed by the hash itself, as [`SharedMap`]:
 /// `blaze_core::SharedByHash`.
@@ -296,7 +292,16 @@ pub type SharedSet<K, A, L> = shared::Set<K, FixedState, A, L>;
 /// D125: goes at the sweep, as [`SharedMap`], with `BuildKeyHasher::default()` as its hasher.
 #[cfg(feature = "shared")]
 #[expect(clippy::disallowed_types, reason = "the generic alias blaze-core instantiates (D64)")]
-pub type SharedByHash<K, V, A, L> = shared::Map<K, V, BuildKeyHasher, A, L>;
+pub type SharedByHash<K, V, A, L = shared::ParkingShardLock> = shared::Map<K, V, BuildKeyHasher, A, L>;
+
+#[cfg(feature = "shared")]
+pub use shared::ParkingShardLock;
+
+#[cfg(feature = "shared")]
+pub type SharedMapBy<K, V, S, A> = shared::Map<K, V, S, A, ParkingShardLock>;
+
+#[cfg(feature = "shared")]
+pub type SharedSetBy<K, S, A> = shared::Set<K, S, A, ParkingShardLock>;
 
 /// The `BuildHasher` of [`HashMap`] and [`HashSet`], and of any other table of ordinary keys
 /// (`OrderMap`, the shared tables): every hasher it builds is [`FixedHasher::default`].

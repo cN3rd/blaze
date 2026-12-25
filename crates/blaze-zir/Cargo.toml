@@ -23,7 +23,7 @@ blaze-expand = { path = "../blaze-expand", default-features = false }
 blaze-format.workspace = true
 blaze-hash = { path = "../blaze-hash", default-features = false }
 blaze-ids = { path = "../blaze-ids", default-features = false }
-blaze-leb128.workspace = true
+leb128.workspace = true
 blaze-lex.workspace = true
 memchr.workspace = true
 blaze-own.workspace = true

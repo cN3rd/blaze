@@ -42,7 +42,7 @@ impl MarkdownLimits {
         most_inlines: 1_000_000,
     };
 
-    /// Alias matching `blaze_json::Limits::SHIPPED` and `CsvLimits::SHIPPED`.
+    /// Alias of [`Self::USUAL`].
     pub const SHIPPED: Self = Self::USUAL;
 }
 

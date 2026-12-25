@@ -354,7 +354,8 @@ fn strip_pin_newline(bytes: &[u8]) -> &[u8] {
 /// Returns `true` when `dir` holds the required Blaze workspace toolchain sources.
 fn is_blaze_workspace_checkout(dir: &StdPath) -> bool {
     dir.join("crates/blaze-toolchain/PINNED").is_file()
-        && dir.join("library/Cargo.lock").is_file()
+        && dir.join("toolchain/UPSTREAM").is_file()
+        && dir.join("toolchain/rust-src.sha256").is_file()
         && dir.join("Cargo.lock").is_file()
         && dir.join(cut::ANSWERS_PATH).is_file()
         && dir.join(cut::OWN_TARGETS_PATH).is_file()
@@ -383,8 +384,8 @@ fn find_workspace_root<'a>(
 fn read_workspace_pinned(workspace_root: &StdPath) -> Result<ToolchainId, PinReadError> {
     let bytes = std::fs::read(workspace_root.join("crates/blaze-toolchain/PINNED"))
         .map_err(|e| PinReadError::Io(format!("{e}")))?;
-    let decoded = blaze_hex::decode_lower_array::<32>(strip_pin_newline(&bytes))
-        .map_err(|_| PinReadError::InvalidHex)?;
+    let decoded = blaze_toolchain::parse_hex(strip_pin_newline(&bytes))
+        .ok_or(PinReadError::InvalidHex)?;
     Ok(ToolchainId(decoded))
 }
 
@@ -1081,10 +1082,11 @@ mod tests {
 
     fn write_workspace_stub(root: &Path, pinned: ToolchainId) {
         must_ok(std::fs::create_dir_all(root.join("crates/blaze-toolchain")), "mkdir crates");
-        must_ok(std::fs::create_dir_all(root.join("library")), "mkdir library");
+        must_ok(std::fs::create_dir_all(root.join("toolchain")), "mkdir toolchain");
         must_ok(std::fs::create_dir_all(root.join("pins/answers")), "mkdir pins/answers");
         must_ok(std::fs::write(root.join("crates/blaze-toolchain/PINNED"), format!("{pinned}\n")), "write PINNED");
-        must_ok(std::fs::write(root.join("library/Cargo.lock"), ""), "write library lock");
+        must_ok(std::fs::write(root.join("toolchain/UPSTREAM"), ""), "write upstream pin");
+        must_ok(std::fs::write(root.join("toolchain/rust-src.sha256"), ""), "write source manifest");
         must_ok(std::fs::write(root.join("Cargo.lock"), ""), "write root lock");
         must_ok(std::fs::write(root.join(cut::ANSWERS_PATH), "{}"), "write rustc.json");
         must_ok(std::fs::write(root.join(cut::OWN_TARGETS_PATH), "{}"), "write own_targets.json");

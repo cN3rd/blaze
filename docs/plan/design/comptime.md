@@ -65,7 +65,7 @@ is the id of `FieldRepresentingType<Base, VARIANT, FIELD>`, as rustc makes it, a
 A crate opts in with `#![feature(blaze_comptime)]`. The API is a module of blaze's `core`,
 `core::reflect` (re-exported as `std::reflect`), every item
 `#[unstable(feature = "blaze_comptime")]`, and the module is one of blaze's library patches
-listed in `library/UPSTREAM`.
+listed in `toolchain/UPSTREAM`.
 
 Why a crate feature and not `[workspace.metadata.blaze] experimental`: the extension adds
 syntax and library items to one crate's language, and unstable library items are gated per

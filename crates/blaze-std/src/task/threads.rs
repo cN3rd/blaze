@@ -44,8 +44,8 @@ use core::{
 // The pool's own atomics are std's even under `cfg(blaze_check)`: the model covers the deque
 // and the idle protocol (their modules), each with its own model test; the pool is tested
 // under real threads, and is not used under that cfg.
+use parking_lot::Mutex;
 use blaze_core::{
-    lock::Lock,
     wait::{Clock, Deadline, Monotonic, Parker, WaitError, Waited},
 };
 use blaze_own::{Arc, Vec, VecDeque};
@@ -249,7 +249,7 @@ pub(crate) struct Tally {
     running: Padded<AtomicUsize>,
     /// The failure of the lowest spawn index: the one `Inline` would have kept, since it runs
     /// tasks in spawn order (so a scope fails the same under every layout).
-    failed: Lock<Option<(u32, TaskError)>>,
+    failed: Mutex<Option<(u32, TaskError)>>,
     cancel: Canceller,
     /// Whether child failures cancel siblings (`CancelSiblings`) or stay isolated to each child
     /// (`IsolateChildren`, for [`super::SupervisorScope`]).
@@ -277,7 +277,7 @@ impl Tally {
         Arc::new_in(
             Tally {
                 running: Padded(AtomicUsize::new(0)),
-                failed: Lock::new("bstd.task.failed", None),
+                failed: Mutex::new(None),
                 cancel,
                 policy,
                 owner: Padded(Parker::new()),
@@ -562,7 +562,7 @@ struct Worker {
     /// `must_overlap`'s task for it: written by the reserver before its reservation, read by
     /// the worker after it sees `Reserved`.
     mailbox: AtomicPtr<Header>,
-    pinned: Lock<VecDeque<JobPtr, Global>>,
+    pinned: Mutex<VecDeque<JobPtr, Global>>,
     /// The pinned queue's length, moved under its lock after each push and pop: its own worker
     /// looks here before it takes the lock, so an empty queue costs no lock.
     pinned_count: AtomicU32,
@@ -580,7 +580,7 @@ struct Worker {
     /// Its thread left its loop.
     exited: AtomicBool,
     /// Why its loop stopped early (a park the kernel refused): reported at the pool's stop.
-    broken: Lock<Option<WaitError>>,
+    broken: Mutex<Option<WaitError>>,
     /// Steals from its own group and from the others: its own counters, read by a test.
     stole_near: AtomicU64,
     stole_far: AtomicU64,
@@ -595,12 +595,12 @@ struct GroupState {
     first: u32,
     len: u32,
     class: Class,
-    /// Lock-free mirrored queue lengths (updated under each queue's lock) so `take` fast-paths
+    /// Mutex-free mirrored queue lengths (updated under each queue's lock) so `take` fast-paths
     /// empty queues and `Pool::visible` checks all groups with zero mutex acquisitions at 128 cores.
     fg_len: Padded<AtomicUsize>,
     bg_len: Padded<AtomicUsize>,
-    foreground: Lock<VecDeque<JobPtr, Global>>,
-    background: Lock<VecDeque<JobPtr, Global>>,
+    foreground: Mutex<VecDeque<JobPtr, Global>>,
+    background: Mutex<VecDeque<JobPtr, Global>>,
 }
 
 /// Maximum foreground groups cached inline on [`Shared`] (64 groups covers 1024 cores at 16
@@ -826,7 +826,7 @@ impl Pool {
                     lifo_run: AtomicU32::new(0),
                     deque: Deque::new(plants.deque),
                     mailbox: AtomicPtr::new(ptr::null_mut()),
-                    pinned: Lock::new("bstd.task.pinned", VecDeque::with_capacity_in(PINNED, Global)),
+                    pinned: Mutex::new(VecDeque::with_capacity_in(PINNED, Global)),
                     pinned_count: AtomicU32::new(0),
                     mark: Mark::unstarted(),
                     parker: Parker::new(),
@@ -835,7 +835,7 @@ impl Pool {
                     current: Current::new(),
                     thread: AtomicBool::new(false),
                     exited: AtomicBool::new(false),
-                    broken: Lock::new("bstd.task.broken", None),
+                    broken: Mutex::new(None),
                     stole_near: AtomicU64::new(0),
                     stole_far: AtomicU64::new(0),
                     steal_cursor: AtomicU32::new(cpu.wrapping_mul(0x9E37_79B1)),
@@ -847,8 +847,8 @@ impl Pool {
                 class: group.class,
                 fg_len: Padded(AtomicUsize::new(0)),
                 bg_len: Padded(AtomicUsize::new(0)),
-                foreground: Lock::new("bstd.task.inject", VecDeque::with_capacity_in(INJECT, Global)),
-                background: Lock::new("bstd.task.inject.background", VecDeque::with_capacity_in(INJECT, Global)),
+                foreground: Mutex::new(VecDeque::with_capacity_in(INJECT, Global)),
+                background: Mutex::new(VecDeque::with_capacity_in(INJECT, Global)),
             });
             first += len;
         }
@@ -1549,7 +1549,7 @@ impl Pool {
         None
     }
 
-    /// Lock-free check whether any group's injection queue currently holds a task.
+    /// Mutex-free check whether any group's injection queue currently holds a task.
     fn any_inject_queued(&self) -> bool {
         self.shared().groups.iter().any(|group| {
             group.fg_len.0.load(Ordering::Acquire) != 0 || group.bg_len.0.load(Ordering::Acquire) != 0

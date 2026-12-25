@@ -4,8 +4,8 @@
 //! The invariant: every byte in `bytes[start..end]` is below 0x80. It holds by construction:
 //! the only writes are [`Ascii::front`]/[`Ascii::back`], which assert the byte is ASCII (the
 //! assert folds away for a literal), and [`Ascii::front_pair`]/[`Ascii::front_digit`], which
-//! copy from [`PAIRS`] and blaze-hex's [`LOWER`](blaze_hex::LOWER) and
-//! [`UPPER`](blaze_hex::UPPER) (the digit tables of every radix up to 16, their one home), whose
+//! copy from [`PAIRS`] and const-hex's [`HEX_CHARS_LOWER`](const_hex::HEX_CHARS_LOWER) and
+//! [`UPPER`](const_hex::HEX_CHARS_UPPER) (the digit tables of every radix up to 16, their one home), whose
 //! bytes are all ASCII (checked at compile time below).
 
 use blaze_own::planted::Planted;
@@ -40,7 +40,7 @@ const fn all_ascii(bytes: &[u8]) -> bool {
 }
 
 const _: () = assert!(
-    all_ascii(&PAIRS) && all_ascii(blaze_hex::LOWER) && all_ascii(blaze_hex::UPPER),
+    all_ascii(&PAIRS) && all_ascii(const_hex::HEX_CHARS_LOWER) && all_ascii(const_hex::HEX_CHARS_UPPER),
     "the digit tables are ASCII"
 );
 

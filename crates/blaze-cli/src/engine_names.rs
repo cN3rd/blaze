@@ -2284,7 +2284,7 @@ struct RunningName<'j, 'a> {
     done: &'j bstd::sync::Flag,
     waiter: &'j blaze_core::wait::Parker,
     clock: &'j bstd::clock::Clock,
-    output: &'j blaze_core::lock::Lock<Option<TimedName<'a>>>,
+    output: &'j parking_lot::Mutex<Option<TimedName<'a>>>,
     handle: bstd::task::Task<'j, ()>,
     #[cfg(test)]
     end_tick: Option<u64>,
@@ -2342,7 +2342,7 @@ impl<'j, 'a: 'j> WaitingName<'j, 'a> {
         #[cfg(test)]
         let end_tick = crate::engine_scripts::runner_clock().map(|sim| sim.names_admitted(name, job.crates[job.at].input.name)).filter(|tick| *tick > 0);
         let done: &'j bstd::sync::Flag = frame.alloc(bstd::sync::Flag::new());
-        let output: &'j blaze_core::lock::Lock<Option<TimedName<'a>>> = frame.alloc(blaze_core::lock::Lock::new("engine.names.output", None));
+        let output: &'j parking_lot::Mutex<Option<TimedName<'a>>> = frame.alloc(parking_lot::Mutex::new(None));
         let notice = crate::engine_scripts::Notice::One { finished: done, waiter };
         let label = crate::engine_status::Label::of(job.crates.get(job.at).map_or("<unknown crate>", |row| row.input.name));
         let checkout = crate::source_tree::CheckoutBinding::capture();
@@ -5328,7 +5328,7 @@ fn record_checked_test(krate: &str) {
 /// Tests: how many times the exports record of the crate a test names was checked
 /// ([`checked`]; tests/names_verified_once_tests.rs).
 #[cfg(test)]
-pub(crate) static CHECKED: blaze_core::lock::Lock<Checks> = blaze_core::lock::Lock::new("names.checked (tests)", Checks { krate: "", count: 0 });
+pub(crate) static CHECKED: parking_lot::Mutex<Checks> = parking_lot::Mutex::new(Checks { krate: "", count: 0 });
 
 /// The crate a test watches and how many times its exports record was checked.
 #[cfg(test)]

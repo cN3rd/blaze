@@ -48,7 +48,7 @@ pub(crate) const RULE: Module = Module {
 
 const LINT_NAME: &str = "prefer_bstd_battery";
 
-// A bstd glob imports url, for example, but not serde_json (its replacement is json).
+// A bstd glob imports url, for example, but not serde_yaml (its replacement is yaml).
 // The registry checks the bstd:: prefix and the 128-entry limit at compile time.
 const BSTD_GLOB: u128 = {
     let mut mask = 0u128;
@@ -1009,18 +1009,18 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
     #[test]
     fn malformed_imports_stop_at_the_next_keyword_even_inside_groups() {
-        let expected = super::top_level_battery_bound("use serde_json;");
-        assert_eq!(super::top_level_battery_bound("use local::Thing use serde_json::Value;"), expected);
+        let expected = super::top_level_battery_bound("use serde_yaml;");
+        assert_eq!(super::top_level_battery_bound("use local::Thing use serde_yaml::Value;"), expected);
         {
             let mut src = blaze_own::cap::String::new();
             for _ in 0..2048 {
                 src.push_str("use local::{");
             }
-            src.push_str("use serde_json::Value;");
+            src.push_str("use serde_yaml::Value;");
             for _ in 0..2048 {
                 src.push('}');
             }
-            assert_eq!(found(R, src.as_str(), FILE), [("prefer-bstd-battery", "serde_json")]);
+            assert_eq!(found(R, src.as_str(), FILE), [("prefer-bstd-battery", "serde_yaml")]);
             assert_eq!(super::top_level_battery_bound(src.as_str()), expected);
             drop(src);
         }
@@ -1035,16 +1035,16 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
     #[test]
     fn nested_roots_raw_names_and_aliases_agree_across_walks() {
-        let source = "use {{r#serde_json as url}, {toml::Table}}; fn f() { url::parse(); }";
+        let source = "use {{r#serde_yaml as url}, {toml::Table}}; fn f() { url::parse(); }";
         assert_eq!(found(R, source, FILE), [
-            ("prefer-bstd-battery", "r#serde_json"),
+            ("prefer-bstd-battery", "r#serde_yaml"),
             ("prefer-bstd-battery", "toml"),
         ]);
         assert_eq!(
             super::top_level_battery_bound(source),
-            super::top_level_battery_bound("use serde_json; use toml; mod url;"),
+            super::top_level_battery_bound("use serde_yaml; use toml; mod url;"),
         );
-        assert_eq!(super::top_level_battery_bound("tokens!(use serde_json;); tokens![mod url;];"), 0);
+        assert_eq!(super::top_level_battery_bound("tokens!(use serde_yaml;); tokens![mod url;];"), 0);
         assert_eq!(
             super::top_level_battery_bound("use local::{x as r#use, url, k#hex};"),
             super::top_level_battery_bound("mod url; mod hex;"),
@@ -1077,7 +1077,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         for (source, local) in [
             ("use bstd::{{{{{{{{{{{{{{{{{{json, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", true),
             ("use bstd::{{{{{{{{{{{{{{{{{{json::{Value}, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", true),
-            ("use bstd::json::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", false),
+            ("use bstd::yaml::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", false),
         ] {
             assert_eq!(found(R, source, FILE).is_empty(), local, "{source}");
             assert_eq!(super::top_level_battery_bound(source) & toml != 0, local, "{source}");
@@ -1120,24 +1120,22 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             assert!(step.rules().runs(R), "{} must run {}", step.name(), R.name());
             assert!(step.levels().of(R) == Level::Advice);
         }
-        let allow = RootMarks::read("#![allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;");
+        let allow = RootMarks::read("#![allow(blaze::prefer_bstd_battery)]\nuse serde_yaml::Value;");
         assert!(allow.levels(Step::Suggest.levels()).of(R) == Level::Off);
     }
 
     #[test]
     fn flags_use_extern_crate_grouped_and_qualified_paths() {
         assert!(
-            found(R, "use serde_json::Value;", FILE) == [("prefer-bstd-battery", "serde_json")]
+            found(R, "use serde_yaml::Value;", FILE) == [("prefer-bstd-battery", "serde_yaml")]
         );
         assert!(
-            found(R, "pub use serde_json;", FILE) == [("prefer-bstd-battery", "serde_json")]
+            found(R, "pub use serde_yaml;", FILE) == [("prefer-bstd-battery", "serde_yaml")]
         );
         assert!(
-            found(R, "use serde_json as sj;", FILE) == [("prefer-bstd-battery", "serde_json")]
+            found(R, "use serde_yaml as sy;", FILE) == [("prefer-bstd-battery", "serde_yaml")]
         );
-        assert!(
-            found(R, "use ::flate2::read::GzDecoder;", FILE) == [("prefer-bstd-battery", "flate2")]
-        );
+        assert_eq!(found(R, "use ::blake3::Hasher;", FILE), [("prefer-bstd-battery", "blake3")]);
         assert!(
             found(R, "extern crate blake3;", FILE) == [("prefer-bstd-battery", "blake3")]
         );
@@ -1149,12 +1147,12 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                 == [("prefer-bstd-battery", "toml")]
         );
         assert!(
-            found(R, "use ::{toml::Table, bstd::json, my_crate::{tar, hex}};", FILE)
+            found(R, "use ::{toml::Table, bstd::yaml, my_crate::{tar, hex}};", FILE)
                 == [("prefer-bstd-battery", "toml")]
         );
         assert!(
-            found(R, "fn f(buf: &[u8]) { let _ = crc32fast::hash(b'x', buf); }", FILE)
-                == [("prefer-bstd-battery", "crc32fast")]
+            found(R, "fn f(buf: &[u8]) { let _ = blake3::hash(buf); }", FILE)
+                == [("prefer-bstd-battery", "blake3")]
         );
         assert!(
             found(R, "fn f() -> toml::Table { todo!() }", FILE)
@@ -1165,23 +1163,23 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     #[test]
     fn deduplicates_qualified_paths_and_formats_exact_message() {
         // `use` suppresses subsequent bare qualified paths for the same crate in the file.
-        let with_use = "use serde_json::Value;\nfn f(s: &str) { let _ = serde_json::from_str::<Value>(s); let _ = serde_json::to_string(&1); }";
-        assert!(found(R, with_use, FILE) == [("prefer-bstd-battery", "serde_json")]);
+        let with_use = "use serde_yaml::Value;\nfn f(s: &str) { let _ = serde_yaml::from_str::<Value>(s); let _ = serde_yaml::to_string(&1); }";
+        assert!(found(R, with_use, FILE) == [("prefer-bstd-battery", "serde_yaml")]);
 
         // Multiple bare qualified paths emit at most once per (file, external_crate).
-        let multi_qual = "fn f(b: &[u8]) { let _ = crc32fast::hash(b'a', b); let _ = crc32fast::Hasher::new(b'b', b); }\nfn g(b: &[u8]) { let _ = crc32fast::hash(b'c', b); }";
-        assert!(found(R, multi_qual, FILE) == [("prefer-bstd-battery", "crc32fast")]);
+        let multi_qual = "fn f(b: &[u8]) { let _ = blake3::hash(b); let _ = blake3::Hasher::new(); }\nfn g(b: &[u8]) { let _ = blake3::hash(b); }";
+        assert_eq!(found(R, multi_qual, FILE), [("prefer-bstd-battery", "blake3")]);
 
         // Separate `use` sites each emit their own diagnostic.
-        let multi_use = "use serde_json::Value;\nuse serde_json::Map;";
+        let multi_use = "use serde_yaml::Value;\nuse serde_yaml::Map;";
         assert!(
             found(R, multi_use, FILE)
-                == [("prefer-bstd-battery", "serde_json"), ("prefer-bstd-battery", "serde_json")]
+                == [("prefer-bstd-battery", "serde_yaml"), ("prefer-bstd-battery", "serde_yaml")]
         );
 
         // Test-only import must NOT suppress production code below it.
-        let test_then_prod = "#[cfg(test)]\nmod tests { use serde_json::Value; }\nfn prod(s: &str) { let _ = serde_json::from_str(s); }";
-        assert!(found(R, test_then_prod, FILE) == [("prefer-bstd-battery", "serde_json")]);
+        let test_then_prod = "#[cfg(test)]\nmod tests { use serde_yaml::Value; }\nfn prod(s: &str) { let _ = serde_yaml::from_str(s); }";
+        assert!(found(R, test_then_prod, FILE) == [("prefer-bstd-battery", "serde_yaml")]);
 
         // A local battery import does not suppress a bare path in a sibling function.
         let scoped_local = "fn a() { use bstd::toml; let _ = toml::Table::parse(\"x\"); }\nfn b() { let _ = toml::Table::parse(\"y\"); }";
@@ -1189,7 +1187,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
         // Exact diagnostic message format check.
         let alloc = blaze_own::testing::heap().alloc();
-        let src = "use serde_json::Value;";
+        let src = "use serde_yaml::Value;";
         let only = RuleSet::only(&[R]);
         let mut out = Findings::new_in(alloc);
         assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
@@ -1197,26 +1195,26 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(
             msg.as_str().starts_with(
-                "third-party crate `serde_json` can be replaced with audited built-in `bstd::json` (leaf `blaze_json`): "
+                "third-party crate `serde_yaml` can be replaced with audited built-in `bstd::yaml` (leaf `bstd`): "
             ),
             "msg: {}",
             msg.as_str()
         );
-        let Some(battery) = blaze_lint_defs::batteries::lookup_external_crate("serde_json") else {
-            panic!("serde_json missing from registry");
+        let Some(battery) = blaze_lint_defs::batteries::lookup_external_crate("serde_yaml") else {
+            panic!("serde_yaml missing from registry");
         };
         assert!(msg.as_str().ends_with(battery.note), "msg: {}", msg.as_str());
     }
 
     #[test]
     fn false_positive_guards_allows_and_test_exemptions() {
-        let glob = "use bstd::*; fn f() { url::Url::parse(s); serde_json::to_string(x); }";
-        assert_eq!(found(R, glob, FILE), [("prefer-bstd-battery", "serde_json")]);
+        let glob = "use bstd::*; fn f() { url::Url::parse(s); serde_yaml::to_string(x); }";
+        assert_eq!(found(R, glob, FILE), [("prefer-bstd-battery", "serde_yaml")]);
         none(
             R,
             &[
                 // First-party `bstd::*` and crate/self/super paths never trigger.
-                "use bstd::json;",
+                "use bstd::yaml;",
                 "use bstd::{cap::Vec, *}; fn f() { url::Url::parse(s); }",
                 "use bstd::url; fn f() { let _ = url::Url::parse(\"https://example.com\"); }",
                 "use bstd::url::{self, Url}; fn f() { let _ = url::Url::parse(\"https://example.com\"); }",
@@ -1227,7 +1225,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                 // Nested items inside a non-battery crate group never trigger.
                 "use my_crate::{url, hex}; fn f() { let _ = url::parse(); let _ = hex::encode(); }",
                 // Non-leading qualified paths never trigger.
-                "fn f() { let _ = my_mod::url::parse(); let _ = bstd::tar::Archive::new(); let _ = crate::hex::encode(); let _ = self::toml::parse(); let _ = super::csv::parse(); }",
+                "fn f() { let _ = my_mod::url::parse(); let _ = crate::hex::encode(); let _ = self::toml::parse(); let _ = super::csv::parse(); }",
                 // Local variables, functions, modules, method calls, turbofish never trigger.
                 "let url = 1; let tar = 2;",
                 "fn url() {} fn tar() {}",
@@ -1238,13 +1236,13 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                 // Comments and string literals never trigger.
                 "// use serde_json::Value;\n/* extern crate blake3; */\nfn f() { let _ = \"use serde_json::Value; crc32fast::hash\"; }",
                 // Test blocks and test functions are exempt.
-                "#[cfg(test)]\nmod tests { use serde_json::Value; extern crate blake3; fn t() { let _ = crc32fast::hash(b'x', b\"x\"); } }",
-                "#[test]\nfn t() { let _ = crc32fast::hash(b'x', b\"x\"); }",
+                "#[cfg(test)]\nmod tests { use serde_json::Value; extern crate blake3; fn t() { let _ = blake3::hash(b\"x\"); } }",
+                "#[test]\nfn t() { let _ = blake3::hash(b\"x\"); }",
                 // Scoped allows & expects suppress cleanly.
                 "#[allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;",
                 "#[expect(blaze::prefer_bstd_battery, reason = \"wire interop\")]\nextern crate blake3;",
-                "#![allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;\nfn f() { let _ = crc32fast::hash(b'x', b\"x\"); }",
-                "#[allow(blaze::prefer_bstd_battery)]\nfn f() { let _ = crc32fast::hash(b'x', b\"x\"); }",
+                "#![allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;\nfn f() { let _ = blake3::hash(b\"x\"); }",
+                "#[allow(blaze::prefer_bstd_battery)]\nfn f() { let _ = blake3::hash(b\"x\"); }",
                 // Allowing a `use` suppresses subsequent bare qualified paths for that crate.
                 "#[allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;\nfn f(s: &str) { let _ = serde_json::from_str::<Value>(s); }",
             ],
@@ -1254,15 +1252,15 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         assert!(
             found(
                 R,
-                "use serde_json::Value;\nfn f() { let _ = crc32fast::hash(b'x', b\"x\"); }",
+                "use serde_json::Value;\nfn f() { let _ = blake3::hash(b\"x\"); }",
                 Scope::file(TestBits::CFG, false, false),
             )
             .is_empty()
         );
 
         // Local allow on one statement does NOT suppress a later unallowed qualified path.
-        let partial = "fn f(b: &[u8]) { #[allow(blaze::prefer_bstd_battery)] let _ = crc32fast::hash(b'a', b); let _ = crc32fast::Hasher::new(b'b', b); }";
-        assert!(found(R, partial, FILE) == [("prefer-bstd-battery", "crc32fast")]);
+        let partial = "fn f(b: &[u8]) { #[allow(blaze::prefer_bstd_battery)] let _ = blake3::hash(b); let _ = blake3::Hasher::new(); }";
+        assert_eq!(found(R, partial, FILE), [("prefer-bstd-battery", "blake3")]);
     }
 
     #[test]
@@ -1426,8 +1424,8 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             "fn f() { let _ = toml::Table::parse(\"sample\"); }\n";
         assert_eq!(lint_item_grain(without_bstd_toml), ["toml"]);
         assert_eq!(
-            lint_item_grain("use bstd::*; fn f() { toml::Table::parse(s); serde_json::to_string(x); }"),
-            ["serde_json"]
+            lint_item_grain("use bstd::*; fn f() { toml::Table::parse(s); serde_yaml::to_string(x); }"),
+            ["serde_yaml"]
         );
         assert_eq!(top_level_battery_bound(without_bstd_toml), 0);
 
