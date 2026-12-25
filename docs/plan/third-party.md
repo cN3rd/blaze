@@ -78,9 +78,10 @@ The plan is to do both.
 read with upstream `toml` and use `toml_edit` for source spans and format-preserving writes.
 
 **CBOR:** use `minicbor`, not `ciborium`: its `no_std` typed decoder borrows payloads from
-the input and writes into caller-owned buffers. `blaze_data::cbor` verifies canonical
-RFC 8949 bytes before a decoded value enters a persisted cache or hash; typed protocols
-check definite lengths, shortest heads and field caps at their read boundaries.
+the input and writes into caller-owned buffers. Persisted caches and hashes verify canonical
+CBOR at their protocol boundaries (for example `blaze-ctx::cache_wire` checks key order
+and re-encodes decoded values); typed protocols check definite lengths, shortest heads
+and field caps at their read boundaries.
 
 **TLS, QUIC and signatures** (ring in blaze-remote; rustls, rustls-native-certs and quinn-proto
 in blaze-http; rcgen in tests). Locked sources are fetched over HTTPS, and so is the remote

@@ -1480,6 +1480,7 @@ fn frame_task_leaves_at_most_the_warm_shelf_however_much_it_held() {
 /// and the shelf stays warm (the first assertion after `warm`).
 #[test]
 fn a_thread_gives_its_warm_frames_back_once_an_idle_daemon_asked() {
+    let _exclusive_pool = frame::SPAN_POOL_TEST_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
     fn warm() -> usize {
         frame::task(Tag::Codegen, |frame| {
             for _ in 0..64 {

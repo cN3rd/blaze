@@ -3233,7 +3233,7 @@ pub fn anchor() {}
         let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
         let erased = blaze_own::Erased::new(&frame);
         let names = crate::must_ok(resolve_crates(&crates, sysroot, &MiniTexts, &Serial, erased.bump()), "resolve mini crates");
-        let sources = [SourceFile { path: "lib.rs", text: APP }];
+        let sources = [SourceFile { path: "/app/lib.rs", text: APP }];
 
         let find_item = |target: &str| {
             names

@@ -16653,7 +16653,7 @@ mod tests {
 
         // 4. A Q-register load can feed scalar-pair arithmetic, and the ABI carries i128 in x0:x1.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(32, alloc);
+            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16669,7 +16669,7 @@ mod tests {
             assert!(!emitted.code.is_empty());
         }
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(32, alloc);
+            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128)], &[Param::of(Ty::I128)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -20432,18 +20432,14 @@ mod tests {
     /// End-to-end compiler-to-verifier proof:
     /// 1. Builds a looping LIR tenant function reading/writing dynamic slice offsets with a
     ///    bounds check (`idx < len`).
-    /// 2. Instruments it with `blaze_lir::fuel::instrument_fuel` +
-    ///    `blaze_lir::tenant_cert::harden_spectre` (`Strict` and `Slh`).
-    /// 3. Compiles through `sota` SFI mode (`emit_sota_sfi_a64` with `SfiEmitConfig`).
+    /// 2. Hardens it with `blaze_lir::tenant_cert::harden_spectre` (`Strict` and `Slh`).
+    /// 3. Compiles through `sota` SFI mode, which inserts the single x27 fuel guard.
     /// 4. Passes the emitted raw AArch64 32-bit machine words DIRECTLY into the Lean-4-verified
     ///    `blaze_sfi_verify::verify_aarch64_blob` binary checker and proves `Ok(VerifiedAarch64Blob)`.
     #[test]
     #[cfg(feature = "sfi")]
     fn sfi_end_to_end_fuel_and_spectre_passes_lean_binary_verifier() {
-        use blaze_lir::{
-            fuel::{FuelConfig, FuelPolicy, instrument_fuel},
-            tenant_cert::{SpectrePolicy, harden_spectre},
-        };
+        use blaze_lir::tenant_cert::{SpectrePolicy, harden_spectre};
         use blaze_sfi_verify::{SfiVerifyPolicy, verify_aarch64_blob};
 
         let alloc = test_alloc();
@@ -20452,14 +20448,13 @@ mod tests {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
-                &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)],
+                &[Param::of(Ty::PTR), Param::of(Ty::I64)],
                 &[Param::of(Ty::I64)],
             );
             b.set_signature(sig);
             let [entry, header, body, exit, oob] = [(); 5].map(|_| b.create_block(BlockKind::Normal));
 
             b.begin(entry);
-            let _fuel_ptr = b.param(Ty::PTR);
             let slice_ptr = b.param(Ty::PTR);
             let len = b.param(Ty::I64);
             let zero = b.iconst(Ty::I64, 0);
@@ -20484,7 +20479,7 @@ mod tests {
             b.br(Flags::NONE, in_slice, (header, &[next_i, next_acc]), (oob, &[]));
 
             b.begin(oob);
-            b.trap(0xfe12);
+            b.ret(&[zero]);
 
             b.begin(exit);
             b.ret(&[acc]);
@@ -20498,9 +20493,6 @@ mod tests {
             (SpectrePolicy::Strict, SfiVerifyPolicy::Strict),
         ] {
             let mut func = build_tenant_loop();
-            let fuel_report = must_ok_msg(instrument_fuel(&mut func, FuelPolicy::Enabled(FuelConfig::trap_on_param(0))), "instrument_fuel must succeed");
-            assert!(fuel_report.backedge_checks >= 1, "loop must receive backedge fuel guard");
-
             let spectre_report = must_ok_msg(harden_spectre(&mut func, spectre_policy), "harden_spectre must succeed");
             if spectre_policy.requires_slh() {
                 assert!(
@@ -22126,11 +22118,19 @@ mod tests {
         let reg = |mask: u32, base: u32| {
             words().find(|w| w & mask == base).unwrap_or_else(|| panic!("missing {base:08x} for {op:?}")) & 31
         };
-        let rn = reg(0xffff_fc00, if narrow_load { 0xfd40_0000 } else { 0x3dc0_0000 });
+        let narrow_reg = |offset: u32| {
+            if let Some(load) = words().find(|w| w & 0xffff_fc00 == (0xfd40_0000 | ((offset / 8) << 10))) {
+                return load & 31;
+            }
+            let gpr = reg(0xffff_fc00, 0xf940_0000 | ((offset / 8) << 10));
+            words().find(|w| w & 0xffff_fc00 == 0x4e08_0c00 && (w >> 5) & 31 == gpr)
+                .unwrap_or_else(|| panic!("missing GPR-to-vector DUP for {op:?}")) & 31
+        };
+        let rn = if narrow_load { narrow_reg(0) } else { reg(0xffff_fc00, 0x3dc0_0000) };
         let rd = reg(0xffff_fc00, 0x3d80_0000);
         let base = match op {
             LongOp::MulNarrow | LongOp::Mul { .. } => {
-                let rm = reg(0xffff_fc00, if narrow_load { 0xfd40_1000 } else { 0x3dc0_0800 });
+                let rm = if narrow_load { narrow_reg(32) } else { reg(0xffff_fc00, 0x3dc0_0800) };
                 let mul = if accumulate { 0x0e20_8000 } else { 0x0e20_c000 };
                 mul | (u32::from(high) << 30) | (rm << 16)
             }

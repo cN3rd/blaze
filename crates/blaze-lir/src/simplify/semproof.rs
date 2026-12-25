@@ -1765,7 +1765,7 @@ mod tests {
             );
         }
 
-        // 3. Build LIR: `if nz == 0 { trap(1); } return 100 / nz;` and run certified `semproof`.
+        // 3. Build LIR: `if nz == 0 { trap(0); } return 100 / nz;` and run certified `semproof`.
         let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -1776,7 +1776,7 @@ mod tests {
         let is_zero = b.icmp(IntCond::Eq, nz, z);
         b.br(Flags::NONE, is_zero, (trap_zero, &[]), (body, &[]));
         b.begin(trap_zero);
-        b.trap(1);
+        b.trap(0);
         b.begin(body);
         let k100 = b.iconst(Ty::I64, 100);
         let q = b.binary(Op::Udiv, Flags::NONE, k100, nz);
@@ -1937,7 +1937,7 @@ mod tests {
         assert!(certified.certificate().axioms().is_empty());
         assert_eq!(certified.pcc_envelope_blake3(), Some(verified.envelope_blake3()));
 
-        // Build LIR: `if x == 0 { trap(1); } return 100 / x;` on `i32` and feed LRAT proof token.
+        // Build LIR: `if x == 0 { trap(0); } return 100 / x;` on `i32` and feed LRAT proof token.
         let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
@@ -1948,7 +1948,7 @@ mod tests {
         let is_zero = b.icmp(IntCond::Eq, px, z);
         b.br(Flags::NONE, is_zero, (trap_zero, &[]), (body, &[]));
         b.begin(trap_zero);
-        b.trap(1);
+        b.trap(0);
         b.begin(body);
         let k100 = b.iconst(Ty::I32, 100);
         let q = b.binary(Op::Udiv, Flags::NONE, k100, px);

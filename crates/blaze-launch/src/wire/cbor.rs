@@ -8,7 +8,7 @@
 //! order of their keys' encodings, which the caller keeps (a struct is a map keyed by its
 //! field names), and read by expecting exactly that order with [`WireError`]s that name the
 //! field, which a generic CBOR decoder does not have. `tests/wire.rs`
-//! holds every message to [`blaze_data::cbor::check`].
+//! holds every message to [`check_deterministic`].
 
 use super::WireError;
 use crate::sink::Bytes;
@@ -307,6 +307,68 @@ impl<'a> Reader<'a> {
         match self.at == self.input()?.len() {
             true => Ok(()),
             false => Err(WireError::Left { at: self.at }),
+        }
+    }
+}
+
+/// Validate the launch protocol's deterministic CBOR subset independently of any message schema.
+#[cfg(test)]
+pub(crate) fn check_deterministic(bytes: &[u8]) -> Result<(), WireError> {
+    let mut reader = Reader::frame(bytes)?;
+    reader.check_item(super::DEPTH)?;
+    reader.end()
+}
+
+#[cfg(test)]
+impl Reader<'_> {
+    fn check_item(&mut self, depth: u32) -> Result<(), WireError> {
+        let start = self.at;
+        if self.input()?.get(start).is_some_and(|byte| matches!(*byte, FALSE | TRUE | NULL)) {
+            self.at += 1;
+            return Ok(());
+        }
+        let (major, value) = self.head()?;
+        match major {
+            UNSIGNED => Ok(()),
+            BYTES | TEXT => {
+                let Ok(len) = usize::try_from(value) else { return Err(WireError::Short { at: start }) };
+                let bytes = self.take(len)?;
+                if major == TEXT && core::str::from_utf8(bytes).is_err() {
+                    return Err(WireError::Utf8 { at: start });
+                }
+                Ok(())
+            }
+            ARRAY => {
+                let count = self.item_count(start, value)?;
+                if depth == 0 {
+                    return Err(WireError::Type { at: start, want: "an item nested less deeply" });
+                }
+                for _ in 0..count {
+                    self.check_item(depth - 1)?;
+                }
+                Ok(())
+            }
+            MAP => {
+                self.map_items(start, value)?;
+                if depth == 0 {
+                    return Err(WireError::Type { at: start, want: "an item nested less deeply" });
+                }
+                let mut previous: &[u8] = &[];
+                for _ in 0..value {
+                    let at = self.at;
+                    self.text()?;
+                    let encoded = self.checked_since(at)?;
+                    if !previous.is_empty()
+                        && (encoded.len() < previous.len() || (encoded.len() == previous.len() && encoded <= previous))
+                    {
+                        return Err(WireError::Key { at, want: "a strictly increasing encoded map key" });
+                    }
+                    previous = encoded;
+                    self.check_item(depth - 1)?;
+                }
+                Ok(())
+            }
+            _ => Err(WireError::Type { at: start, want: "an item of the launch CBOR schema" }),
         }
     }
 }

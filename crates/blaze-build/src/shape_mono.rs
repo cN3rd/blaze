@@ -1311,8 +1311,9 @@ mod tests {
         let byte = g.n(PNode::Uint(UintTy::U8));
         let raw = g.n(PNode::Ptr(Mutbl::Not, byte));
         // Core's NonNull uses a pointer pattern with a nonzero address.
-        let start = g.n(PNode::ConstValue { ty: raw, bits: 1 });
-        let end = g.n(PNode::ConstValue { ty: raw, bits: u128::from(u64::MAX) });
+        let address = g.n(PNode::Uint(UintTy::Usize));
+        let start = g.n(PNode::ConstValue { ty: address, bits: 1 });
+        let end = g.n(PNode::ConstValue { ty: address, bits: u128::from(u64::MAX) });
         let bounds = require_ok(g.t.intern_list(&[start, end]));
         let valid = g.n(PNode::Pat(raw, bounds));
         let sig = require_ok(g.t.intern_list(&[byte]));

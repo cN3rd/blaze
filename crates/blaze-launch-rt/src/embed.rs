@@ -2403,6 +2403,17 @@ mod tests {
 
     #[test]
     fn repeated_create_hotswap_and_drop_leaks_zero_fds() {
+        #[cfg(unix)]
+        if std::env::var_os("BLAZE_EMBED_FD_CHILD").is_none() {
+            let executable = std::env::current_exe().expect("test executable");
+            let status = std::process::Command::new(executable)
+                .args(["--exact", "embed::tests::repeated_create_hotswap_and_drop_leaks_zero_fds", "--test-threads=1"])
+                .env("BLAZE_EMBED_FD_CHILD", "1")
+                .status()
+                .expect("isolated FD test");
+            assert!(status.success(), "isolated FD test failed: {status}");
+            return;
+        }
         let bzex = build_test_bzex(&[("ping", &emit_ret_const(11))], "noop");
         let resolver = SliceResolver::new(&[("noop", 0x1000)]);
         let v2 = emit_ret_const(22);

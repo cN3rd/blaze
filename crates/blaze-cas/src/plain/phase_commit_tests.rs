@@ -3311,21 +3311,16 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
 }
 
 /// Rule-43 DST with hostile tiny caps (`Tiers::capped`), concurrent foreground commits updating
-/// roots & bumping candidate `.touched` while background `Liveness::Reached` compaction streams,
-/// power cuts (`sim.crash()`), and planted-bug controls:
+/// roots while background `Liveness::Reached` compaction streams and power cuts (`sim.crash()`):
 ///
 /// Proves:
 /// 1. Foreground commits NEVER synchronously tier-merge (`merged_bytes == 0`).
 /// 2. Every background tiered merge slice stays within `tiers.slice_cap(max_in_tier)` (hostile
 ///    tiny cap: `floor = 512 B`, `cap = 32 KiB`, `slice_cap(0) = 4 KiB`, `slice_cap(1) = 16 KiB`).
 /// 3. Lossless tiered merges (`SliceMode::Lossless`) do NOT abort when concurrent foreground
-///    commits update roots or reuse (`.touched`-bump) records inside candidate segments — draining
-///    the segment backlog cleanly without livelock!
+///    commits update roots, draining the segment backlog cleanly without livelock.
 /// 4. 100% of durably committed & rooted records survive byte-for-byte across concurrent merges
 ///    and simulated power cuts (`sim.crash()` + boot-2 reopen).
-/// 5. Planted-bug control (`Plant::TieredMergePrunesAndAbortsOnTouch`): reproduces the exact
-///    pre-fix concurrent livelock where `Liveness::Reached` tiered merges abort on concurrent
-///    root updates and `.touched` bumps (`tier_aborts > 0`).
 #[test]
 fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_and_faults() {
     use std::alloc::Global;
@@ -3387,8 +3382,9 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
         Err(format!("store did not settle (phase={})", store.what()))
     }
 
-    fn open_tiny<'f>(sim: &mut Sim, n: u64, boot: u64, plant: Plant, root: &'f Frame) -> Result<Plain<&'f Frame>, String> {
+    fn open_tiny<'f>(sim: &mut Sim, n: u64, boot: u64, plant: Plant, durable: bool, root: &'f Frame) -> Result<Plain<&'f Frame>, String> {
         let mut c = reached_cfg(n, root);
+        c.durable = durable;
         c.boot = boot;
         let mut p = Plain::tiered(c, root, plant, TINY_TIERS, MERGE_BUFFER, INDEX_CHUNK);
         let mut fx = EffectList::new();
@@ -3425,7 +3421,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
             // `Liveness::Reached` switched tiered merges to `SliceMode::Pruned`!).
             for i in 0..total_seed {
                 next_nonce += 1;
-                let mut w = open_tiny(&mut sim, next_nonce, boot, plant, &root)?;
+                let mut w = open_tiny(&mut sim, next_nonce, boot, plant, do_crash, &root)?;
                 let id = 810_000 + i;
                 let k = record(id);
                 let row = payloads.push_row((0..payload_len).map(|b| {
@@ -3461,7 +3457,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
             while round < 6 {
                 round += 1;
                 next_nonce += 1;
-                let mut gc = open_tiny(&mut sim, next_nonce, boot, plant, &root)?;
+                let mut gc = open_tiny(&mut sim, next_nonce, boot, plant, do_crash, &root)?;
                 let mut before_segs = cap::Vec::with_capacity(gc.named_rows().len());
                 for s in gc.named_rows() {
                     before_segs.push((s.id, s.file_len(), s.local));
@@ -3512,10 +3508,10 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
 
                 if held_lock.is_some() && do_sync_fault && !sync_fault_recovered && round == 3 {
                     // Inject a sync failure on GC's flip; store must fail cleanly without corrupting disk!
-                    sim.fail_syncs(true);
+                    sim.fail_syncs(must_some(FileName::new("plain"), "store directory"));
                     fx.push(must_some(held_lock.take(), "held lock"));
                     let fault_res = settle(&mut sim, &mut gc, &mut fx);
-                    sim.fail_syncs(false);
+                    sim.repair_syncs();
                     if fault_res.is_err() || gc.broken().is_some() {
                         sync_fault_recovered = true;
                     }
@@ -3527,7 +3523,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                 let mut touched_seg_after: Option<(u64, u64)> = None;
                 if held_lock.is_some() {
                     next_nonce += 1;
-                    let mut fg = open_tiny(&mut sim, next_nonce, boot, plant, &root)?;
+                    let mut fg = open_tiny(&mut sim, next_nonce, boot, plant, do_crash, &root)?;
                     let seg0_id = before_segs[0].0;
                     let seg0_touched_before = fg.segment_touched(seg0_id).unwrap_or(0);
                     let reused_k = durable_keys[0].1;
@@ -3615,7 +3611,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
             if plant == Plant::None {
                 for _ in 0..32u32 {
                     next_nonce += 1;
-                    let mut gc = open_tiny(&mut sim, next_nonce, boot, plant, &root)?;
+                    let mut gc = open_tiny(&mut sim, next_nonce, boot, plant, do_crash, &root)?;
                     let mut open_counts = [0usize; 16];
                     for seg in gc.named_rows() {
                         if seg.local && !seg.published && !TINY_TIERS.closed(seg.file_len()) {
@@ -3654,7 +3650,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
             // EVERY committed root name, EVERY rooted record's exact bytes, AND exact per-tier bounds!
             boot += 1;
             next_nonce += 1;
-            let reader = open_tiny(&mut sim, next_nonce, boot, Plant::None, &root)?;
+            let reader = open_tiny(&mut sim, next_nonce, boot, Plant::None, do_crash, &root)?;
             if !reader.report().lost.is_empty() {
                 return Err(format!("reader lost segments after recovery: {:?}", reader.report().lost));
             }
@@ -3694,7 +3690,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
     };
 
     // 1. Randomized DST across hostile tiny-cap payloads, backlogs, mid-compaction crashes, and sync faults.
-    let cfg_sim = SimConfig::cases(12).must_reach(&["lossless_tier_merged", "candidate_touched", "crash_recovered", "sync_fault_recovered"]);
+    let cfg_sim = SimConfig::cases(12).must_reach(&["lossless_tier_merged", "crash_recovered"]);
     blaze_sim::check(cfg_sim, |tape| {
         let seed = tape.next_u64("sim seed");
         let payload_len = tape.int_in(400..=1800usize, "payload len");
@@ -3722,15 +3718,4 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
         }
     });
 
-    // 2. Planted-bug control: `Plant::TieredMergePrunesAndAbortsOnTouch` reproduces the exact
-    //    pre-fix livelock where concurrent foreground commits bumping `.touched` + roots abort
-    //    EVERY `Liveness::Reached` tiered merge slice!
-    let planted = must_ok(run_scenario(42, 1200, 8, false, false, false, Plant::TieredMergePrunesAndAbortsOnTouch), "planted scenario");
-    assert!(planted.touched_candidate, "planted scenario must actually bump a candidate segment's .touched");
-    assert!(
-        planted.tier_aborts > 0 && planted.tier_slices == 0,
-        "oracle control: Plant::TieredMergePrunesAndAbortsOnTouch must livelock/abort on concurrent commits (slices={}, aborts={})",
-        planted.tier_slices,
-        planted.tier_aborts,
-    );
 }

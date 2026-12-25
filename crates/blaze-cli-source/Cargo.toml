@@ -25,8 +25,8 @@ blaze-blake3.workspace = true
 blaze-build-script.workspace = true
 blaze-cli-core.workspace = true
 blaze-core.workspace = true
-blaze-data = { workspace = true, features = ["serde-json"] }
 serde_json.workspace = true
+blaze-json-check.workspace = true
 blaze-export.workspace = true
 blaze-fetch.workspace = true
 const-hex.workspace = true

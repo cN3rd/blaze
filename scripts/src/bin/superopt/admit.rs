@@ -8,7 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use blaze_script::{Put, Value, json};
+use blaze_script::{Put, json};
+use serde_json::Value;
 
 use super::extract::StructuralCandidate;
 use super::ir::{ConstFoldOp, PatExpr, ProofTag, RuleEntry, SliceOp, format_blzrules};
@@ -712,7 +713,7 @@ pub(crate) fn proposals_to_json(proposals: &[StructuralPassProposal]) -> Value {
         obj.put("impact_score", json::text(&p.impact_score.to_string()));
         obj.put("suggested_ir_layer", json::text(&p.suggested_ir_layer));
         obj.put("verification_plan", json::text(&p.verification_plan));
-        items.push(Value::Map(obj));
+        items.push(Value::Object(obj));
     }
     json::list(items)
 }

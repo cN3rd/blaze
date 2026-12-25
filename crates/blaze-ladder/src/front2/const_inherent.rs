@@ -1301,6 +1301,9 @@ pub fn use_bad(b: Bad) -> [u8; 1] { b.0 }
 
     #[test]
     fn issue_2919_inherent_array_const_typed_by_module_const_in_struct_field_len() {
+        use crate::refusal::SourceFile;
+        use crate::crates::{DirShelf, Inputs, Toolchain, UserCrate};
+
         const APP: &str = "#![no_std]
 pub enum Stage {
     Units,
@@ -1329,15 +1332,39 @@ pub struct Accounts {
 pub fn ok(a: Accounts) -> [u32; 7] { a.jobs }
 pub fn wrong(a: Accounts) -> [u32; 6] { a.jobs }
 ";
-        let (names, _sized, frame) = world_of(APP);
-        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1], a()), "project world");
-        let ok = world.check(BodyRef::Free(find_fn(names, "ok")), a());
+        let alloc = a();
+        let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
+        let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
+        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
+        let root = "/issue2919/src/lib.rs";
+        let files = [(root.to_owned(), APP.to_owned())];
+        let user = UserCrate {
+            name: "issue2919",
+            dir: "/issue2919/",
+            root,
+            files: &files,
+            edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+            panic: blaze_build::Panic::Unwind,
+        };
+        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+        let erased = blaze_own::Erased::new(&frame);
+        let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
+        let crates = inputs.crates();
+        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let sources = [SourceFile { path: "src/lib.rs", text: APP }];
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "project world");
+        let find = |name: &str| {
+            names.items(0)
+                .find_map(|(key, _, _)| (names.item_text(key).and_then(|item| item.name) == Some(name)).then_some(key))
+                .unwrap_or_else(|| panic!("missing fixture item `{name}`"))
+        };
+        let ok = world.check(BodyRef::Free(find("ok")), alloc);
         assert!(
             ok.refused.is_none() && ok.gaps.is_empty() && ok.diagnostics.is_empty(),
             "`ok` should check cleanly when `Stage::ALL` is typed by module const `STAGES`: {:?}",
             (&ok.refused, &ok.gaps, &ok.diagnostics)
         );
-        let wrong = world.check(BodyRef::Free(find_fn(names, "wrong")), a());
+        let wrong = world.check(BodyRef::Free(find("wrong")), alloc);
         assert!(wrong.refused.is_none(), "`wrong` was refused: {:?}", wrong.refused);
         assert!(
             wrong.diagnostics.iter().any(|d| d.code == "E0308"),

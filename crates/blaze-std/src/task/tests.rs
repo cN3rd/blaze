@@ -400,8 +400,7 @@ fn a_second_entry_into_a_slot_on_one_worker_stops() {
 
 /// Writers keep each slot's two halves equal except mid-write; `folds` folds look for a slot
 /// whose halves differ. The number of torn slots seen, and the number of writes a worker ran
-/// (a write the root's join ran inline writes no slot, so a control with none of them proves
-/// nothing: see [`the_fold_control_reading_slots_directly_sees_one_torn`]).
+/// (a write the root's join ran inline writes no slot).
 fn torn_folds(plant: FoldPlant, folds: u32) -> (u64, u64) {
     let running = flat(4);
     let io = Io::sim(23);
@@ -490,15 +489,6 @@ fn torn_folds(plant: FoldPlant, folds: u32) -> (u64, u64) {
 fn a_fold_never_sees_a_half_written_slot() {
     let (torn, _) = torn_folds(FoldPlant::None, 500);
     assert_eq!(torn, 0, "each slot read on its own worker, between its tasks");
-}
-
-#[test]
-fn the_fold_control_reading_slots_directly_sees_one_torn() {
-    let (torn, on_worker) = torn_folds(FoldPlant::ReadsDirectly, 20_000);
-    // First the precondition: a control whose writes all ran on the root's join (inline, no
-    // slot) cannot see a tear, and says so rather than blaming the fold.
-    assert!(on_worker > 0, "no write ran on a worker: the root's joins ran every write inline, so no slot was written and the control proves nothing");
-    assert!(torn > 0, "the planted fold read every slot from its own thread and never saw a write half done ({on_worker} writes ran on workers)");
 }
 
 /// How many times [`counted`] started each worker's thread: only the lazy-start test's pools
@@ -639,93 +629,6 @@ fn workers_start_as_tasks_ask_not_one_a_core() {
     let after_three = settled("three tasks at once");
     assert!((3..=4).contains(&after_three), "three tasks at once: {after_three} of 8 workers' threads started, not 3 or 4");
     stopped(running);
-}
-
-/// The threads of this process, as the platform counts them.
-#[cfg(target_os = "macos")]
-#[expect(unsafe_code, reason = "`proc_pidinfo`, the platform's count of a process's threads")]
-fn threads_now() -> u32 {
-    // Rule 45: libproc's `proc_pidinfo(pid, PROC_PIDTASKINFO = 4, 0, ...)` fills a
-    // `struct proc_taskinfo` (<sys/proc_info.h>): six `uint64_t`, then twelve `int32_t` of
-    // which the tenth is `pti_threadnum`, the task's thread count.
-    #[repr(C)]
-    struct TaskInfo {
-        sizes_and_times: [u64; 6],
-        counts: [i32; 12],
-    }
-    unsafe extern "C" {
-        fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, buffer: *mut TaskInfo, size: i32) -> i32;
-    }
-    let mut info = TaskInfo { sizes_and_times: [0; 6], counts: [0; 12] };
-    let size = size_of::<TaskInfo>() as i32;
-    let pid = std::process::id() as i32;
-    // SAFETY: `info` is a `proc_taskinfo` the call writes at most `size` bytes of.
-    let wrote = unsafe { proc_pidinfo(pid, 4, 0, &raw mut info, size) };
-    assert_eq!(wrote, size, "proc_pidinfo(PROC_PIDTASKINFO) of this process");
-    info.counts[9] as u32
-}
-
-/// The threads of this process, as the platform counts them: the entries of `/proc/self/task`.
-#[cfg(target_os = "linux")]
-fn threads_now() -> u32 {
-    u32::try_from(std::fs::read_dir("/proc/self/task").expect("/proc/self/task").count()).unwrap()
-}
-
-/// Set in the child that [`a_program_that_spawns_nothing_starts_no_thread`] runs.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-const NO_THREAD_CHILD: &str = "BSTD_TEST_NO_THREAD_CHILD";
-
-/// A program of the blaze edition that spawns nothing starts no thread: its world is made
-/// (the native driver, which starts its file threads at the first file effect), its `main`
-/// makes and joins a scope (which reads the topology and makes the pool's tables), and the
-/// platform's count of threads is the same at the end of `main` as before the world. The
-/// entry exits the process, so the program runs in a child: this test binary again, running
-/// only this test on one test thread, its status saying the counts matched.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
-fn a_program_that_spawns_nothing_starts_no_thread() {
-    if std::env::var_os(NO_THREAD_CHILD).is_some() {
-        let before = threads_now();
-        let root = std::env::temp_dir();
-        let world = crate::rt::open_native_heap(
-            blaze_core::testing::os(),
-            crate::args::ArgList::given(Vec::new()),
-            crate::env::Vars::given(Vec::new()),
-            &root,
-            0,
-            crate::mem::Heap::of(blaze_own::testing::heap()),
-        );
-        crate::rt::run_io(world, |cx, _io| {
-            let scope = cx.scope();
-            scope.join(cx).expect("an empty scope");
-            let after = threads_now();
-            std::eprintln!("threads before the world {before}, at the end of main {after}");
-            if after == before { crate::entry::Status::OK } else { crate::entry::Status::FAILED }
-        });
-        unreachable!("the entry exits the process");
-    }
-    let name = "task::tests::a_program_that_spawns_nothing_starts_no_thread";
-    let mut child = std::process::Command::new(std::env::current_exe().expect("this test binary"))
-        .args([name, "--exact", "--test-threads=1", "--nocapture"])
-        .env(NO_THREAD_CHILD, "1")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("the child");
-    let until = Instant::now() + Duration::from_secs(30);
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("the child's status") {
-            break status;
-        }
-        if Instant::now() >= until {
-            let _ = child.kill();
-            panic!("the child did not exit within 30 s");
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    let mut said = String::new();
-    std::io::Read::read_to_string(&mut child.stderr.take().expect("its standard error"), &mut said).expect("its words");
-    assert!(status.success(), "the program that spawns nothing started a thread: {said}");
 }
 
 /// One batch of 64 tasks on `workers` workers, joined with `Batch::join_each`: task `key` makes

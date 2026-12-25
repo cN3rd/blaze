@@ -9,8 +9,6 @@
 //! reads the same. With a width, the lines of the box wrap at words; a command never wraps,
 //! so it pastes whole.
 
-use std::str::FromStr;
-use blaze_data::{Order, ToValue, Value, Visit, Walk};
 use blaze_own::{Alloc, cap};
 
 use crate::frame::text::{PATH_PUNCTUATION, encoded, escape_edit, wrap_preserving_spaces};
@@ -107,8 +105,7 @@ pub fn render_into(out: &mut String, report: &Report, caps: Caps, roots: &Roots<
     out.push_str(": ");
     // Leave at least half the row for the message, even for a long chain of causes.
     let limit = crate::ui::Theme::from_caps(&caps).width / 2;
-    let scratch = blaze_own::Erased::new(std::alloc::Global);
-    for (visit, report, depth) in report.walk(scratch.handle()) {
+    for (visit, report, depth) in report.walk() {
         let indent = (depth * 2).min(limit);
         match visit {
             crate::Visit::Enter => {
@@ -135,8 +132,7 @@ pub fn render_into(out: &mut String, report: &Report, caps: Caps, roots: &Roots<
 /// number per report and apply all its `fix[n]:` and `patch[n]:` rows together.
 pub fn render_agent(report: &Report, roots: &Roots<'_>) -> String {
     let mut out = String::new();
-    let scratch = blaze_own::Erased::new(std::alloc::Global);
-    for (visit, item, depth) in report.walk(scratch.handle()) {
+    for (visit, item, depth) in report.walk() {
         if let crate::Visit::Enter = visit {
             if depth != 0 {
                 out.push_str("caused by: ");
@@ -304,22 +300,24 @@ pub(super) fn patch_body(out: &mut String, patch: &PatchEdit, caps: Caps, roots:
 /// `report` as one line of JSON in `alloc`, without its newline: every field, nothing
 /// shortened.
 pub fn json(report: &Report, alloc: Alloc<'_>) -> cap::String {
-    json_text(&report.to_value(alloc), alloc)
+    json_text(report, alloc, false)
 }
 
 /// `report` as a `--message-format=json` line in `alloc`, without its newline:
 /// `{"reason":"blaze-report","report":{...}}`.
 pub fn json_message(report: &Report, alloc: Alloc<'_>) -> cap::String {
-    let message = crate::data::map_of(
-        [("reason", "blaze-report".to_value(alloc)), ("report", report.to_value(alloc))],
-        alloc,
-    );
-    json_text(&message, alloc)
+    json_text(report, alloc, true)
 }
 
-fn json_text(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> cap::String {
-    match write_json(value, alloc) {
-        Ok(text) => cap::String::from(text.as_str()),
+fn json_text(report: &Report, alloc: Alloc<'_>, message: bool) -> cap::String {
+    match write_json(report) {
+        Ok(text) => {
+            if message {
+                cap::String::from(format!("{{\"reason\":\"blaze-report\",\"report\":{text}}}").as_str())
+            } else {
+                cap::String::from(text.as_str())
+            }
+        }
         Err(error) => {
             use blaze_text::Writes;
             let mut line = crate::frame::Buffer::new(alloc);
@@ -329,40 +327,52 @@ fn json_text(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> cap::String {
     }
 }
 
-fn write_json(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> Result<String, serde_json::Error> {
-    // The report tree can exceed serde_json's recursive writer stack; let serde_json
-    // encode every scalar and key while the shared Value walker owns container depth.
+fn write_json(report: &Report) -> Result<String, serde_json::Error> {
+    fn field<T: serde::Serialize>(out: &mut String, name: &str, value: &T) -> Result<(), serde_json::Error> {
+        out.push_str(name);
+        out.push(':');
+        out.push_str(&serde_json::to_string(value)?);
+        Ok(())
+    }
+
     let mut out = String::new();
-    let mut walk = Walk::new_in(value, Order::Insertion, alloc);
-    while let Some(visit) = walk.next() {
+    let mut siblings = Vec::new();
+    for (visit, report, _) in report.walk() {
         match visit {
-            Visit::Leaf(Value::Null) => out.push_str("null"),
-            Visit::Leaf(Value::Bool(boolean)) => out.push_str(if *boolean { "true" } else { "false" }),
-            Visit::Leaf(Value::Int(number)) => out.push_str(&number.to_string()),
-            Visit::Leaf(Value::Float(number)) if number.is_finite() => {
-                out.push_str(&serde_json::to_string(number)?);
+            crate::Visit::Enter => {
+                if let Some(count) = siblings.last_mut() {
+                    if *count > 0 {
+                        out.push(',');
+                    }
+                    *count += 1;
+                }
+                out.push('{');
+                field(&mut out, "\"at\"", &report.at)?;
+                out.push(',');
+                field(&mut out, "\"log\"", &report.log)?;
+                out.push(',');
+                field(&mut out, "\"rule\"", &report.rule)?;
+                out.push(',');
+                field(&mut out, "\"facts\"", &report.facts)?;
+                out.push(',');
+                field(&mut out, "\"fixes\"", &report.fixes)?;
+                out.push(',');
+                field(&mut out, "\"blocks\"", &report.blocks)?;
+                out.push_str(",\"causes\":[");
+                siblings.push(0usize);
             }
-            Visit::Leaf(Value::Float(_)) => {
-                return Err(<serde_json::Error as serde::ser::Error>::custom("non-finite number has no JSON representation"));
-            }
-            Visit::Leaf(Value::Text(text)) => out.push_str(&serde_json::to_string(text.as_str())?),
-            Visit::Leaf(Value::Bytes(_)) => {
-                return Err(<serde_json::Error as serde::ser::Error>::custom("bytes have no JSON representation"));
-            }
-            Visit::StartList(_) => out.push('['),
-            Visit::Item(index) => {
-                if index > 0 { out.push(','); }
-            }
-            Visit::EndList(_) => out.push(']'),
-            Visit::StartMap(_) => out.push('{'),
-            Visit::Key(index, key) => {
-                if index > 0 { out.push(','); }
-                out.push_str(&serde_json::to_string(key)?);
-                out.push(':');
-            }
-            Visit::EndMap(_) => out.push('}'),
-            Visit::Leaf(Value::List(_) | Value::Map(_)) => {
-                return Err(<serde_json::Error as serde::ser::Error>::custom("invalid Value walk"));
+            crate::Visit::Leave => {
+                out.push(']');
+                if let Some(witness) = &report.witness {
+                    out.push(',');
+                    field(&mut out, "\"witness\"", witness)?;
+                }
+                out.push(',');
+                field(&mut out, "\"headline\"", &report.headline)?;
+                out.push(',');
+                field(&mut out, "\"severity\"", &report.severity)?;
+                out.push('}');
+                siblings.pop();
             }
         }
     }

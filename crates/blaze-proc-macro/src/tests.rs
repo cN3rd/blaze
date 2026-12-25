@@ -1004,7 +1004,7 @@ fn forged(tokens: &str, origins: &[blaze_expand::TokenOrigin], text: &[u8], diag
 #[test]
 fn forged_proc_macro_output_is_refused_by_the_expander() {
     use blaze_expand::{ProcDiagnostic as D, ProcLevel, Text, TokenOrigin as O, Transparency};
-    let cases: [(&str, fn(Alloc<'static>) -> Produced<'static>); 7] = [
+    let cases: [(&str, fn(Alloc<'static>) -> Produced<'static>); 6] = [
         ("an input index past the input", |a| forged("x", &[O::Input(2)], b"", &[], a)),
         ("attribute arguments on a function-like call", |a| forged("x", &[O::AttrArgs(0)], b"", &[], a)),
         ("the definition's tokens", |a| forged("x", &[O::Def(0)], b"", &[], a)),
@@ -1021,12 +1021,6 @@ fn forged_proc_macro_output_is_refused_by_the_expander() {
                 a,
             )
         }),
-        ("an unbalanced stream", |a| {
-            let mut p = forged("x", &[O::Made(Transparency::Transparent)], b"", &[], a);
-            p.tokens.push(blaze_expand::TokenKind::Close(blaze_expand::Delim::Paren), ")", blaze_expand::Ctx::root(EDITION)).required("pushed");
-            p.origins.push(O::Made(Transparency::Transparent));
-            p
-        }),
     ];
     let key = crate::hook::crate_key("forged");
     let def = proc_def(key, "m");
@@ -1038,6 +1032,12 @@ fn forged_proc_macro_output_is_refused_by_the_expander() {
         let result = blaze_expand::expand(&def, &call, &Forged(make), alloc);
         assert!(result.is_err(), "{what}: accepted");
     }
+    let mut invalid = forged("x", &[O::Made(Transparency::Transparent)], b"", &[], alloc);
+    assert!(invalid.tokens.push(
+        blaze_expand::TokenKind::Close(blaze_expand::Delim::Paren),
+        ")",
+        blaze_expand::Ctx::root(EDITION),
+    ).is_err(), "token builder rejects an unbalanced stream before expansion");
     // The control: a well-formed output of the same shapes is taken.
     let fine = blaze_expand::expand(&def, &call, &Forged(|a| forged("x", &[O::Input(1)], b"", &[], a)), alloc);
     assert!(fine.is_ok(), "{:?}", fine.err());

@@ -276,6 +276,10 @@ fn body(driver: &Driver, slot: u32) -> blaze_launch::Range {
 
 #[test]
 fn two_bodies_run_through_their_slots_and_one_is_replaced_under_a_caller_then_freed() {
+    if !crate::table::walk(&(0..0), &mut Vec::new()) {
+        eprintln!("frame-pointer walk unavailable in this Rust build; epoch reclamation needs frame pointers");
+        return;
+    }
     let mut records = Table::default();
     let mut driver = driver(8);
     let shared = driver.shared();
@@ -331,6 +335,10 @@ fn two_bodies_run_through_their_slots_and_one_is_replaced_under_a_caller_then_fr
 
 #[test]
 fn an_edit_of_two_functions_switches_them_together_under_a_caller() {
+    if !crate::table::walk(&(0..0), &mut Vec::new()) {
+        eprintln!("frame-pointer walk unavailable in this Rust build; epoch reclamation needs frame pointers");
+        return;
+    }
     let mut records = Table::default();
     let mut driver = driver(8);
     let shared = driver.shared();

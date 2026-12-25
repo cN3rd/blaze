@@ -1,14 +1,12 @@
-//! `blaze-data::Value` builders and compact `blaze-tab` / serde_json renderers.
+//! TAB-specific result builders and compact `blaze-tab` / serde_json renderers.
 //!
-//! Every command result converts into a structured `blaze_data::Value` shaped for automatic
+//! Every command result converts into a structured TAB value shaped for automatic
 //! sparse/homogeneous columnar table compression in `blaze-tab` (`[[col1 col2 ...]; [row1] ...]`).
 
 use core::fmt;
 
-use blaze_data::{Map, ToValue, Value};
-use blaze_data::serde_value::Insertion;
 use blaze_own::{Alloc, String as DataString};
-use blaze_tab::{KeyOrder as TabKeyOrder, Style as TabStyle, TableMode, WriteOptions as TabWriteOptions};
+use blaze_tab::{KeyOrder as TabKeyOrder, Map, Style as TabStyle, TableMode, Value, WriteOptions as TabWriteOptions};
 
 use crate::Text;
 use crate::search::{
@@ -23,7 +21,41 @@ pub(crate) trait DataFields<'a> {
 
 impl<'a> DataFields<'a> for Map<Alloc<'a>> {
     fn field(&mut self, key: &str, value: Value<Alloc<'a>>, alloc: Alloc<'a>) {
-        self.insert(DataString::from_str_in(key, alloc), value);
+        drop(self.insert(DataString::from_str_in(key, alloc), value));
+    }
+}
+
+pub(crate) trait ToValue<A: core::alloc::Allocator + Clone> {
+    fn to_value(&self, alloc: A) -> Value<A>;
+}
+
+impl<'a> ToValue<Alloc<'a>> for str {
+    fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
+        Value::Text(DataString::from_str_in(self, alloc))
+    }
+}
+impl<'a> ToValue<Alloc<'a>> for bool {
+    fn to_value(&self, _alloc: Alloc<'a>) -> Value<Alloc<'a>> { Value::Bool(*self) }
+}
+impl<'a> ToValue<Alloc<'a>> for u8 {
+    fn to_value(&self, _alloc: Alloc<'a>) -> Value<Alloc<'a>> { Value::Int((*self).into()) }
+}
+impl<'a> ToValue<Alloc<'a>> for u32 {
+    fn to_value(&self, _alloc: Alloc<'a>) -> Value<Alloc<'a>> { Value::Int((*self).into()) }
+}
+impl<'a> ToValue<Alloc<'a>> for u64 {
+    fn to_value(&self, _alloc: Alloc<'a>) -> Value<Alloc<'a>> { Value::Int((*self).into()) }
+}
+impl<'a> ToValue<Alloc<'a>> for usize {
+    fn to_value(&self, _alloc: Alloc<'a>) -> Value<Alloc<'a>> {
+        Value::Int(blaze_own::blaze_int::Cast::<usize, u64>::widen(*self).into())
+    }
+}
+impl<'a, T: ToValue<Alloc<'a>>> ToValue<Alloc<'a>> for [T] {
+    fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
+        let mut values = blaze_own::Vec::with_capacity_in(self.len(), alloc);
+        for item in self { values.push(item.to_value(alloc)); }
+        Value::List(values)
     }
 }
 
@@ -89,7 +121,7 @@ pub(crate) fn render_tab<'a>(
     blaze_tab::write_with(value, opts, alloc)
 }
 
-/// Renders any [`blaze_data::Value`] as compact tabular `blaze-tab` or pretty JSON.
+/// Renders a TAB value as compact tabular `blaze-tab` or pretty JSON.
 pub fn render_value<'a>(
     value: &Value<Alloc<'a>>,
     format: OutputFormat,
@@ -98,11 +130,11 @@ pub fn render_value<'a>(
     let rendered = match format {
         OutputFormat::Tab => render_tab(value, alloc).map_err(FormatError::Tab)?,
         OutputFormat::Json => {
-            let text = serde_json::to_string_pretty(&Insertion(value)).map_err(FormatError::Json)?;
+            let text = serde_json::to_string_pretty(value).map_err(FormatError::Json)?;
             DataString::from_str_in(&text, alloc)
         }
     };
-    Ok(with alloc = alloc { Text::from_str(rendered.as_str()) })
+    Ok(Text::from_str(rendered.as_str()))
 }
 
 /// Converts a [`SearchResult`] into a tabular [`Value`] (`hits` + `sections` union-schema tables).

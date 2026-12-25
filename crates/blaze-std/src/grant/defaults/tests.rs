@@ -1,6 +1,5 @@
 //! An ordinary start's grants (defaults.rs): `--grant` first, then the attribute's default,
-//! then the refusal; and the one parser's spellings. Compile-time refusals are fixture pairs
-//! under crates/blaze-std/refusals/ (`main_default_no_param`, `main_default_wrong_spelling`).
+//! then the refusal; and the one parser's spellings.
 
 use super::{OrdinaryError, Shape, Spelling, ordinary_grants};
 use crate::{

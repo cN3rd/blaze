@@ -2788,7 +2788,7 @@ fn names_of<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owners<'s>
 ///   absent modules), and exact crate metadata (`NameCell::Root`, `Lang`, `Incoherent`, `Files`,
 ///   etc.). This eliminates both 128-bit `ModBloom` false positives on `ModExports` and
 ///   `files_digest` invalidation cascades through `InterfaceCell::CrateMeta` when a root crate
-///   like `bstd` moves `pub mod pointer;` -> `pub use blaze_data::pointer;`.
+///   like a crate moves `pub mod pointer;` -> `pub use serde_json::value as pointer;`.
 /// - **Own crate (`cell.crate_prefix() == own_prefix`)**:
 ///   - `Binding { module, .. } | Module { module } | Textual { module }` -> `InterfaceCell::ModNames { module }`
 ///     (paired with exact per-module 128-bit `ModBloom` masks in [`cell_blooms`]).
@@ -4002,7 +4002,7 @@ mod slab_tests {
 
     /// Rearch Lane R3: `project_head_interface_cell` preserves exact per-symbol `NameCell::Binding`,
     /// structural `NameCell::Module`, and exact `NameCell::Root`/`Files` for foreign crates (and
-    /// exact crate metadata for own crates) so moving `pub mod pointer;` -> `pub use blaze_data::pointer;`
+    /// exact crate metadata for own crates) so moving `pub mod pointer;` -> `pub use serde_json::value as pointer;`
     /// in a root crate (`bstd`) invalidates ONLY readers of `pointer` (or `Files`), never unrelated
     /// downstream heads reading `bstd::mem` or `NameCell::Root { bstd }`.
     ///
@@ -4046,7 +4046,7 @@ mod slab_tests {
         assert_eq!(project_head_interface_cell(own_prefix, own_root), None);
         assert_eq!(project_head_interface_cell(own_prefix, own_files), None);
 
-        // 3. Simulate `bstd`: `pub mod pointer;` -> `pub use blaze_data::pointer;` (removes `pointer.rs`).
+        // 3. Simulate `bstd`: `pub mod pointer;` -> `pub use serde_json::value as pointer;` (removes `pointer.rs`).
         //    Moved cells on `bstd`: `Binding(bstd_root, pointer)`, `Files(bstd)`, `ModExports(bstd_root)`,
         //    and `CrateMeta(bstd)` (because `CrateMeta` hashes `Files`).
         let moved_on_pointer_reexport = [

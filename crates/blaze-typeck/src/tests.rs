@@ -21,11 +21,12 @@ use crate::columns::Checked;
 use crate::error::CheckError;
 use crate::fixture::ordinal;
 use crate::ids::{Edition, ExprId, IntTy, ItemKey, List, Name, PatId, Range, ScopeId, StmtId};
-use crate::machine::Plant;
+use crate::machine::{Machine, Plant};
 use crate::portable::PTys;
 use crate::infer::InferCtx;
 use crate::toy::{FieldTy, ToyStruct, ToyWorld, struct_key};
-use crate::world::{HolePlant, Needs, Question};
+use crate::world::{HolePlant, Needs, Question, ReadList, Reads};
+use crate::ty::TypeCtx;
 use crate::{Outcome, check_with};
 
 #[track_caller]
@@ -327,9 +328,45 @@ fn an_answer_not_read_changes_nothing() {
     blaze_sim::check(Config::cases(300), |tape: &Tape| read_list_property(tape, Plant::None));
 }
 
+fn walked_result(case: &Case, world: &ToyWorld, plant: Plant) -> Result<(std::vec::Vec<crate::ty::TyView>, ReadList<'static>), Broke> {
+    let alloc = blaze_own::testing::heap().alloc();
+    let mut ty = InferCtx::new_in(alloc);
+    let reads = Reads::new_in(world, alloc);
+    let mut machine = Machine::new_in(case.body.view(world.owner, case.root), reads, &mut ty, plant, alloc)
+        .map_err(|e| Broke::Harness(format!("start walk: {e:?}")))?;
+    crate::walk(&mut machine, None).map_err(|e| Broke::Harness(format!("walk: {e:?}")))?;
+    let mut types = std::vec::Vec::with_capacity(machine.expr_ty.len());
+    for &expr_ty in machine.expr_ty.iter() {
+        let resolved = machine.ty.shallow_resolve(expr_ty);
+        types.push(machine.ty.view(resolved));
+    }
+    let (reads, needs) = machine.reads.finish(alloc);
+    if !needs.missing.is_empty() {
+        return Err(Broke::Harness(format!("walk missed {:?}", needs.missing)));
+    }
+    Ok((types, reads))
+}
+
+fn walked_read_list_property(tape: &Tape, plant: Plant) -> Result<(), Broke> {
+    let case = draw_case(tape);
+    let (before, reads) = walked_result(&case, &world(&case), plant)?;
+    for i in 0..ordinal(case.structs.len()) {
+        if reads.holds(&Question::Adt(struct_key(i))) {
+            continue;
+        }
+        let mut changed = world(&case);
+        changed.perturb(i);
+        let (after, _) = walked_result(&case, &changed, plant)?;
+        if before != after {
+            return Err(Broke::Oracle(format!("the read list missed struct {i}: changing it changed the walk")));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn the_oracle_catches_an_unrecorded_read() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::PeekFields, "read list missed", read_list_property);
+    blaze_sim::control(Config::cases(300), Plant::None, Plant::PeekFields, "read list missed", walked_read_list_property);
 }
 
 /// `run` with a planted bug of the hole tests.
@@ -2097,13 +2134,15 @@ fn regex_match_exhaustiveness_shadowing_and_witnesses() {
 fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::CheckError> {
     use crate::expr_buckets::{ExprArchetype, ExprBuckets};
     use crate::fixture::Fx;
-    use crate::ids::Mutbl;
+    use crate::ids::{LangItem, Mutbl};
     use crate::portable::PNode;
 
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
 
     let mut fx = Fx::new();
+    let copy = fx.tr("Copy", 1, [].into(), &[]);
+    fx.lang(LangItem::Copy, copy);
     let t_unit = fx.ty(PNode::Tuple(List::EMPTY));
     let owner = fx.func("big_integration_test", 0, &[], t_unit, Default::default());
     fx.finish();

@@ -1381,7 +1381,7 @@ fn flow_builder_interning_and_mentions_sorting() {
     let flow = finish(b);
 
     assert!(flow.place(f0).of_drop_type && !flow.place(f0).of_slice);
-    assert!(flow.place(f1).of_slice && !flow.place(f1).of_drop_type);
+    assert!(flow.place(f1).of_slice && flow.place(f1).of_drop_type);
     assert!(flow.place(e0).of_slice && !flow.place(e0).of_drop_type);
     assert_eq!(
         flow.local_origins.as_slice(),

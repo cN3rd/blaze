@@ -438,7 +438,7 @@ mod tests {
             assert_eq!(run(&mut stores), 0);
         }
         for op in [
-            store(TMP, 0), store(TMP, 64), MOp::Bl, MOp::Ldar { dst: TMP, base: BASE, size: MemSize::X64 },
+            store(TMP, 4), store(TMP, 64), MOp::Bl, MOp::Ldar { dst: TMP, base: BASE, size: MemSize::X64 },
             MOp::MovSp { dst: MReg::SP, src: TMP }, mov(MReg::gpr(29), TMP),
             MOp::RawWord {
                 word: 0xd503_201f, defs_gpr: 0, uses_gpr: 0, defs_fp: 0, uses_fp: 0,

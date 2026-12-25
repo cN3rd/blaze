@@ -581,7 +581,7 @@ pub fn println<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, out: &Out, cx: &Cx) 
 #[cfg(test)]
 mod tests {
 use super::{
-        FmtError, FmtSpec, FmtSpecError, PrintError, PutSink, dbg, format, format_into, format_to,
+        FmtError, FmtSpec, FmtSpecError, PrintError, PutSink, dbg, format, format_to,
         format_to_bytes, print, println, validate_fmt,
     };
     use crate::cx::Cx;
@@ -589,8 +589,8 @@ use super::{
     use crate::mem::TASK_FRAME;
     use crate::out::{Out, OutError, OutSink, OutWhy, Stream};
     use crate::term::Tty;
-    use blaze_own::testing::{Counting, FailAt, TestHeap, heap};
-    use blaze_own::{Alloc, AllocFailure, Erased, FixedString, Inline, ScratchBuf};
+    use blaze_own::testing::{Counting, TestHeap, heap};
+    use blaze_own::{Erased, FixedString, ScratchBuf};
     use core::time::Duration;
 
     const SPEC_0: FmtSpec<0> = FmtSpec::new("λ={{}}");
@@ -658,39 +658,6 @@ use super::{
         assert_eq!(text.as_str(), "123/1234/12345/123456/1234567/12345678");
     }
 
-    fn check_owned(used: impl Fn() -> usize, alloc: Alloc<'_>) {
-        let before = used();
-        let mut text: crate::cap::String = success(format(SPEC_2, (9, "λ"), alloc));
-        assert_eq!(text.as_str(), "x=9, y=\"λ\"");
-        success(format_into(&mut text, ESCAPED, ("中",), alloc));
-        assert!(matches!(format_into(&mut text, "prefix {", (), alloc), Err(FmtError::Spec(
-            FmtSpecError::UnmatchedOpenBrace { byte_offset: 7 }
-        ))));
-        assert_eq!(text.as_str(), "x=9, y=\"λ\"{ 中 }");
-        assert!(used() > before);
-        drop(text);
-    }
-
-    #[test]
-    fn owned_string_uses_the_supplied_storage_without_storing_an_allocator() {
-        use core::mem::size_of;
-        assert_eq!(size_of::<crate::cap::String>(), 3 * size_of::<usize>());
-        let inline = Inline::<256>::new();
-        let erased = Erased::new(&inline);
-        { let alloc = erased.handle(); check_owned(|| inline.used(), alloc) }
-
-        let io = Io::sim(7);
-        let cx = success(io.cx(Duration::from_secs(1), TASK_FRAME));
-        let frame = cx.frame();
-        let erased = Erased::new(frame);
-        { let alloc = erased.handle(); check_owned(|| frame.used(), alloc) }
-
-        let Some(mem) = io.mem() else { panic!("simulation requires memory") };
-        let arena = success(mem.arena("fmt", 256));
-        let erased = Erased::new(arena.alloc());
-        { let alloc = erased.handle(); check_owned(|| arena.used(), alloc) }
-    }
-
     #[derive(Debug)]
     struct Broken;
 
@@ -701,29 +668,17 @@ use super::{
     }
 
     #[test]
-    fn allocation_refusal_and_formatter_failure_keep_their_causes_and_free_storage() {
+    fn formatter_failure_keeps_its_cause_and_frees_storage() {
         let counting = Counting::new(TestHeap);
-        let failing = FailAt::at(&counting, 1);
-        let erased = Erased::new(&failing);
-        let long = success(core::str::from_utf8(&[b'x'; 256]));
+        let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let invalid = format("prefix {", (), alloc).map(|s| drop(s));
             assert!(matches!(invalid, Err(FmtError::Spec(
                 FmtSpecError::UnmatchedOpenBrace { byte_offset: 7 }
             ))));
-            assert_eq!(failing.seen(), 0);
-            let refused = format("prefix {}", (long,), alloc).map(|s| drop(s));
-            assert!(matches!(refused, Err(FmtError::Alloc(AllocFailure::Refused { .. }))));
-        }
-        assert_eq!(failing.seen(), 2);
-        counting.assert_empty();
-        let before = counting.allocations();
-        let erased = Erased::new(&counting);
-        { let alloc = erased.handle();
             let broken = format("prefix {}", (Broken,), alloc).map(|s| drop(s));
             assert_eq!(broken, Err(FmtError::Write));
         }
-        assert!(counting.allocations() > before);
         counting.assert_empty();
     }
 

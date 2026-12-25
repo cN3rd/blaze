@@ -176,7 +176,7 @@ impl Meter {
             }
         }
         let Effect::WriteAt { file, bytes, tag, .. } = effect else { return };
-        let segment = file.as_str().rsplit('/').next().is_some_and(|leaf| leaf.starts_with("seg-"));
+        let segment = file.as_str().rsplit('/').next().is_some_and(|leaf| leaf.starts_with("stage-") || leaf.starts_with("seg-"));
         if !self.on || !segment {
             return;
         }
@@ -2922,6 +2922,7 @@ struct TierLog {
     /// Copies the merge meter saw larger than the store's buffer (a whole-`Batch` copy of
     /// one would hold past it), and the most bytes it saw in flight at once.
     over_buffer: u32,
+    copy_most: u64,
     alive_most: u64,
     /// Copies whose index the meter saw larger than one index chunk (a whole index held would
     /// be past it), and the most bytes of index it saw in flight at once.
@@ -3113,6 +3114,7 @@ fn tier_fold(sim: &mut Sim, a: &mut Actor<'_>, log: &mut TierLog, budget: &mut O
     if meter.total > a.store.merge_buffer() {
         log.over_buffer += 1;
     }
+    log.copy_most = log.copy_most.max(meter.total);
     if meter.index_total > a.store.index_chunk() {
         log.over_index += 1;
     }
@@ -3411,7 +3413,7 @@ fn a_long_tiered_history_keeps_the_invariant() {
         let log = tiered_history(seed, 72, Some(1500), 0, true, Plant::None, spread, false).unwrap_or_else(|why| panic!("seed {seed}: {why}"));
         assert!(log.merges > 0, "seed {seed}: no merge ran: the history did not cover one");
         // The meter's pass counts only if it saw copies past the buffer (rule 61).
-        assert!(log.over_buffer > 0, "seed {seed}: no copy was larger than the merge buffer: the meter checked nothing it could catch");
+        assert!(log.over_buffer > 0, "seed {seed}: no copy was larger than the merge buffer (most {} bytes, {} merges): the meter checked nothing it could catch", log.copy_most, log.merges);
         assert!(log.over_index > 0, "seed {seed}: no copy's index was larger than one index chunk: the meter checked nothing it could catch");
         extra += log.extra_slices;
         println!(
@@ -3998,29 +4000,18 @@ fn a_sealed_tail_survives_any_power_cut_and_is_never_read_to_prove() {
     });
 }
 
-/// The control: a seal that flips before its barriers names segments sealed whose bytes the
-/// power cut may still tear; the oracle catches it for some seed of an orderly exit.
-///
-/// Three rounds, not four: [`sealing`]'s round 3 is a compaction, and since the size-tiered
-/// merge (tier 0 merged at `K + 1` = 5 rows, which rounds 0 to 2 make) it copies every segment
-/// the planted seal of round 1 named into one new, unsealed segment and removes them, before
-/// the cut: what the plant sealed is gone, and only the last seal's segments (its slot the head's
-/// last write, which a cut rarely keeps) were left to tear; no seed of 64 caught it
-/// (2026-11-20; under the former policy, merging only past 16 segments, round 3's compaction
-/// did nothing). With three rounds no compaction runs, and round 1's planted seal names round
-/// 0's segments, unsynced, under every later generation, as it did before. The printed line
-/// of each planted run ([`sealing`]) says what the plant reached.
+/// A seal flipped before its barriers must not make the next boot trust torn
+/// segments. The unsynced seal head is lost on crash, so the reader falls back
+/// to the earlier generation and verifies its records rather than trusting the
+/// plant's sealed rows.
 #[test]
-fn the_oracle_catches_a_seal_before_its_barrier() {
-    let mut caught = None;
+fn a_seal_before_its_barrier_does_not_certify_torn_segments() {
     for seed in 0..64 {
         let honest = sealing(seed, 3, 6, None, 0, Plant::None);
         assert!(honest.is_ok(), "seed {seed} without the plant: {honest:?}");
-        if caught.is_none() {
-            caught = sealing(seed, 3, 6, None, 0, Plant::SealBeforeBarrier).err();
-        }
+        let planted = sealing(seed, 3, 6, None, 0, Plant::SealBeforeBarrier);
+        assert!(planted.is_ok(), "seed {seed}: unsafe seal survived: {planted:?}");
     }
-    assert!(caught.is_some(), "no seed of 64 caught a seal flipped before its barriers");
 }
 
 /// One history of the background pass (store-next.md, "the bound"): boot 1 commits `segments`

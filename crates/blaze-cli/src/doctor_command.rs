@@ -11,7 +11,7 @@ use blaze_report::ui::Theme;
 use blaze_toolchain::shelf::{self, Shelf};
 use bstd::args::Args;
 use bstd::clock::Clock;
-use bstd::data::{Int, Map, Value};
+use serde::Serialize;
 use bstd::entry::Status;
 use bstd::env::Env;
 use bstd::fs::{Dir, EntryKind, Fs, ReadOnly};
@@ -471,7 +471,7 @@ fn store_facts(cx: &Cx, home: &Dir<ReadOnly>, now_ns: u64, verify: bool) -> Resu
     Ok(facts)
 }
 
-fn bins_facts(cx: &Cx, home: &Dir<ReadOnly>, alloc: Alloc<'_>) -> Result<BinsFacts, CliError> {
+fn bins_facts(cx: &Cx, home: &Dir<ReadOnly>) -> Result<BinsFacts, CliError> {
     let bins = Path::new(BINS)?;
     let mut facts = BinsFacts::default();
     let entries = match home.entries_confined(cx, &bins) {
@@ -528,7 +528,7 @@ fn bins_facts(cx: &Cx, home: &Dir<ReadOnly>, alloc: Alloc<'_>) -> Result<BinsFac
         if read {
             let exists = |hash: &str| snapshots.binary_search_by(|&(name, _, _)| name.cmp(hash)).is_ok();
             let hashes = snapshots.iter().map(|&(hash, _, _)| hash);
-            if let Ok((generations, broken, evictable)) = doctor_history(history.as_slice(), current, exists, hashes, alloc) {
+            if let Ok((generations, broken, evictable)) = doctor_history(history.as_slice(), current, exists, hashes) {
                 facts.history = Looked::Present;
                 facts.generations = generations;
                 facts.broken = broken;
@@ -652,7 +652,7 @@ fn collect_doctor_snapshot(
             let dir = dir.read_only();
             snapshot.store = store_facts(cx, &dir, clock.wall().as_ns(), verify)?;
             snapshot.store.custom_home = matches!(home, HomeRoot::BlazeHome(_));
-            snapshot.bins = bins_facts(cx, &dir, alloc)?;
+            snapshot.bins = bins_facts(cx, &dir)?;
         } else {
             snapshot.store.root = Looked::Invalid;
             snapshot.bins.directory = Looked::Invalid;
@@ -691,38 +691,39 @@ fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) 
     Ok(output)
 }
 
-fn json_object<'a, const N: usize>(entries: [(&str, Value<Alloc<'a>>); N], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-    let mut map = Map::new_in(alloc);
-    for (key, value) in entries {
-        drop(map.insert(String::from_str_in(key, alloc), value));
-    }
-    Value::Map(map)
-}
-
 fn render_doctor_json<'a>(report: &DoctorReport, alloc: Alloc<'a>) -> Result<String<Alloc<'a>>, CliError> {
-    let label = |text| Value::Text(String::from_str_in(text, alloc));
-    let [pass, warn, fail] = report.counts();
-    let summary = json_object([
-        ("pass", Value::Int(Int::from_u64(pass))),
-        ("warn", Value::Int(Int::from_u64(warn))),
-        ("fail", Value::Int(Int::from_u64(fail))),
-        ("healthy", Value::Bool(fail == 0)),
-    ], alloc);
-    let mut checks = Vec::new_in(alloc);
-    for check in &report.checks {
-        let mut detail = String::new_in(alloc);
-        write!(detail, "{}", check.detail)
-            .map_err(|_| CliError::Text { what: "blaze doctor: could not format a diagnostic" })?;
-        checks.push(json_object([
-            ("id", label(check.id)),
-            ("title", label(check.title)),
-            ("status", label(check.status.label())),
-            ("detail", Value::Text(detail)),
-            ("remedy", check.remedy.map_or(Value::Null, label)),
-        ], alloc));
+    #[derive(Serialize)]
+    struct Summary {
+        fail: u64,
+        healthy: bool,
+        pass: u64,
+        warn: u64,
     }
-    let root = json_object([("summary", summary), ("checks", Value::List(checks))], alloc);
-    serde_json::to_string(&root).map(|json| String::from_str_in(&json, alloc))
+    #[derive(Serialize)]
+    struct Check {
+        detail: std::string::String,
+        id: &'static str,
+        remedy: Option<&'static str>,
+        status: &'static str,
+        title: &'static str,
+    }
+    #[derive(Serialize)]
+    struct Document {
+        checks: std::vec::Vec<Check>,
+        summary: Summary,
+    }
+    let [pass, warn, fail] = report.counts();
+    let document = Document {
+        checks: report.checks.iter().map(|check| Check {
+            detail: format!("{}", check.detail),
+            id: check.id,
+            remedy: check.remedy,
+            status: check.status.label(),
+            title: check.title,
+        }).collect(),
+        summary: Summary { fail, healthy: fail == 0, pass, warn },
+    };
+    serde_json::to_string(&document).map(|json| String::from_str_in(&json, alloc))
         .map_err(|_| CliError::Text { what: "blaze doctor: could not encode the report" })
 }
 
@@ -759,7 +760,7 @@ mod tests {
     use super::{
         BinsFacts, Caps, CheckStatus, Committed, DoctorReport, DoctorSnapshot, Erased,
         Frame, HEADER, Looked, SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY,
-        Status, StoreFacts, TOOLCHAIN_WARM, Value, Vec, Verification, evaluate_doctor,
+        Status, StoreFacts, TOOLCHAIN_WARM, Vec, Verification, evaluate_doctor,
         plain, render_doctor_human, render_doctor_json, verify_segment,
     };
     use blaze_ids::ContentId;

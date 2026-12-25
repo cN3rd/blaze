@@ -1,94 +1,88 @@
-//! [`ContentId`] and [`Fingerprint`] as blaze-data values: one byte string each, of exactly the
-//! type's length (32 and 16 bytes; a fingerprint's little-endian bytes), as the serde form that
-//! came before wrote them. JSON has no bytes: a JSON writer is told how to write them (blaze-json's
-//! `BytesAs`), and the reader takes the form serde_json wrote, a list of exactly that many
-//! integers from 0 to 255, so a file written before the move still reads.
+//! Serde forms of fixed-width IDs: CBOR byte strings and JSON integer lists.
 
-use blaze_own::cap::VecInCompat;
-use core::alloc::Allocator;
-
-use blaze_data::{Cursor, FromValue, Kind, Shape, ShapeError, ToValue, Value};
+use core::fmt;
+use serde::de::{SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{ContentId, Fingerprint};
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for ContentId {
-    fn to_value(&self, alloc: A) -> Value<A> {
-        Value::Bytes(blaze_own::Vec::from_array_in(self.0, alloc))
-    }
-}
+struct FixedBytes<const N: usize>([u8; N]);
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for ContentId {
-    fn from_value(c: &Cursor<'_, '_, A>) -> Result<ContentId, ShapeError<A>> {
-        exact(c, "ContentId").map(ContentId)
-    }
-}
+impl<'de, const N: usize> Deserialize<'de> for FixedBytes<N> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct BytesVisitor<const N: usize>;
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Fingerprint {
-    fn to_value(&self, alloc: A) -> Value<A> {
-        Value::Bytes(blaze_own::Vec::from_array_in(self.0.to_le_bytes(), alloc))
-    }
-}
+        impl<'de, const N: usize> Visitor<'de> for BytesVisitor<N> {
+            type Value = FixedBytes<N>;
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Fingerprint {
-    fn from_value(c: &Cursor<'_, '_, A>) -> Result<Fingerprint, ShapeError<A>> {
-        exact(c, "Fingerprint").map(|bytes| Fingerprint(u128::from_le_bytes(bytes)))
-    }
-}
-
-/// `N` bytes from a byte string of exactly `N`, or a list of exactly `N` integers that fit a byte.
-fn exact<A: Allocator + Clone + core::alloc::AllocatorClone, const N: usize>(
-    c: &Cursor<'_, '_, A>,
-    ty: &'static str,
-) -> Result<[u8; N], ShapeError<A>> {
-    match c.value() {
-        Value::Bytes(bytes) => match crate::split_prefix::<N>(bytes.as_slice()) {
-            Some((value, [])) => Ok(*value),
-            Some((_, [_, ..])) | None => Err(c.error(Shape::OutOfRange { ty })),
-        },
-        Value::List(list) => {
-            if list.len() != N {
-                return Err(c.error(Shape::OutOfRange { ty }));
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(formatter, "exactly {N} bytes")
             }
-            let mut bytes = [0u8; N];
-            for (at, byte) in bytes.iter_mut().enumerate() {
-                *byte = c.index(at)?.get::<u8>()?;
+
+            fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
+                let fixed = bytes.try_into().map_err(|_| E::invalid_length(bytes.len(), &self))?;
+                Ok(FixedBytes(fixed))
             }
-            Ok(bytes)
+
+            fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Self::Value, S::Error> {
+                let mut fixed = [0; N];
+                for (index, byte) in fixed.iter_mut().enumerate() {
+                    *byte = seq.next_element()?.ok_or_else(|| {
+                        serde::de::Error::invalid_length(index, &self)
+                    })?;
+                }
+                if seq.next_element::<u8>()?.is_some() {
+                    return Err(serde::de::Error::invalid_length(N + 1, &self));
+                }
+                Ok(FixedBytes(fixed))
+            }
         }
-        Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Text(_)
-        | Value::Map(_) => Err(c.expected(Kind::Bytes)),
+
+        deserializer.deserialize_bytes(BytesVisitor::<N>)
+    }
+}
+
+impl Serialize for ContentId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for ContentId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        FixedBytes::<32>::deserialize(deserializer).map(|bytes| Self(bytes.0))
+    }
+}
+
+impl Serialize for Fingerprint {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&self.0.to_le_bytes())
+    }
+}
+
+impl<'de> Deserialize<'de> for Fingerprint {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        FixedBytes::<16>::deserialize(deserializer).map(|bytes| Self(u128::from_le_bytes(bytes.0)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_data::{Cursor, Int, ToValue, Value};
-    // The test's root allocator (D102), a zero-sized `Copy` handle on the test heap.
-    use blaze_own::testing::TestHeap;
-
     use crate::{ContentId, Fingerprint};
 
-    /// Bytes round-trip; serde_json's old form (a list of numbers) reads; a wrong length does not.
     #[test]
-    fn ids_are_byte_strings_and_read_the_old_json_form() {
+    fn ids_round_trip_and_refuse_wrong_width_or_byte() {
         let id = ContentId::of("blaze-ids data test 1", b"x");
-        let value = id.to_value(TestHeap);
-        assert_eq!(value.as_bytes(), Some(&id.0[..]));
-        assert_eq!(Cursor::root(&value, TestHeap).get::<ContentId>().unwrap(), id);
-        let fingerprint = Fingerprint(0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10);
-        let value = fingerprint.to_value(TestHeap);
-        assert_eq!(Cursor::root(&value, TestHeap).get::<Fingerprint>().unwrap(), fingerprint);
-
-        let numbers = |len: usize| {
-            let mut list = blaze_own::Vec::new_in(TestHeap);
-            for at in 0..len {
-                list.push(Value::Int(Int::from(u64::from(id.0[at % 32]))));
-            }
-            Value::<TestHeap>::List(list)
-        };
-        assert_eq!(Cursor::root(&numbers(32), TestHeap).get::<ContentId>().unwrap(), id);
-        for len in [0, 31, 33] {
-            assert!(Cursor::root(&numbers(len), TestHeap).get::<ContentId>().is_err(), "{len} numbers");
+        let json = serde_json::to_string(&id).expect("serialize content id");
+        assert_eq!(serde_json::from_str::<ContentId>(&json).expect("content id"), id);
+        for json in ["[]", "[256]", "null", "\"abc\""] {
+            assert!(serde_json::from_str::<ContentId>(json).is_err(), "{json}");
         }
+
+        let fingerprint = Fingerprint(0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10);
+        let json = serde_json::to_string(&fingerprint).expect("serialize fingerprint");
+        assert_eq!(serde_json::from_str::<Fingerprint>(&json).expect("fingerprint"), fingerprint);
+        assert!(json.starts_with("[16,15,14,13,"));
+        assert!(serde_json::from_str::<Fingerprint>("[]").is_err());
     }
 }

@@ -162,15 +162,6 @@ const STORE_BY_VALUES: &[PossibleValue<'static>] = &[
 
 
 
-const TARGET_TRIPLE_VALUES: &[PossibleValue<'static>] = &[
-    PossibleValue { name: "aarch64-apple-darwin", help: "Apple Silicon macOS (Mach-O)", .. },
-    PossibleValue { name: "aarch64-unknown-linux-gnu", help: "ARM64 Linux glibc (ELF64)", .. },
-    PossibleValue { name: "x86_64-unknown-linux-gnu", help: "x86-64 Linux glibc (ELF64)", .. },
-    PossibleValue { name: "aarch64-pc-windows-msvc", help: "ARM64 Windows MSVC (COFF-PE32+)", .. },
-    PossibleValue { name: "x86_64-pc-windows-msvc", help: "x86-64 Windows MSVC (COFF-PE32+)", .. },
-    PossibleValue { name: "native", help: "Host target triple alias", hidden: true },
-];
-
 const EMIT_VALUES: &[PossibleValue<'static>] = &[
     PossibleValue { name: "jit", help: "Lazy JIT CodeRecords in store + persisted PGO (default)", .. },
     PossibleValue { name: "precompiled", help: "Eager parallel CodeRecords in store, zero AOT linking", .. },
@@ -249,7 +240,6 @@ const TARGET_TRIPLES: OptSpec<'static> = OptSpec {
     multiple: true,
     value_delimiter: Some(','),
     help: "Target triple (repeat or separate with commas; defaults to host)",
-    possible_values: TARGET_TRIPLE_VALUES,
     ..
 };
 

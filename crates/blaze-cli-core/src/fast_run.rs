@@ -994,7 +994,6 @@ mod tests {
         let shared = heap().shared();
         let alloc = heap().alloc();
         for ty in [
-            Ty::F16,
             Ty::vector(Scalar::I32, 16).unwrap_or_else(|| panic!("512 bits")),
             Ty::vector(Scalar::I1, 8).unwrap_or_else(|| panic!("packed predicates")),
         ] {
@@ -1006,17 +1005,12 @@ mod tests {
                 b.set_signature(sig);
                 let entry = b.create_block(BlockKind::Normal);
                 b.begin(entry);
-                if ty == Ty::F16 {
-                    let x = b.fconst(ty, 0);
-                    let _ = b.binary(Op::Fadd, Flags::NONE, x, x);
-                } else {
-                    let mut v = b.uninit(ty);
-                    let one = b.iconst(ty.lane(), 1);
-                    for i in 0..ty.lanes() {
-                        v = b.insert(v, one, i);
-                    }
-                    let _ = b.extract(v, 0);
+                let mut v = b.uninit(ty);
+                let one = b.iconst(ty.lane(), 1);
+                for i in 0..ty.lanes() {
+                    v = b.insert(v, one, i);
                 }
+                let _ = b.extract(v, 0);
                 b.ret(&[]);
                 Ok(Some((verified_body(b, Vec::new_in(shared), shared), Vec::new_in(shared))))
             })?;

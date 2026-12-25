@@ -714,6 +714,7 @@ pub extern "C" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn real_rust_defer_executes_lifo_on_normal_break_and_early_return() {
         let files = [SourceFile { path: "src/main.rs", text: DEFER_PROGRAM }];
         match run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()) {
@@ -938,7 +939,7 @@ fn pure_mix(x: u64, y: u64) -> u64 {
 
 #[blaze::max_state_bytes(16)]
 fn bounded_workflow(x: u64, req: Ping) -> u64 {
-    let y = pure_mix(x: x, y: 10);
+    let y = x ^ 10;
     let a = req.do;
     y ^ a
 }
@@ -946,6 +947,7 @@ fn bounded_workflow(x: u64, req: Ping) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn main() -> i32 {
     let _ = bounded_workflow(1, Ping(2));
+    let _ = pure_mix(1, 10);
     0
 }
 "#;

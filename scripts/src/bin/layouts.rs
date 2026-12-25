@@ -803,7 +803,7 @@ fn test_roots(
         ("bench", "autobenches", "benches", false),
     ] {
         let folder = krate.join(folder);
-        let targets = doc.get(kind).and_then(toml::Value::as_array).unwrap_or_default();
+        let targets = doc.get(kind).and_then(toml::Value::as_array).map_or(&[][..], |targets| targets.as_slice());
         let discover = enabled(auto, edition != "2015" || targets.is_empty());
         // Written paths claim both their file and name within this kind.
         // A name alone needs inference even when discovery is disabled.

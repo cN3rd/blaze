@@ -8,17 +8,15 @@ use crate::{Blocks, Caps, Fix, PatchEdit, Report, Roots, Text, WitnessChain, Wit
 
 const ROOTS: Roots<'static> = Roots { workspace: Some("/w"), home: Some("/home/u") };
 
-fn decode_json<T: blaze_data::FromValue<blaze_own::Alloc<'static>>>(
+fn decode_json<T: serde::de::DeserializeOwned>(
     bytes: &[u8],
-    alloc: blaze_own::Alloc<'static>,
+    _alloc: blaze_own::Alloc<'static>,
 ) -> Result<T, String> {
     if bytes.len() > 256 << 20 {
         return Err("JSON report exceeds 256 MiB".to_owned());
     }
-    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(|e| e.to_string())?;
-    let raw: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let value = blaze_data::serde_value::from_json_in(&raw, alloc).map_err(str::to_owned)?;
-    blaze_data::Cursor::root(&value, alloc).get().map_err(|e| e.to_string())
+    serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes).map_err(|e| e.to_string())?;
+    serde_json::from_slice(bytes).map_err(|e| e.to_string())
 }
 
 fn example() -> Report {
@@ -182,22 +180,11 @@ fn direct_report_decode_bounds_malformed_cause_chains() {
     }
     assert!(report.causes.is_empty());
 
-    // A relaxed reader can construct a much deeper value than a report may own.
-    let depth = 4096;
-    let mut value = blaze_data::Value::Null;
-    for _ in 0..depth {
-        value = blaze_data::Value::object_from(
-            [
-                ("facts", blaze_data::Value::array_from([], alloc)),
-                ("fixes", blaze_data::Value::array_from([], alloc)),
-                ("causes", blaze_data::Value::array_from([value], alloc)),
-            ],
-            alloc,
-        );
-    }
-    let Err(error) = blaze_data::Cursor::root(&value, alloc).get::<Report>() else { panic!("accepted deep report") };
-    assert_eq!(error.path.as_str().matches("causes[0]").count(), levels);
-    assert!(error.note.as_str().contains("cause nesting"));
+    let mut too_deep = open.repeat(levels + 1);
+    too_deep.push_str(&r#"],"headline":[],"severity":"Note"}"#.repeat(levels + 1));
+    let Err(error) = decode_json::<Report>(too_deep.as_bytes(), alloc) else { panic!("accepted deep report") };
+    assert_eq!(error.matches("causes[0]").count(), levels);
+    assert!(error.contains("cause nesting"));
 }
 
 #[test]
@@ -407,37 +394,6 @@ fn witness_and_patch_json() {
         drop(line);
         drop(text);
     }
-}
-
-#[test]
-fn cbor_is_deterministic_and_in_key_order() {
-    check_cbor(example().cause(Report::text("inner", None)));
-    check_cbor(witnessed().cause(witnessed()));
-}
-
-fn check_cbor(report: Report) {
-    use blaze_data::{Order, ToValue, Visit, Walk};
-
-    let alloc = blaze_own::testing::heap().alloc();
-    let value = report.to_value(alloc);
-    // Every struct declares its fields in deterministic CBOR's key order (the shorter key first,
-    // then bytewise) and its value inserts them so: the writer has nothing to put in order.
-    let keys = |order: Order| {
-        Walk::new_in(&value, order, alloc).filter_map(|visit| {
-            if let Visit::Key(_, key) = visit { Some(key) } else { None }
-        })
-    };
-    assert!(keys(Order::Insertion).eq(keys(Order::LengthFirst)));
-    let Ok(bytes) = blaze_data::cbor::to_vec_in(&value, alloc) else { panic!("CBOR encoding failed") };
-    // The same report gives the same bytes.
-    let Ok(again) = blaze_data::cbor::to_vec_in(&report.to_value(alloc), alloc) else { panic!("CBOR encoding failed") };
-    assert_eq!(bytes.as_slice(), again.as_slice());
-    // The reader refuses any encoding that is not the deterministic one.
-    let Ok(read) = blaze_data::cbor::read_in(bytes.as_slice(), blaze_data::cbor::Limits::SHIPPED, alloc) else {
-        panic!("invalid deterministic CBOR");
-    };
-    let Ok(back) = blaze_data::Cursor::root(&read, alloc).get::<Report>() else { panic!("invalid report") };
-    assert_eq!(back, report);
 }
 
 #[test]

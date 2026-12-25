@@ -1,17 +1,17 @@
 //! Zero-recursion iterative parser for `blaze-tab`.
 //!
-//! Reads UTF-8 bytes into a [`blaze_data::Value`] using [`blaze_data::Build`] and an explicit
+//! Reads UTF-8 bytes into a lossless TAB [`Value`] using an explicit
 //! allocator-backed stack of open containers (`cap::Vec<Frame>`). No function recurses,
 //! no unchecked index or stop macro is used, and every error reports byte offset, `line:col`,
 //! and structural path.
 
 use core::ops::Range;
 
-use blaze_data::{Build, Int, Step, Value};
 use blaze_own::{Alloc, DropWith, Int as _, LinearGuard, String, cap, replace_linear};
 
 use crate::{
-    Duplicates, Expected, Limits, ReadError, What, append_path_step, is_bare_key_cont, is_bare_start, is_bare_value_cont,
+    Duplicates, Expected, Limits, ReadError, Step, Value, What, builder::Builder,
+    append_path_step, is_bare_key_cont, is_bare_start, is_bare_value_cont,
     is_reserved_word, line_col,
 };
 
@@ -52,15 +52,13 @@ struct Parser<'t, 'a> {
     // length of a complete UTF-8 string, so popping a frame can reuse the tail.
     names: cap::String,
     headers: cap::Vec<Range<usize>>,
-    build: Build<Alloc<'a>, Alloc<'a>>,
+    build: Builder<Alloc<'a>>,
     copied_key_bytes: usize,
     values_left: usize,
     duplicates: Duplicates,
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Parser<'static, 'static>>() == 232);
-
 impl Drop for Parser<'_, '_> {
     fn drop(&mut self) {
         let alloc = *self.build.alloc();
@@ -102,7 +100,7 @@ pub fn read<'a>(bytes: &[u8], limits: Limits, alloc: Alloc<'a>) -> Result<Value<
         frames: cap::Vec::new(),
         names: cap::String::new(),
         headers: cap::Vec::new(),
-        build: Build::new_in(alloc, alloc),
+        build: Builder::new_in(alloc),
         copied_key_bytes: 0,
         values_left: Limits::MOST_VALUES,
         duplicates: limits.duplicates,
@@ -391,12 +389,13 @@ impl<'t, 'a> Parser<'t, 'a> {
         let at = self.at;
         let bytes = self.bytes();
         let alloc = *self.build.alloc();
-        match core::mem::replace(&mut self.build, Build::new_in(alloc, alloc)).finish() {
-            Some(value) => Ok(value),
-            None => {
+        match core::mem::replace(&mut self.build, Builder::new_in(alloc)).finish() {
+            Ok(Some(value)) => Ok(value),
+            Ok(None) => {
                 let (line, col) = line_col(bytes, at);
                 Err(ReadError { at, line, col, path: String::new_in(alloc), what: What::End { expected: Expected::Value } })
             }
+            Err(reason) => Err(self.err(at, What::BuilderState(reason))),
         }
     }
 
@@ -1055,9 +1054,9 @@ impl<'t, 'a> Parser<'t, 'a> {
         }
 
         match negative {
-            false => Ok(Value::Int(Int::from_u64(magnitude))),
+            false => Ok(Value::Int(magnitude.into())),
             true => match 0i64.checked_sub_unsigned(magnitude) {
-                Some(n) => Ok(Value::Int(Int::from_i64(n))),
+                Some(n) => Ok(Value::Int(n.into())),
                 None => Err(self.err(start, What::IntegerOutOfRange)),
             },
         }

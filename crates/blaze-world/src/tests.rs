@@ -690,7 +690,7 @@ fn an_include_under_the_crates_own_root_is_served() {
     let Some(at) = w.crates.iter().position(|c| c.input.name == "util") else { panic!("util") };
     let Some(c) = names.try_krate(at) else { panic!("missing util names at {at}") };
     let made: StdVec<&str> = c.expansions.values().filter_map(|e| e.made.map(|m| m.text)).collect();
-    assert!(made.contains(&"pub fn more( ) { }"), "util's include of its own file by CARGO_MANIFEST_DIR: {made:?}; notes: {:?}", c.notes);
+    assert!(made.contains(&"pub fn more() {}\n"), "util's include of its own file by CARGO_MANIFEST_DIR: {made:?}; notes: {:?}", c.notes);
     std::println!("D96 P4: util read /package/src/more.rs");
 }
 
@@ -709,7 +709,7 @@ fn file_in_a_dependency_is_its_name_version_and_path() {
     let Some(at) = w.crates.iter().position(|c| c.input.name == "util") else { panic!("util") };
     let Some(c) = names.try_krate(at) else { panic!("missing util names at {at}") };
     let made: StdVec<&str> = c.expansions.values().filter_map(|e| e.made.map(|m| m.text)).collect();
-    assert!(made.contains(&"pub fn named( ) { }"), "util's include by file!(): {made:?}; notes: {:?}", c.notes);
+    assert!(made.contains(&"pub fn named() {}\n"), "util's include by file!(): {made:?}; notes: {:?}", c.notes);
     std::println!("D96 file!: util-1.0.0/src/lib.rs");
 }
 
@@ -729,7 +729,7 @@ fn module_path_line_and_column_in_eager_input_are_the_call_s() {
     let Some(at) = w.crates.iter().position(|c| c.input.name == "util") else { panic!("util") };
     let Some(c) = names.try_krate(at) else { panic!("missing util names at {at}") };
     let made: StdVec<&str> = c.expansions.values().filter_map(|e| e.made.map(|m| m.text)).collect();
-    assert!(made.contains(&"pub fn placed( ) { }"), "util's include by module_path!/line!/column!: {made:?}; notes: {:?}", c.notes);
+    assert!(made.contains(&"pub fn placed() {}\n"), "util's include by module_path!/line!/column!: {made:?}; notes: {:?}", c.notes);
     std::println!("D96 place: util-18-20.rs");
 }
 

@@ -368,7 +368,7 @@ fn a_type_params_span_is_its_name_to_the_end_of_its_default() {
     let params = f.nodes::<ast::TypeParam, view::TypeParam<'_>>();
     assert_eq!(params.len(), 3);
     let range = |from: &str, to: &str| {
-        let Ok(len) = TextSize::of(to) else { panic!("fixture marker exceeds TextSize") };
+        let Ok(len) = TextSize::try_from(to.len()) else { panic!("fixture marker exceeds TextSize") };
         TextRange::new(fixture_offset(text, from), fixture_offset(text, to) + len)
     };
     assert_eq!(view::type_param_span(params[0].1), Some(range("T: Copy", "u8")));

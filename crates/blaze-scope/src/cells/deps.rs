@@ -64,7 +64,9 @@ pub(crate) struct BuiltDeps<'q, 'r, 'a> {
 
 impl<'a> DepNames<&'a str> for BuiltDeps<'_, '_, 'a> {
     fn has_module(&self, module: ItemKey) -> bool {
-        self.built.of(module).map_or(false, |d| d.scope(module).is_some())
+        self.built.of(module).is_some_and(|d| {
+            d.scope(module).is_some() || (d.errored() && d.root() == module)
+        })
     }
 
     fn crate_root(&self, krate: CrateItemKey) -> Option<ItemKey> {
@@ -81,6 +83,7 @@ impl<'a> DepNames<&'a str> for BuiltDeps<'_, '_, 'a> {
         self.built.of(key).map_or(false, |d| d.enum_of(key).is_some())
     }
     fn name_in(&self, module: ItemKey, ns: Namespace, name: &'a str) -> DepAnswer {
+        let failed_root = self.built.of(module).is_some_and(|d| d.errored() && d.root() == module);
         let mut scratch = self.through.take().unwrap_or_else(|| blaze_surface::ThroughScratch::new_in(self.alloc));
         let tracked = self.built.lookup_tracked_in(module, ns, name, &mut scratch);
         self.through.set(Some(scratch));
@@ -97,6 +100,9 @@ impl<'a> DepNames<&'a str> for BuiltDeps<'_, '_, 'a> {
             self.built.ask(|| tracked.question(module, ns, name));
         }
         match found {
+            // An error record has no exports by design. Its own root's missing
+            // read is terminal for this dependency snapshot, not an infra miss.
+            Err(crate::resolve::DepFailure::NotRead(m)) if failed_root && m == module => DepAnswer::NotFound,
             Err(_) => DepAnswer::Unknown,
             Ok(None) => DepAnswer::NotFound,
             Ok(Some(b)) => match b.state {

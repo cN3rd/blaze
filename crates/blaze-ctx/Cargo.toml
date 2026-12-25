@@ -1,7 +1,7 @@
 [package]
 name = "blaze-ctx"
 workspace = "../../apps"
-description = "Hierarchical 3-level repository context engine and hybrid search core (BM25 + char 3-grams + pluggable dense embeddings + 1-hop concept graph) emitting token-budgeted blaze-tab tables over an incremental BLAKE3/CBOR index; no_std sans-IO core, zero third-party deps"
+description = "Hierarchical repository context, hybrid search, and token-budgeted tables over an incremental BLAKE3/CBOR index"
 publish = false
 
 version.workspace = true
@@ -20,10 +20,12 @@ path = "src/bin/blaze-ctx.rs"
 
 [dependencies]
 unicode-ident.workspace = true
+unicode-normalization.workspace = true
+hanconv.workspace = true
 blaze-blake3.workspace = true
 minicbor.workspace = true
-blaze-data = { workspace = true, features = ["serde-json", "cbor"] }
 serde_json.workspace = true
+blaze-json-check.workspace = true
 blaze-own.workspace = true
 sha2.workspace = true
 # The CLI driver (src/bin) is a bstd program; bstd does not depend on blaze-ctx.

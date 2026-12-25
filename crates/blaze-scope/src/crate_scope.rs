@@ -50,6 +50,14 @@ pub(crate) enum Dep<'a> {
 }
 
 impl<'a> Dep<'a> {
+    pub(crate) fn errored(self) -> bool {
+        match self {
+            Dep::Whole(_) | Dep::Lazy(_) => false,
+            Dep::Record(d) => d.errored,
+            Dep::InPlace(r) => r.errored(),
+        }
+    }
+
     pub(crate) fn key(self) -> CrateItemKey {
         match self {
             Dep::Whole(c) => c.key,

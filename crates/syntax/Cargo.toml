@@ -24,6 +24,7 @@ blaze-phf.workspace = true
 rustc_lexer.workspace = true
 syntax-tree.workspace = true
 blaze-trace.workspace = true
+smallvec.workspace = true
 
 parser.workspace = true
 

@@ -1,5 +1,5 @@
 //! Blaze Tabular Data (`blaze-tab`): an LLM-first, human-readable tabular structured data format
-//! over [`blaze_data::Value`], inspired by Nushell's NUON and intentionally improving upon it.
+//! with a local lossless [`Value`] for TAB-only bytes and non-finite floats.
 //!
 //! # Inspiration and Improvements over NUON
 //!
@@ -8,7 +8,7 @@
 //! rows for 40–60% fewer LLM tokens and bytes than JSON. `blaze-tab` intentionally improves upon
 //! NUON in five ways:
 //!
-//! 1. **Lossless [`blaze_data::Value`] round-trip**: every `Value` variant round-trips with full
+//! 1. **Lossless [`Value`] round-trip**: every TAB variant round-trips with full
 //!    fidelity:
 //!    - `Null` -> `null`
 //!    - `Bool` -> `true` | `false`
@@ -48,10 +48,11 @@
 //!    ([`Limits::MOST_DEPTH`] = 128), preventing stack overflow on adversarial input, with strict
 //!    UTF-8, duplicate-key/column refusal, row-arity refusal, trailing-token refusal, and typed
 //!    errors ([`ReadError`], [`WriteError`]) naming byte offset, `line:col`, and path.
-//! 5. **Typed [`FromValue`](blaze_data::FromValue) / [`ToValue`](blaze_data::ToValue) API**:
+//! 5. **Typed serde API**: typed reads use `Deserialize` with path-aware schema errors; typed
+//!    writes use `Serialize` and refuse values JSON cannot represent:
 //!    [`read`], [`read_typed`], [`write`], [`write_pretty`], [`write_typed`], and
-//!    [`write_typed_pretty`], using [`Alloc`](blaze_own::Alloc) with zero third-party
-//!    dependencies (`#![no_std]`, `#![blaze::sans_io]`).
+//!    [`write_typed_pretty`], using [`Alloc`](blaze_own::Alloc) (`#![no_std]`,
+//!    `#![blaze::sans_io]`).
 
 #![no_std]
 #![feature(register_tool, custom_inner_attributes)]
@@ -65,21 +66,27 @@
 #![feature(allocator_ext)]
 #![feature(str_as_str)]
 
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_data::{Step, write_step};
 use blaze_own::String;
 
+mod builder;
 mod read;
 mod typed;
+mod value;
 mod write;
 
 #[cfg(test)]
 mod tests;
 
 pub use read::read;
-pub use typed::{FromTabError, read_typed, write_typed, write_typed_pretty, write_typed_with};
+pub use value::{Map, Value};
+pub use typed::{FromTabError, TypedWriteError, read_typed, write_json, write_typed, write_typed_pretty, write_typed_with};
 pub use write::{
     KeyOrder, Style, TableMode, WriteError, WriteOptions, WriteWhat, write, write_into, write_pretty, write_with,
 };
@@ -256,6 +263,8 @@ pub enum What {
     EmptyTableHeader,
     /// Table row has a different number of cells than header columns.
     RowArity { row: usize, expected: usize, found: usize },
+    /// Parser and container assembly disagreed on their state.
+    BuilderState(&'static str),
 }
 
 impl fmt::Display for What {
@@ -284,6 +293,7 @@ impl fmt::Display for What {
             What::RowArity { row, expected, found } => {
                 write!(f, "table row {row} has {found} cells, expected {expected}")
             }
+            What::BuilderState(reason) => write!(f, "TAB container state: {reason}"),
         }
     }
 }
@@ -344,10 +354,20 @@ pub fn line_col(text: &[u8], at: usize) -> (usize, usize) {
 }
 
 // Both keys (including quoted empty keys) and indices append nonempty text.
+enum Step<'a> { Key(&'a str), Index(usize) }
+
 fn append_path_step(out: &mut impl write::Output, step: Step<'_>) {
-    let before = !out.is_empty();
-    if write_step(out, step, before).is_err() {
-        // Preserve the original diagnostic even if path formatting ever becomes fallible.
+    use core::fmt::Write as _;
+    let written = match step {
+        Step::Key(name) => {
+            if !out.is_empty() && out.write_char('.').is_err() { return; }
+            let bare = !name.is_empty() &&
+                name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+            if bare { out.write_str(name) } else { write!(out, "{name:?}") }
+        }
+        Step::Index(index) => write!(out, "[{index}]"),
+    };
+    if written.is_err() {
         out.push_str("<path formatting failed>");
     }
 }

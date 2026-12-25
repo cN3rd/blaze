@@ -8,17 +8,15 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero recursion, zero panicking
 //!   slice indexing.
 
-use blaze_own::cap::VecCompat;
 use alloc::string::ToString;
 use core::alloc::Allocator;
 use core::fmt;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use blaze_data::{Map, Value};
+use serde_json::{Map, Value};
 use blaze_own::{AllocFailure, String, Vec};
 
-use crate::crypto::ed25519;
 use crate::digest::{SHA256_LEN, ct_eq, hmac_sha256};
 
 const ED25519_SIG_LEN: usize = 64;
@@ -105,9 +103,9 @@ pub struct VerifiedToken<A: Allocator> {
     /// Optional `"kid"` key identifier from the JOSE header.
     pub kid: Option<String<A>>,
     /// Decoded JOSE header JSON object.
-    pub header: Value<A>,
+    pub header: Value,
     /// Decoded JWT claims set JSON object.
-    pub claims: Value<A>,
+    pub claims: Value,
 }
 
 /// A structurally decoded JWT whose signature has **not** been verified.
@@ -120,9 +118,9 @@ pub struct UnverifiedToken<A: Allocator> {
     /// Optional `"kid"` key identifier from the JOSE header.
     pub kid: Option<String<A>>,
     /// Decoded JOSE header JSON object.
-    pub header: Value<A>,
+    pub header: Value,
     /// Decoded unverified JWT claims set JSON object.
-    pub claims: Value<A>,
+    pub claims: Value,
 }
 
 impl<A: Allocator> fmt::Debug for VerifiedToken<A> {
@@ -352,37 +350,49 @@ impl core::error::Error for JwtError {}
 /// The JOSE header always includes `"alg":"HS256"` and `"typ":"JWT"`, plus `"kid"` when supplied.
 /// Keys are serialized deterministically in sorted key order.
 pub fn sign_hs256_in<A: Allocator + Copy>(
-    claims: &Value<A>,
+    claims: &Value,
     kid: Option<&str>,
     secret: &[u8],
     alloc: A,
 ) -> Result<String<A>, JwtError> {
-    if claims.as_map().is_none() {
+    if claims.as_object().is_none() {
         return Err(JwtError::ClaimsNotObject);
     }
 
-    let mut header_map = Map::new_in(alloc);
-    header_map.insert(
-        String::try_from_str_in("alg", alloc)?,
-        Value::Text(String::try_from_str_in(Alg::Hs256.as_str(), alloc)?),
-    );
-    header_map.insert(
-        String::try_from_str_in("typ", alloc)?,
-        Value::Text(String::try_from_str_in("JWT", alloc)?),
-    );
+    let mut header_map = Map::new();
+    header_map.insert("alg".into(), Value::String(Alg::Hs256.as_str().into()));
+    header_map.insert("typ".into(), Value::String("JWT".into()));
     if let Some(kid_str) = kid {
-        header_map.insert(
-            String::try_from_str_in("kid", alloc)?,
-            Value::Text(String::try_from_str_in(kid_str, alloc)?),
-        );
+        header_map.insert("kid".into(), Value::String(kid_str.into()));
     }
-    let header_value = Value::Map(header_map);
+    header_map.sort_keys();
+    let header_value = Value::Object(header_map);
 
     let header_json = match serde_json::to_string(&header_value) {
         Ok(text) => text,
         Err(_) => return Err(JwtError::InvalidJson),
     };
-    let claims_json = match serde_json::to_string(claims) {
+    let mut pending = alloc::vec![(claims, 0usize)];
+    while let Some((value, depth)) = pending.pop() {
+        match value {
+            Value::Array(items) => {
+                if depth >= MAX_JSON_DEPTH {
+                    return Err(JwtError::InvalidJson);
+                }
+                pending.extend(items.iter().map(|item| (item, depth + 1)));
+            }
+            Value::Object(fields) => {
+                if depth >= MAX_JSON_DEPTH {
+                    return Err(JwtError::InvalidJson);
+                }
+                pending.extend(fields.values().map(|item| (item, depth + 1)));
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    let mut canonical_claims = claims.clone();
+    canonical_claims.sort_all_objects();
+    let claims_json = match serde_json::to_string(&canonical_claims) {
         Ok(text) => text,
         Err(_) => return Err(JwtError::InvalidJson),
     };
@@ -466,7 +476,7 @@ fn verify_hs256_in_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     }
 
     let payload_bytes = b64url_decode_in(payload_b64.as_bytes(), alloc)?;
-    let claims = parse_json_value_in(payload_bytes.as_slice(), opts.limits, alloc)?;
+    let claims = parse_json_value_in(payload_bytes.as_slice(), opts.limits)?;
     validate_claims(&claims, opts, plant_skip_exp)?;
 
     Ok(VerifiedToken { alg: header_alg, kid, header, claims })
@@ -503,7 +513,7 @@ pub fn verify_eddsa_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     }
 
     let payload_bytes = b64url_decode_in(payload_b64.as_bytes(), alloc)?;
-    let claims = parse_json_value_in(payload_bytes.as_slice(), opts.limits, alloc)?;
+    let claims = parse_json_value_in(payload_bytes.as_slice(), opts.limits)?;
     validate_claims(&claims, opts, false)?;
 
     Ok(VerifiedToken { alg: header_alg, kid, header, claims })
@@ -529,8 +539,8 @@ pub fn decode_unverified_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     let _sig_bytes = b64url_decode_in(sig_b64.as_bytes(), alloc)?;
 
     let header_bytes = b64url_decode_in(header_b64.as_bytes(), alloc)?;
-    let header = parse_json_value_in(header_bytes.as_slice(), limits, alloc)?;
-    let Some(header_map) = header.as_map() else {
+    let header = parse_json_value_in(header_bytes.as_slice(), limits)?;
+    let Some(header_map) = header.as_object() else {
         return Err(JwtError::HeaderNotObject);
     };
 
@@ -544,8 +554,8 @@ pub fn decode_unverified_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     let kid = extract_kid_in(header_map, alloc)?;
 
     let payload_bytes = b64url_decode_in(payload_b64.as_bytes(), alloc)?;
-    let claims = parse_json_value_in(payload_bytes.as_slice(), limits, alloc)?;
-    if claims.as_map().is_none() {
+    let claims = parse_json_value_in(payload_bytes.as_slice(), limits)?;
+    if claims.as_object().is_none() {
         return Err(JwtError::ClaimsNotObject);
     }
 
@@ -593,10 +603,10 @@ fn parse_verified_header_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     expected_alg: Alg,
     limits: JwtLimits,
     alloc: A,
-) -> Result<(Value<A>, Alg, Option<String<A>>), JwtError> {
+) -> Result<(Value, Alg, Option<String<A>>), JwtError> {
     let header_bytes = b64url_decode_in(header_b64.as_bytes(), alloc)?;
-    let header = parse_json_value_in(header_bytes.as_slice(), limits, alloc)?;
-    let Some(header_map) = header.as_map() else {
+    let header = parse_json_value_in(header_bytes.as_slice(), limits)?;
+    let Some(header_map) = header.as_object() else {
         return Err(JwtError::HeaderNotObject);
     };
 
@@ -619,7 +629,7 @@ fn parse_verified_header_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
 }
 
 fn extract_kid_in<A: Allocator + Copy>(
-    header_map: &Map<A>,
+    header_map: &Map<alloc::string::String, Value>,
     alloc: A,
 ) -> Result<Option<String<A>>, JwtError> {
     match header_map.get("kid") {
@@ -631,12 +641,12 @@ fn extract_kid_in<A: Allocator + Copy>(
     }
 }
 
-fn validate_claims<A: Allocator>(
-    claims: &Value<A>,
+fn validate_claims(
+    claims: &Value,
     opts: VerifyOpts,
     plant_skip_exp: bool,
 ) -> Result<(), JwtError> {
-    let Some(map) = claims.as_map() else {
+    let Some(map) = claims.as_object() else {
         return Err(JwtError::ClaimsNotObject);
     };
 
@@ -684,15 +694,14 @@ fn validate_claims<A: Allocator>(
     Ok(())
 }
 
-fn parse_json_value_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
+fn parse_json_value_in(
     bytes: &[u8],
     limits: JwtLimits,
-    alloc: A,
-) -> Result<Value<A>, JwtError> {
+) -> Result<Value, JwtError> {
     if bytes.len() > limits.most_token_bytes {
         return Err(JwtError::TokenTooLarge);
     }
-    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes)
+    serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes)
         .map_err(|_| JwtError::InvalidJson)?;
     let raw: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| JwtError::InvalidJson)?;
 
@@ -721,7 +730,7 @@ fn parse_json_value_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     }
     let mut nodes = 0;
     check(&raw, 0, &mut nodes, limits)?;
-    blaze_data::serde_value::from_json_in(&raw, alloc).map_err(|_| JwtError::InvalidJson)
+    Ok(raw)
 }
 
 fn b64url_encode_append<A: Allocator>(input: &[u8], out: &mut String<A>) -> Result<(), JwtError> {
@@ -761,7 +770,6 @@ fn b64url_decode_in<A: Allocator>(input: &[u8], alloc: A) -> Result<Vec<u8, A>, 
 
 #[cfg(test)]
 mod tests {
-    use blaze_data::Int;
     use blaze_own::{String as OwnString, format_in, testing::heap};
     use blaze_sim::{Broke, Config, Tape, check, control};
 
@@ -945,11 +953,7 @@ mod tests {
         );
 
         // Sign a token with exp=1000, nbf=500.
-        let mut claims_map = Map::new_in(alloc);
-        claims_map.insert(OwnString::from_str_in("sub", alloc), Value::Text(OwnString::from_str_in("u1", alloc)));
-        claims_map.insert(OwnString::from_str_in("exp", alloc), Value::Int(Int::from_i64(1_000)));
-        claims_map.insert(OwnString::from_str_in("nbf", alloc), Value::Int(Int::from_i64(500)));
-        let claims = Value::Map(claims_map);
+        let claims = serde_json::json!({"sub":"u1","exp":1000,"nbf":500});
         let token = match sign_hs256_in(&claims, Some("key-7"), b"top-secret", alloc) {
             Ok(t) => t,
             Err(err) => panic!("sign failed: {err}"),
@@ -1018,9 +1022,7 @@ mod tests {
         assert!(check_at(1_029, 30).is_ok());
 
         // Missing exp refused when require_exp is true.
-        let mut no_exp_map = Map::new_in(alloc);
-        no_exp_map.insert(OwnString::from_str_in("sub", alloc), Value::Text(OwnString::from_str_in("u2", alloc)));
-        let no_exp_tok = match sign_hs256_in(&Value::Map(no_exp_map), None, b"s", alloc) {
+        let no_exp_tok = match sign_hs256_in(&serde_json::json!({"sub":"u2"}), None, b"s", alloc) {
             Ok(t) => t,
             Err(err) => panic!("sign failed: {err}"),
         };
@@ -1066,11 +1068,7 @@ mod tests {
         let nbf = exp - tape.int_in(10i64..=500i64, "span");
         let leeway = tape.int_in(0u64..=30u64, "leeway");
 
-        let mut claims_map = Map::new_in(alloc);
-        claims_map.insert(OwnString::from_str_in("sub", alloc), Value::Text(OwnString::from_str_in(sub, alloc)));
-        claims_map.insert(OwnString::from_str_in("exp", alloc), Value::Int(Int::from_i64(exp)));
-        claims_map.insert(OwnString::from_str_in("nbf", alloc), Value::Int(Int::from_i64(nbf)));
-        let claims = Value::Map(claims_map);
+        let claims = serde_json::json!({"sub":sub,"exp":exp,"nbf":nbf});
 
         let token = sign_hs256_in(&claims, kid, secret, alloc)
             .map_err(|e| Broke::Oracle(format_in!(alloc, "sign failed: {e}").as_str().into()))?;

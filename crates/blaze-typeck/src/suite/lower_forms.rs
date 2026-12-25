@@ -13,7 +13,7 @@ use super::{Want, callee, check_body, expect};
 use crate::columns::{AdjustKind, UnionPat};
 use crate::diag::DiagCode;
 use crate::fixture::{Bb, rung_7c, rung_7c_without_option_lang_items};
-use crate::ids::{ExprId, PatId, UintTy};
+use crate::ids::{ExprId, LangItem, PatId, UintTy};
 use crate::infer::InferPlant;
 use crate::machine::Plant;
 use crate::portable::PNode;
@@ -723,6 +723,8 @@ fn question_marks_sharing_a_destination_keep_the_original_member_tags() {
 #[test]
 fn question_mark_injects_after_the_closure_tail_resolves_its_output() {
     let (mut fx, items) = rung_7c();
+    let copy = fx.tr("Copy", 1, Vec::new(), &[]);
+    fx.lang(LangItem::Copy, copy);
     let unit = fx.unit();
     let flag = fx.ty(PNode::Bool);
     let letter = fx.ty(PNode::Char);

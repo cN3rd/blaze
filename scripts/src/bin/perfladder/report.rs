@@ -11,7 +11,8 @@ use super::{
     profile::{fmt_tab_f64, tab_quoted},
     stats::{self, SampleSummary, ScalingPoint, fit_scaling, summarize_samples},
 };
-use blaze_script::json::{self, Value};
+use blaze_script::json;
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
@@ -429,7 +430,7 @@ fn raw_tokens(raw: &str, open: char, close: char) -> Result<impl Iterator<Item =
 
 fn raw_field<'a>(raw: &'a str, value: &Value, key: &str) -> Result<&'a str, String> {
     // blaze_script preserves source order even when field names contain escapes.
-    let fields = value.as_map().ok_or_else(|| format!("expected object containing {key}"))?;
+    let fields = value.as_object().ok_or_else(|| format!("expected object containing {key}"))?;
     let values = raw_tokens(raw, '{', '}')?.skip(1).step_by(2);
     fields
         .iter()
@@ -605,7 +606,7 @@ impl Baseline {
         }
         let rows = data
             .get("rungs")
-            .and_then(Value::as_list)
+            .and_then(Value::as_array)
             .ok_or_else(|| "missing rungs array".to_owned())?;
         let mut raw_rows = raw_tokens(raw_field(raw, &data, "rungs")?, '[', ']')?;
         let mut out = Self::default();
@@ -724,7 +725,7 @@ impl Baseline {
                         r.get(name)
                             .and_then(|s| s.get(field))
                             .and_then(|p| p.get("top_phases_wall"))
-                            .and_then(Value::as_list)
+                            .and_then(Value::as_array)
                             .and_then(|phases| phases.first())
                             .and_then(|phase| phase.get("name"))
                             .and_then(Value::as_str)
@@ -2129,7 +2130,7 @@ mod tests {
             let data = super::json::parse(&report.json).map_err(|e| e.to_string())?;
             let findings = data
                 .get("regressions")
-                .and_then(super::Value::as_list)
+                .and_then(super::Value::as_array)
                 .ok_or("missing regression list")?;
             assert_eq!(findings.len(), 1);
             let metric = findings.first().and_then(|f| f.get("metric"));
@@ -2188,7 +2189,7 @@ mod tests {
         let data = super::json::parse(&report.json).map_err(|e| e.to_string())?;
         let delta = data
             .get("regressions")
-            .and_then(super::Value::as_list)
+            .and_then(super::Value::as_array)
             .and_then(|findings| findings.first())
             .and_then(|finding| finding.get("delta_pct"));
         assert!(delta.is_some_and(super::Value::is_null));
@@ -2244,7 +2245,7 @@ mod tests {
         let data = super::json::parse(&report.json).map_err(|e| e.to_string())?;
         let ratio = data
             .get("rungs")
-            .and_then(super::Value::as_list)
+            .and_then(super::Value::as_array)
             .and_then(|rows| rows.first())
             .and_then(|row| row.get("ratio"));
         assert!(ratio.is_some_and(super::Value::is_null));

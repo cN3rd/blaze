@@ -1,6 +1,5 @@
 //! Token cells: one token reads and writes every cell of its kind, and the token behind one
-//! `Lock` guards them all across threads. That two live `get_mut` through one token do not
-//! compile is `refusals/token_two_borrows.rs`, compiled by `tests/refusals.rs`.
+//! `Lock` guards them all across threads. Rust rejects two simultaneous mutable borrows.
 
 use super::{root, world};
 use crate::{

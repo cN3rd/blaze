@@ -4818,13 +4818,16 @@ extern "system" { pub fn host_call(); }
                 }
             }
             let mut pure = 0;
+            let mut seen_pure = [false; 2];
             let mut foreign = 0;
             let mut ordinary = 0;
             for i in 0..record.items() {
                 let id = record.identity_at(i).expect("decode identity").expect("item");
                 match id.name {
-                    Some("FilePure" | "inline_pure") if !id.ctor => {
+                    Some("FilePure" | "inline_pure") => {
                         assert!(id.sans_io);
+                        assert_eq!(id.ctor, id.name == Some("FilePure"));
+                        seen_pure[usize::from(id.name == Some("inline_pure"))] = true;
                         pure += 1;
                     }
                     Some("import_one" | "import_two") => {
@@ -4845,7 +4848,8 @@ extern "system" { pub fn host_call(); }
                 }
                 assert_eq!(id.sans_io, super::item_in_sans_io_scope(names, id.key, id.module));
             }
-            assert_eq!((pure, foreign, ordinary), (2, 3, 256));
+            assert_eq!((pure, foreign, ordinary), (2, 3, 256), "FilePure/inline_pure: {seen_pure:?}");
+            assert_eq!(seen_pure, [true, true]);
         }
 
         sans_io::SCAN_BYTES.with(|n| n.set(0));

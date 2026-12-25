@@ -4940,15 +4940,15 @@ mod tests {
             "NOALIAS `out` must skip runtime Umin overlap distance check"
         );
 
-        // Control: without `NOALIAS`, the runtime overlap guard MUST still be emitted!
+        // Control: without `NOALIAS`, guard both the source and table against the destination.
         let f_aliased = build(false);
         let out_aliased =
             must_ok(lower_simd_idioms(f_aliased.view(), SimdIdiomOpts::apple_silicon(), TestHeap));
         let v_aliased = out_aliased.func.view();
         must_ok(verify(v_aliased));
         assert!(
-            v_aliased.block(Block(0)).filter(|&i| v_aliased.op(i) == Op::PtrAddr).count() == 2,
-            "only the source and destination need runtime overlap checks"
+            v_aliased.block(Block(0)).filter(|&i| v_aliased.op(i) == Op::PtrAddr).count() == 3,
+            "source, table, and destination need runtime overlap checks"
         );
         assert_eq!(
             v_aliased.block(Block(0)).filter(|&i| v_aliased.op(i) == Op::Umin).count(),

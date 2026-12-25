@@ -904,7 +904,7 @@ fn root_and_local_attributes_resolve_tool_groups_and_aliases() {
     let direct = RootMarks::read(r#"#![expect(blaze::prefer_expect_over_allow, reason = "generated")]"#);
     assert_eq!(direct.levels.of(Rule::PreferExpectOverAllow), Some(LevelSet::Allow));
     let text = r#"#[expect(blaze::general, reason = "legacy")] fn f() { #[expect(foo)] let a = 0; }"#;
-    assert_eq!(kinds(Rule::PreferExpectOverAllow, text), ["expect-without-reason"]);
+    assert_eq!(kinds(Rule::PreferExpectOverAllow, text), ["prefer-expect-over-allow"]);
 }
 
 #[test]
@@ -1085,7 +1085,7 @@ fn budget_breaks_use_the_body_after_ranges_casts_and_block_operands() {
         "fn f(r#mut: bool) -> Result<()> { while r#mut { if fuel == 0 { break; } } { work(); } Ok(()) }",
         "fn f() -> Result<()> { while flag { if fuel == 0 { break; } } (x); Ok(()) }",
     ] {
-        assert_eq!(found(&only, text, FILE), [("fail-open-break", "break")], "{text}");
+        assert_eq!(found(&only, text, FILE), [("fail-open-budget-break", "break")], "{text}");
     }
 }
 
@@ -1103,7 +1103,7 @@ fn budget_breaks_distinguish_long_range_bounds_from_long_loop_bodies() {
             assert_eq!(text.write_str("tick();"), Ok(()));
         }
         assert_eq!(text.write_str(suffix), Ok(()));
-        assert_eq!(found(&only, &text, FILE), [("fail-open-break", "break")], "{suffix}");
+        assert_eq!(found(&only, &text, FILE), [("fail-open-budget-break", "break")], "{suffix}");
     }
 }
 
@@ -1121,7 +1121,7 @@ fn budget_breaks_distinguish_outer_labels_from_range_bound_labels() {
         { work(); }
         Ok(())
     }";
-    assert_eq!(found(&only, body, FILE), [("fail-open-break", "break")]);
+    assert_eq!(found(&only, body, FILE), [("fail-open-budget-break", "break")]);
 
     let bound = "fn f() -> Result<()> {
         for steps in 0..({
@@ -1135,7 +1135,7 @@ fn budget_breaks_distinguish_outer_labels_from_range_bound_labels() {
         }
         Ok(())
     }";
-    assert_eq!(found(&only, bound, FILE), [("fail-open-break", "break")]);
+    assert_eq!(found(&only, bound, FILE), [("fail-open-budget-break", "break")]);
 
     let condition = "fn f() -> Result<()> {
         for steps in 0..({ 'inner: while { ready() } { break 'inner; } limit }) {
@@ -1143,7 +1143,7 @@ fn budget_breaks_distinguish_outer_labels_from_range_bound_labels() {
         }
         Ok(())
     }";
-    assert_eq!(found(&only, condition, FILE), [("fail-open-break", "break")]);
+    assert_eq!(found(&only, condition, FILE), [("fail-open-budget-break", "break")]);
 
     let nested = "fn f() -> Result<()> {
         for steps in 0..({ 'bound: loop {
@@ -1154,7 +1154,7 @@ fn budget_breaks_distinguish_outer_labels_from_range_bound_labels() {
         }
         Ok(())
     }";
-    assert_eq!(found(&only, nested, FILE), [("fail-open-break", "break")]);
+    assert_eq!(found(&only, nested, FILE), [("fail-open-budget-break", "break")]);
 
     let sibling = "fn f() -> Result<()> {
         'inner: for steps in 0.. {
@@ -1167,7 +1167,7 @@ fn budget_breaks_distinguish_outer_labels_from_range_bound_labels() {
         { work(); }
         Ok(())
     }";
-    assert_eq!(found(&only, sibling, FILE), [("fail-open-break", "break")]);
+    assert_eq!(found(&only, sibling, FILE), [("fail-open-budget-break", "break")]);
 }
 
 #[test]
@@ -2303,8 +2303,7 @@ fn sans_io_core_os_ffi_exemption_and_blaze_sys_detection() {
     let core = |text| found(&only, text, CORE);
     let empty = [];
 
-    // Regression: `crates/blaze-data/src/std_types.rs:52` imports `os::unix::ffi::OsStrExt`
-    // inside `use super::std::{ .. }` for pure byte-slice conversion (zero syscalls / zero IO).
+    // A grouped std FFI import used only for pure byte-slice conversion is sans-IO.
     assert_eq!(
         core(
             "use super::std::{\n    ffi::OsStr,\n    os::unix::ffi::OsStrExt,\n    path::{Path, PathBuf},\n};"
@@ -2940,7 +2939,7 @@ fn zir_tokens_match_text_lint_around_item_holes() {
     let rules = RuleSet::only(&[
         Rule::Allocs, Rule::LeftUndone, Rule::IncompleteKeyHashDestructure, Rule::SilentStoreErrorDrop,
         Rule::LossyMapErr, Rule::SwallowedErrorCause,
-        Rule::EagerOkOrConstruct, Rule::LargeResultErr,
+        Rule::EagerOkOrConstruct,
         Rule::FailOpenBudgetBreak, Rule::BoolStateAcrossTry, Rule::LossyIoInDigest, Rule::NestedLinearScan,
         Rule::UncheckedAlignRound, Rule::BrandedAllocNew, Rule::UncheckedSliceCopyCast,
         Rule::UncheckedSymbolUnderscoreStrip, Rule::TransmuteLifetimeExtend, Rule::UncheckedNanPartialCmpSort,
@@ -2959,7 +2958,7 @@ fn zir_tokens_match_text_lint_around_item_holes() {
     for template in [
         Template::IncompleteKeyHashDestructure, Template::SilentStoreErrorDrop,
         Template::LossyMapErr, Template::SwallowedErrorCause,
-        Template::EagerOkOrConstruct, Template::LargeResultErr,
+        Template::EagerOkOrConstruct,
         Template::FailOpenBudgetBreak, Template::BoolStateAcrossTry, Template::LossyIoInDigest, Template::NestedLinearScan,
         Template::UncheckedAlignRound, Template::BrandedAllocNew, Template::UncheckedSliceCopyCast,
         Template::UncheckedSymbolUnderscoreStrip, Template::TransmuteLifetimeExtend, Template::UncheckedNanPartialCmpSort,

@@ -6,15 +6,14 @@
 
 use core::fmt;
 
-use blaze_data::cbor::{self, Limits as CborLimits};
-use blaze_data::{Map, RecordBuilder, ToValue, Value};
 use blaze_own::cap::{BTreeMap, BTreeSet};
-use blaze_own::{Alloc, DropWith, Vec as DataVec};
+use blaze_own::Alloc;
 use blaze_tool_rt::guarded::{Guarded, Scratch, guard};
+use std::collections::BTreeMap as CacheMap;
 
+use crate::cache_wire::{self, CacheValue};
 use crate::Text;
 use crate::embed::{EmbedError, EmbeddingStore};
-use crate::format::DataFields;
 use crate::graph::{EdgeKind, GraphEdge, build_edges};
 
 /// On-disk cache schema version. Incompatible versions are refused and rebuilt cleanly (Rule 26).
@@ -24,6 +23,9 @@ pub const SCHEMA_VERSION: u32 = 4;
 // Cap reservations until elements are validated. A list of nulls
 // costs one encoded byte per item but would reserve a full node for each.
 pub(crate) const MAX_CACHE_RESERVE: usize = 4096;
+const CACHE_MAX_BYTES: usize = 256 << 20;
+const CACHE_MAX_VALUES: usize = 1 << 20;
+const CACHE_MAX_DEPTH: usize = 5;
 
 /// Maximum excerpt bytes kept per heading slice.
 const MAX_HEADING_EXCERPT_BYTES: usize = 240;
@@ -146,7 +148,7 @@ pub struct SlicePtr<'a> {
 
 impl<'a> SlicePtr<'a> {
     pub fn format_ptr(&self, alloc: Alloc<'a>) -> Text<'a> {
-        with alloc = alloc {
+        { let _ = alloc;
             Text::formatted(format_args!("{}#L{}-L{}", self.path.as_str(), self.start_line, self.end_line))
         }
     }
@@ -154,7 +156,7 @@ impl<'a> SlicePtr<'a> {
 
 /// Formats `path#Lstart-Lend` directly from a path and 1-based inclusive line numbers.
 pub fn format_slice_ptr<'a>(path: &str, start_line: u32, end_line: u32, alloc: Alloc<'a>) -> Text<'a> {
-    with alloc = alloc {
+    { let _ = alloc;
         let s = start_line.max(1);
         let e = end_line.max(s);
         Text::formatted(format_args!("{path}#L{s}-L{e}"))
@@ -172,7 +174,7 @@ pub struct ExportItem<'a> {
 
 impl<'a> ExportItem<'a> {
     fn clone_in<'b>(&self, alloc: Alloc<'b>) -> ExportItem<'b> {
-        with alloc = alloc {
+        { let _ = alloc;
             ExportItem {
                 kind: Text::from_str(self.kind.as_str()),
                 name: Text::from_str(self.name.as_str()),
@@ -184,9 +186,9 @@ impl<'a> ExportItem<'a> {
     }
 }
 
-fn clone_items<'a>(items: &[ExportItem<'_>], alloc: Alloc<'a>) -> Scratch<'a, ExportItem<'a>> {
-    with alloc = alloc {
-        let mut out = Scratch::with_capacity(items.len().min(MAX_CACHE_RESERVE));
+fn clone_items<'a>(items: &[ExportItem<'_>], alloc: Alloc<'a>) -> Scratch<ExportItem<'a>> {
+    { let _ = alloc;
+        let mut out = Scratch::with_capacity(items.len().min(MAX_CACHE_RESERVE), Alloc::global());
         for item in items {
             out.push(item.clone_in(alloc));
         }
@@ -204,17 +206,17 @@ pub struct CrateNode<'a> {
     pub status: CrateStatus,
     pub domain: Text<'a>,
     pub summary: Text<'a>,
-    pub design_docs: Scratch<'a, Text<'a>>,
-    pub deps: Scratch<'a, Text<'a>>,
-    pub exports: Scratch<'a, ExportItem<'a>>,
-    pub private_fns: Scratch<'a, ExportItem<'a>>,
+    pub design_docs: Scratch<Text<'a>>,
+    pub deps: Scratch<Text<'a>>,
+    pub exports: Scratch<ExportItem<'a>>,
+    pub private_fns: Scratch<ExportItem<'a>>,
     pub source_terms: Text<'a>,
     pub hash: [u8; 32],
 }
 
 impl<'a> CrateNode<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> CrateNode<'b> {
-        with alloc = alloc {
+        { let _ = alloc;
             CrateNode {
                 id: Text::from_str(self.id.as_str()),
                 name: Text::from_str(self.name.as_str()),
@@ -246,7 +248,7 @@ pub struct HeadingSlice<'a> {
 
 impl<'a> HeadingSlice<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> HeadingSlice<'b> {
-        with alloc = alloc {
+        { let _ = alloc;
             HeadingSlice {
                 level: self.level,
                 title: Text::from_str(self.title.as_str()),
@@ -271,9 +273,9 @@ pub struct DocNode<'a> {
     pub title: Text<'a>,
     pub summary: Text<'a>,
     pub line_count: u32,
-    pub headings: Scratch<'a, HeadingSlice<'a>>,
-    pub mentioned_crates: Scratch<'a, Text<'a>>,
-    pub linked_docs: Scratch<'a, Text<'a>>,
+    pub headings: Scratch<HeadingSlice<'a>>,
+    pub mentioned_crates: Scratch<Text<'a>>,
+    pub linked_docs: Scratch<Text<'a>>,
     pub body_terms: Text<'a>,
     pub hash: [u8; 32],
 }
@@ -282,7 +284,7 @@ impl<'a> DocNode<'a> {
     /// Renders `plan:<phase>` when `status == DocStatus::Plan` and `phase` is present,
     /// otherwise the plain status badge (`current`, `plan`, `record`, `superseded`, `unmarked`).
     pub fn effective_status<'b>(&self, alloc: Alloc<'b>) -> Text<'b> {
-        with alloc = alloc {
+        { let _ = alloc;
             if self.status == DocStatus::Plan {
                 if let Some(phase) = self.phase.as_ref().filter(|p| !p.is_empty()) {
                     return Text::formatted(format_args!("plan:{}", phase.as_str()));
@@ -293,7 +295,7 @@ impl<'a> DocNode<'a> {
     }
 
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> DocNode<'b> {
-        with alloc = alloc {
+        { let _ = alloc;
             DocNode {
                 id: Text::from_str(self.id.as_str()),
                 path: Text::from_str(self.path.as_str()),
@@ -310,7 +312,7 @@ impl<'a> DocNode<'a> {
                 summary: Text::from_str(self.summary.as_str()),
                 line_count: self.line_count,
                 headings: {
-                    let mut out = Scratch::with_capacity(self.headings.len().min(MAX_CACHE_RESERVE));
+                    let mut out = Scratch::with_capacity(self.headings.len().min(MAX_CACHE_RESERVE), Alloc::global());
                     for h in self.headings.as_slice() {
                         out.push(h.clone_in(alloc));
                     }
@@ -337,10 +339,10 @@ pub struct AgentNoteNode<'a> {
     pub domain: Text<'a>,
     pub summary: Text<'a>,
     pub detail: Text<'a>,
-    pub tags: Scratch<'a, Text<'a>>,
+    pub tags: Scratch<Text<'a>>,
     pub fresh: bool,
-    pub paths: Scratch<'a, Text<'a>>,
-    pub symbols: Scratch<'a, Text<'a>>,
+    pub paths: Scratch<Text<'a>>,
+    pub symbols: Scratch<Text<'a>>,
     pub line: u32,
     pub hash: [u8; 32],
 }
@@ -352,7 +354,7 @@ impl<'a> AgentNoteNode<'a> {
     }
 
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> AgentNoteNode<'b> {
-        with alloc = alloc {
+        { let _ = alloc;
             AgentNoteNode {
                 id: Text::from_str(self.id.as_str()),
                 path: Text::from_str(self.path.as_str()),
@@ -394,8 +396,8 @@ pub struct DomainSummary<'a> {
     pub doc_count: u32,
     pub note_count: u32,
     pub kb_fresh: u32,
-    pub key_crates: Scratch<'a, Text<'a>>,
-    pub key_docs: Scratch<'a, Text<'a>>,
+    pub key_crates: Scratch<Text<'a>>,
+    pub key_docs: Scratch<Text<'a>>,
 }
 
 /// Sans-IO input for one crate directory.
@@ -445,8 +447,8 @@ pub struct IndexStats {
 
 /// Errors decoding a persisted `.blaze/ctx-index.cbor` cache.
 pub enum CacheError<'a> {
-    Cbor(cbor::Error),
-    Encode(minicbor::encode::Error<blaze_own::AllocFailure>),
+    Cbor(cache_wire::Error),
+    Encode(minicbor::encode::Error<core::convert::Infallible>),
     SchemaVersionMismatch { found: u64, expected: u32 },
     Malformed(Text<'a>),
     Embed(EmbedError),
@@ -472,16 +474,25 @@ impl fmt::Debug for CacheError<'_> {
     }
 }
 
-impl core::error::Error for CacheError<'_> {}
+impl core::error::Error for CacheError<'_> {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            CacheError::Cbor(error) => Some(error),
+            CacheError::Encode(error) => Some(error),
+            CacheError::Embed(error) => Some(error),
+            CacheError::SchemaVersionMismatch { .. } | CacheError::Malformed(_) => None,
+        }
+    }
+}
 
 /// The complete 3-level repository context index.
 pub struct CtxIndex<'a> {
     pub schema_version: u32,
-    pub domains: Scratch<'a, DomainSummary<'a>>,
-    pub crates: Scratch<'a, CrateNode<'a>>,
-    pub docs: Scratch<'a, DocNode<'a>>,
-    pub notes: Scratch<'a, AgentNoteNode<'a>>,
-    pub edges: Scratch<'a, GraphEdge<'a>>,
+    pub domains: Scratch<DomainSummary<'a>>,
+    pub crates: Scratch<CrateNode<'a>>,
+    pub docs: Scratch<DocNode<'a>>,
+    pub notes: Scratch<AgentNoteNode<'a>>,
+    pub edges: Scratch<GraphEdge<'a>>,
     pub embeddings: EmbeddingStore<'a>,
     alloc: Alloc<'a>,
 }
@@ -520,9 +531,10 @@ fn embedding_inputs<'n, 's, 'a>(
     crates: &'n [CrateNode<'s>],
     docs: &'n [DocNode<'s>],
     notes: &'n [AgentNoteNode<'s>],
-) -> Guarded<'a, BTreeMap<&'n str, EmbeddingInput<'n, 's>>> using alloc: Alloc<'a> {
+) -> Guarded<'a, BTreeMap<&'n str, EmbeddingInput<'n, 's>>> {
+    let alloc = Alloc::global();
     let mut inputs = guard(BTreeMap::new(), alloc);
-    let mut record = |id: &'n str, input: EmbeddingInput<'n, 's>| with alloc = alloc {
+    let mut record = |id: &'n str, input: EmbeddingInput<'n, 's>| {
         if inputs.0.insert(id, input).is_some() {
             inputs.0.insert(id, EmbeddingInput::Ambiguous);
         }
@@ -542,14 +554,14 @@ fn embedding_inputs<'n, 's, 'a>(
 impl<'a> CtxIndex<'a> {
     /// Creates an empty index in `alloc`.
     pub fn empty_in(alloc: Alloc<'a>) -> Self {
-        with alloc = alloc {
+        { let _ = alloc;
             Self {
                 schema_version: SCHEMA_VERSION,
-                domains: Scratch::new(),
-                crates: Scratch::new(),
-                docs: Scratch::new(),
-                notes: Scratch::new(),
-                edges: Scratch::new(),
+                domains: Scratch::new(Alloc::global()),
+                crates: Scratch::new(Alloc::global()),
+                docs: Scratch::new(Alloc::global()),
+                notes: Scratch::new(Alloc::global()),
+                edges: Scratch::new(Alloc::global()),
                 embeddings: EmbeddingStore::new_in(alloc),
                 alloc,
             }
@@ -586,7 +598,7 @@ impl<'a> CtxIndex<'a> {
         snapshot: &RepoSnapshot<'_>,
         alloc: Alloc<'a>,
     ) -> (Self, IndexStats) {
-        with alloc = alloc {
+        { let _ = alloc;
             let mut prev_crates = BTreeMap::<&str, usize>::new();
             let mut prev_docs = BTreeMap::<&str, usize>::new();
 
@@ -608,7 +620,7 @@ impl<'a> CtxIndex<'a> {
             for &path in snapshot.excluded_paths {
                 excluded.insert(path);
             }
-            let mut crates = Scratch::with_capacity(snapshot.crates.len().min(MAX_CACHE_RESERVE));
+            let mut crates = Scratch::with_capacity(snapshot.crates.len().min(MAX_CACHE_RESERVE), Alloc::global());
             for snap in snapshot.crates {
                 alive_paths.insert(snap.dir);
                 let is_excluded = excluded.contains(snap.dir);
@@ -627,7 +639,7 @@ impl<'a> CtxIndex<'a> {
             crates.sort_unstable_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
 
             // 2. Docs.
-            let mut docs = Scratch::with_capacity(snapshot.docs.len().min(MAX_CACHE_RESERVE));
+            let mut docs = Scratch::with_capacity(snapshot.docs.len().min(MAX_CACHE_RESERVE), Alloc::global());
             for snap in snapshot.docs {
                 alive_paths.insert(snap.path);
                 let hash = blaze_blake3::hash(snap.bytes);
@@ -652,7 +664,7 @@ impl<'a> CtxIndex<'a> {
                 }
             }
 
-            let mut notes = Scratch::new();
+            let mut notes = Scratch::new(Alloc::global());
 
             for &(source, maybe_snap) in &[
                 (KbSource::Facts, snapshot.kb_facts.as_ref()),
@@ -742,7 +754,7 @@ impl<'a> CtxIndex<'a> {
             // reuse its prebuilt graph edges directly without re-running edge discovery.
             let edges = match existing {
                 Some(old) if reindexed == 0 && removed == 0 => {
-                    let mut cloned = Scratch::with_capacity(old.edges.len().min(MAX_CACHE_RESERVE));
+                    let mut cloned = Scratch::with_capacity(old.edges.len().min(MAX_CACHE_RESERVE), Alloc::global());
                     for e in old.edges.as_slice() {
                         cloned.push(e.clone_in(alloc));
                     }
@@ -792,7 +804,7 @@ impl<'a> CtxIndex<'a> {
         embeddings: &EmbeddingStore<'a>,
         alloc: Alloc<'a>,
     ) -> Result<(), CacheError<'a>> {
-        with alloc = alloc {
+        { let _ = alloc;
             if crates.iter().any(|c| c.name.as_str().trim().is_empty() || c.entry_lines == 0
                 || c.id.as_str().strip_prefix("crate:") != Some(c.name.as_str()))
                 || docs.iter().any(|d| d.path.as_str().trim().is_empty()
@@ -837,7 +849,7 @@ impl<'a> CtxIndex<'a> {
     }
 
     /// Reject ambiguous node identities before replacing an existing cache.
-    pub fn to_cache_cbor(&self) -> Result<Scratch<'a, u8>, CacheError<'a>> {
+    pub fn to_cache_cbor(&self) -> Result<Scratch<u8>, CacheError<'a>> {
         EmbeddingStore::validate_cache_dim(self.embeddings.dim()).map_err(CacheError::Embed)?;
         Self::validate_node_ids(self.crates.as_slice(), self.docs.as_slice(), self.notes.as_slice(),
             self.edges.as_slice(), &self.embeddings, self.alloc)?;
@@ -845,11 +857,11 @@ impl<'a> CtxIndex<'a> {
     }
 
     /// Encodes this index into deterministic RFC 8949 CBOR bytes.
-    pub fn to_cbor(&self) -> Result<Scratch<'a, u8>, CacheError<'a>> {
-        let encoded = cbor::to_vec_in(&self.to_value(self.alloc), self.alloc).map_err(CacheError::Encode)?;
-        Ok(with alloc = self.alloc {
-            let mut bytes = Scratch::with_capacity(encoded.len().min(MAX_CACHE_RESERVE));
-            bytes.extend_from_slice(encoded.as_slice());
+    pub fn to_cbor(&self) -> Result<Scratch<u8>, CacheError<'a>> {
+        let encoded = cache_wire::encode(&self.to_cache_value()?).map_err(CacheError::Encode)?;
+        Ok({
+            let mut bytes = Scratch::with_capacity(encoded.len().min(MAX_CACHE_RESERVE), Alloc::global());
+            bytes.extend_from_slice(&encoded);
             bytes
         })
     }
@@ -858,9 +870,8 @@ impl<'a> CtxIndex<'a> {
     pub fn from_cbor(bytes: &[u8], alloc: Alloc<'a>) -> Result<Self, CacheError<'a>> {
         // Deepest v4 path: root -> crates -> crate -> exports -> item.
         // Stream first so malformed tails and large arrays of nulls never allocate a Value tree.
-        let limits = CborLimits { most_depth: 5, ..CborLimits::SHIPPED };
-        if bytes.len() > limits.most_bytes {
-            return Err(CacheError::Cbor(cbor::Error::Refused { at: 0, why: "ctx-index CBOR exceeds byte limit" }));
+        if bytes.len() > CACHE_MAX_BYTES {
+            return Err(CacheError::Cbor(cache_wire::Error::Refused { at: 0, why: "ctx-index CBOR exceeds byte limit" }));
         }
         let mut decoder = minicbor::Decoder::new(bytes);
         let mut embeddings = false;
@@ -871,17 +882,17 @@ impl<'a> CtxIndex<'a> {
             alloc: Alloc<'a>,
         ) -> Result<(), CacheError<'a>> {
             use minicbor::data::Type;
-            let malformed = || with alloc = alloc { CacheError::Malformed(Text::from_str("invalid cache structure")) };
-            let kind = decoder.datatype().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+            let malformed = || CacheError::Malformed(Text::from_str("invalid cache structure"));
+            let kind = decoder.datatype().map_err(|error| CacheError::Cbor(cache_wire::Error::Decode(error)))?;
             match kind {
                 Type::Map => {
                     let level = depth + 1;
-                    let length = decoder.map().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?
+                    let length = decoder.map().map_err(|error| CacheError::Cbor(cache_wire::Error::Decode(error)))?
                         .ok_or_else(malformed)?;
                     let valid = match level {
                         1 => (1..=6).contains(&length),
                         2 => *embeddings && length == 2,
-                        3 if *embeddings => length <= u64::try_from(CborLimits::MOST_VALUES / 14).unwrap_or(u64::MAX),
+                        3 if *embeddings => length <= u64::try_from(CACHE_MAX_VALUES / 14).unwrap_or(u64::MAX),
                         3 => (3..=17).contains(&length),
                         5 => length == 5,
                         _ => false,
@@ -890,7 +901,7 @@ impl<'a> CtxIndex<'a> {
                         return Err(malformed());
                     }
                     for _ in 0..length {
-                        let key = decoder.str().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+                        let key = decoder.str().map_err(|error| CacheError::Cbor(cache_wire::Error::Decode(error)))?;
                         if key.is_empty() { return Err(malformed()); }
                         if level == 1 { *embeddings = key == "embeddings"; }
                         inspect(decoder, level, embeddings, alloc)?;
@@ -898,10 +909,10 @@ impl<'a> CtxIndex<'a> {
                 }
                 Type::Array => {
                     let level = depth + 1;
-                    let length = decoder.array().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?
+                    let length = decoder.array().map_err(|error| CacheError::Cbor(cache_wire::Error::Decode(error)))?
                         .ok_or_else(malformed)?;
                     if *embeddings || !matches!(level, 2 | 4)
-                        || length > u64::try_from(CborLimits::MOST_VALUES).unwrap_or(u64::MAX)
+                        || length > u64::try_from(CACHE_MAX_VALUES).unwrap_or(u64::MAX)
                         || length > u64::try_from(decoder.input().len().saturating_sub(decoder.position())).unwrap_or(u64::MAX) {
                         return Err(malformed());
                     }
@@ -913,18 +924,18 @@ impl<'a> CtxIndex<'a> {
                     if !(matches!(depth, 1 | 5) || (depth == 2 && *embeddings) || (depth == 3 && !*embeddings)) {
                         return Err(malformed());
                     }
-                    decoder.u64().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+                    decoder.u64().map_err(|error| CacheError::Cbor(cache_wire::Error::Decode(error)))?;
                 }
                 Type::Bool if depth == 3 && !*embeddings => {
-                    decoder.bool().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+                    decoder.bool().map_err(|error| CacheError::Cbor(cache_wire::Error::Decode(error)))?;
                 }
                 Type::Bytes if depth == 3 => {
-                    if decoder.bytes().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?.is_empty() {
+                    if decoder.bytes().map_err(|error| CacheError::Cbor(cache_wire::Error::Decode(error)))?.is_empty() {
                         return Err(malformed());
                     }
                 }
                 Type::String if !*embeddings && matches!(depth, 3..=5) => {
-                    decoder.str().map_err(|error| CacheError::Cbor(cbor::Error::Decode(error)))?;
+                    decoder.str().map_err(|error| CacheError::Cbor(cache_wire::Error::Decode(error)))?;
                 }
                 Type::Null | Type::Undefined | Type::I8 | Type::I16 | Type::I32 | Type::I64 | Type::Int
                 | Type::F16 | Type::F32 | Type::F64 | Type::Simple | Type::BytesIndef
@@ -937,29 +948,28 @@ impl<'a> CtxIndex<'a> {
         }
         inspect(&mut decoder, 0, &mut embeddings, alloc)?;
         if decoder.position() != bytes.len() {
-            return with alloc = alloc { Err(CacheError::Malformed(Text::from_str("invalid cache structure"))) };
+            return Err(CacheError::Malformed(Text::from_str("invalid cache structure")));
         }
-        let val = cbor::read_in(bytes, limits, alloc).map_err(CacheError::Cbor)?;
-        Self::from_value(&val, alloc)
+        let val = cache_wire::decode(bytes, CACHE_MAX_DEPTH, CACHE_MAX_VALUES).map_err(CacheError::Cbor)?;
+        Self::from_cache_value(&val, alloc)
     }
 
-    /// Serializes this index into a [`blaze_data::Value`].
-    pub fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-        let mut root = Map::with_capacity_in(7, alloc);
-        root.field("schema_version", self.schema_version.to_value(alloc), alloc);
-        root.field("crates", self.crates.as_slice().to_value(alloc), alloc);
-        root.field("docs", self.docs.as_slice().to_value(alloc), alloc);
-        root.field("notes", self.notes.as_slice().to_value(alloc), alloc);
-        root.field("edges", self.edges.as_slice().to_value(alloc), alloc);
-        root.field("embeddings", self.embeddings.to_value(alloc), alloc);
-
-        Value::Map(root)
+    /// Serializes this index into its private, bounded CBOR cache schema.
+    pub(crate) fn to_cache_value(&self) -> Result<CacheValue, CacheError<'a>> {
+        Ok(cache_wire::object([
+            ("schema_version", self.schema_version.to_cache_value()),
+            ("crates", self.crates.as_slice().to_cache_value()),
+            ("docs", self.docs.as_slice().to_cache_value()),
+            ("notes", self.notes.as_slice().to_cache_value()),
+            ("edges", self.edges.as_slice().to_cache_value()),
+            ("embeddings", self.embeddings.to_cache_value().map_err(CacheError::Embed)?),
+        ]))
     }
 
-    /// Deserializes a [`CtxIndex`] from a [`blaze_data::Value`].
-    pub fn from_value(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Self, CacheError<'a>> {
-        with alloc = alloc {
-            let Value::Map(root) = value else {
+    /// Deserializes a [`CtxIndex`] from its verified CBOR cache fields.
+    pub(crate) fn from_cache_value(value: &CacheValue, alloc: Alloc<'a>) -> Result<Self, CacheError<'a>> {
+        {
+            let CacheValue::Map(root) = value else {
                 return Err(CacheError::Malformed(Text::from_str("root is not a map")));
             };
             let found_ver = req_u64(root, "schema_version")?;
@@ -968,27 +978,27 @@ impl<'a> CtxIndex<'a> {
             }
 
             let crates_raw = req_list(root, "crates")?;
-            let mut crates = Scratch::with_capacity(crates_raw.len().min(MAX_CACHE_RESERVE));
+            let mut crates = Scratch::with_capacity(crates_raw.len().min(MAX_CACHE_RESERVE), Alloc::global());
             for item in crates_raw {
                 crates.push(crate_from_value(item)?);
             }
 
             let docs_raw = req_list(root, "docs")?;
-            let mut docs = Scratch::with_capacity(docs_raw.len().min(MAX_CACHE_RESERVE));
+            let mut docs = Scratch::with_capacity(docs_raw.len().min(MAX_CACHE_RESERVE), Alloc::global());
             for item in docs_raw {
                 docs.push(doc_from_value(item)?);
             }
 
             let notes_raw = req_list(root, "notes")?;
-            let mut notes = Scratch::with_capacity(notes_raw.len().min(MAX_CACHE_RESERVE));
+            let mut notes = Scratch::with_capacity(notes_raw.len().min(MAX_CACHE_RESERVE), Alloc::global());
             for item in notes_raw {
                 notes.push(note_from_value(item)?);
             }
 
             let edges_raw = req_list(root, "edges")?;
-            let mut edges = Scratch::with_capacity(edges_raw.len().min(MAX_CACHE_RESERVE));
+            let mut edges = Scratch::with_capacity(edges_raw.len().min(MAX_CACHE_RESERVE), Alloc::global());
             for item in edges_raw {
-                let Value::Map(em) = item else {
+                let CacheValue::Map(em) = item else {
                     return Err(CacheError::Malformed(Text::from_str("edge is not a map")));
                 };
                 let from = req_text(em, "from")?;
@@ -1001,7 +1011,7 @@ impl<'a> CtxIndex<'a> {
             }
 
             let embeddings = match root.get("embeddings") {
-                Some(v) => EmbeddingStore::from_value(v, alloc).map_err(CacheError::Embed)?,
+                Some(v) => EmbeddingStore::from_cache_value(v, alloc).map_err(CacheError::Embed)?,
                 None => return Err(CacheError::Malformed(Text::from_str("missing embeddings"))),
             };
             Self::validate_node_ids(crates.as_slice(), docs.as_slice(), notes.as_slice(),
@@ -1040,7 +1050,7 @@ pub fn classify_domain(hint: &str) -> &'static str {
         | "blaze-launch-rt" | "blaze-launcher" | "blaze-inproc" | "blaze-inproc-rt" | "blaze-spawn"
         | "blaze-proc-macro" | "blaze-macro-run" | "blaze-comptime" | "blaze-comptime-sys"
         | "blaze-hvbox" => return "runtime-and-exec",
-        "blaze-ctx" | "blaze-data" | "blaze-tab"
+        "blaze-ctx" | "blaze-tab"
         | "blaze-parquet" | "blaze-arrow-ipc" | "blaze-squeeze"
         | "blaze-text" | "blaze-tokens" => return "data-and-formats",
         "blaze-cas" | "blaze-keyed" | "blaze-format" | "blaze-format-core" | "blaze-record" | "blaze-remote"
@@ -1102,8 +1112,7 @@ pub fn classify_domain(hint: &str) -> &'static str {
         return "frontend";
     }
 
-    if has("blaze-data")
-        || has("blaze-tab")
+    if has("blaze-tab")
         || has("blaze-ctx")
         || has("parquet")
         || has("arrow-ipc")
@@ -1262,8 +1271,8 @@ fn hash_crate_snapshot(snap: &CrateSnapshot<'_>, is_excluded: bool) -> [u8; 32] 
     hasher.finalize()
 }
 
-fn drain_sorted_text<'a>(mut set: BTreeSet<Text<'a>>) -> Scratch<'a, Text<'a>> using alloc: Alloc<'a> {
-    let mut out = Scratch::with_capacity(set.len().min(MAX_CACHE_RESERVE));
+fn drain_sorted_text<'a>(mut set: BTreeSet<Text<'a>>) -> Scratch<Text<'a>> {
+    let mut out = Scratch::with_capacity(set.len().min(MAX_CACHE_RESERVE), Alloc::global());
     while let Some(value) = set.pop_first() {
         out.push(value);
     }
@@ -1275,7 +1284,8 @@ fn parse_crate<'a>(
     snap: &CrateSnapshot<'_>,
     is_excluded: bool,
     hash: [u8; 32],
-) -> CrateNode<'a> using alloc: Alloc<'a> {
+) -> CrateNode<'a> {
+    let alloc = Alloc::global();
     let fallback_name = snap.dir.rsplit('/').next().unwrap_or(snap.dir);
     let mut description = Text::new();
     let mut deps = BTreeSet::<Text<'a>>::new();
@@ -1323,8 +1333,8 @@ fn parse_crate<'a>(
     };
 
     let mut entry_lines = 1u32;
-    let mut exports = Scratch::new();
-    let mut private_fns = Scratch::new();
+    let mut exports = Scratch::new(Alloc::global());
+    let mut private_fns = Scratch::new(Alloc::global());
     let mut source_terms = Text::new();
     let mut entry_doc_summary = Text::new();
 
@@ -1368,9 +1378,9 @@ fn parse_crate<'a>(
     }
 }
 
-fn parse_doc<'a>(snap: &FileSnapshot<'_>, hash: [u8; 32]) -> DocNode<'a> using alloc: Alloc<'a> {
+fn parse_doc<'a>(snap: &FileSnapshot<'_>, hash: [u8; 32]) -> DocNode<'a> {
     let text = core::str::from_utf8(snap.bytes).unwrap_or("");
-    let mut lines: Scratch<'a, &str> = Scratch::new();
+    let mut lines: Scratch<&str> = Scratch::new(Alloc::global());
     for l in text.lines() {
         lines.push(l);
     }
@@ -1448,7 +1458,7 @@ fn parse_doc<'a>(snap: &FileSnapshot<'_>, hash: [u8; 32]) -> DocNode<'a> using a
     // 2. Walk lines tracking fenced code blocks to extract headings, excerpts, crate mentions, and links.
     let mut in_fence = false;
     let mut fence_char = b'`';
-    let mut headings: Scratch<'a, HeadingSlice<'a>> = Scratch::new();
+    let mut headings: Scratch<HeadingSlice<'a>> = Scratch::new(Alloc::global());
     let mut title = Text::new();
     let mut first_para = Text::new();
     let mut mentioned_crates = BTreeSet::<Text<'a>>::new();
@@ -1543,7 +1553,7 @@ fn parse_doc<'a>(snap: &FileSnapshot<'_>, hash: [u8; 32]) -> DocNode<'a> using a
         }
     }
 
-    let mut linked_vec = Scratch::with_capacity(linked_docs.len().min(MAX_CACHE_RESERVE));
+    let mut linked_vec = Scratch::with_capacity(linked_docs.len().min(MAX_CACHE_RESERVE), Alloc::global());
     while let Some(l) = linked_docs.pop_first() {
         if l.as_str() != snap.path {
             linked_vec.push(l);
@@ -1687,11 +1697,34 @@ fn hash_kb_snapshot(
     hasher.finalize()
 }
 
+fn parse_kb_line(text: &str) -> Option<serde_json::Value> {
+    if text.len() > 256 << 20
+        || serde_json::from_str::<blaze_json_check::UniqueObjectKeys>(text).is_err()
+    {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    fn representable(value: &serde_json::Value, depth: usize) -> bool {
+        match value {
+            serde_json::Value::Number(number) => number.as_u64().is_some()
+                || number.as_i64().is_some() || (number.is_f64() && number.as_f64().is_some_and(f64::is_finite)),
+            serde_json::Value::Array(items) => {
+                depth < 128 && items.iter().all(|item| representable(item, depth + 1))
+            }
+            serde_json::Value::Object(fields) => {
+                depth < 128 && fields.values().all(|item| representable(item, depth + 1))
+            }
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::String(_) => true,
+        }
+    }
+    representable(&value, 0).then_some(value)
+}
+
 /// Scans one or more KB JSONL byte slices (`facts.jsonl`, `dead_ends.jsonl`) and returns the
 /// sorted, deduplicated set of portable repo-relative paths referenced by `"path_hashes"`.
 /// Invalid anchors stay unresolved, so the corresponding notes cannot be marked fresh.
-pub fn collect_kb_anchor_paths<'a>(jsonl_files: &[&[u8]], alloc: Alloc<'a>) -> Scratch<'a, Text<'a>> {
-    with alloc = alloc {
+pub fn collect_kb_anchor_paths<'a>(jsonl_files: &[&[u8]], alloc: Alloc<'a>) -> Scratch<Text<'a>> {
+    { let _ = alloc;
         let mut unique = BTreeSet::<Text<'a>>::new();
         for &bytes in jsonl_files {
             let Ok(text) = core::str::from_utf8(bytes) else {
@@ -1702,15 +1735,9 @@ pub fn collect_kb_anchor_paths<'a>(jsonl_files: &[&[u8]], alloc: Alloc<'a>) -> S
                 if trimmed.is_empty() {
                     continue;
                 }
-                if trimmed.len() > 256 << 20
-                    || serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(trimmed).is_err()
-                {
-                    continue;
-                }
-                let parsed = serde_json::from_str::<serde_json::Value>(trimmed)
-                    .ok().and_then(|raw| blaze_data::serde_value::from_json_in(&raw, alloc).ok());
-                if let Some(Value::Map(ref map)) = parsed {
-                    if let Some(Value::Map(ph)) = map.get("path_hashes") {
+                let parsed = parse_kb_line(trimmed);
+                if let Some(serde_json::Value::Object(ref map)) = parsed {
+                    if let Some(serde_json::Value::Object(ph)) = map.get("path_hashes") {
                         for (path, _) in ph.iter() {
                             if let Ok(rel) = bstd::safety::RelPath::parse(path) {
                                 unique.insert(Text::from_str(rel.as_str()));
@@ -1732,8 +1759,9 @@ fn parse_kb_jsonl<'a>(
     source: KbSource,
     anchors: &BTreeMap<&str, [u8; 32]>,
     file_hash: [u8; 32],
-) -> Scratch<'a, AgentNoteNode<'a>> using alloc: Alloc<'a> {
-    let mut out = Scratch::new();
+) -> Scratch<AgentNoteNode<'a>> {
+    let alloc = Alloc::global();
+    let mut out = Scratch::new(Alloc::global());
     let Ok(text) = core::str::from_utf8(snap.bytes) else {
         return out;
     };
@@ -1744,14 +1772,8 @@ fn parse_kb_jsonl<'a>(
         if trimmed.is_empty() {
             continue;
         }
-        if trimmed.len() > 256 << 20
-            || serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(trimmed).is_err()
-        {
-            continue;
-        }
-        let parsed = serde_json::from_str::<serde_json::Value>(trimmed)
-            .ok().and_then(|raw| blaze_data::serde_value::from_json_in(&raw, alloc).ok());
-        let Some(Value::Map(ref map)) = parsed else {
+        let parsed = parse_kb_line(trimmed);
+        let Some(serde_json::Value::Object(ref map)) = parsed else {
             continue;
         };
 
@@ -1775,12 +1797,12 @@ fn parse_kb_jsonl<'a>(
         // Freshness check against `anchor_sha256`.
         let fresh = match source {
             KbSource::Facts | KbSource::DeadEnds => match map.get("path_hashes") {
-                Some(Value::Map(ph)) if !ph.is_empty() => path_hashes_all_match(ph, anchors),
-                Some(Value::Map(_)) | None => {
+                Some(serde_json::Value::Object(ph)) if !ph.is_empty() => path_hashes_all_match(ph, anchors),
+                Some(serde_json::Value::Object(_)) | None => {
                     matches!(source, KbSource::DeadEnds) || json_str(map, "scope") == Some("host")
                 }
-                Some(Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_)
-                    | Value::Text(_) | Value::Bytes(_) | Value::List(_)) => false,
+                Some(serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_)
+                    | serde_json::Value::String(_) | serde_json::Value::Array(_)) => false,
             },
             KbSource::Baselines => true,
         };
@@ -1790,7 +1812,7 @@ fn parse_kb_jsonl<'a>(
         // Crates -> tags, symbols, paths (+ path_hashes keys).
         let mut tags_set = BTreeSet::<Text<'a>>::new();
         let mut area = Text::new();
-        if let Some(Value::List(crates_list)) = map.get("crates") {
+        if let Some(serde_json::Value::Array(crates_list)) = map.get("crates") {
             for item in crates_list.as_slice() {
                 if let Some(s) = item.as_str().filter(|s| !s.is_empty()) {
                     tags_set.insert(Text::from_str(s));
@@ -1804,14 +1826,14 @@ fn parse_kb_jsonl<'a>(
         }
 
         let mut paths_set = BTreeSet::<Text<'a>>::new();
-        if let Some(Value::List(plist)) = map.get("paths") {
+        if let Some(serde_json::Value::Array(plist)) = map.get("paths") {
             for item in plist.as_slice() {
                 if let Some(s) = item.as_str().filter(|s| !s.is_empty()) {
                     paths_set.insert(Text::from_str(s));
                 }
             }
         }
-        if let Some(Value::Map(ph)) = map.get("path_hashes") {
+        if let Some(serde_json::Value::Object(ph)) = map.get("path_hashes") {
             for (path, _) in ph.iter() {
                 if !path.is_empty() {
                     paths_set.insert(Text::from_str(path));
@@ -1820,7 +1842,7 @@ fn parse_kb_jsonl<'a>(
         }
 
         let mut symbols_set = BTreeSet::<Text<'a>>::new();
-        if let Some(Value::List(slist)) = map.get("symbols") {
+        if let Some(serde_json::Value::Array(slist)) = map.get("symbols") {
             for item in slist.as_slice() {
                 if let Some(s) = item.as_str().filter(|s| !s.is_empty()) {
                     symbols_set.insert(Text::from_str(s));
@@ -1944,18 +1966,18 @@ fn parse_kb_jsonl<'a>(
     out
 }
 
-fn path_hashes_all_match<A: core::alloc::Allocator>(
-    ph: &Map<A>,
+fn path_hashes_all_match(
+    ph: &serde_json::Map<alloc::string::String, serde_json::Value>,
     anchors: &BTreeMap<&str, [u8; 32]>,
 ) -> bool {
     for (path, val) in ph.iter() {
-        let Value::Text(hex) = val else {
+        let Some(hex) = val.as_str() else {
             return false;
         };
-        let Some(expected) = parse_sha256_hex(hex.as_str()) else {
+        let Some(expected) = parse_sha256_hex(hex) else {
             return false;
         };
-        let Some(actual) = anchors.get(path) else {
+        let Some(actual) = anchors.get(path.as_str()) else {
             return false;
         };
         if *actual != expected {
@@ -1989,18 +2011,21 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-fn json_str<'m, A: core::alloc::Allocator>(map: &'m Map<A>, key: &str) -> Option<&'m str> {
+fn json_str<'m>(map: &'m serde_json::Map<alloc::string::String, serde_json::Value>, key: &str) -> Option<&'m str> {
     map.get(key)?.as_str().filter(|s| !s.is_empty())
 }
 
-fn json_num_string<'a, A: core::alloc::Allocator>(
-    map: &Map<A>,
+fn json_num_string<'a>(
+    map: &serde_json::Map<alloc::string::String, serde_json::Value>,
     key: &str,
-) -> Option<Text<'a>> using alloc: Alloc<'a> {
-    match map.get(key)? {
-        Value::Float(f) => Some(Text::formatted(format_args!("{f}"))),
-        Value::Int(n) => n.as_u64().map(|u| Text::formatted(format_args!("{u}"))),
-        Value::Null | Value::Bool(_) | Value::Text(_) | Value::Bytes(_) | Value::List(_) | Value::Map(_) => None,
+) -> Option<Text<'a>> {
+    let number = map.get(key)?.as_number()?;
+    if let Some(value) = number.as_u64() {
+        Some(Text::formatted(format_args!("{value}")))
+    } else if number.is_f64() {
+        number.as_f64().map(|value| Text::formatted(format_args!("{value}")))
+    } else {
+        None
     }
 }
 
@@ -2013,7 +2038,7 @@ fn build_domains<'a>(
     docs: &[DocNode<'_>],
     notes: &[AgentNoteNode<'_>],
     edges: &[GraphEdge<'_>],
-) -> Scratch<'a, DomainSummary<'a>> using alloc: Alloc<'a> {
+) -> Scratch<DomainSummary<'a>> {
     // Compute in-degree for crate centrality ranking within each domain.
     let mut in_degree = BTreeMap::<&str, u32>::new();
     for e in edges {
@@ -2027,11 +2052,11 @@ fn build_domains<'a>(
     }
 
     struct Acc<'b> {
-        crates: Scratch<'b, (u32, Text<'b>)>,
+        crates: Scratch<(u32, Text<'b>)>,
         live: u32,
         parked: u32,
         experimental: u32,
-        docs: Scratch<'b, (u8, Text<'b>)>,
+        docs: Scratch<(u8, Text<'b>)>,
         note_count: u32,
         kb_fresh: u32,
     }
@@ -2042,11 +2067,11 @@ fn build_domains<'a>(
             map.insert(
                 Text::from_str(dom),
                 Acc {
-                    crates: Scratch::new(),
+                    crates: Scratch::new(Alloc::global()),
                     live: 0,
                     parked: 0,
                     experimental: 0,
-                    docs: Scratch::new(),
+                    docs: Scratch::new(Alloc::global()),
                     note_count: 0,
                     kb_fresh: 0,
                 },
@@ -2090,18 +2115,18 @@ fn build_domains<'a>(
         }
     }
 
-    let mut out = Scratch::with_capacity(by_domain.len().min(MAX_CACHE_RESERVE));
+    let mut out = Scratch::with_capacity(by_domain.len().min(MAX_CACHE_RESERVE), Alloc::global());
     while let Some((domain, mut acc)) = by_domain.pop_first() {
         acc.crates
             .sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.as_str().cmp(b.1.as_str())));
-        let mut key_crates = Scratch::new();
+        let mut key_crates = Scratch::new(Alloc::global());
         for (_, name) in acc.crates.as_slice().iter().take(6) {
             key_crates.push(Text::from_str(name.as_str()));
         }
 
         acc.docs
             .sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.as_str().cmp(b.1.as_str())));
-        let mut key_docs = Scratch::new();
+        let mut key_docs = Scratch::new(Alloc::global());
         for (_, path) in acc.docs.as_slice().iter().take(4) {
             key_docs.push(Text::from_str(path.as_str()));
         }
@@ -2140,7 +2165,7 @@ fn unquote_yaml(s: &str) -> &str {
         .unwrap_or(s)
 }
 
-fn clean_single_line<'a>(s: &str, max_bytes: usize) -> Text<'a> using alloc: Alloc<'a> {
+fn clean_single_line<'a>(s: &str, max_bytes: usize) -> Text<'a> {
     let mut out = Text::new();
     let mut prev_space = true;
     let mut truncated = false;
@@ -2220,7 +2245,7 @@ fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 /// Scans arbitrary text for `docs/.../*.md` repo-relative paths.
-fn extract_doc_paths_from_text<'a>(text: &str, out: &mut BTreeSet<Text<'a>>) using alloc: Alloc<'a> {
+fn extract_doc_paths_from_text<'a>(text: &str, out: &mut BTreeSet<Text<'a>>) {
     let mut rest = text;
     while let Some(candidate) = rest.find("docs/").and_then(|pos| rest.get(pos..)) {
         let mut parts = candidate.splitn(2, |ch: char| {
@@ -2239,7 +2264,7 @@ fn extract_doc_links_from_markdown<'a>(
     doc_path: &str,
     line: &str,
     out: &mut BTreeSet<Text<'a>>,
-) using alloc: Alloc<'a> {
+) {
     extract_doc_paths_from_text(line, out);
 
     let mut rest = line;
@@ -2261,11 +2286,11 @@ fn extract_doc_links_from_markdown<'a>(
 }
 
 /// Resolves a relative markdown link against `base_file`'s parent directory.
-fn resolve_relative_path<'a>(base_file: &str, rel: &str) -> Text<'a> using alloc: Alloc<'a> {
+fn resolve_relative_path<'a>(base_file: &str, rel: &str) -> Text<'a> {
     if rel.starts_with("docs/") {
         return Text::from_str(rel);
     }
-    let mut parts: Scratch<'a, &str> = Scratch::new();
+    let mut parts: Scratch<&str> = Scratch::new(Alloc::global());
     if let Some((dir, _)) = base_file.rsplit_once('/') {
         for seg in dir.split('/') {
             if !seg.is_empty() && seg != "." {
@@ -2294,7 +2319,7 @@ fn resolve_relative_path<'a>(base_file: &str, rel: &str) -> Text<'a> using alloc
 }
 
 /// Scans text for `crates/<name>` and `blaze-<name>` crate mentions.
-fn extract_crate_mentions<'a>(text: &str, out: &mut BTreeSet<Text<'a>>) using alloc: Alloc<'a> {
+fn extract_crate_mentions<'a>(text: &str, out: &mut BTreeSet<Text<'a>>) {
     // 1. Explicit `crates/<dir>` references.
     let mut rest = text;
     while let Some((_, after)) = rest.split_once("crates/") {
@@ -2328,8 +2353,8 @@ fn extract_crate_mentions<'a>(text: &str, out: &mut BTreeSet<Text<'a>>) using al
     }
 }
 
-fn clone_str_vec<'a>(src: &[Text<'_>]) -> Scratch<'a, Text<'a>> using alloc: Alloc<'a> {
-    let mut out = Scratch::with_capacity(src.len().min(MAX_CACHE_RESERVE));
+fn clone_str_vec<'a>(src: &[Text<'_>]) -> Scratch<Text<'a>> {
+    let mut out = Scratch::with_capacity(src.len().min(MAX_CACHE_RESERVE), Alloc::global());
     for s in src {
         out.push(Text::from_str(s.as_str()));
     }
@@ -2337,166 +2362,209 @@ fn clone_str_vec<'a>(src: &[Text<'_>]) -> Scratch<'a, Text<'a>> using alloc: All
 }
 
 // ---------------------------------------------------------------------------
-// Value <-> Node Serialization (CBOR cache)
+// Typed node serialization for the CBOR cache
 // ---------------------------------------------------------------------------
 
-fn hash_to_value<'a>(hash: &[u8; 32], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-    // The CBOR schema requires a byte string, not an array of integer values.
-    Value::Bytes(DataVec::from_slice_in(hash, alloc))
+trait ToCacheValue {
+    fn to_cache_value(&self) -> CacheValue;
 }
 
-impl<'a> ToValue<Alloc<'a>> for GraphEdge<'_> {
-    fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-        RecordBuilder::with_capacity(3, alloc)
-            .field("from", self.from.as_str())
-            .field("to", self.to.as_str())
-            .field("kind", self.kind.as_str())
-            .build()
+impl ToCacheValue for str {
+    fn to_cache_value(&self) -> CacheValue {
+        CacheValue::Text(self.to_owned())
     }
 }
 
-impl<'a> ToValue<Alloc<'a>> for ExportItem<'_> {
-    fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-        RecordBuilder::with_capacity(5, alloc)
-            .field("kind", self.kind.as_str())
-            .field("name", self.name.as_str())
-            .field("line", &self.line)
-            .field("end_line", &self.end_line)
-            .field("signature", self.signature.as_str())
-            .build()
+impl ToCacheValue for Text<'_> {
+    fn to_cache_value(&self) -> CacheValue {
+        self.as_str().to_cache_value()
     }
 }
 
-impl<'a> ToValue<Alloc<'a>> for HeadingSlice<'_> {
-    fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-        RecordBuilder::with_capacity(5, alloc)
-            .field("level", &self.level)
-            .field("title", self.title.as_str())
-            .field("start_line", &self.start_line)
-            .field("end_line", &self.end_line)
-            .field("excerpt", self.excerpt.as_str())
-            .build()
+impl ToCacheValue for bool {
+    fn to_cache_value(&self) -> CacheValue {
+        CacheValue::Bool(*self)
     }
 }
 
-impl<'a> ToValue<Alloc<'a>> for CrateNode<'_> {
-    fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-        let mut m = Map::with_capacity_in(14, alloc);
-        m.field("id", self.id.as_str().to_value(alloc), alloc);
-        m.field("name", self.name.as_str().to_value(alloc), alloc);
-        m.field("path", self.path.as_str().to_value(alloc), alloc);
-        m.field("entry_file", self.entry_file.as_str().to_value(alloc), alloc);
-        m.field("entry_lines", self.entry_lines.to_value(alloc), alloc);
-        m.field("status", self.status.as_str().to_value(alloc), alloc);
-        m.field("domain", self.domain.as_str().to_value(alloc), alloc);
-        m.field("summary", self.summary.as_str().to_value(alloc), alloc);
-        m.field("design_docs", self.design_docs.as_slice().to_value(alloc), alloc);
-        m.field("deps", self.deps.as_slice().to_value(alloc), alloc);
-        m.field("exports", self.exports.as_slice().to_value(alloc), alloc);
-        m.field("private_fns", self.private_fns.as_slice().to_value(alloc), alloc);
-        m.field("source_terms", self.source_terms.as_str().to_value(alloc), alloc);
-        m.field("hash", hash_to_value(&self.hash, alloc), alloc);
-        Value::Map(m)
+impl ToCacheValue for u8 {
+    fn to_cache_value(&self) -> CacheValue {
+        CacheValue::UInt(u64::from(*self))
     }
 }
 
-impl<'a> ToValue<Alloc<'a>> for DocNode<'_> {
-    fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-        let mut m = Map::with_capacity_in(16, alloc);
-        m.field("id", self.id.as_str().to_value(alloc), alloc);
-        m.field("path", self.path.as_str().to_value(alloc), alloc);
-        m.field("status", self.status.as_str().to_value(alloc), alloc);
+impl ToCacheValue for u32 {
+    fn to_cache_value(&self) -> CacheValue {
+        CacheValue::UInt(u64::from(*self))
+    }
+}
+
+impl ToCacheValue for u64 {
+    fn to_cache_value(&self) -> CacheValue {
+        CacheValue::UInt(*self)
+    }
+}
+
+impl<T: ToCacheValue> ToCacheValue for [T] {
+    fn to_cache_value(&self) -> CacheValue {
+        CacheValue::List(self.iter().map(ToCacheValue::to_cache_value).collect())
+    }
+}
+
+fn hash_to_cache_value(hash: &[u8; 32]) -> CacheValue {
+    CacheValue::Bytes(hash.to_vec())
+}
+
+impl ToCacheValue for GraphEdge<'_> {
+    fn to_cache_value(&self) -> CacheValue {
+        cache_wire::object([
+            ("from", self.from.as_str().to_cache_value()),
+            ("to", self.to.as_str().to_cache_value()),
+            ("kind", self.kind.as_str().to_cache_value()),
+        ])
+    }
+}
+
+impl ToCacheValue for ExportItem<'_> {
+    fn to_cache_value(&self) -> CacheValue {
+        cache_wire::object([
+            ("kind", self.kind.as_str().to_cache_value()),
+            ("name", self.name.as_str().to_cache_value()),
+            ("line", self.line.to_cache_value()),
+            ("end_line", self.end_line.to_cache_value()),
+            ("signature", self.signature.as_str().to_cache_value()),
+        ])
+    }
+}
+
+impl ToCacheValue for HeadingSlice<'_> {
+    fn to_cache_value(&self) -> CacheValue {
+        cache_wire::object([
+            ("level", self.level.to_cache_value()),
+            ("title", self.title.as_str().to_cache_value()),
+            ("start_line", self.start_line.to_cache_value()),
+            ("end_line", self.end_line.to_cache_value()),
+            ("excerpt", self.excerpt.as_str().to_cache_value()),
+        ])
+    }
+}
+
+impl ToCacheValue for CrateNode<'_> {
+    fn to_cache_value(&self) -> CacheValue {
+        let mut m = CacheMap::new();
+        drop(m.insert("id".to_owned(), self.id.as_str().to_cache_value()));
+        drop(m.insert("name".to_owned(), self.name.as_str().to_cache_value()));
+        drop(m.insert("path".to_owned(), self.path.as_str().to_cache_value()));
+        drop(m.insert("entry_file".to_owned(), self.entry_file.as_str().to_cache_value()));
+        drop(m.insert("entry_lines".to_owned(), self.entry_lines.to_cache_value()));
+        drop(m.insert("status".to_owned(), self.status.as_str().to_cache_value()));
+        drop(m.insert("domain".to_owned(), self.domain.as_str().to_cache_value()));
+        drop(m.insert("summary".to_owned(), self.summary.as_str().to_cache_value()));
+        drop(m.insert("design_docs".to_owned(), self.design_docs.as_slice().to_cache_value()));
+        drop(m.insert("deps".to_owned(), self.deps.as_slice().to_cache_value()));
+        drop(m.insert("exports".to_owned(), self.exports.as_slice().to_cache_value()));
+        drop(m.insert("private_fns".to_owned(), self.private_fns.as_slice().to_cache_value()));
+        drop(m.insert("source_terms".to_owned(), self.source_terms.as_str().to_cache_value()));
+        drop(m.insert("hash".to_owned(), hash_to_cache_value(&self.hash)));
+        CacheValue::Map(m)
+    }
+}
+
+impl ToCacheValue for DocNode<'_> {
+    fn to_cache_value(&self) -> CacheValue {
+        let mut m = CacheMap::new();
+        drop(m.insert("id".to_owned(), self.id.as_str().to_cache_value()));
+        drop(m.insert("path".to_owned(), self.path.as_str().to_cache_value()));
+        drop(m.insert("status".to_owned(), self.status.as_str().to_cache_value()));
         if let Some(phase) = &self.phase {
-            m.field("phase", phase.as_str().to_value(alloc), alloc);
+            drop(m.insert("phase".to_owned(), phase.as_str().to_cache_value()));
         }
-        m.field("unbuilt_count", self.unbuilt_count.to_value(alloc), alloc);
+        drop(m.insert("unbuilt_count".to_owned(), self.unbuilt_count.to_cache_value()));
         if let Some(date) = &self.date {
-            m.field("date", date.as_str().to_value(alloc), alloc);
+            drop(m.insert("date".to_owned(), date.as_str().to_cache_value()));
         }
         if let Some(sup) = &self.superseded_by {
-            m.field("superseded_by", sup.as_str().to_value(alloc), alloc);
+            drop(m.insert("superseded_by".to_owned(), sup.as_str().to_cache_value()));
         }
-        m.field("domain", self.domain.as_str().to_value(alloc), alloc);
-        m.field("title", self.title.as_str().to_value(alloc), alloc);
-        m.field("summary", self.summary.as_str().to_value(alloc), alloc);
-        m.field("line_count", self.line_count.to_value(alloc), alloc);
-        m.field("headings", self.headings.as_slice().to_value(alloc), alloc);
-        m.field("mentioned_crates", self.mentioned_crates.as_slice().to_value(alloc), alloc);
-        m.field("linked_docs", self.linked_docs.as_slice().to_value(alloc), alloc);
-        m.field("body_terms", self.body_terms.as_str().to_value(alloc), alloc);
-        m.field("hash", hash_to_value(&self.hash, alloc), alloc);
-        Value::Map(m)
+        drop(m.insert("domain".to_owned(), self.domain.as_str().to_cache_value()));
+        drop(m.insert("title".to_owned(), self.title.as_str().to_cache_value()));
+        drop(m.insert("summary".to_owned(), self.summary.as_str().to_cache_value()));
+        drop(m.insert("line_count".to_owned(), self.line_count.to_cache_value()));
+        drop(m.insert("headings".to_owned(), self.headings.as_slice().to_cache_value()));
+        drop(m.insert("mentioned_crates".to_owned(), self.mentioned_crates.as_slice().to_cache_value()));
+        drop(m.insert("linked_docs".to_owned(), self.linked_docs.as_slice().to_cache_value()));
+        drop(m.insert("body_terms".to_owned(), self.body_terms.as_str().to_cache_value()));
+        drop(m.insert("hash".to_owned(), hash_to_cache_value(&self.hash)));
+        CacheValue::Map(m)
     }
 }
 
-impl<'a> ToValue<Alloc<'a>> for AgentNoteNode<'_> {
-    fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-        let mut m = Map::with_capacity_in(16, alloc);
-        m.field("id", self.id.as_str().to_value(alloc), alloc);
-        m.field("path", self.path.as_str().to_value(alloc), alloc);
-        m.field("kind", self.kind.as_str().to_value(alloc), alloc);
-        m.field("note_id", self.note_id.as_str().to_value(alloc), alloc);
+impl ToCacheValue for AgentNoteNode<'_> {
+    fn to_cache_value(&self) -> CacheValue {
+        let mut m = CacheMap::new();
+        drop(m.insert("id".to_owned(), self.id.as_str().to_cache_value()));
+        drop(m.insert("path".to_owned(), self.path.as_str().to_cache_value()));
+        drop(m.insert("kind".to_owned(), self.kind.as_str().to_cache_value()));
+        drop(m.insert("note_id".to_owned(), self.note_id.as_str().to_cache_value()));
         if let Some(date) = &self.date {
-            m.field("date", date.as_str().to_value(alloc), alloc);
+            drop(m.insert("date".to_owned(), date.as_str().to_cache_value()));
         }
         if let Some(st) = &self.state {
-            m.field("state", st.as_str().to_value(alloc), alloc);
+            drop(m.insert("state".to_owned(), st.as_str().to_cache_value()));
         }
-        m.field("area", self.area.as_str().to_value(alloc), alloc);
-        m.field("domain", self.domain.as_str().to_value(alloc), alloc);
-        m.field("summary", self.summary.as_str().to_value(alloc), alloc);
-        m.field("detail", self.detail.as_str().to_value(alloc), alloc);
-        m.field("tags", self.tags.as_slice().to_value(alloc), alloc);
-        m.field("fresh", Value::Bool(self.fresh), alloc);
-        m.field("paths", self.paths.as_slice().to_value(alloc), alloc);
-        m.field("symbols", self.symbols.as_slice().to_value(alloc), alloc);
-        m.field("line", self.line.to_value(alloc), alloc);
-        m.field("hash", hash_to_value(&self.hash, alloc), alloc);
-        Value::Map(m)
+        drop(m.insert("area".to_owned(), self.area.as_str().to_cache_value()));
+        drop(m.insert("domain".to_owned(), self.domain.as_str().to_cache_value()));
+        drop(m.insert("summary".to_owned(), self.summary.as_str().to_cache_value()));
+        drop(m.insert("detail".to_owned(), self.detail.as_str().to_cache_value()));
+        drop(m.insert("tags".to_owned(), self.tags.as_slice().to_cache_value()));
+        drop(m.insert("fresh".to_owned(), CacheValue::Bool(self.fresh)));
+        drop(m.insert("paths".to_owned(), self.paths.as_slice().to_cache_value()));
+        drop(m.insert("symbols".to_owned(), self.symbols.as_slice().to_cache_value()));
+        drop(m.insert("line".to_owned(), self.line.to_cache_value()));
+        drop(m.insert("hash".to_owned(), hash_to_cache_value(&self.hash)));
+        CacheValue::Map(m)
     }
 }
 
-fn req_bool<'a>(map: &Map<Alloc<'a>>, key: &str) -> Result<bool, CacheError<'a>> using alloc: Alloc<'a> {
-    map.get(key).and_then(Value::as_bool)
+fn req_bool<'a>(map: &CacheMap<String, CacheValue>, key: &str) -> Result<bool, CacheError<'a>> {
+    map.get(key).and_then(CacheValue::as_bool)
         .ok_or_else(|| CacheError::Malformed(Text::formatted(format_args!("missing bool field '{key}'"))))
 }
 
-fn req_text<'a>(map: &Map<Alloc<'a>>, key: &str) -> Result<Text<'a>, CacheError<'a>> using alloc: Alloc<'a> {
+fn req_text<'a>(map: &CacheMap<String, CacheValue>, key: &str) -> Result<Text<'a>, CacheError<'a>> {
     opt_text(map, key)?
         .ok_or_else(|| CacheError::Malformed(Text::formatted(format_args!("missing text field '{key}'"))))
 }
 
-fn opt_text<'a>(map: &Map<Alloc<'a>>, key: &str) -> Result<Option<Text<'a>>, CacheError<'a>> using alloc: Alloc<'a> {
+fn opt_text<'a>(map: &CacheMap<String, CacheValue>, key: &str) -> Result<Option<Text<'a>>, CacheError<'a>> {
     let Some(value) = map.get(key) else { return Ok(None) };
     let text = value.as_str()
         .ok_or_else(|| CacheError::Malformed(Text::formatted(format_args!("invalid text field '{key}'"))))?;
     Ok(Some(Text::from_str(text)))
 }
 
-fn req_u64<'a>(map: &Map<Alloc<'a>>, key: &str) -> Result<u64, CacheError<'a>> using alloc: Alloc<'a> {
-    let n = map.get(key).and_then(Value::as_int)
-        .ok_or_else(|| CacheError::Malformed(Text::formatted(format_args!("missing u64 field '{key}'"))))?;
-    n.as_u64()
-        .ok_or_else(|| CacheError::Malformed(Text::formatted(format_args!("negative integer in '{key}'"))))
+fn req_u64<'a>(map: &CacheMap<String, CacheValue>, key: &str) -> Result<u64, CacheError<'a>> {
+    map.get(key).and_then(CacheValue::as_u64)
+        .ok_or_else(|| CacheError::Malformed(Text::formatted(format_args!("missing u64 field '{key}'"))))
 }
 
-fn req_u32<'a>(map: &Map<Alloc<'a>>, key: &str) -> Result<u32, CacheError<'a>> using alloc: Alloc<'a> {
+fn req_u32<'a>(map: &CacheMap<String, CacheValue>, key: &str) -> Result<u32, CacheError<'a>> {
     let n = req_u64(map, key)?;
     u32::try_from(n).map_err(|err| {
         CacheError::Malformed(Text::formatted(format_args!("u32 overflow in '{key}' ({n}): {err}")))
     })
 }
 
-fn req_list<'m, 'a>(map: &'m Map<Alloc<'a>>, key: &str) -> Result<&'m [Value<Alloc<'a>>], CacheError<'a>> using alloc: Alloc<'a> {
-    map.get(key).and_then(Value::as_list)
+fn req_list<'m, 'a>(map: &'m CacheMap<String, CacheValue>, key: &str) -> Result<&'m [CacheValue], CacheError<'a>> {
+    map.get(key).and_then(CacheValue::as_list)
         .ok_or_else(|| CacheError::Malformed(Text::formatted(format_args!("missing list field '{key}'"))))
 }
 
-fn req_str_list<'a>(map: &Map<Alloc<'a>>, key: &str) -> Result<Scratch<'a, Text<'a>>, CacheError<'a>> using alloc: Alloc<'a> {
+fn req_str_list<'a>(map: &CacheMap<String, CacheValue>, key: &str) -> Result<Scratch<Text<'a>>, CacheError<'a>> {
     let slice = req_list(map, key)?;
-    let mut out = Scratch::with_capacity(slice.len().min(MAX_CACHE_RESERVE));
+    let mut out = Scratch::with_capacity(slice.len().min(MAX_CACHE_RESERVE), Alloc::global());
     for v in slice {
-        let Value::Text(s) = v else {
+        let CacheValue::Text(s) = v else {
             return Err(CacheError::Malformed(Text::formatted(format_args!("non-text entry in '{key}'"))));
         };
         out.push(Text::from_str(s.as_str()));
@@ -2504,23 +2572,23 @@ fn req_str_list<'a>(map: &Map<Alloc<'a>>, key: &str) -> Result<Scratch<'a, Text<
     Ok(out)
 }
 
-fn req_hash<'a>(map: &Map<Alloc<'a>>, key: &str) -> Result<[u8; 32], CacheError<'a>> using alloc: Alloc<'a> {
+fn req_hash<'a>(map: &CacheMap<String, CacheValue>, key: &str) -> Result<[u8; 32], CacheError<'a>> {
     let malformed = || CacheError::Malformed(Text::formatted(format_args!("missing 32-byte hash '{key}'")));
-    let bytes = map.get(key).and_then(Value::as_bytes).ok_or_else(malformed)?;
+    let bytes = map.get(key).and_then(CacheValue::as_bytes).ok_or_else(malformed)?;
     <[u8; 32]>::try_from(bytes).map_err(|err| {
         CacheError::Malformed(Text::formatted(format_args!("hash '{key}' has {} bytes, expected 32: {err}", bytes.len())))
     })
 }
 
 fn read_items<'a>(
-    rows: &[Value<Alloc<'a>>],
+    rows: &[CacheValue],
     entry_lines: u32,
-    alloc: Alloc<'a>,
-) -> Result<Scratch<'a, ExportItem<'a>>, CacheError<'a>> {
-    with alloc = alloc {
-        let mut items = Scratch::with_capacity(rows.len().min(MAX_CACHE_RESERVE));
+    _alloc: Alloc<'a>,
+) -> Result<Scratch<ExportItem<'a>>, CacheError<'a>> {
+    {
+        let mut items = Scratch::with_capacity(rows.len().min(MAX_CACHE_RESERVE), Alloc::global());
         for row in rows {
-            let Value::Map(m) = row else {
+            let CacheValue::Map(m) = row else {
                 return Err(CacheError::Malformed(Text::from_str("source item is not a map")));
             };
             let line = req_u32(m, "line")?;
@@ -2543,8 +2611,9 @@ fn read_items<'a>(
     }
 }
 
-fn crate_from_value<'a>(v: &Value<Alloc<'a>>) -> Result<CrateNode<'a>, CacheError<'a>> using alloc: Alloc<'a> {
-    let Value::Map(m) = v else {
+fn crate_from_value<'a>(v: &CacheValue) -> Result<CrateNode<'a>, CacheError<'a>> {
+    let alloc = Alloc::global();
+    let CacheValue::Map(m) = v else {
         return Err(CacheError::Malformed(Text::from_str("crate entry is not a map")));
     };
     let status_s = req_text(m, "status")?;
@@ -2571,8 +2640,8 @@ fn crate_from_value<'a>(v: &Value<Alloc<'a>>) -> Result<CrateNode<'a>, CacheErro
     })
 }
 
-fn doc_from_value<'a>(v: &Value<Alloc<'a>>) -> Result<DocNode<'a>, CacheError<'a>> using alloc: Alloc<'a> {
-    let Value::Map(m) = v else {
+fn doc_from_value<'a>(v: &CacheValue) -> Result<DocNode<'a>, CacheError<'a>> {
+    let CacheValue::Map(m) = v else {
         return Err(CacheError::Malformed(Text::from_str("doc entry is not a map")));
     };
     let status_s = req_text(m, "status")?;
@@ -2585,9 +2654,9 @@ fn doc_from_value<'a>(v: &Value<Alloc<'a>>) -> Result<DocNode<'a>, CacheError<'a
         return Err(CacheError::Malformed(Text::from_str("zero document line count")));
     }
     let hs_raw = req_list(m, "headings")?;
-    let mut headings = Scratch::with_capacity(hs_raw.len().min(MAX_CACHE_RESERVE));
+    let mut headings = Scratch::with_capacity(hs_raw.len().min(MAX_CACHE_RESERVE), Alloc::global());
     for item in hs_raw {
-        let Value::Map(hm) = item else {
+        let CacheValue::Map(hm) = item else {
             return Err(CacheError::Malformed(Text::from_str("heading entry is not a map")));
         };
         let level = req_u32(hm, "level")?;
@@ -2627,8 +2696,8 @@ fn doc_from_value<'a>(v: &Value<Alloc<'a>>) -> Result<DocNode<'a>, CacheError<'a
     })
 }
 
-fn note_from_value<'a>(v: &Value<Alloc<'a>>) -> Result<AgentNoteNode<'a>, CacheError<'a>> using alloc: Alloc<'a> {
-    let Value::Map(m) = v else {
+fn note_from_value<'a>(v: &CacheValue) -> Result<AgentNoteNode<'a>, CacheError<'a>> {
+    let CacheValue::Map(m) = v else {
         return Err(CacheError::Malformed(Text::from_str("note entry is not a map")));
     };
     let kind_s = req_text(m, "kind")?;
@@ -2658,15 +2727,23 @@ fn note_from_value<'a>(v: &Value<Alloc<'a>>) -> Result<AgentNoteNode<'a>, CacheE
 
 #[cfg(test)]
 mod cache_tests {
-    use super::{CacheError, CrateSnapshot, CtxIndex, FileSnapshot, NoteKind, RepoSnapshot};
+    use super::{CacheError, CrateSnapshot, CtxIndex, FileSnapshot, NoteKind, RepoSnapshot, parse_kb_line};
+    use crate::cache_wire::{self, CacheValue};
     use crate::tests::ok;
     use crate::{QueryOpts, SearchError, search};
 
     #[test]
+    fn kb_json_refuses_ambiguous_and_out_of_range_numbers() {
+        assert!(parse_kb_line(r#"{"x":1,"x":2}"#).is_none());
+        assert!(parse_kb_line(r#"{"x":18446744073709551616}"#).is_none());
+        assert!(parse_kb_line(r#"{"x":18446744073709551615}"#).is_some());
+    }
+
+    #[test]
     fn incremental_dense_search_only_reuses_unchanged_nodes() {
         let a = blaze_own::testing::heap().alloc();
-        let legacy = blaze_data::Value::record(a).field("schema_version", &2u64).build();
-        assert!(matches!(CtxIndex::from_value(&legacy, a), Err(CacheError::SchemaVersionMismatch { found: 2, .. })));
+        let legacy = cache_wire::object([("schema_version", CacheValue::UInt(2))]);
+        assert!(matches!(CtxIndex::from_cache_value(&legacy, a), Err(CacheError::SchemaVersionMismatch { found: 2, .. })));
 
         let before = [
             FileSnapshot { path: "keep.md", bytes: b"# Keep" },
@@ -2725,7 +2802,8 @@ mod cache_tests {
         snapshot.docs = &docs;
         let (mut duplicate, _) = CtxIndex::build_incremental(Some(&unique), &snapshot, a);
         assert!(duplicate.embeddings.is_empty());
-        assert!(matches!(CtxIndex::from_value(&duplicate.to_value(a), a), Err(CacheError::Malformed(_))));
+        let Ok(value) = duplicate.to_cache_value() else { panic!("could not encode duplicate index") };
+        assert!(matches!(CtxIndex::from_cache_value(&value, a), Err(CacheError::Malformed(_))));
 
         ok(duplicate.embeddings.insert("doc:same.md", &[2.0]));
         snapshot.docs = &docs[1..];

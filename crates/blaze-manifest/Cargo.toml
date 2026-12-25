@@ -15,10 +15,10 @@ doctest = false
 
 [features]
 # `native`: `[workspace.metadata.blaze.native.*]` / `[package.metadata.blaze.native]` reader and
-# pin JSON decoder (`blaze-c`, `blaze-data`, `serde_json`). Opt-in so minimal/bootstrap graphs
+# pin JSON decoder (`blaze-c`, `serde_json`). Opt-in so minimal/bootstrap graphs
 # (including per-crate Stage-1 `mblaze --lib --workspace` compilation) shed `blaze-c` + JSON.
 default = []
-native = ["dep:blaze-c", "dep:blaze-data", "blaze-data/serde-json", "blaze-data/toml-edit", "dep:serde_json"]
+native = ["dep:blaze-c", "dep:serde_json", "dep:blaze-json-check", "dep:serde"]
 
 [dependencies]
 blaze-own.workspace = true
@@ -38,8 +38,9 @@ semver.workspace = true
 unicode-ident.workspace = true
 # `native`: the native table and its pin files read strictly (an unknown key named), the pin as
 # JSON. The layout test's `expected.json` reads with them too.
-blaze-data = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+blaze-json-check = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 # The safety mode shared by package-native declarations and the C frontend.
 blaze-c = { workspace = true, optional = true }
 
@@ -50,8 +51,8 @@ blaze-own = { workspace = true, features = ["testing"] }
 blaze-mem.workspace = true
 # `tests/layout.rs` and `native::tests`: exercise `native` + JSON fixture decoding under `blaze test`.
 blaze-manifest = { workspace = true, features = ["native"] }
-blaze-data.workspace = true
 serde_json.workspace = true
+blaze-json-check.workspace = true
 
 [lints]
 workspace = true

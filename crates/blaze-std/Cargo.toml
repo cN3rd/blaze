@@ -43,8 +43,8 @@ blaze-hash.workspace = true
 blaze-sim = { workspace = true, optional = true }
 blaze-ids.workspace = true
 # The run spec (`spec`): a strict data model, and JSON with sorted keys.
-blaze-data = { workspace = true, features = ["serde-json", "cbor"] }
 serde_json.workspace = true
+blaze-json-check.workspace = true
 serde.workspace = true
 # The hosted wire's escape (`guest::codec`): deterministic CBOR, the tree's strict format.
 # `sync`'s new primitives and `par`: Vec, VecDeque, Box, Arc with an allocator always named.

@@ -111,7 +111,7 @@ impl HarnessOptions {
     pub(crate) fn from_fields(f: &Fields<'_>) -> Result<HarnessOptions, InputError> {
         let defaults = HarnessOptions::default();
         let number = |name: &str| match f.get(name) {
-            None | Some(blaze_script::Value::Null) => Ok(None),
+            None | Some(serde_json::Value::Null) => Ok(None),
             Some(value) => value
                 .as_u64()
                 .map(Some)
@@ -2045,7 +2045,7 @@ pub(super) fn render_blast_radius_json(
     clusters: &[BlastRadiusCluster],
     entries: &BTreeMap<String, LedgerEntry>,
     report: &RatchetReport,
-    summary: blaze_script::Value,
+    summary: serde_json::Value,
 ) -> String {
     let cluster_vals: Vec<_> = clusters
         .iter()

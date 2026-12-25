@@ -12,7 +12,8 @@ use std::{
 };
 
 use blaze_own::Int;
-use blaze_script::json::{self, Value};
+use blaze_script::json;
+use serde_json::Value;
 
 use super::check_format;
 use super::stats::{

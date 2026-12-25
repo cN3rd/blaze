@@ -15,13 +15,17 @@ use super::{
     PortableTys, Stmt, String, Subst, test_adts, TestWorld, UNIT, format, g_lit, g_world,
 };
 
-/// The landing blocks of `text` (a printed LIR function) of kind `cleanup`: each block's lines,
-/// following unconditional `jump blockN(...)` chains through shared `cold:` suffix pads.
+/// Follow a landing through cold suffix pads and the normal successor of
+/// invoked cleanup drops. Their secondary unwind successor must terminate.
 fn cleanups(text: &str) -> Vec<Vec<&str, Global>, Global> {
     let mut out: Vec<Vec<&str, Global>, Global> = Vec::new_in(Global);
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
         if !line.ends_with(" cleanup:") {
+            continue;
+        }
+        let Some(block) = line.split_whitespace().next() else { continue };
+        if !text.lines().any(|l| l.trim_start().starts_with("invoke ") && l.contains(&format!(", {block},"))) {
             continue;
         }
         let mut body = Vec::new_in(Global);
@@ -30,17 +34,18 @@ fn cleanups(text: &str) -> Vec<Vec<&str, Global>, Global> {
             lines.next();
         }
         let mut hops = 0usize;
-        while let Some(target) = body
-            .last()
-            .and_then(|l| l.trim().strip_prefix("jump "))
-            .and_then(|rest| rest.split('(').next())
-        {
+        while let Some(last) = body.last().copied() {
+            let jump = last.trim().strip_prefix("jump ").and_then(|rest| rest.split('(').next());
+            let invoke = last.trim().strip_prefix("invoke ").and_then(|rest| rest.split(',').nth(2)).map(str::trim);
+            let Some(target) = jump.or(invoke) else { break };
             hops += 1;
             assert!(hops <= 64, "cleanup jump chain cycled:\n{text}");
-            let header = format!("{target} cold:");
+            let header = format!("{target} {}:", if invoke.is_some() { "normal" } else { "cold" });
             let mut block = text.lines().skip_while(|l| *l != header);
-            assert!(block.next().is_some(), "missing shared cold block `{header}`:\n{text}");
-            body.pop();
+            assert!(block.next().is_some(), "missing cleanup successor `{header}`:\n{text}");
+            if invoke.is_none() {
+                body.pop();
+            }
             body.extend(block.take_while(|l| l.starts_with("  ")));
         }
         out.push(body);
@@ -105,16 +110,17 @@ fn unwind_ladder_a_scope_exit_drops_the_rest_when_one_drop_panics() {
         v.extend(text.lines().filter(|l| l.contains("invoke")));
         v
     };
-    assert_eq!(invokes.len(), 1, "one invoke, b's drop:\n{text}");
+    assert_eq!(invokes.len(), 2, "b's drop and a's cleanup drop must unwind independently:\n{text}");
     let pads = cleanups(&text);
-    assert_eq!(pads.len(), 1, "one cleanup block:\n{text}");
+    assert_eq!(pads.len(), 1, "one reachable cleanup block:\n{text}");
     let calls: Vec<&str, Global> = {
         let mut v = Vec::new_in(Global);
-        v.extend(pads[0].iter().copied().filter(|l| l.contains("call")));
+        v.extend(pads[0].iter().copied().filter(|l| l.contains("call") || l.contains("invoke")));
         v
     };
     assert_eq!(calls.len(), 1, "the cleanup drops one value:\n{text}");
     assert!(pads[0].last().is_some_and(|l| l.contains("resume")), "the cleanup ends in resume:\n{text}");
+    assert!(text.contains(" terminate:"), "a second panic while dropping must terminate:\n{text}");
     let invoked = slot_of_value(&text, last_arg(invokes[0]));
     let landed = slot_of_value(&text, last_arg(calls[0]));
     assert!(invoked > landed, "b (the later slot, {invoked}) is invoked, a ({landed}) dropped by its landing:\n{text}");
@@ -128,6 +134,8 @@ fn unwind_ladder_a_scope_exit_drops_the_rest_when_one_drop_panics() {
 fn glue_of_p(panic: crate::Panic, own_drop: bool) -> String {
     let mut w = TestWorld::new();
     w.panic = panic;
+    w.func(140, "panic_cannot_unwind", &[], PNode::Never);
+    w.cannot_unwind = Some(ItemKey(140));
     let g = g_world(&mut w);
     w.strukt(10, "P", &[("0", g), ("1", g)]);
     if own_drop {
@@ -168,24 +176,24 @@ fn unwind_ladder_drop_glue_drops_the_remaining_fields_when_one_panics() {
         v.extend(text.lines().filter(|l| l.contains("invoke")));
         v
     };
-    assert_eq!(invokes.len(), 1, "one invoke, field 0's drop:\n{text}");
+    assert_eq!(invokes.len(), 3, "both field drops and the cleanup drop can unwind:\n{text}");
     let pads = cleanups(&text);
-    assert_eq!(pads.len(), 1, "one cleanup block:\n{text}");
+    assert_eq!(pads.len(), 2, "both normal field drops have reachable cleanup blocks:\n{text}");
     let calls: Vec<&str, Global> = {
         let mut v = Vec::new_in(Global);
-        v.extend(pads[0].iter().copied().filter(|l| l.contains("call")));
+        v.extend(pads[1].iter().copied().filter(|l| l.contains("call") || l.contains("invoke")));
         v
     };
     assert_eq!(calls.len(), 1, "the cleanup drops field 1:\n{text}");
     assert_ne!(last_arg(calls[0]), last_arg(invokes[0]), "the landing drops the other field, not the one that panicked:\n{text}");
-    assert!(pads[0].last().is_some_and(|l| l.contains("resume")), "the cleanup ends in resume:\n{text}");
+    assert!(pads[1].last().is_some_and(|l| l.contains("resume")), "the cleanup ends in resume:\n{text}");
     let with_impl = glue_of_p(crate::Panic::Unwind, true);
-    assert_eq!(with_impl.lines().filter(|l| l.contains("invoke")).count(), 2, "P's Drop and field 0 invoked:\n{with_impl}");
+    assert!(with_impl.lines().filter(|l| l.contains("invoke")).count() > invokes.len(), "P's Drop adds an invoked destructor:\n{with_impl}");
     let impl_pads = cleanups(&with_impl);
     let mut sizes: Vec<usize, Global> = Vec::new_in(Global);
-    sizes.extend(impl_pads.iter().map(|pad| pad.iter().filter(|l| l.contains("call")).count()));
+    sizes.extend(impl_pads.iter().map(|pad| pad.iter().filter(|l| l.contains("call") || l.contains("invoke")).count()));
     sizes.sort_unstable();
-    assert_eq!(sizes.as_slice(), &[1, 2], "P's Drop lands dropping both fields, field 0 dropping field 1:\n{with_impl}");
+    assert_eq!(sizes.as_slice(), &[0, 1, 2], "P's Drop lands dropping both fields, field 0 dropping field 1; the final drop has nothing left:\n{with_impl}");
     let abort = glue_of_p(crate::Panic::Abort, true);
     assert!(!abort.contains("invoke") && !abort.contains(" cleanup:"), "no landing block under abort:\n{abort}");
     println!("unwind_ladder: a panicking drop still drops the rest (glue: field 0 lands dropping field 1; P's Drop lands dropping both)");

@@ -1,6 +1,7 @@
 //! Assemble UTF-8 in a preallocated string, then copy it into shared text.
 
 use syntax_tree::{Text, TextRange, TextSize};
+use crate::CheckedRange;
 
 /// Why a direct edit cannot produce a new source file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

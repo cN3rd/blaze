@@ -905,7 +905,7 @@ fn the_oracle_catches_gc_ignoring_foreign_root() {
 }
 
 // =================================================================================================
-// DST 3: Power-cut recovery (`holed_roots`) drops holed fate groups atomically whole
+// DST 3: Recovery from a missing segment drops holed fate groups atomically whole
 // =================================================================================================
 
 fn run_holed_fate_group_case(tape: &Tape, recovery_plant: Plant, root: &Frame) -> SimResult<()> {
@@ -921,20 +921,23 @@ fn run_holed_fate_group_case(tape: &Tape, recovery_plant: Plant, root: &Frame) -
     let members: [&str; 3] = [answer, r0, r1];
     let groups: [(&str, &[&str]); 1] = [(head, &members)];
 
-    // Commit 1 (unsynced): puts `f1` + `idx_1` into an unsealed segment (data sits in unsynced OS
-    // page cache so `Sim::crash()` can tear or drop it on power cut!).
-    let idx_1 = {
+    // Commit 1 puts `f1` + `idx_1` into a segment later damaged outside the store.
+    let (idx_1, first_segment) = {
         let mut s = open_proc(&mut sim, &mut next_id, 1, false, u64::MAX, true, Plant::None, root)?;
         let f1 = put_tracked(&mut s, 4, 8192, &mut model)?;
         let idx_1 = s.index(&[f1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_1", why }))?;
         s.release_lease();
         commit_ok(&mut sim, &mut s, "commit unsynced f1+idx_1")?;
-        idx_1
+        let segment = s.named_rows().iter().find(|row| row.local)
+            .map(|row| row.id).ok_or_else(|| broke(IssueBroken::Stalled {
+                doing: "commit unsynced f1+idx_1", phase: "no segment to damage",
+            }))?;
+        (idx_1, segment)
     };
 
     // Commit 2 (durable): puts `ptr`, `ans`, `f0`, `idx_a`, `idx_0` and commits ALL 4 roots
     // (`head`, `answer`, `r0`, `r1`) durably so the manifest and Commit 2's own segment survive
-    // power cut intact while `r1` reaches Commit 1's unsealed segment.
+    // power cut intact while `r1` reaches Commit 1's segment.
     {
         let mut s = open_proc(&mut sim, &mut next_id, 1, true, u64::MAX, true, Plant::None, root)?;
         let ptr = put_tracked(&mut s, 1, 256, &mut model)?;
@@ -950,25 +953,30 @@ fn run_holed_fate_group_case(tape: &Tape, recovery_plant: Plant, root: &Frame) -
         commit_ok(&mut sim, &mut s, "commit durable fate group")?;
     }
 
-    // Power cut + reboot (boot 2): Commit 1's unsealed segment may be torn while Commit 2's durable
-    // manifest and segment survive intact!
+    // Reboot, then inject loss of a previously published segment. A durable commit now syncs
+    // its reached dependencies, so power loss alone cannot legally remove this segment.
     sim.crash();
+    let missing = FileName::new(&format!("{DIR_NAME}/seg-{first_segment:016x}"))
+        .ok_or_else(|| broke(IssueBroken::Stalled { doing: "damage segment", phase: "invalid segment name" }))?;
+    assert!(sim.exists(&missing), "the damaged segment must exist before injection");
+    sim.delete(&missing);
+    assert!(!sim.exists(&missing), "the damaged segment must be absent during recovery");
     if recover_unroot_holed(&mut sim, &mut next_id, 2, false, recovery_plant, root)? {
-        tape.reached("reboot lost unsealed segment");
+        tape.reached("reboot discarded missing segment");
     }
 
     verify_oracle(&mut sim, &mut next_id, 2, &model, &groups, &[], "after boot 2 recovery", root)?;
     Ok(())
 }
 
-/// The invariant: when a power cut tears a segment reached by a child shard of a fate group
+/// The invariant: when a segment reached by a child shard of a fate group is lost
 /// (`engine.power.reach.01`), reboot recovery drops the ENTIRE fate group atomically so no sibling
 /// head (`engine.power`) survives with missing reach shards.
 #[test]
-fn power_cut_holed_roots_drops_entire_fate_group() {
+fn damaged_segment_drops_entire_fate_group() {
     let root = test_root();
     blaze_sim::check(
-        SimConfig::cases(128).must_reach(&["reboot lost unsealed segment"]),
+        SimConfig::cases(128).must_reach(&["reboot discarded missing segment"]),
         |tape| run_holed_fate_group_case(tape, Plant::None, &root),
     );
 }

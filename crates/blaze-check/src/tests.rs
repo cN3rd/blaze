@@ -972,7 +972,7 @@ fn tracked_bytes_read_past_what_was_published_race() {
         }
         model_ok(writer.join());
     });
-    assert!(report.contains("data race on the bytes"), "{report}");
+    assert!(report.contains("data race on bytes 10..11 of the 11-byte access"), "{report}");
 }
 
 #[test]

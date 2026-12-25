@@ -791,10 +791,11 @@ impl<'s, 'a> Cfg<'s, 'a> {
                             Some(tool) => !tool,
                             None => !builtin && attrs.derives.is_empty(),
                         };
+                    let written = if path.is_empty() { content } else { name };
                     if candidate {
-                        attrs.takers.push(name);
+                        attrs.takers.push(written);
                         if attrs.attr_macro.is_none() {
-                            attrs.attr_macro = Some(name);
+                            attrs.attr_macro = Some(written);
                         }
                     }
                     // A path no tool of `TOOLS` owns is a taker wherever it is written, so after a
@@ -802,7 +803,7 @@ impl<'s, 'a> Cfg<'s, 'a> {
                     // `#[::derive_where::derive_where_visited]`); `Lower::attrs` drops the paths
                     // of the crate's registered tools.
                     if !builtin_contract && tool.map_or(!builtin, |tool| !tool) {
-                        attrs.others.push(name);
+                        attrs.others.push(written);
                         attrs.derives_before.push(attrs.derives.len());
                     }
                 }

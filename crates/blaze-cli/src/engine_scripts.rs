@@ -2758,7 +2758,7 @@ impl<'f> ScriptsStage<'f> {
                                     Some(answer) => *answer != read.answer,
                                     None => {
                                         self.made_given.insert(cell, read.answer);
-                                        buffer.made.push(crate::engine_script_reads::made(read, name, &tools, alloc));
+                                        buffer.made.push(crate::engine_script_reads::made(read.kind, read.path.as_str(), read.answer, name, tools.of(cell), alloc));
                                         false
                                     }
                                 },

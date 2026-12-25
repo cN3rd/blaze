@@ -112,7 +112,7 @@ fn pin_field<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t st
     if text.len() > 256 << 20 {
         return Err(PinWhy::Json("pin JSON exceeds 256 MiB".to_owned()));
     }
-    serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(text).map_err(|error| {
+    serde_json::from_str::<blaze_json_check::UniqueObjectKeys>(text).map_err(|error| {
         if error.to_string().starts_with("a key the object already has: ") {
             PinWhy::Duplicate { at: error.column().saturating_sub(1) }
         } else {

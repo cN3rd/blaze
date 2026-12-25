@@ -1392,6 +1392,11 @@ pub mod testing {
                     }
                 }
                 for (i, &(lo, hi)) in spans.iter().enumerate() {
+                    // Rematerialized constants and frame spill slots are not carried in
+                    // a virtual register across CFG edges.
+                    if matches!(allocation, AllocLoc::Remat { .. } | AllocLoc::Spill { .. }) {
+                        continue;
+                    }
                     let (lo, hi) = (to_idx(lo), to_idx(hi));
                     let start = *block_at.as_slice().get(lo / 2).ok_or("missing segment start")?;
                     let end = *block_at.as_slice().get(hi / 2).ok_or("missing segment end")?;

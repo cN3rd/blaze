@@ -1319,7 +1319,7 @@ pub fn parse_credential_response_in(
     if stdout.is_empty() {
         return Err(proto_err("response was empty"));
     }
-    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(stdout).map_err(json_err)?;
+    serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(stdout).map_err(json_err)?;
     let data: serde_json::Value = serde_json::from_slice(stdout).map_err(json_err)?;
     fn valid(value: &serde_json::Value, depth: usize) -> bool {
         match value {
@@ -1934,8 +1934,7 @@ fn parse_cargo_toml(
     Ok(entries)
 }
 
-#[cfg(test)]
-mod test_debug {
+mod debug {
     use core::fmt;
 
     use super::*;

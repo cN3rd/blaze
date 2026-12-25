@@ -1209,7 +1209,7 @@ fn print_targets(_alloc: Alloc<'_>) -> Result<&'static PrintTargets, String> {
             if bytes.len() > 256 << 20 {
                 return Err(format!("{path}: JSON exceeds 256 MiB"));
             }
-            serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes)
+            serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes)
                 .map_err(|e| format!("{path}: {e}"))?;
             let data: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("{path}: {e}"))?;
             let rows = data.get("targets").and_then(serde_json::Value::as_object)

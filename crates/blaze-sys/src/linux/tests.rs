@@ -1006,17 +1006,20 @@ fn the_meters_counters_are_this_threads() {
     assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_THREAD, &raw mut oracle) }, 0);
     // `rest` is `ru_ixrss` on: `ru_minflt` is its fourth.
     assert!(oracle.ru_minflt >= mine.rest[3], "the oracle reads after: its minor faults are no fewer");
-    let busy = ok(std::thread::spawn(|| {
-        let start = std::time::Instant::now();
-        while start.elapsed() < Duration::from_millis(50) {
+    let micros = |t: [i64; 2]| t[0] * 1_000_000 + t[1];
+    let busy = ok(std::thread::spawn(move || {
+        let start = ok(getrusage(Who::Thread));
+        while {
+            let now = ok(getrusage(Who::Thread));
+            micros(now.user) + micros(now.system) - micros(start.user) - micros(start.system) < 40_000
+        } {
             core::hint::black_box(0u64);
         }
         ok(getrusage(Who::Thread))
     })
     .join());
     let after = ok(getrusage(Who::Thread));
-    let micros = |t: [i64; 2]| t[0] * 1_000_000 + t[1];
-    assert!(micros(busy.user) + micros(busy.system) >= 40_000, "the busy thread ran 50 ms");
+    assert!(micros(busy.user) + micros(busy.system) >= 40_000, "the busy thread ran for 40 ms of CPU time");
     assert!(micros(after.user) + micros(after.system) - (micros(mine.user) + micros(mine.system)) < 40_000, "its time is not this thread's");
     let all = ok(getrusage(Who::Process));
     assert!(micros(all.user) + micros(all.system) >= micros(busy.user) + micros(busy.system));

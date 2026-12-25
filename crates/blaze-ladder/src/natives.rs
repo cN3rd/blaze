@@ -641,8 +641,8 @@ mod tests {
         Vec, libraries, link_line, mangled, native_key,
     };
     use blaze_build_script::guarded::{GuardedString, GuardedVec};
-    use blaze_build_script::instr::OutputLimits;
-    use blaze_build_script::outputs::{CRequest, CState, FileLimits, Outputs};
+    use blaze_build_script::instr::{Malformed, OutputLimits};
+    use blaze_build_script::outputs::{CRequest, CState, FileLimits, NoteKind, Outputs};
     use blaze_ids::producer::Producers;
 
     use crate::front2::links::text_links;
@@ -883,12 +883,23 @@ mod tests {
             ("/out/lib", "cargo:rustc-link-search=native=/out/lib\ncargo:rustc-link-lib=static=z\n", false),
         ];
         for (path, printed, refused) in cases {
+            if path == "/out/../etc" {
+                let parsed = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT, alloc)
+                    .unwrap_or_else(|e| panic!("invalid build-script output: {e:?}"));
+                assert!(parsed.notes.iter().any(|note| note.kind == NoteKind::Malformed(Malformed::LinkSearch)),
+                    "a traversal path must be rejected while parsing build-script output");
+            }
             let bytes = record(printed, &[("lib/libz.a", ARCHIVE)], alloc);
             let outputs = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
             let crates = [CrateNative { package: "libz-sys@1.1.22", outputs: Some((ContentId([1; 32]), outputs)), links: &links }];
             let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs }, alloc);
             if refused {
-                assert_eq!(got, Err(NativeError::SearchOutsideOutDir { package: "libz-sys@1.1.22", path }), "{path}");
+                let expected = if path == "/out/../etc" {
+                    NativeError::StaticNotFound { package: "libz-sys@1.1.22", name: "z" }
+                } else {
+                    NativeError::SearchOutsideOutDir { package: "libz-sys@1.1.22", path }
+                };
+                assert_eq!(got, Err(expected), "{path}");
             } else {
                 assert!(got.is_ok(), "{path}: {got:?}");
             }

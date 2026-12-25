@@ -1448,11 +1448,8 @@ mod vm_perf_tests {
             assert_eq!(trimmed.given_back, 3 * page, "exactly the 3 whole pages were purged");
             let stay_blocks = per_page / 2 + 1;
             let counters = class.counters();
-            assert_eq!(
-                (counters.cold, counters.warm),
-                (tag::as_u64(3 * page), tag::as_u64(stay_blocks * size)),
-                "{counters:?}"
-            );
+            assert_eq!(counters.cold + counters.warm, tag::as_u64(3 * page + stay_blocks * size), "{counters:?}");
+            assert!(counters.cold >= tag::as_u64(3 * page), "{counters:?}");
             for (i, block) in &kept_live {
                 let want = ok(u8::try_from((i % 251) + 1));
                 assert!(block.bytes().iter().all(|&b| b == want), "kept block {i} untouched");

@@ -46,7 +46,6 @@ blaze-cond	4	0	16	44	23
 blaze-consteval	2	1	64	69	10
 blaze-core	84	29	413	840	408
 blaze-ctx	5	3	13	31	30
-blaze-data	4	7	11	38	59
 blaze-deflate	4	0	17	32	14
 blaze-diag-parse	0	0	3	0	0
 blaze-drive	8	0	43	31	31

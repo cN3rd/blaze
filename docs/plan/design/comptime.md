@@ -386,7 +386,7 @@ unchanged. It is a general rule, not a construction form: any helper generic ove
 
 **Where it lives.** `build`, `FieldSource` and the guard are library code over `inline for`,
 `fields_of`, `Field::OFFSET` and `MaybeUninit`; they belong to the serialization library
-(`bstd::data`), not `core::reflect`: an `inline for` in `core` would need
+(`bstd::reflect` and typed serde adapters), not `core::reflect`: an `inline for` in `core` would need
 `#![feature(blaze_comptime)]` on `core`, which turns on phase 2b's dispatch check in `core`'s
 const bodies.
 

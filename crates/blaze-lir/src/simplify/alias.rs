@@ -1487,12 +1487,20 @@ mod tests {
         //   Loop 2: `for j in 0..len { sum += col_b[j] + col_a[j] }`
         // With `Op::Assume(len <= cap)`, `loopnest::fuse_adjacent_loops` forwards `col_b[j]` from
         // Loop 1's store AND proves `col_a[j]` is disjoint from Loop 1's store to `col_b`!
-        let build = |with_assume: bool| -> Func<TestHeap> {
+        let build = |with_assume: bool, protected: bool| -> Func<TestHeap> {
             let mut b = Builder::<_, Full>::new_in(64, TestHeap);
+            let slab = Param {
+                facts: if protected {
+                    Facts { deref: 16_384, align: 3, bits: ParamFactsRec::NOALIAS, ..Facts::default() }
+                } else {
+                    Facts::default()
+                },
+                ..Param::of(Ty::PTR)
+            };
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
-                &[Param::of(Ty::PTR), Param::of(Ty::I64), Param::of(Ty::I64)],
+                &[slab, Param::of(Ty::I64), Param::of(Ty::I64)],
                 &[Param::of(Ty::I64)],
             );
             b.set_signature(sig);
@@ -1557,7 +1565,7 @@ mod tests {
             must_ok_msg(b.finish_checked(), "valid adjacent SoA loops")
         };
 
-        let f_assume = build(true);
+        let f_assume = build(true, true);
         let out_assume = must_ok_msg(fuse_adjacent_loops(f_assume.view(), TestHeap), "fuse SoA loops");
         must_ok_msg(verify(out_assume.func.view()), "fused SoA loop verifies");
         assert_eq!(
@@ -1566,12 +1574,15 @@ mod tests {
         );
 
         // Negative control: without `assume(len <= cap)`, fusion MUST NOT occur!
-        let f_no_assume = build(false);
+        let f_no_assume = build(false, true);
         let out_no_assume = must_ok_msg(fuse_adjacent_loops(f_no_assume.view(), TestHeap), "no-assume fuse");
         assert_eq!(
             out_no_assume.stats.loops_fused, 0,
             "without assume(len <= cap), loopnest must conservatively refuse fusion"
         );
+        let f_unprotected = build(true, false);
+        let out_unprotected = must_ok_msg(fuse_adjacent_loops(f_unprotected.view(), TestHeap), "unprotected fuse");
+        assert_eq!(out_unprotected.stats.loops_fused, 0, "raw slabs without proven extents must retain trap order");
 
         // Differential eval check on `len = 7, cap = 10`:
         let eval_fn = |callee: &Func<TestHeap>, len: u64, cap: u64| -> i64 {
@@ -1587,7 +1598,7 @@ mod tests {
             let c_ref = d.reference(RefKind::Func, 0);
             let entry = d.create_block(BlockKind::Normal);
             d.begin(entry);
-            let slot = d.slot(160, 3, SlotKind::Named);
+            let slot = d.slot(16_384, 3, SlotKind::Named);
             let base = d.slot_addr(slot);
             for k in 0..10u64 {
                 let v = d.iconst(Ty::I64, u128::from(k * 3 + 2));

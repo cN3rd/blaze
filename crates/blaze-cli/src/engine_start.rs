@@ -4520,7 +4520,7 @@ mod tests {
         world.env.push(("HOME".into(), "/h".into()));
         let io = Io::simulated(world);
         let heap = blaze_own::testing::heap();
-        let cfg: &[(&str, Option<&str>)] = &[("panic", Some("unwind")), ("target_os", Some("macos")), ("unix", None)];
+        let cfg = crate::tests::SHELF_CFG;
         let (toolchain, shelf_files) = blaze_world::fixture::shelf(
             crate::graph::TRIPLE,
             blaze_world::fixture::STD,

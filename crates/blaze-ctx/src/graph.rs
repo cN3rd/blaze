@@ -8,7 +8,7 @@
 //! - `references_doc`: `doc -> doc`
 
 use blaze_own::cap::{BTreeMap, BTreeSet};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 use blaze_tool_rt::guarded::Scratch;
 
 use crate::Text;
@@ -72,13 +72,11 @@ pub struct GraphEdge<'a> {
 }
 
 impl<'a> GraphEdge<'a> {
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> GraphEdge<'b> {
-        with alloc = alloc {
-            GraphEdge {
-                from: Text::from_str(self.from.as_str()),
-                to: Text::from_str(self.to.as_str()),
-                kind: self.kind,
-            }
+    pub fn clone_in<'b>(&self, _alloc: Alloc<'b>) -> GraphEdge<'b> {
+        GraphEdge {
+            from: Text::from_str(self.from.as_str()),
+            to: Text::from_str(self.to.as_str()),
+            kind: self.kind,
         }
     }
 }
@@ -97,7 +95,7 @@ pub(crate) fn build_edges<'a, 'nodes>(
     crates: &'nodes [CrateNode<'_>],
     docs: &'nodes [DocNode<'_>],
     notes: &'nodes [AgentNoteNode<'_>],
-) -> Scratch<'a, GraphEdge<'a>> using alloc: Alloc<'a> {
+) -> Scratch<GraphEdge<'a>> {
     // Borrow IDs through deduplication. Only the surviving edges need their own text.
     let mut crate_ids = BTreeMap::new();
     for c in crates {
@@ -110,7 +108,7 @@ pub(crate) fn build_edges<'a, 'nodes>(
 
     // Deduplicate using a sorted set of (from, to, kind).
     let mut seen = BTreeSet::new();
-    let mut add = |from: &'nodes str, to: &'nodes str, kind: EdgeKind| with alloc = alloc {
+    let mut add = |from: &'nodes str, to: &'nodes str, kind: EdgeKind| {
         if from != to {
             seen.insert((from, to, kind));
         }
@@ -185,7 +183,7 @@ pub(crate) fn build_edges<'a, 'nodes>(
 
     drop(doc_ids);
     drop(crate_ids);
-    let mut edges = Scratch::with_capacity(seen.len().min(crate::tree::MAX_CACHE_RESERVE));
+    let mut edges = Scratch::with_capacity(seen.len().min(crate::tree::MAX_CACHE_RESERVE), Alloc::global());
     for &(from, to, kind) in seen.iter() {
         edges.push(GraphEdge { from: Text::from_str(from), to: Text::from_str(to), kind });
     }
@@ -202,10 +200,10 @@ pub fn expand_1hop<'a, 'edges>(
     edges: &'edges [GraphEdge<'_>],
     seeds: &[(&str, f64)],
     max_neighbors: usize,
-    alloc: Alloc<'a>,
-) -> Scratch<'a, ExpandedNeighbor<'a>> {
+    _alloc: Alloc<'a>,
+) -> Scratch<ExpandedNeighbor<'a>> {
     if seeds.is_empty() || max_neighbors == 0 {
-        return with alloc = alloc { Scratch::new() };
+        return Scratch::new(Alloc::global());
     }
 
     let mut seed_scores = BTreeMap::<&str, f64>::new();
@@ -215,7 +213,7 @@ pub fn expand_1hop<'a, 'edges>(
                 *prev = score;
             }
         } else {
-            with alloc = alloc { seed_scores.insert(id, score); }
+            seed_scores.insert(id, score);
         }
     }
 
@@ -227,13 +225,13 @@ pub fn expand_1hop<'a, 'edges>(
             return;
         }
         let cand_score = seed_score * kind.expansion_weight();
-        let via = with alloc = alloc { Text::formatted(format_args!("{dir_label}({seed_id})")) };
+        let via = Text::formatted(format_args!("{dir_label}({seed_id})"));
         if let Some(entry) = best.get_mut(neighbor) {
             if cand_score > entry.0 || (cand_score == entry.0 && via.as_str() < entry.2.as_str()) {
                 *entry = (cand_score, kind, via);
             }
         } else {
-            with alloc = alloc { best.insert(neighbor, (cand_score, kind, via)); }
+            best.insert(neighbor, (cand_score, kind, via));
         }
     };
 
@@ -256,8 +254,7 @@ pub fn expand_1hop<'a, 'edges>(
         }
     }
 
-    with alloc = alloc {
-        let mut out = Scratch::with_capacity(best.len().min(crate::tree::MAX_CACHE_RESERVE));
+        let mut out = Scratch::with_capacity(best.len().min(crate::tree::MAX_CACHE_RESERVE), Alloc::global());
         while let Some((node_id, (score, edge_kind, via))) = best.pop_first() {
             out.push(ExpandedNeighbor { node_id: Text::from_str(node_id), score, edge_kind, via });
         }
@@ -270,5 +267,4 @@ pub fn expand_1hop<'a, 'edges>(
         });
         out.truncate(max_neighbors);
         out
-    }
 }

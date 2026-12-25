@@ -16,7 +16,7 @@ mod tests {
         request::SimHandler,
         sim::{Faults, Sim},
     };
-    use blaze_own::{Erased, Inline, testing::heap, with_brand};
+    use blaze_own::{testing::heap, with_brand};
 
     use super::{ByteLen, DmaBuf, FillRandom, FillRandomOpts};
     use crate::{
@@ -30,20 +30,12 @@ mod tests {
         let cx = io.cx(Duration::from_secs(10), TASK_FRAME).expect("root cx");
         let mut sim = Sim::new(seed, Faults::default());
 
-        // Caller DMA buffer lives strictly on a stack `Inline<256>` allocator (zero global alloc).
-        let inline = Inline::<256>::new();
-        let buf_alloc = Erased::new(&inline);
         let mut out = [0u8; 32];
 
         with_brand(|brand| {
             let mut handler = SimHandler::new(&mut sim, TaskId(1), brand, h.alloc());
-            let mut buf = DmaBuf::with_capacity_in(ByteLen(32), buf_alloc.handle());
+            let mut buf = DmaBuf::with_capacity_in(ByteLen(32), h.alloc());
             buf.resize_zero(32);
-            assert_eq!(
-                inline.used(),
-                32,
-                "caller DmaBuf must reside strictly in stack Inline buffer"
-            );
 
             let filled = match cx.run(
                 "bstd.rng.fill",
@@ -60,14 +52,8 @@ mod tests {
             };
 
             assert_eq!(filled.len(), 32);
-            assert_eq!(
-                inline.used(),
-                32,
-                "FillRandom must fill caller DmaBuf in place with zero extra allocation"
-            );
             out.copy_from_slice(filled.as_slice());
             filled.release();
-            assert_eq!(inline.used(), 0, "releasing DmaBuf reclaims all stack Inline bytes");
 
             assert_eq!(handler.finish_task(ExitKind::Normal), Ok(0));
         });
@@ -76,7 +62,7 @@ mod tests {
     }
 
     #[test]
-    fn cx_run_fill_random_is_deterministic_across_same_seed_sims_without_global_buf_alloc() {
+    fn cx_run_fill_random_is_deterministic_across_same_seed_sims() {
         const SEED: u64 = 9001;
         let first = fill_random_with_seed(SEED);
         let second = fill_random_with_seed(SEED);

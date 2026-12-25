@@ -301,9 +301,9 @@ impl Show for Bytes {
 }
 
 /// Any value in `{:?}`'s layout, as [`Writes::debug`]: what `{:?}` was at a format site.
-pub struct Dbg<'a, T: ?Sized>(pub &'a T);
+pub struct Dbg<'a, T: core::fmt::Debug + ?Sized>(pub &'a T);
 
-impl<T: ?Sized> Show for Dbg<'_, T> {
+impl<T: core::fmt::Debug + ?Sized> Show for Dbg<'_, T> {
     #[inline]
     fn show<P: Put + ?Sized>(&self, out: &mut P) {
         out.debug(self.0);

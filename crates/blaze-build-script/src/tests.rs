@@ -809,7 +809,7 @@ fn the_compiler_answers_its_version_and_refuses_the_rest() {
     };
     let a = key(&["--emit=metadata", "/target/debug/build/x-1/out/probe.rs"], b"fn f() {}");
     let b = key(&["--emit=metadata", "/target/debug/build/x-2/out/probe.rs"], b"fn f() {}");
-    let c = key(&["--emit=metadata", "/p.rs"], b"fn g() {}");
+    let c = key(&["--emit=metadata", "/target/p.rs"], b"fn g() {}");
     assert_eq!(a, b);
     assert_ne!(a, c);
     assert_eq!(Table::EMPTY.answer(&a), None);

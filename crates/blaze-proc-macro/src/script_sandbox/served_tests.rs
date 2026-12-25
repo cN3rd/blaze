@@ -65,7 +65,8 @@ fn listing_tracks_link_kind_without_trusting_the_parent_stamp() {
     assert_eq!(answer(&served, TreeRead::Listing, "src"), folder);
     assert_ne!(answer(&served, TreeRead::File, "src/.alias/.nested"), file);
     symlink("../..", dir.join("src/escape")).required("link out of the tree");
-    assert!(TreeRead::Listing.answer(&served, "src").is_err());
+    assert_eq!(answer(&served, TreeRead::Listing, "src"), folder, "escaping links are hidden from listings");
+    assert!(TreeRead::File.answer(&served, "src/escape").is_err(), "direct access still refuses the escaped link");
     std::fs::remove_dir_all(dir).required("remove linked fixture");
 }
 

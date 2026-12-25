@@ -1,5 +1,5 @@
 //! The patch protocol's bytes: every message, written by this crate's hand codec, is one item
-//! of RFC 8949's core deterministic encoding as `blaze_data::cbor::check` holds it, and reads back
+//! of RFC 8949's core deterministic encoding as the schema-independent checker holds it, and reads back
 //! as the message it was; and what is not a message of this schema is refused.
 
 use crate::tests::deterministic;

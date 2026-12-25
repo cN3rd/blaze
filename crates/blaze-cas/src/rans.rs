@@ -200,7 +200,7 @@ mod tests {
     use blaze_own::cap::VecCompat;
 use super::{Error, TOTAL, decode, encode, frequencies};
     use crate::must_ok;
-    use blaze_own::{Erased, cap::Vec, testing::FailAt};
+    use blaze_own::{Erased, cap::Vec};
     use blaze_sim::Config;
 
     fn round_trip(input: &[u8]) -> usize {
@@ -258,20 +258,6 @@ use super::{Error, TOTAL, decode, encode, frequencies};
                 round_trip(&input);
             }
         });
-    }
-
-    #[test]
-    fn rans_reports_allocation_refusal_at_header_and_renormalization() {
-        let root = crate::plain::test_root();
-        let input: [u8; 1024] = core::array::from_fn(|i| must_ok(u8::try_from(i % 7), "input symbol"));
-        for at in [0, 1] {
-            let alloc = FailAt::at(&root, at);
-            { 
-                let result = encode(&input);
-                assert!(matches!(&result, Err(Error::Allocation(_))));
-            }
-            assert_eq!(alloc.seen(), at + 1);
-        }
     }
 
     #[test]

@@ -108,7 +108,7 @@ pub(crate) fn run_self_command(
             stage.cleanup();
             let promoted = promoted.map_err(shelf_error)?;
             if json {
-                Some(promoted.upgrade_json(hot, fast_dev, alloc))
+                Some(promoted.upgrade_json(hot, fast_dev))
             } else {
                 let generation = promoted.generation;
                 let mode = if hot { "hot-bundle" } else { "full-bundle" };
@@ -146,7 +146,7 @@ pub(crate) fn run_self_command(
                 pinned: parsed.flag("pin"),
             }, alloc).map_err(shelf_error)?;
             if json {
-                Some(promoted.to_json(alloc))
+                Some(promoted.to_json())
             } else {
                 let generation = promoted.generation;
                 let verb = if promoted.already_present { "Already active" } else { "Promoted" };
@@ -155,9 +155,9 @@ pub(crate) fn run_self_command(
             }
         }
         "list" => {
-            let (gens, current) = list_generations(&root, alloc).map_err(shelf_error)?;
+            let (gens, current) = list_generations(&root).map_err(shelf_error)?;
             if json {
-                Some(listing_json(&gens, current.as_ref(), alloc).map_err(|what| CliError::Text { what })?)
+                Some(listing_json(&gens, current.as_ref()))
             } else {
                 print_listing(cx, out, &gens, current.as_ref())?;
                 None
@@ -166,12 +166,12 @@ pub(crate) fn run_self_command(
         "use" | "rollback" => {
             let (generation, verb) = if action == "use" {
                 let selector = positionals.first().copied().ok_or_else(|| CliError::Usage("self use requires a generation selector"))?;
-                (use_generation(&root, selector, alloc).map_err(shelf_error)?, "Activated")
+                (use_generation(&root, selector).map_err(shelf_error)?, "Activated")
             } else {
-                (rollback_generation(&root, alloc).map_err(shelf_error)?, "Rolled back to")
+                (rollback_generation(&root).map_err(shelf_error)?, "Rolled back to")
             };
             if json {
-                Some(generation.to_json(alloc))
+                Some(generation.to_json())
             } else {
                 out.line(cx, format_args!("{verb} generation #{} ({})", generation.gen_id, generation.hash()))?;
                 None
@@ -184,7 +184,7 @@ pub(crate) fn run_self_command(
             let dry_run = parsed.flag("dry-run");
             let result = gc_generations(&root, keep, dry_run, alloc).map_err(shelf_error)?;
             if json {
-                Some(result.to_json(dry_run, alloc).map_err(|what| CliError::Text { what })?)
+                Some(result.to_json(dry_run))
             } else {
                 result.print(cx, out, dry_run)?;
                 None

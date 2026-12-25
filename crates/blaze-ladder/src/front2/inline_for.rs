@@ -4956,6 +4956,7 @@ impl Copy for bool {}
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn inline_for_reuses_named_fields_and_enum_heads_without_unused_metadata() {
         WORK.set([0; 5]);
         let mut spellings = InlineForSpellings::new();
@@ -4967,7 +4968,7 @@ enum Mode { A, B }
 fn count(p: &Point<u32>) -> u32 {
     let mut total = 0u32;
     inline for (_, value) in p { total = total + *value; }
-    inline for { index } in variants::<Mode>() { total = total + index as u32; }
+    inline for variant in variants::<Mode>() { total = total + variant.index as u32; }
     total
 }
 
@@ -4976,7 +4977,7 @@ pub extern "C" fn main() -> i32 {
     let p = Point { x: 7 };
     let mut total = count(&p);
     inline for (_, value) in &p { total = total + *value; }
-    inline for { index } in variants::<Mode>() { total = total + index as u32; }
+    inline for variant in variants::<Mode>() { total = total + variant.index as u32; }
     total as i32
 }
 "#,
@@ -4986,6 +4987,7 @@ pub extern "C" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn inline_for_computes_only_the_requested_field_metadata() {
         let cases = [
             ("f.index", [1, 0, 0, 0, 0]),
@@ -5165,6 +5167,7 @@ pub extern "C" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn zip_fields_generic_eq_diff_copy_and_by_value_run() {
         let got = run_zip(
             "
@@ -5227,6 +5230,16 @@ struct Named {
     beta: B,
 }
 
+struct Record {
+    hp: A,
+    mp: B,
+}
+
+struct MoveRecord {
+    x: A,
+    y: B,
+}
+
 struct Pair(A, B);
 
 struct Empty;
@@ -5259,37 +5272,37 @@ fn copy_into<T>(dst: &mut T, src: &T) {
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {
     let mut score: u32 = 0;
-    // 1. Structural records (including swapped literal field order): +1, +0 => 1
-    let r1 = { hp: A(10), mp: B(20) };
-    let r2 = { mp: B(20), hp: A(10) };
-    let r3 = { hp: A(10), mp: B(99) };
-    if eq_all(lhs: &r1, rhs: &r2) { score = score + 1; }
-    if !eq_all(lhs: &r1, rhs: &r3) { score = score + 2; }
+    // 1. Named structs (including swapped literal field order): +1, +2 => 3
+    let r1 = Record { hp: A(10), mp: B(20) };
+    let r2 = Record { mp: B(20), hp: A(10) };
+    let r3 = Record { hp: A(10), mp: B(99) };
+    if eq_all(&r1, &r2) { score = score + 1; }
+    if !eq_all(&r1, &r3) { score = score + 2; }
     // 2. Heterogeneous tuples: +4 => 7
     let t1 = (A(1), B(2), C(3));
     let t2 = (A(1), B(2), C(3));
     let t3 = (A(1), B(9), C(3));
-    if eq_all(lhs: &t1, rhs: &t2) && !eq_all(lhs: &t1, rhs: &t3) { score = score + 4; }
+    if eq_all(&t1, &t2) && !eq_all(&t1, &t3) { score = score + 4; }
     // 3. Named struct & 3-binding diff: \"alpha\" (5) differs -> +5; equal pair -> +8 => 20
     let n1 = Named { alpha: A(5), beta: B(6) };
     let n2 = Named { alpha: A(7), beta: B(6) };
     let n3 = Named { alpha: A(5), beta: B(6) };
-    if eq_all(lhs: &n1, rhs: &n3) { score = score + 8; }
-    score = score + diff_name_len(lhs: &n1, rhs: &n2);
+    if eq_all(&n1, &n3) { score = score + 8; }
+    score = score + diff_name_len(&n1, &n2);
     // 4. Tuple struct: +10 => 30
     let p1 = Pair(A(3), B(4));
     let p2 = Pair(A(3), B(4));
-    if eq_all(lhs: &p1, rhs: &p2) { score = score + 10; }
+    if eq_all(&p1, &p2) { score = score + 10; }
     // 5. Zero-field aggregates (unit struct and empty tuple): +2 => 32
     let e1 = Empty;
     let e2 = Empty;
-    if eq_all(lhs: &e1, rhs: &e2) { score = score + 1; }
+    if eq_all(&e1, &e2) { score = score + 1; }
     let u1 = ();
     let u2 = ();
-    if eq_all(lhs: &u1, rhs: &u2) { score = score + 1; }
+    if eq_all(&u1, &u2) { score = score + 1; }
     // 6. Mixed mutability &mut + & (both generic copy_into and concrete zip_fields):
-    //    dst becomes { hp: 10, mp: 20 } -> +30 => 62
-    let mut dst = { hp: A(1), mp: B(2) };
+    //    dst becomes Record { hp: 10, mp: 20 } -> +30 => 62
+    let mut dst = Record { hp: A(1), mp: B(2) };
     copy_into(&mut dst, &r1);
     let mut dst2 = Named { alpha: A(0), beta: B(0) };
     inline for (d, s) in zip_fields(&mut dst2, &n1) {
@@ -5297,8 +5310,8 @@ pub extern \"C\" fn main() -> i32 {
     }
     score = score + dst.hp.0 + dst.mp.0 + dst2.alpha.0 + dst2.beta.0;
     // 7. By-value non-Copy zip_fields: |9-4| + |8-3| = 10 => 72 + 11 = 83
-    let mv1 = { x: A(9), y: B(8) };
-    let mv2 = { x: A(4), y: B(3) };
+    let mv1 = MoveRecord { x: A(9), y: B(8) };
+    let mv2 = MoveRecord { x: A(4), y: B(3) };
     inline for (a, b) in zip_fields(mv1, mv2) {
         score = score + a.take_diff(b);
     }
@@ -5418,6 +5431,7 @@ pub extern \"C\" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn enum_reflection_kebab_screaming_and_blaze_tag_run() {
         let got = run_zip(
             "
@@ -5466,9 +5480,9 @@ fn as_tag<E>(v: E) -> &'static str {
 }
 
 fn from_tag<E>(s: &'static str) -> MyOpt<E> {
-    inline for { tag, value } in variants::<E>() {
-        if str_eq(a: s, b: tag) {
-            return MyOpt::Some(value);
+    inline for arm in variants::<E>() {
+        if str_eq(s, arm.tag) {
+            return MyOpt::Some(arm.value);
         }
     }
     MyOpt::None
@@ -5477,11 +5491,11 @@ fn from_tag<E>(s: &'static str) -> MyOpt<E> {
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {
     let mut score: u32 = 0;
-    if str_eq(a: as_kebab(WireVocab::EmitMir), b: \"emit-mir\") { score = score + 1; }
-    if str_eq(a: as_screaming(WireVocab::BlazeHome), b: \"BLAZE_HOME\") { score = score + 2; }
-    if str_eq(a: as_tag(WireVocab::EmitMir), b: \"--emit-mir\") { score = score + 4; }
-    if str_eq(a: as_tag(WireVocab::MacArm64), b: \"aarch64-apple-darwin\") { score = score + 8; }
-    if str_eq(a: as_tag(WireVocab::PlainItem), b: \"PlainItem\") { score = score + 16; }
+    if str_eq(as_kebab(WireVocab::EmitMir), \"emit-mir\") { score = score + 1; }
+    if str_eq(as_screaming(WireVocab::BlazeHome), \"BLAZE_HOME\") { score = score + 2; }
+    if str_eq(as_tag(WireVocab::EmitMir), \"--emit-mir\") { score = score + 4; }
+    if str_eq(as_tag(WireVocab::MacArm64), \"aarch64-apple-darwin\") { score = score + 8; }
+    if str_eq(as_tag(WireVocab::PlainItem), \"PlainItem\") { score = score + 16; }
     if let MyOpt::Some(WireVocab::MacArm64) = from_tag::<WireVocab>(\"aarch64-apple-darwin\") {
         score = score + 32;
     }
@@ -5541,6 +5555,7 @@ pub extern \"C\" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn enum_reflection_unit_enums_as_str_from_str_and_cross_module_run() {
         let got = run_zip(
             "
@@ -5586,20 +5601,20 @@ mod reflect {
     }
 
     pub fn as_lowercase_str<E>(v: E) -> &'static str {
-        inline for { lower } in v { lower }
+        inline for arm in v { arm.lower }
     }
 
     pub fn as_snake_str<E>(v: E) -> &'static str {
-        inline for { snake } in v { snake }
+        inline for arm in v { arm.snake }
     }
 
     pub fn variant_index<E>(v: E) -> usize {
-        inline for { index } in v { index }
+        inline for arm in v { arm.index }
     }
 
     pub fn from_str<E>(s: &'static str) -> MyOpt<E> {
         inline for (name, v) in variants::<E>() {
-            if str_eq(a: s, b: name) {
+            if str_eq(s, name) {
                 return MyOpt::Some(v);
             }
         }
@@ -5607,18 +5622,18 @@ mod reflect {
     }
 
     pub fn from_lowercase_str<E>(s: &'static str) -> MyOpt<E> {
-        inline for { lower, value } in variants::<E>() {
-            if str_eq(a: s, b: lower) {
-                return MyOpt::Some(value);
+        inline for arm in variants::<E>() {
+            if str_eq(s, arm.lower) {
+                return MyOpt::Some(arm.value);
             }
         }
         MyOpt::None
     }
 
     pub fn from_snake_str<E>(s: &'static str) -> MyOpt<E> {
-        inline for { snake, value } in variants::<E>() {
-            if str_eq(a: s, b: snake) {
-                return MyOpt::Some(value);
+        inline for arm in variants::<E>() {
+            if str_eq(s, arm.snake) {
+                return MyOpt::Some(arm.value);
             }
         }
         MyOpt::None
@@ -5626,7 +5641,7 @@ mod reflect {
 
     pub fn variant_count<E>() -> u32 {
         let mut n: u32 = 0;
-        inline for { index: _ } in variants::<E>() {
+        inline for _ in variants::<E>() {
             n = n + 1;
         }
         n
@@ -5645,12 +5660,12 @@ impl Copy for ViewKind {}
 
 impl ViewKind {
     fn lower_self(self) -> &'static str {
-        inline for { lower } in self { lower }
+        inline for arm in self { arm.lower }
     }
     fn parse_self(s: &'static str) -> MyOpt<Self> {
-        inline for { lower, value } in variants::<Self>() {
-            if str_eq(a: s, b: lower) {
-                return MyOpt::Some(value);
+        inline for arm in variants::<Self>() {
+            if str_eq(s, arm.lower) {
+                return MyOpt::Some(arm.value);
             }
         }
         MyOpt::None
@@ -5671,10 +5686,10 @@ pub extern \"C\" fn main() -> i32 {
     let mut score: u32 = 0;
 
     // 1. Generic cross-module as_str / as_lowercase_str / as_snake_str / variant_index: +15
-    if str_eq(a: reflect::as_str(ViewKind::Inspector), b: \"Inspector\") { score = score + 1; }
-    if str_eq(a: reflect::as_lowercase_str(ViewKind::Archetypes), b: \"archetypes\") { score = score + 2; }
-    if str_eq(a: reflect::as_snake_str(BuiltinRel::OnDeleteCascade), b: \"on_delete_cascade\") { score = score + 4; }
-    if str_eq(a: reflect::as_snake_str(BuiltinRel::HTTPServer), b: \"http_server\") { score = score + 8; }
+    if str_eq(reflect::as_str(ViewKind::Inspector), \"Inspector\") { score = score + 1; }
+    if str_eq(reflect::as_lowercase_str(ViewKind::Archetypes), \"archetypes\") { score = score + 2; }
+    if str_eq(reflect::as_snake_str(BuiltinRel::OnDeleteCascade), \"on_delete_cascade\") { score = score + 4; }
+    if str_eq(reflect::as_snake_str(BuiltinRel::HTTPServer), \"http_server\") { score = score + 8; }
 
     // 2. Variant index & count: index(Schemas)=4, count(ViewKind)=5, count(BuiltinRel)=4 -> +13 => 28
     score = score + reflect::variant_index(ViewKind::Schemas) as u32;
@@ -5696,14 +5711,14 @@ pub extern \"C\" fn main() -> i32 {
     }
 
     // 4. Inherent impl methods using `self` and `variants::<Self>()`: +6 => 49
-    if str_eq(a: ViewKind::Schemas.lower_self(), b: \"schemas\") { score = score + 2; }
+    if str_eq(ViewKind::Schemas.lower_self(), \"schemas\") { score = score + 2; }
     if let MyOpt::Some(ViewKind::Inspector) = ViewKind::parse_self(\"inspector\") {
         score = score + 4;
     }
 
     // 5. Concrete `inline for` over unit enum value and `variants::<E>()` value binding: +10 => 59
-    let rel_tag = inline for { snake } in BuiltinRel::ChildOf { snake };
-    if str_eq(a: rel_tag, b: \"child_of\") { score = score + 3; }
+    let rel_tag = inline for arm in BuiltinRel::ChildOf { arm.snake };
+    if str_eq(rel_tag, \"child_of\") { score = score + 3; }
     let mut all_idx_sum: u32 = 0;
     inline for v in variants::<ViewKind>() {
         all_idx_sum = all_idx_sum + reflect::variant_index(v.value) as u32;
@@ -5717,7 +5732,7 @@ pub extern \"C\" fn main() -> i32 {
         BetaTwo,
     }
     impl Copy for LocalTab {}
-    if str_eq(a: reflect::as_snake_str(LocalTab::AlphaOne), b: \"alpha_one\") { score = score + 5; }
+    if str_eq(reflect::as_snake_str(LocalTab::AlphaOne), \"alpha_one\") { score = score + 5; }
     if let MyOpt::Some(LocalTab::BetaTwo) = reflect::from_lowercase_str::<LocalTab>(\"betatwo\") {
         score = score + 6;
     }
@@ -5735,6 +5750,7 @@ pub extern \"C\" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn enum_reflection_payload_enums_and_nested_inline_for_run() {
         let got = run_zip(
             "
@@ -5797,21 +5813,21 @@ fn sum_payload<E>(v: &E) -> u32 {
 }
 
 fn bump_payload<E>(v: &mut E, delta: u32) {
-    inline for { payload } in v {
-        inline for field in payload {
+    inline for arm in v {
+        inline for field in arm.payload {
             field.add_u32(delta);
         }
     }
 }
 
 fn tag_len<E>(v: &E) -> u32 {
-    inline for { lower } in v { str_len(lower) }
+    inline for arm in v { str_len(arm.lower) }
 }
 
 fn variant_name_len_sum<E>() -> u32 {
     let mut total: u32 = 0;
-    inline for { name, index: _ } in variants::<E>() {
-        total = total + str_len(name);
+    inline for arm in variants::<E>() {
+        total = total + str_len(arm.name);
     }
     total
 }
@@ -5851,7 +5867,7 @@ pub extern \"C\" fn main() -> i32 {
     let mb = Maybe::Named { val: 8u32 };
     let mb2 = Maybe::Just(1u32);
     score = score + sum_payload(&mb);
-    score = score + inline for { lower } in &mb2 { str_len(lower) };
+    score = score + inline for arm in &mb2 { str_len(arm.lower) };
 
     score as i32
 }
@@ -6038,6 +6054,7 @@ pub extern \"C\" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn for_const_fields_of_concrete_structs_tuples_and_records_run() {
         let got = run_zip(
             "
@@ -6080,6 +6097,11 @@ struct Pair(u32, u32);
 
 struct Unit;
 
+struct Rec {
+    a: u32,
+    b: u32,
+}
+
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {
     let mut score: u32 = 0;
@@ -6091,10 +6113,10 @@ pub extern \"C\" fn main() -> i32 {
     for const f in fields_of::<Point>() {
         idx_sum = idx_sum + f.index;
         off_sum = off_sum + f.offset;
-        if f.index == 0 && str_eq(a: f.name, b: \"x\") && str_eq(a: f.ty_name, b: \"u32\") {
+        if f.index == 0 && str_eq(f.name, \"x\") && str_eq(f.ty_name, \"u32\") {
             score = score + 1;
         }
-        if f.index == 1 && str_eq(a: f.name, b: \"y\") && str_eq(a: f.ty_name, b: \"u32\") {
+        if f.index == 1 && str_eq(f.name, \"y\") && str_eq(f.ty_name, \"u32\") {
             score = score + 2;
         }
         let r: &mut u32 = &mut p.[f];
@@ -6113,10 +6135,10 @@ pub extern \"C\" fn main() -> i32 {
     // 2. Concrete tuple struct: direct assignment `pair.[f] = ...` and reading `f.name` (\"0\", \"1\")
     let mut pair = Pair(3, 7);
     for const f in fields_of::<Pair>() {
-        if f.index == 0 && str_eq(a: f.name, b: \"0\") {
+        if f.index == 0 && str_eq(f.name, \"0\") {
             score = score + 1;
         }
-        if f.index == 1 && str_eq(a: f.name, b: \"1\") {
+        if f.index == 1 && str_eq(f.name, \"1\") {
             score = score + 2;
         }
         pair.[f] = pair.[f] * 2;
@@ -6124,10 +6146,10 @@ pub extern \"C\" fn main() -> i32 {
     // pair = (6, 14) -> sum = 20
     if pair.0 + pair.1 == 20 { score = score + 4; }
 
-    // 3. Concrete structural record `{ a: u32, b: u32 }`
-    let mut rec = { a: 4u32, b: 9u32 };
+    // 3. Concrete named struct with heterogeneous field positions.
+    let mut rec = Rec { a: 4u32, b: 9u32 };
     let mut rec_sum: u32 = 0;
-    for const f in fields_of::<{ a: u32, b: u32 }>() {
+    for const f in fields_of::<Rec>() {
         rec.[f] = rec.[f] + 1;
         rec_sum = rec_sum + rec.[f];
     }
@@ -6150,6 +6172,7 @@ pub extern \"C\" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn for_const_fields_of_generic_codec_and_drop_with_run() {
         let got = run_zip(
             "
@@ -6223,6 +6246,11 @@ struct Outer {
     right: Inner,
 }
 
+struct Resource {
+    hp: u32,
+    mp: u32,
+}
+
 // Generic struct encoder using `for const f in fields_of::<T>()` + `f.name` + `f.index` + `&x.[f]`!
 fn generic_encode<T>(x: &T) -> u32 {
     let mut acc: u32 = 0;
@@ -6266,11 +6294,11 @@ pub extern \"C\" fn main() -> i32 {
     let w = Wrap { inner: 7u32, extra: 8u32 };
     if generic_encode(&w) == 26 { score = score + 30; }
 
-    // 4. Generic encode over structural record `{ hp: u32, mp: u32 }`:
+    // 4. Generic encode over named struct `Resource`:
     //    field 0 \"hp\" (len 2, idx 0, val 5) -> 7
     //    field 1 \"mp\" (len 2, idx 1, val 9) -> 12
     //    total = 19
-    let rec = { hp: 5u32, mp: 9u32 };
+    let rec = Resource { hp: 5u32, mp: 9u32 };
     if generic_encode(&rec) == 19 { score = score + 15; }
 
     // 5. Generic `DropWith` over two distinct non-Copy struct types (named & tuple):
@@ -6330,7 +6358,7 @@ pub extern \"C\" fn main() -> i32 {
         let mut narrow = crate::must_ok(FieldLayouts::new(&cfg, alloc), "32-bit reflection");
         assert_eq!(
             narrow.size_align(&facts, tys.view(), too_long),
-            Err("array length must be a valid usize"),
+            Err("field layout requires a known definition and concrete field types and lengths"),
         );
         let arm = [("target_arch", Some("aarch64")), ("target_pointer_width", Some("64"))];
         let mut wide = crate::must_ok(FieldLayouts::new(&arm, alloc), "AArch64 reflection");
@@ -6340,6 +6368,7 @@ pub extern \"C\" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn reflection_enum_layout_includes_aligned_variant_payloads() {
         let got = run_zip(r#"
 mod bstd {
@@ -6381,6 +6410,7 @@ pub extern "C" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn reflect_attr_inline_for_descriptors_size_align_tag_and_offsets_run() {
         let got = run_zip(
             "
@@ -6423,6 +6453,12 @@ struct Particle {
     pub id: u64,
 }
 
+struct Metrics {
+    a: u16,
+    b: u64,
+    c: bool,
+}
+
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {
     let mut score: u32 = 0;
@@ -6438,39 +6474,39 @@ pub extern \"C\" fn main() -> i32 {
         size_sum = size_sum + f.size;
         align_sum = align_sum + f.align;
         if f.index == 0
-            && str_eq(a: f.name, b: \"x\")
+            && str_eq(f.name, \"x\")
             && f.offset == builtin # offset_of(Particle, x)
             && f.size == 4
             && f.align == 4
-            && str_eq(a: f.ty_name, b: \"u32\")
-            && str_eq(a: f.type_tag, b: \"u32\")
+            && str_eq(f.ty_name, \"u32\")
+            && str_eq(f.type_tag, \"u32\")
         {
             score = score + 1;
         }
         if f.index == 1
-            && str_eq(a: f.name, b: \"y\")
+            && str_eq(f.name, \"y\")
             && f.offset == builtin # offset_of(Particle, y)
             && f.size == 4
             && f.align == 4
-            && str_eq(a: f.type_tag, b: \"u32\")
+            && str_eq(f.type_tag, \"u32\")
         {
             score = score + 2;
         }
         if f.index == 2
-            && str_eq(a: f.name, b: \"active\")
+            && str_eq(f.name, \"active\")
             && f.offset == builtin # offset_of(Particle, active)
             && f.size == 1
             && f.align == 1
-            && str_eq(a: f.type_tag, b: \"bool\")
+            && str_eq(f.type_tag, \"bool\")
         {
             score = score + 4;
         }
         if f.index == 3
-            && str_eq(a: f.name, b: \"id\")
+            && str_eq(f.name, \"id\")
             && f.offset == builtin # offset_of(Particle, id)
             && f.size == 8
             && f.align == 8
-            && str_eq(a: f.type_tag, b: \"u64\")
+            && str_eq(f.type_tag, \"u64\")
         {
             score = score + 8;
         }
@@ -6480,12 +6516,12 @@ pub extern \"C\" fn main() -> i32 {
         score = score + 16;
     }
 
-    // 2. Destructuring `{ name, offset, size, align, type_tag }` directly via `inline for`
+    // 2. Inspecting the descriptor of each named field directly via `inline for`.
     let mut rec_bytes: usize = 0;
-    inline for { name, offset, size, align, type_tag } in fields_of::<{ a: u16, b: u64, c: bool }>() {
-        let _ = (name, offset, align);
-        rec_bytes = rec_bytes + size;
-        if str_eq(a: type_tag, b: \"u64\") && size == 8 && align == 8 {
+    inline for field in fields_of::<Metrics>() {
+        let _ = (field.name, field.offset, field.align);
+        rec_bytes = rec_bytes + field.size;
+        if str_eq(field.type_tag, \"u64\") && field.size == 8 && field.align == 8 {
             score = score + 32;
         }
     }

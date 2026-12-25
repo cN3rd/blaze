@@ -3674,7 +3674,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                             push_unresolved_target(&mut self.survey, &mut self.reached, called, i, refusal, out, &mut broken)?;
                             continue;
                         }
-                        None => match crate::clone_shim::language_auto_struct_method_adt(program, world_of, called, trait_, &mut self.ground) {
+                        None => match crate::clone_shim::language_default_method_adt(program, world_of, called, trait_, &mut self.ground) {
                             Ok(Some((hook_item, hook_args))) => (hook_item, hook_args),
                             Ok(None) => {
                                 let refusal = resolve_refusal(program, &adts, &mut self.ground, name(), called, blaze_typeck::ResolveError::NoImpl { trait_, item: err_item });
@@ -4692,6 +4692,7 @@ pub extern \"C\" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn build_with_retries_missing_discriminant_repr_and_valid_range() {
         with_sample(|names, frame, alloc| {
             let mut lazy = LazyMissingFront::new(sample_front(names, frame, alloc), alloc);

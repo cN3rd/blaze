@@ -323,20 +323,15 @@ program about 1.0 ms and 11 M instructions (measured 2026-11-16). So:
 - **The binary is linked with `-dead_strip_dylibs`** on macOS (blaze-cli's `build.rs`), and
   `tests/links.rs` fails when `blaze` links anything but libSystem.
 
-### `bstd::data`: serialization by reflection
+### Structured data: typed schemas and explicit wire checks
 
-`Encode` and `Decode` are implemented for a type from its fields ([comptime](comptime.md)), in
-ordinary typed code: no derive macro, no generated tokens, errors on real lines, and nothing to
-compile to wasm and sandbox. A type opts in by naming a policy for its fields, not by deriving.
-The formats are bstd's: deterministic CBOR (the agent API's), JSON, and `record` for zero-copy.
-Decoding takes an allocator, as everything does, and a size limit, since input is untrusted.
-A union decodes by a tag naming its member. A type that holds a capability or a `Secret` has no
-`Decode`, and saying so is a compile error naming the field: bytes can describe what is wanted
-(a `Path`, a `VarName`), and only code holding the authority can turn that description into a
-capability by narrowing its own.
-The same field walk gives tracing its encoders and `Secret` its redaction. `blaze-serde` remains
-for crates from crates.io that speak serde; blaze's own crates move to `data` once reflection
-lands.
+JSON uses `serde_json::Value` or typed serde schemas (`blaze-api`, `blaze-script`,
+`blaze-manifest`). TAB uses `blaze-tab`'s lossless format-local value only for byte strings
+and non-finite floats; fixed schemas use serde's typed TAB adapters. CBOR uses `minicbor`;
+persisted bytes and hash inputs additionally require canonical header/order checks at their
+wire boundary (`blaze-ctx::cache_wire`, `bstd::cbor_wire`). These decoders bound input bytes,
+depth and counts before allocation. `bstd::reflect` supplies layout metadata; it is not a
+second value tree or a serialization facade.
 
 The runtime (`bstd::rt`) is what `std` hides: the entry that builds the `Io` and calls
 `main(io)`, the panic handler and unwinding (on `library/unwind`), the allocator, thread-local

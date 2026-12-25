@@ -25,7 +25,7 @@ runner = [
     "dep:blaze-surface",
     "dep:blaze-pins",
     "dep:serde_json",
-    "dep:blaze-data",
+    "dep:blaze-json-check",
 ]
 
 [dependencies]
@@ -47,7 +47,7 @@ blaze-surface = { workspace = true, optional = true }
 blaze-pins = { workspace = true, optional = true }
 # `c_tasks_probe`: pins/answers/clang.json read with the no_std pull reader (no tree built).
 serde_json = { workspace = true, optional = true }
-blaze-data = { workspace = true, optional = true, features = ["serde-json"] }
+blaze-json-check = { workspace = true, optional = true }
 # Hex, its one home: probe subjects, pins, `OUT_DIR` names, refusals' digests.
 const-hex.workspace = true
 sha1.workspace = true

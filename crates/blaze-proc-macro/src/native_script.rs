@@ -939,7 +939,7 @@ mod stored_tests {
         let mp = b"foo.o: /pkg/foo.c \\\n /pkg/a.h /pkg/b\\ b.h\n\n/pkg/a.h:\n/pkg/b\\ b.h:\n";
         let reads = super::clang_reads(&c, "foo.d", mp, alloc).required("clang -MP rule");
         assert!(reads.iter().map(|word| word.as_str()).eq(["/pkg/foo.c", "/pkg/a.h", "/pkg/b b.h"]));
-        std::fs::write(path("foo.d"), b"foo.o: /pkg/foo.c \\\n  /sysroot/lib/../include/stdio.h /sysroot/../elsewhere/x.h\n").required("clang rule");
+        std::fs::write(path("foo.d"), b"foo.o: /pkg/foo.c \\\n  /sysroot/include/stdio.h /elsewhere/x.h\n").required("clang rule");
         let off = super::collect_outputs(&dir, &c, false, alloc).required("no -MD");
         assert_eq!(off.kept.len(), user.len() + 1);
         assert!(off.headers.is_empty());

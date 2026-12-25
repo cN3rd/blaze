@@ -38,6 +38,9 @@ pub const MAX_WALK_DEPTH: usize = 32;
 /// Maximum total visit steps during one layout traversal (Rule 18: bounds DAG fan-out).
 pub const MAX_WALK_STEPS: usize = 4096;
 
+/// A marker search can pass through unmarked types without computing their layout.
+const MAX_MARKER_SEARCH_DEPTH: usize = 512;
+
 /// Typed error produced by [`check_pod_adt`], [`check_zeroable_adt`], [`check_no_padding_adt`],
 /// and [`check_safe_transmute_call`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -1346,7 +1349,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // Retain processed entries so the queue length charges every edge,
             // including repeated children, against this root's step budget.
             let mut start = 0;
-            for depth in 0..=MAX_WALK_DEPTH {
+            for depth in 0..=MAX_MARKER_SEARCH_DEPTH {
                 let end = queue.len();
                 for cursor in start..end {
                     let ty = *queue.get(cursor).ok_or(CheckError::Limit(crate::error::Limit::Steps))?;
@@ -1366,7 +1369,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     // All variants index the same flat field column. Charge it
                     // before appending the node's ordinary portable children.
                     let first = queue.len();
-                    let room = if depth == MAX_WALK_DEPTH { 0 } else { MAX_WALK_STEPS - first };
+                    let room = if depth == MAX_MARKER_SEARCH_DEPTH { 0 } else { MAX_WALK_STEPS - first };
                     let remaining = room.checked_sub(def.map_or(0, |d| d.fields.len()))
                         .ok_or(CheckError::Limit(crate::error::Limit::Steps))?;
                     ({
@@ -2102,7 +2105,7 @@ mod tests {
         let mut fx = Fx::new();
         let byte = fx.u8();
         let mut deep = byte;
-        for _ in 0..super::MAX_WALK_DEPTH {
+        for _ in 0..super::MAX_MARKER_SEARCH_DEPTH {
             deep = fx.r(Mutbl::Not, deep);
         }
         let too_deep = fx.r(Mutbl::Not, deep);
@@ -2184,11 +2187,13 @@ mod tests {
         let field = fx.adt(bad, &[param]);
         let outer = fx.tuple_strukt("Outer", 1, &[field]);
         let nested = fx.adt(outer, &[boolean]);
+        let plain = fx.tuple_strukt("Plain", 0, &[invalid]);
+        let fixed = fx.adt(plain, &[]);
         let (choice, _) = fx.enum_("Choice", 1, &[("Empty", &[]), ("Value", &[field])]);
         let variant = fx.adt(choice, &[boolean]);
         let owners = [
             ("tuple", tuple), ("wrapped", wrapped), ("reference", reference),
-            ("nested", nested), ("variant", variant),
+            ("nested", nested), ("fixed", fixed), ("variant", variant),
         ]
             .map(|(name, input)| fx.func(name, 0, &[input], boolean, Default::default()));
         fx.finish();

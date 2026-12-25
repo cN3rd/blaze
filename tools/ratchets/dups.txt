@@ -42,7 +42,6 @@ blaze-cond	4
 blaze-consteval	24
 blaze-core	132
 blaze-ctx	20
-blaze-data	21
 blaze-deflate	5
 blaze-drive	3
 blaze-ecs	90

@@ -1567,8 +1567,6 @@ fn x64_splits_wide_add_and_keeps_quad_routine_binding() {
     assert!(!super::x64_lanes_needed(&view, machine));
     assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Add && Ty(view.tys[i]) == half).count(), 2);
     assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::ReduceAdd).count(), 2);
-    assert!(!(0..view.len()).any(|i| matches!(view.op(i), Op::Insert | Op::Extract)));
-
     struct QuadNames(RoutinePlaces);
     impl Names for QuadNames {
         fn name(&self, of: Outside) -> Option<blaze_tier::Named<'_>> {

@@ -46,8 +46,9 @@ All search, SAT, SMT, and Lean limits are strictly deterministic resource budget
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
 use blaze_script::{
-    Put, Value, exit, fail,
+    Put, exit, fail,
     input::{self, Fields, Input, InputError},
     json,
 };
@@ -447,7 +448,7 @@ fn run_closed_loop<C: cost::CostModel>(
     root.put("rejected_unsound", json::of(&admission.rejected_unsound.len()));
     root.put("unproven_candidates", json::of(&admission.unproven_candidates.len()));
     root.put("structural_pass_proposals", admit::proposals_to_json(&proposals));
-    let json_report = json::to_string_pretty(&Value::Map(root));
+    let json_report = json::to_string_pretty(&Value::Object(root));
 
     Ok(ClosedLoopOutput {
         harvested_unique_slices: harvest.slices.len(),
@@ -522,7 +523,7 @@ fn cmd_verify_table(args: &Args) -> Result<(), String> {
     obj.put("rules_verified", json::of(&verified_count));
     obj.put("lean_theorems_checked", json::of(&lean_checked));
     obj.put("rules_path", json::text(&args.rules_path.to_string_lossy()));
-    println!("{}", json::to_string_pretty(&Value::Map(obj)));
+    println!("{}", json::to_string_pretty(&Value::Object(obj)));
     Ok(())
 }
 
@@ -558,7 +559,7 @@ fn cmd_train_cost(args: &Args) -> Result<(), String> {
     obj.put("initial_mae_milli", json::of(&report.initial_mae_milli));
     obj.put("final_mae_milli", json::of(&report.final_mae_milli));
     obj.put("weight_blake3", json::text(&report.weight_hash_hex));
-    println!("{}", json::to_string_pretty(&Value::Map(obj)));
+    println!("{}", json::to_string_pretty(&Value::Object(obj)));
     Ok(())
 }
 

@@ -458,7 +458,7 @@ mod tests {
     use blaze_own::cap::VecCompat;
 use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory_end};
     use crate::{must_ok, must_some};
-    use blaze_own::{Erased, cap::Vec, testing::FailAt};
+    use blaze_own::{Erased, cap::Vec};
     use blaze_sim::Config;
 
     fn elias_fano_oracle(values: &[u64], view: EliasFanoView<'_>) {
@@ -586,26 +586,19 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
     }
 
     #[test]
-    fn elias_fano_u32_single_allocation_and_borrowed_queries() {
+    fn elias_fano_u32_borrowed_queries() {
         let root = crate::plain::test_root();
-        let alloc = FailAt::never(&root);
         let small: [u32; 257] = core::array::from_fn(|i| must_ok(u32::try_from(i / 3), "small offset"));
-        let encoded = must_ok(EliasFano::encode_u32(&small, &alloc), "encode offsets");
-        assert_eq!(alloc.seen(), 1);
+        let encoded = must_ok(EliasFano::encode_u32(&small, &root), "encode offsets");
         let wide = small.map(u64::from);
         let other = must_ok(EliasFano::encode(&wide, &root), "encode offsets");
         assert_eq!(encoded.as_bytes(), other.as_bytes());
-        alloc.fail_at(alloc.seen());
         let view = must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets");
         assert_eq!(view.as_bytes().as_ptr(), encoded.as_bytes().as_ptr());
         elias_fano_oracle(&wide, view);
         elias_fano_oracle(&wide, encoded.as_view());
-        assert_eq!(alloc.seen(), 1);
-        assert!(matches!(EliasFano::encode(&wide, &alloc), Err(Error::Allocation(_))));
-        let refused = FailAt::at(&root, 0);
-        assert!(matches!(EliasFano::encode(&[2, 1], &refused), Err(Error::Unsorted { index: 1 })));
-        assert!(matches!(EliasFano::encode_u32(&[2, 1], &refused), Err(Error::Unsorted { index: 1 })));
-        assert_eq!(refused.seen(), 0);
+        assert!(matches!(EliasFano::encode(&[2, 1], &root), Err(Error::Unsorted { index: 1 })));
+        assert!(matches!(EliasFano::encode_u32(&[2, 1], &root), Err(Error::Unsorted { index: 1 })));
 
         // An mmap subrange need not be word-aligned. Borrow it as bytes, with
         // neither a copy nor a native-endian/aligned integer cast in the view.

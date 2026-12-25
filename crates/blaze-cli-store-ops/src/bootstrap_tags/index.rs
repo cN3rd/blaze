@@ -1,127 +1,78 @@
-//! Strict JSON representation of the bootstrap tag index.
+//! Strict serde schema for the bootstrap tag index.
 
 use blaze_own::Alloc;
-
-use super::{BOOTSTRAP_TAGS_SCHEMA, BootstrapProvenance, BootstrapTagError, Index, TaggedBootstrapBin};
-use crate::bin_shelf::Json;
+use serde::{Deserialize, Deserializer};
 #[cfg(unix)]
-use crate::bin_shelf::{json_encode, json_number, json_object, json_text};
+use serde::Serialize;
 
-fn text(value: &Json<'_>, field: &str) -> Result<String, BootstrapTagError> {
-    value.get(field).and_then(Json::as_str).map(String::from)
-        .ok_or_else(|| BootstrapTagError::InvalidIndex(format!("expected string field {field}")))
+use super::{BOOTSTRAP_TAGS_SCHEMA, BootstrapTagError, Index, TaggedBootstrapBin};
+
+pub(super) fn required_nullable<'de, D: Deserializer<'de>>(decoder: D) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(decoder)
 }
 
-fn nullable_text(value: &Json<'_>, field: &str) -> Result<Option<String>, BootstrapTagError> {
-    if value.get(field).is_some_and(Json::is_null) {
-        return Ok(None);
-    }
-    text(value, field).map(Some)
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IndexDecode {
+    schema: String,
+    #[serde(deserialize_with = "required_nullable")]
+    latest: Option<String>,
+    entries: Vec<TaggedBootstrapBin>,
 }
 
-// The parser rejects duplicate keys. Reading all required fields and checking
-// the count prevents silently dropping unknown fields on the next publication.
-fn check_fields(value: &Json<'_>, name: &str, count: usize) -> Result<(), BootstrapTagError> {
-    if value.as_map().is_some_and(|map| map.len() == count) {
-        return Ok(());
-    }
-    Err(BootstrapTagError::InvalidIndex(format!("expected {count} fields in {name}")))
+#[cfg(unix)]
+#[derive(Serialize)]
+struct IndexEncode<'a> {
+    entries: &'a [TaggedBootstrapBin],
+    latest: &'a Option<String>,
+    schema: &'static str,
 }
 
-fn decode_entry(value: &Json<'_>) -> Result<TaggedBootstrapBin, BootstrapTagError> {
-    let source = value.get("provenance")
-        .ok_or_else(|| BootstrapTagError::InvalidIndex(String::from("missing provenance")))?;
-    let provenance = match source.get("kind").and_then(Json::as_str) {
-        Some("from_scratch") => {
-            check_fields(source, "from_scratch", 1)?;
-            BootstrapProvenance::FromScratch
-        }
-        Some("from_prior") => {
-            check_fields(source, "from_prior", 2)?;
-            BootstrapProvenance::FromPrior { parent_digest: text(source, "parent_digest")? }
-        }
-        Some(kind) => return Err(BootstrapTagError::InvalidIndex(format!("unknown provenance kind {kind}"))),
-        None => return Err(BootstrapTagError::InvalidIndex(String::from("expected string provenance.kind"))),
-    };
-    let entry = TaggedBootstrapBin {
-        version: text(value, "version")?,
-        git_commit: text(value, "git_commit")?,
-        git_commit_short: text(value, "git_commit_short")?,
-        tree_digest: text(value, "tree_digest")?,
-        binary_digest: text(value, "binary_digest")?,
-        launcher_digest: nullable_text(value, "launcher_digest")?,
-        fact_shim_digest: nullable_text(value, "fact_shim_digest")?,
-        target_triple: text(value, "target_triple")?,
-        provenance,
-        published_at_epoch_s: value.get("published_at_epoch_s").and_then(Json::as_u64)
-            .ok_or_else(|| BootstrapTagError::InvalidIndex(String::from("expected u64 published_at_epoch_s")))?,
-    };
-    check_fields(value, "entry", 10)?;
-    entry.validate().map_err(|error| BootstrapTagError::InvalidIndex(error.to_string()))?;
-    Ok(entry)
-}
-
-pub(super) fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<Index, BootstrapTagError> {
+pub(super) fn decode(bytes: &[u8], _alloc: Alloc<'_>) -> Result<Index, BootstrapTagError> {
     if bytes.is_empty() {
         return Err(BootstrapTagError::InvalidIndex("empty index.json".into()));
     }
-    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes)
-        .map_err(|error| BootstrapTagError::Json(error.to_string()))?;
-    let parsed: serde_json::Value = serde_json::from_slice(bytes)
-        .map_err(|error| BootstrapTagError::Json(error.to_string()))?;
-    let root = blaze_data::serde_value::from_json_in(&parsed, alloc)
-        .map_err(|error| BootstrapTagError::Json(error.to_owned()))?;
-    if root.get("schema").and_then(Json::as_str) != Some(BOOTSTRAP_TAGS_SCHEMA) {
+    let document: IndexDecode = serde_json::from_slice(bytes)
+        .map_err(|error| BootstrapTagError::InvalidIndex(error.to_string()))?;
+    if document.schema != BOOTSTRAP_TAGS_SCHEMA {
         return Err(BootstrapTagError::InvalidIndex(String::from("missing or unsupported schema")));
     }
-    let latest = nullable_text(&root, "latest")?;
-    let rows = root.get("entries").and_then(Json::as_list)
-        .ok_or_else(|| BootstrapTagError::InvalidIndex(String::from("expected entries array")))?;
-    check_fields(&root, "index", 3)?;
-    let mut entries = Vec::new();
-    for row in rows {
-        entries.push(decode_entry(row)?);
+    for entry in &document.entries {
+        entry.validate().map_err(|error| BootstrapTagError::InvalidIndex(error.to_string()))?;
     }
-    Ok(Index { latest, entries })
+    Ok(Index { latest: document.latest, entries: document.entries })
 }
 
 #[cfg(unix)]
-fn encode_entry<'a>(entry: &TaggedBootstrapBin, alloc: Alloc<'a>) -> Json<'a> {
-    let provenance = match &entry.provenance {
-        BootstrapProvenance::FromScratch => json_object([
-            ("kind", json_text("from_scratch", alloc)),
-        ], alloc),
-        BootstrapProvenance::FromPrior { parent_digest } => json_object([
-            ("kind", json_text("from_prior", alloc)),
-            ("parent_digest", json_text(parent_digest, alloc)),
-        ], alloc),
+pub(super) fn encode<'a>(index: &Index, alloc: Alloc<'a>) -> Result<blaze_own::String<Alloc<'a>>, BootstrapTagError> {
+    let document = IndexEncode {
+        entries: &index.entries,
+        latest: &index.latest,
+        schema: BOOTSTRAP_TAGS_SCHEMA,
     };
-    json_object([
-        ("version", json_text(&entry.version, alloc)),
-        ("git_commit", json_text(&entry.git_commit, alloc)),
-        ("git_commit_short", json_text(&entry.git_commit_short, alloc)),
-        ("tree_digest", json_text(&entry.tree_digest, alloc)),
-        ("binary_digest", json_text(&entry.binary_digest, alloc)),
-        ("launcher_digest", entry.launcher_digest.as_deref().map_or(Json::Null, |s| json_text(s, alloc))),
-        ("fact_shim_digest", entry.fact_shim_digest.as_deref().map_or(Json::Null, |s| json_text(s, alloc))),
-        ("target_triple", json_text(&entry.target_triple, alloc)),
-        ("provenance", provenance),
-        ("published_at_epoch_s", json_number(entry.published_at_epoch_s)),
-    ], alloc)
+    let json = serde_json::to_string(&document).map_err(|error| BootstrapTagError::Json(error.to_string()))?;
+    Ok(blaze_own::String::from_str_in(&json, alloc))
 }
 
-#[cfg(unix)]
-pub(super) fn encode<'a>(
-    index: &Index,
-    alloc: Alloc<'a>,
-) -> Result<blaze_own::String<Alloc<'a>>, BootstrapTagError> {
-    let mut rows = blaze_own::Vec::try_with_capacity_in(index.entries.len(), alloc)
-        .map_err(|_| BootstrapTagError::Json(String::from("bootstrap entries exceeded the command frame")))?;
-    rows.extend(index.entries.iter().map(|entry| encode_entry(entry, alloc)));
-    let root = json_object([
-        ("schema", json_text(BOOTSTRAP_TAGS_SCHEMA, alloc)),
-        ("latest", index.latest.as_deref().map_or(Json::Null, |s| json_text(s, alloc))),
-        ("entries", Json::List(rows)),
-    ], alloc);
-    json_encode(&root, alloc).map_err(|error| BootstrapTagError::Json(error.to_string()))
+#[cfg(test)]
+mod tests {
+    use super::{IndexDecode, TaggedBootstrapBin};
+
+    #[test]
+    fn missing_nullable_fields_and_unknown_keys_are_refused() {
+        let mut row = serde_json::json!({
+            "version": "1", "git_commit": "a", "git_commit_short": "a",
+            "tree_digest": "b", "binary_digest": "c",
+            "launcher_digest": null, "fact_shim_digest": null,
+            "target_triple": "x", "provenance": {"kind": "from_scratch"},
+            "published_at_epoch_s": 0
+        });
+        assert!(serde_json::from_value::<TaggedBootstrapBin>(row.clone()).is_ok());
+        row.as_object_mut().expect("object").remove("launcher_digest");
+        assert!(serde_json::from_value::<TaggedBootstrapBin>(row.clone()).is_err());
+        row.as_object_mut().expect("object").insert("launcher_digest".into(), serde_json::Value::Null);
+        row.as_object_mut().expect("object").insert("unexpected".into(), serde_json::Value::Bool(true));
+        assert!(serde_json::from_value::<TaggedBootstrapBin>(row).is_err());
+        assert!(serde_json::from_str::<IndexDecode>(r#"{"schema":"blaze-bootstrap-tags/v1","entries":[]}"#).is_err());
+    }
 }

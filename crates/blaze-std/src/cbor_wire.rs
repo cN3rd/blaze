@@ -54,14 +54,8 @@ impl<'a, A: Allocator> Writer<'a, A> {
         self.encoder.u64(number).map(|_| ())
     }
 
-    pub fn int(&mut self, number: blaze_data::Int) -> Result<(), EncodeError> {
-        if let Some(signed) = number.as_i64() {
-            self.encoder.i64(signed).map(|_| ())
-        } else if let Some(unsigned) = number.as_u64() {
-            self.encoder.u64(unsigned).map(|_| ())
-        } else {
-            Err(EncodeError::message("CBOR integer outside i64/u64"))
-        }
+    pub fn int(&mut self, number: i64) -> Result<(), EncodeError> {
+        self.encoder.i64(number).map(|_| ())
     }
 
     pub fn bytes(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {

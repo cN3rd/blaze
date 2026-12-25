@@ -14,8 +14,6 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-# Format-neutral values formatted into compact blaze-tab tables.
-blaze-data.workspace = true
 # Explicit integer widen/narrow conversions without `as` casts.
 blaze-int.workspace = true
 # Explicit-allocator containers (`Vec`, `String`, `BTreeMap`, `Alloc`, `planted`).

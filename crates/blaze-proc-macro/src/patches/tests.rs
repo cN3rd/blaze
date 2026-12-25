@@ -254,11 +254,7 @@ fn malformed_macro_tokens_are_declined() {
     let alloc = heap().alloc();
     let ctx = Ctx::root(Edition::E2021);
     let mut malformed = TokenStream::new_in(alloc);
-    malformed.literal(LitKind::Str, "é", 1, ctx).required("literal token");
-    assert_eq!(
-        plan_with_attr("paste", ProcKind::FnLike, "paste", None, &malformed).err(),
-        Some(Declined::Unparsed),
-    );
+    assert!(malformed.literal(LitKind::Str, "é", 1, ctx).is_err(), "token builder rejects an invalid UTF-8 byte length");
 
     let input = lex("async fn entry() {}", Edition::E2021, alloc).required("entry must lex");
     let mut args = TokenStream::new_in(alloc);

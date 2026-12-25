@@ -13,13 +13,13 @@
 //!   - On `Standalone`, omitted `link` defaults cleanly to `LinkMode::Full` for `Profile::Release`
 //!     and `LinkMode::Incremental` for `Profile::Dev`, and omitted `lto` defaults to
 //!     [`LtoMode::Thin`] (item-incremental cached `CodeRecord` reuse).
-//! - **Strict decoding via `blaze_data::decode_strict`**: unknown keys and invalid enum variants
+//! - **Strict decoding of upstream JSON values**: unknown keys and invalid enum variants
 //!   fail loudly with exact dotted paths, typo hints, and known valid variants.
 
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_data::{Cursor, Fields, FromValue, Kind, Map, ShapeError, ToValue, Value};
+use crate::wire::{Cursor, Fields, FromValue, Kind, Map, ShapeError, ToValue, Value, object};
 use blaze_own::{Alloc, AllocFailure, String, Vec};
 
 use crate::{
@@ -845,7 +845,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for LinkMo
 }
 
 impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for LinkMode {
-    fn to_value(&self, alloc: B) -> Value<B> {
+    fn to_value(&self, alloc: B) -> Value {
         self.as_str().to_value(alloc)
     }
 }
@@ -861,7 +861,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for LtoMod
 }
 
 impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for LtoMode {
-    fn to_value(&self, alloc: B) -> Value<B> {
+    fn to_value(&self, alloc: B) -> Value {
         self.as_str().to_value(alloc)
     }
 }
@@ -877,7 +877,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Profil
 }
 
 impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Profile {
-    fn to_value(&self, alloc: B) -> Value<B> {
+    fn to_value(&self, alloc: B) -> Value {
         self.as_str().to_value(alloc)
     }
 }
@@ -901,7 +901,7 @@ fn decode_emit_mode_with_profile<A: Allocator + Clone + core::alloc::AllocatorCl
     c: &Cursor<'_, '_, A>,
     profile: Profile,
 ) -> Result<EmitMode, ShapeError<A>> {
-    match c.value().kind() {
+    match Kind::of(c.value()) {
         Kind::Text => match c.one_of(&["jit", "precompiled", "bundle", "standalone"])? {
             0 => Ok(EmitMode::Jit),
             1 => Ok(EmitMode::Precompiled),
@@ -937,17 +937,17 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for EmitMo
 }
 
 impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for EmitMode {
-    fn to_value(&self, alloc: B) -> Value<B> {
+    fn to_value(&self, alloc: B) -> Value {
         match *self {
             Self::Jit => "jit".to_value(alloc),
             Self::Precompiled => "precompiled".to_value(alloc),
             Self::Bundle => "bundle".to_value(alloc),
             Self::Standalone { link, lto } => {
-                let mut map = Map::new_in(alloc.clone());
+                let mut map = Map::new();
                 put(&mut map, "kind", "standalone", &alloc);
                 put(&mut map, "link", &link, &alloc);
                 put(&mut map, "lto", &lto, &alloc);
-                Value::Map(map)
+                object(map)
             }
         }
     }
@@ -1049,8 +1049,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for BuildS
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for BuildSpec<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "packages", &self.packages, &alloc);
         if let Some(bin) = &self.bin {
             put(&mut map, "bin", bin, &alloc);
@@ -1081,7 +1081,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
         if self.debug != DebugOpts::NONE {
             put(&mut map, "debug", &self.debug, &alloc);
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1102,8 +1102,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for TestSp
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for TestSpec<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "packages", &self.packages, &alloc);
         if let Some(filter) = &self.filter {
             put(&mut map, "filter", filter, &alloc);
@@ -1126,7 +1126,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
         if self.debug != DebugOpts::NONE {
             put(&mut map, "debug", &self.debug, &alloc);
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1141,7 +1141,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CfgMat
 }
 
 impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CfgMatrixMode {
-    fn to_value(&self, alloc: B) -> Value<B> {
+    fn to_value(&self, alloc: B) -> Value {
         self.as_str().to_value(alloc)
     }
 }
@@ -1176,8 +1176,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CheckS
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CheckSpec<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "packages", &self.packages, &alloc);
         if !self.targets.is_empty() {
             put(&mut map, "targets", &self.targets, &alloc);
@@ -1200,7 +1200,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
         if self.debug != DebugOpts::NONE {
             put(&mut map, "debug", &self.debug, &alloc);
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1221,8 +1221,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for RunSpe
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for RunSpec<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "packages", &self.packages, &alloc);
         if let Some(bin) = &self.bin {
             put(&mut map, "bin", bin, &alloc);
@@ -1242,7 +1242,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
         if self.debug != DebugOpts::NONE {
             put(&mut map, "debug", &self.debug, &alloc);
         }
-        Value::Map(map)
+        object(map)
     }
 }
 

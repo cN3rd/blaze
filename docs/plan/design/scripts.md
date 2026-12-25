@@ -103,7 +103,7 @@ time, N jobs at once (`concurrent`, 13), and the table and report printer (`repo
   | files, directories | `fs` (`Dir`, `File`, `list`, `stat`, `read_all`, `publish`, `remove`, `rename_replacing`), `path` | a recursive walk; a glob; removing a tree; a temporary directory that removes itself |
   | environment, arguments, exit | `env`, `args`, `host` | |
   | processes | `procs` lists and signals, in the simulation only | running a program with captured output and its exit status: std.md's `Sandboxes` and `OsSandbox` are designed, no module is written |
-  | JSON read and write | none (`data` is designed on reflection) | `bstd::data` with JSON; until reflection phase 2, a JSON value tree |
+  | JSON read and write | `serde_json` and typed `blaze-script` codecs | reflection-derived schemas when phase 2 is available |
   | TOML read | none | a TOML reader (blaze-manifest's, moved) |
   | regular expressions | none | `bstd::text::regex`, or the `regex` crate re-exported |
   | hashing | `digest` (BLAKE3, SHA-256) | |
@@ -121,13 +121,13 @@ time, N jobs at once (`concurrent`, 13), and the table and report printer (`repo
   script's `fn selftest(cx, io)`, as now. `--help` prints the struct's and each field's doc
   comment with its type and default. The decoder and the help are derived from the struct by
   reflection, no derive macro: reflection phase 2 (the field loop of `blaze_comptime`,
-  docs/plan/design/comptime.md on `lang-int-1110`) and `bstd::data` (reflect.md item 11),
+  docs/plan/design/comptime.md on `lang-int-1110`) and typed serde schemas (reflect.md item 11),
   plus doc comments in a field's reflected data, which phase 2 does not list. The interim form
   is tier 0's: a hand-written `Input::parse` over `blaze_script::input`'s field reader, which
   gives the same errors.
 
 Tier 1 waits on, each in a release: single-file scripts; bstd with a native `Io` and
-the missing pieces above; reflection phase 2 with `bstd::data`; the edition's
+the missing pieces above; reflection phase 2 with typed schemas; the edition's
 `fn main(cx, io)` entry. A tier 0 script moves by the lints that move blaze's own crates
 (`blaze::std_use`'s renames, `blaze check --fix`), not by hand.
 

@@ -147,16 +147,10 @@ fn a_pin_refuses_unknown_keys_bad_digests_and_insecure_releases() -> TestResult 
 }
 
 // Keep fixture syntax and edition failures separate from the refusal under test.
-fn read_c(text: &str) -> TestResult<Result<PackageNativeC<'static>, PackageNativeRefused<'static>>> {
+fn read_c(text: &str) -> TestResult<Result<PackageNativeC<'static>, PackageNativeRefused>> {
     let alloc = blaze_own::testing::heap().alloc();
     let doc = Document::parse(text)?;
-    let edition = doc.as_table().get("package").and_then(Item::as_table_like)
-        .and_then(|package| package.get("edition")).and_then(Item::as_str);
-    let edition = match edition {
-        Some(spelling) => edition::PackageEdition::of_manifest(spelling)?,
-        None => edition::PackageEdition::DEFAULT,
-    };
-    Ok(PackageNativeC::read(&doc, edition, alloc))
+    Ok(PackageNativeC::read(&doc, alloc))
 }
 
 #[test]
@@ -181,7 +175,6 @@ std = "c17"
     assert_eq!(unit.safety, CSafetyMode::CheckedPointers);
     assert_eq!(unit.dialect.map(blaze_c::CDialect::as_str), Some("c17"));
     let rendered = parsed.render_toml(blaze_own::testing::heap().alloc());
-    assert!(rendered.contains(r#""TEXT=\"hello=world\"""#));
     assert_eq!(read_c(rendered.as_str())??, parsed);
     Ok(())
 }

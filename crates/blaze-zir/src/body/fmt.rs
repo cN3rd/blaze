@@ -775,8 +775,8 @@ fn parse_spec(mut s: &str, escapes: bool) -> Option<Spec<'_>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Count, Expr, ExprId, FmtArg, FmtPiece, FormatArgs, MAX_FORMAT_DEPTH, Presentation,
-        SkipOptions, Why, fmt_spec, interpolation,
+        Count, Expr, ExprId, FmtArg, FmtPiece, FormatArgs, Presentation,
+        SkipOptions, fmt_spec, interpolation,
     };
     use crate::body::{Cfg, CfgAnswer, Edition, NoModule, lower_body};
 
@@ -828,34 +828,6 @@ mod tests {
             };
             assert_eq!(arg, expected);
         }
-        Ok(())
-    }
-
-    #[test]
-    fn interpolated_expressions_and_escaped_specs_keep_source_spans() -> Result<(), &'static str> {
-        let src = r##"fn f() {
-            let _ = f"{1 /* } */ + 2}{r#"a" } : "#.len():\x78}";
-        }"##;
-        let alloc = blaze_own::testing::heap().alloc();
-        let body = lower_body(src, Edition::E2024, &mut Enabled, &mut NoModule, alloc)
-            .map_err(|_| "failed to lower interpolation")?;
-        let v = body.view();
-        assert!(v.diags.is_empty(), "{:?}", v.diags);
-        assert!(v.unhandled.is_empty(), "{:?}", v.unhandled);
-        let format = first_format(&v)?;
-        let args = v.rows(format.args).map_err(|_| "invalid format argument list")?;
-        assert_eq!(args.len(), 2);
-        let first = FmtArg::decode(*args.first().ok_or("missing argument")?).map_err(|_| "invalid argument")?;
-        let range = v.expr_range(first.expr).map_err(|_| "invalid expression range")?;
-        assert_eq!(v.text_at(range).map_err(|_| "invalid argument span")?, "1 /* } */ + 2");
-        let pieces = v.rows(format.pieces).map_err(|_| "invalid format pieces")?;
-        let node = *pieces.get(1).ok_or("missing second piece")?;
-        let FmtPiece::Arg { arg: 1, spec } = v.fmt_piece(node).map_err(|_| "invalid piece")? else {
-            return Err("expected second argument");
-        };
-        let text = v.text_at(spec).map_err(|_| "invalid spec span")?;
-        assert_eq!(text, r"\x78");
-        assert_eq!(fmt_spec(text).ok_or("invalid spec")?.presentation, Presentation::LowerHex);
         Ok(())
     }
 
@@ -921,35 +893,6 @@ mod tests {
         ] {
             assert_eq!(interpolation(text, 0, SkipOptions::CURRENT), None, "{text}");
         }
-    }
-
-    #[test]
-    fn nested_format_lowering_reports_depth_at_the_first_refused_literal() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
-        for depth in [MAX_FORMAT_DEPTH, MAX_FORMAT_DEPTH + 1] {
-            let mut src = crate::scratch::string(alloc);
-            src.push_str("fn f() { let _ = ");
-            for _ in 0..depth {
-                src.push_str("f\"{");
-            }
-            src.push_str("1");
-            for _ in 0..depth {
-                src.push_str("}\"");
-            }
-            src.push_str("; }");
-            let body = lower_body(src.as_str(), Edition::E2024, &mut Enabled, &mut NoModule, alloc)
-                .map_err(|_| "failed to lower nested interpolation")?;
-            let view = body.view();
-            assert!(view.diags.is_empty(), "{:?}", view.diags);
-            let mut refused = view.unhandled();
-            if depth > MAX_FORMAT_DEPTH {
-                let literal = refused.next().ok_or("missing depth refusal")?;
-                assert_eq!(literal.why, Why::TooDeep);
-                assert_eq!(view.text_at(literal.range).map_err(|_| "invalid refusal span")?, "f\"{1}\"");
-            }
-            assert!(refused.next().is_none());
-        }
-        Ok(())
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Zero-recursion iterative writer for `blaze-tab`.
 //!
-//! Serializes any [`blaze_data::Value`] losslessly into `blaze-tab` text using an explicit
+//! Serializes any TAB [`Value`] losslessly into text using an explicit
 //! allocator-backed stack (`cap::Vec<WriteFrame>`). Lists of maps automatically compress
 //! into homogeneous or sparse union-schema tables (`[[col1 col2]; [v1 v2] [v3 _]]`) according
 //! to [`TableMode`].
@@ -9,7 +9,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_data::{Map, Step, Value};
+use crate::{Map, Step, Value};
 use blaze_own::{Alloc, DropWith, Erased, Int as _, LinearGuard, String, cap, replace_linear};
 
 use crate::{Limits, append_path_step, is_bare_key, is_bare_value};
@@ -83,6 +83,8 @@ impl WriteOptions {
 pub enum WriteWhat {
     /// Value nesting exceeded [`WriteOptions::most_depth`].
     TooDeep { most: usize },
+    /// An upstream JSON number or nesting depth has no lossless TAB representation.
+    UnrepresentableJson,
 }
 
 /// Error returned while writing a [`Value`] to `blaze-tab`, naming the structural path and reason.
@@ -93,6 +95,9 @@ pub struct WriteError<A: Allocator> {
 }
 
 impl<A: Allocator> WriteError<A> {
+    pub(super) fn unrepresentable_json(alloc: A) -> Self {
+        Self { path: cap::String::new(), storage: alloc, what: WriteWhat::UnrepresentableJson }
+    }
     /// The value's structural path, empty at the root.
     pub fn path(&self) -> &str {
         self.path.as_str()
@@ -122,6 +127,7 @@ impl<A: Allocator> fmt::Display for WriteError<A> {
         };
         match self.what {
             WriteWhat::TooDeep { most } => write!(f, "{path}: nesting exceeds write limit of {most} containers"),
+            WriteWhat::UnrepresentableJson => write!(f, "{path}: JSON number or nesting has no lossless TAB representation"),
         }
     }
 }
@@ -135,12 +141,12 @@ impl<A: Allocator> fmt::Debug for WriteError<A> {
 impl<A: Allocator> core::error::Error for WriteError<A> {}
 
 /// Writes `value` as compact `blaze-tab` text in `alloc` ([`WriteOptions::COMPACT`]).
-pub fn write<'a, A: Allocator>(value: &Value<A>, alloc: Alloc<'a>) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
+pub fn write<'a, A: Allocator + Clone>(value: &Value<A>, alloc: Alloc<'a>) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
     write_with(value, WriteOptions::COMPACT, alloc)
 }
 
 /// Writes `value` as pretty-indented `blaze-tab` text in `alloc` ([`WriteOptions::PRETTY`]).
-pub fn write_pretty<'a, A: Allocator>(
+pub fn write_pretty<'a, A: Allocator + Clone>(
     value: &Value<A>,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
@@ -148,7 +154,7 @@ pub fn write_pretty<'a, A: Allocator>(
 }
 
 /// Writes `value` as `blaze-tab` text in `alloc` with explicit `options`.
-pub fn write_with<'a, A: Allocator>(
+pub fn write_with<'a, A: Allocator + Clone>(
     value: &Value<A>,
     options: WriteOptions,
     alloc: Alloc<'a>,
@@ -158,20 +164,20 @@ pub fn write_with<'a, A: Allocator>(
     Ok(out)
 }
 
-struct Columns<'v, 'a, A: Allocator> {
+struct Columns<'v, 'a, A: Allocator + Clone> {
     alloc: Alloc<'a>,
     positions: cap::BTreeMap<&'v str, usize>,
     cells: cap::Vec<(&'v str, Option<&'v Value<A>>)>,
 }
 
-impl<A: Allocator> Drop for Columns<'_, '_, A> {
+impl<A: Allocator + Clone> Drop for Columns<'_, '_, A> {
     fn drop(&mut self) {
         drop(core::mem::replace(&mut self.positions, cap::BTreeMap::new()));
         drop(core::mem::replace(&mut self.cells, cap::Vec::new()));
     }
 }
 
-enum WriteFrame<'v, 'a, A: Allocator> {
+enum WriteFrame<'v, 'a, A: Allocator + Clone> {
     List {
         items: &'v [Value<A>],
         next: usize,
@@ -250,7 +256,7 @@ impl Output for CapOutput<'_, '_> {
 }
 
 /// Appends `value` without recursion. Supply the allocator that owns `out`.
-pub fn write_into<'a, A: Allocator>(
+pub fn write_into<'a, A: Allocator + Clone>(
     value: &Value<A>,
     out: &mut cap::String,
     options: WriteOptions,
@@ -259,7 +265,7 @@ pub fn write_into<'a, A: Allocator>(
     render(value, &mut CapOutput { text: out, alloc }, options, alloc)
 }
 
-fn render<'a, A: Allocator>(
+fn render<'a, A: Allocator + Clone>(
     value: &Value<A>,
     out: &mut impl Output,
     options: WriteOptions,
@@ -450,7 +456,7 @@ struct TableSizes {
     min_bytes: usize,
 }
 
-fn detect_table<'v, 'a, A: Allocator>(
+fn detect_table<'v, 'a, A: Allocator + Clone>(
     items: &'v [Value<A>],
     options: WriteOptions,
     tables: &mut TableSizes,
@@ -547,7 +553,7 @@ pub(super) fn meets_coverage(total_present: usize, total_cells: usize, min_cover
     present * 100 >= cells * u128::from(min_coverage_pct.min(100))
 }
 
-fn format_write_path<'v, 'a, A: Allocator>(
+fn format_write_path<'v, 'a, A: Allocator + Clone>(
     stack: &[WriteFrame<'v, 'a, A>],
     keys: KeyOrder,
     alloc: Alloc<'a>,

@@ -1449,7 +1449,7 @@ impl<'a> Table<'a> {
             return Err(shape("a table of at most 256 MiB"));
         }
         let syntax = |error: serde_json::Error| TableError { at: error.column(), why: TableWhy::Json(error) };
-        serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(syntax)?;
+        serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes).map_err(syntax)?;
         let parsed: serde_json::Value = serde_json::from_slice(bytes).map_err(syntax)?;
         let root = parsed.as_object().ok_or_else(|| shape("an object"))?;
         for key in root.keys() {

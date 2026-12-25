@@ -50,25 +50,30 @@ fn slots_in(line: &str) -> impl Iterator<Item = u32> + '_ {
     line.split(|c: char| !c.is_alphanumeric()).filter_map(|w| w.strip_prefix("ss")).filter_map(|n| n.parse().ok())
 }
 
-/// All instructions of the first `cleanup:` block in `text`, following unconditional `jump blockN(...)`
-/// chains through shared `cold:` unwind suffix blocks (`walk/unwind_share.rs`).
+/// Follow the first invoked call's cleanup through cold pads and the normal
+/// successors of invoked cleanup drops (whose second unwind edge terminates).
 fn first_cleanup_chain(text: &str) -> Vec<&str, Global> {
-    let mut lines = text.lines().skip_while(|l| !l.ends_with(" cleanup:"));
-    assert!(lines.next().is_some(), "no cleanup block:\n{text}");
+    let call = text.lines().find(|l| l.trim_start().starts_with("invoke "))
+        .unwrap_or_else(|| panic!("no invoked call:\n{text}"));
+    let pad = call.split(',').nth(3).map(str::trim).unwrap_or_else(|| panic!("no unwind target:\n{text}"));
+    let header = format!("{pad} cleanup:");
+    let mut lines = text.lines().skip_while(|l| *l != header);
+    assert!(lines.next().is_some(), "no invoked cleanup block `{header}`:\n{text}");
     let mut out = Vec::new_in(Global);
     out.extend(lines.take_while(|l| l.starts_with("  ")));
     let mut hops = 0usize;
-    while let Some(target) = out
-        .last()
-        .and_then(|l| l.trim().strip_prefix("jump "))
-        .and_then(|rest| rest.split('(').next())
-    {
+    while let Some(last) = out.last().copied() {
+        let jump = last.trim().strip_prefix("jump ").and_then(|rest| rest.split('(').next());
+        let invoke = last.trim().strip_prefix("invoke ").and_then(|rest| rest.split(',').nth(2)).map(str::trim);
+        let Some(target) = jump.or(invoke) else { break };
         hops += 1;
         assert!(hops <= 64, "cleanup jump chain cycled:\n{text}");
-        let header = format!("{target} cold:");
+        let header = format!("{target} {}:", if invoke.is_some() { "normal" } else { "cold" });
         let mut block = text.lines().skip_while(|l| *l != header);
-        assert!(block.next().is_some(), "missing shared cold block `{header}`:\n{text}");
-        out.pop();
+        assert!(block.next().is_some(), "missing unwind successor `{header}`:\n{text}");
+        if invoke.is_none() {
+            out.pop();
+        }
         out.extend(block.take_while(|l| l.starts_with("  ")));
     }
     out
@@ -84,14 +89,14 @@ fn first_cleanup_chain(text: &str) -> Vec<&str, Global> {
 fn a_call_that_may_unwind_drops_both_locals_in_reverse_order() {
     let text = two_locals_and_a_call(crate::Panic::Unwind);
     // f()'s, and b's drop at the block's end (its ladder lands dropping a: tests/unwind_ladder.rs).
-    assert_eq!(text.lines().filter(|l| l.contains("invoke")).count(), 2, "two invokes, f() and b's drop:\n{text}");
+    assert_eq!(text.lines().filter(|l| l.contains("invoke")).count(), 4, "f(), b's normal drop, and two cleanup drops may unwind:\n{text}");
     let body = first_cleanup_chain(&text);
-    assert_eq!(body.iter().filter(|l| l.contains("call")).count(), 2, "two drops in the cleanup:\n{text}");
+    assert_eq!(body.iter().filter(|l| l.contains("call") || l.contains("invoke")).count(), 2, "two drops in the cleanup:\n{text}");
     assert!(body.last().is_some_and(|l| l.contains("resume")), "the cleanup ends in resume:\n{text}");
     // Each drop's argument (`call refN, sN, (vK)`) traced to its `vK = slot_addr ssM` line,
     // wherever it is (the cleanup reuses addresses computed before the invoke).
     let mut dropped: Vec<u32, Global> = Vec::new_in(Global);
-    for line in body.iter().filter(|l| l.contains("call")) {
+    for line in body.iter().filter(|l| l.contains("call") || l.contains("invoke")) {
         let arg = line.rsplit('(').next().and_then(|a| a.split(')').next()).unwrap_or("").trim();
         let def = format!("{arg} = ");
         let slot = text
@@ -149,9 +154,9 @@ fn an_index_out_of_range_drops_the_live_values_when_it_unwinds() {
         .unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     let text = blaze_lir::print(built.func.view());
-    assert_eq!(text.lines().filter(|l| l.contains("invoke")).count(), 1, "one invoke, for panic_bounds_check:\n{text}");
+    assert_eq!(text.lines().filter(|l| l.contains("invoke")).count(), 2, "bounds check and its cleanup drop may unwind:\n{text}");
     let body = first_cleanup_chain(&text);
-    let drops = body.iter().filter(|l| l.contains("call")).count();
+    let drops = body.iter().filter(|l| l.contains("call") || l.contains("invoke")).count();
     assert_eq!(drops, 1, "the cleanup drops `g`:\n{text}");
     assert!(body.last().is_some_and(|l| l.contains("resume")), "the cleanup ends in resume:\n{text}");
     println!("bounds: the out-of-range call lands in a cleanup with {drops} drop, then resumes");

@@ -77,7 +77,7 @@
 //! entry: moving it would need a second copy), and the limits hold at every moment
 //! ([`MemoStats`]). The byte limit counts the entries themselves; what a value owns elsewhere
 //! (a `Shared`, a collection in another allocator) is its owner's to count, until results are
-//! encoded ([`bstd::data`](crate), not built yet). The two global allocations are the owners of
+//! encoded by a caller-defined codec. The two global allocations are the owners of
 //! the two arenas' frames, once per evaluator.
 //!
 //! An `Eval` that remembers is not `Send`, as [`Cx`] is not: its arenas are a task's.
@@ -85,7 +85,7 @@
 //! # Left out, and what each waits for
 //!
 //! - `Eval::stored(..)`, over the store and the remote cache: a kept entry there is bytes
-//!   (blaze-kernel's `Entry`), and a result has no encoding until `bstd::data` exists.
+//!   (blaze-kernel's `Entry`), and a result needs a caller-defined encoding.
 //! - A generic `EvalKey` for structs by reflection: no crate in the tree uses `for const` field
 //!   loops outside tests yet, so a struct's key is a hand-written impl over its fields.
 //! - `f32` and `f64` keys: equal values must give equal keys, and `0.0 == -0.0` with two bit

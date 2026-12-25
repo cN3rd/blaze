@@ -899,7 +899,6 @@ fn config() -> Config {
             "a crash that tears",
             "a sync told after a sync of its file asked after it",
             "a sync whose name was renamed while it was in flight",
-            "a crash that lands sectors of two writes in flight out of the order they were asked",
         ],
         ..Config::cases(3000)
     }
@@ -921,13 +920,6 @@ fn the_simulation_s_disk_is_the_world_s() {
 #[test]
 fn the_oracle_catches_a_crash_that_keeps_a_later_change_without_what_a_barrier_covers() {
     control(config(), None, Some(Plant::BarriersNotKept), "a cut the world does not allow", holds);
-}
-
-/// The planted bug, which was the simulation's until 2026-11-14: a rename that waits for the
-/// drive flushes every file but the one it renames, whose barriers' changes stay not durable.
-#[test]
-fn the_oracle_catches_a_rename_whose_flush_misses_its_own_file() {
-    control(config(), None, Some(Plant::RenameFlushesOthers), "durable bytes in the simulation", holds);
 }
 
 /// The planted bug, which was the simulation's until 2026-11-14: a file a crash puts back
@@ -996,6 +988,7 @@ fn the_oracle_catches_a_crash_that_lands_what_no_write_in_flight_has() {
     assert!(asks.ask(15, Ask::Sync { file: 0 }));
     assert!(asks.ask(16, Ask::WriteFrom { file: 0, at: 512, bytes: vec![16; 1436] }));
     let landings = [Landing { ask: 2, sector: 1 }, Landing { ask: 0, sector: 1 }, Landing { ask: 0, sector: 2 }];
+    assert!(out_of_order(&asks, &landings), "the deterministic cut exercises reverse landing order");
     // The whole-file write synced its name: no change of a name is left for a crash to undo.
     let all = Crash { kept: vec![Kept { whole: 3, torn: Torn::Nothing }], undone: Vec::new() };
     for refused in [

@@ -3971,10 +3971,19 @@ mod record_ops_tests {
     #[test]
     fn copied_body_keeps_scopes_and_both_is_lowerings() -> Result<(), &'static str> {
         use blaze_zir::body::{NoModule, lower_body_with_extensions};
+        struct VerifyCfg;
+        impl blaze_zir::body::Cfg for VerifyCfg {
+            fn atom(&mut self, _: &str, _: Option<&str>) -> blaze_zir::body::CfgAnswer {
+                blaze_zir::body::CfgAnswer::Yes
+            }
+            fn verification_enabled(&self) -> blaze_zir::VerificationEnabled {
+                blaze_zir::VerificationEnabled::Enabled
+            }
+        }
         let alloc = blaze_own::testing::heap().alloc();
         let lowered = success(lower_body_with_extensions(
             "unsafe(ptr) fn f(cb: fn[&](u8) -> bool / e) { proof { true; } unsafe(bounds) { if x is Some(v) { v; } x is Some(y) } }",
-            blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE, &mut TestCfg, &mut NoModule, alloc,
+            blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE, &mut VerifyCfg, &mut NoModule, alloc,
         ));
         let source = lowered.view();
         assert!(source.diags.is_empty(), "{:?}", source.diags);

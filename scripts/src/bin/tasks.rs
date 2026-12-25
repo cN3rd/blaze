@@ -24,7 +24,6 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 use std::{
     io::Write as _,
     path::{Path, PathBuf},
@@ -33,10 +32,11 @@ use std::{
 
 use blaze_mem::{Frame, Tag};
 use blaze_own::{Alloc, DropWith, cap};
+use serde_json::Value;
 use blaze_script::{
-    Value, exit,
+    exit,
     input::{self, Fields, Input, InputError},
-    json::{self, Int, Put as _},
+    json::{self, Put as _},
     run_within,
 };
 use blaze_text::{PutDisplay as _, Writes as _, frame_text_in};
@@ -117,9 +117,9 @@ use blaze_own::{
         Alloc, DropWith, LinearGuard, replace_linear, take_option,
         cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
     };
+    use serde_json::{Map, Value};
     use blaze_script::{
-        Map, Value,
-        json::{self, Int, Put as _},
+        json::{self, Put as _},
     };
     use blaze_text::{Put as TextPut, PutDisplay as _, Show, Writes as _, frame_text_in};
 
@@ -396,7 +396,7 @@ use blaze_own::{
     }
 
     fn parse_task_value(root: &Value, alloc: Alloc<'_>) -> Result<TaskFile, DagError> {
-        let Value::Map(top) = root else {
+        let Value::Object(top) = root else {
             return Err(err_text(|out| {
                 out.str("top-level JSON value must be an object")
             },
@@ -429,7 +429,7 @@ use blaze_own::{
             }
         };
 
-        let Some(Value::List(raw_tasks)) = top.get("tasks") else {
+        let Some(Value::Array(raw_tasks)) = top.get("tasks") else {
             return Err(err_text(|out| out.str("'tasks' must be a list"), alloc));
         };
 
@@ -447,14 +447,14 @@ use blaze_own::{
         idx: usize,
         alloc: Alloc<'_>,
     ) -> Result<Task, DagError> {
-        let Value::Map(obj) = raw else {
+        let Value::Object(obj) = raw else {
             return Err(err_text(|out| {
                 out.str("tasks[").int(idx).str("] must be an object")
             },
             alloc));
         };
 
-        let tid_hint = LinearGuard::new(if let Some(Value::Text(s)) = obj.get("id") {
+        let tid_hint = LinearGuard::new(if let Some(Value::String(s)) = obj.get("id") {
             String::from(s.as_str())
         } else {
             frame_text_in(|out| out.str("index ").int(idx), alloc)
@@ -462,7 +462,7 @@ use blaze_own::{
 
         let mut unknown = LinearGuard::new(Vec::<String>::new(), |v| drop(v));
         for (key, _) in obj.iter() {
-            if !ALLOWED_FIELDS.contains(&key) {
+            if !ALLOWED_FIELDS.contains(&key.as_str()) {
                 unknown.push(String::from(key));
             }
         }
@@ -562,7 +562,7 @@ use blaze_own::{
 
         let pr = match obj.get("pr") {
             None | Some(Value::Null) => None,
-            Some(Value::Int(n)) => match n.as_u64() {
+            Some(Value::Number(n)) => match n.as_u64() {
                 Some(v) => Some(v),
                 None => {
                     return Err(err_text(|out| {
@@ -575,11 +575,9 @@ use blaze_own::{
             },
             Some(
                 Value::Bool(_)
-                | Value::Float(_)
-                | Value::Text(_)
-                | Value::Bytes(_)
-                | Value::List(_)
-                | Value::Map(_)
+                | Value::String(_)
+                | Value::Array(_)
+                | Value::Object(_)
             ) => {
                 return Err(err_text(|out| {
                     out.str("task '")
@@ -617,7 +615,7 @@ use blaze_own::{
         tid: &str,
         alloc: Alloc<'_>,
     ) -> Result<Vec<String>, DagError> {
-        let Some(Value::List(items)) = val else {
+        let Some(Value::Array(items)) = val else {
             return Err(err_text(|out| {
                 out.str("task '")
                     .str(tid)
@@ -627,7 +625,7 @@ use blaze_own::{
         };
         let mut out = LinearGuard::new(Vec::<String>::new(), |v| drop(v));
         for item in items.iter() {
-            let Value::Text(s) = item else {
+            let Value::String(s) = item else {
                 return Err(err_text(|out| {
                     out.str("task '")
                         .str(tid)
@@ -653,7 +651,7 @@ use blaze_own::{
         tid: &str,
         alloc: Alloc<'_>,
     ) -> Result<Vec<String>, DagError> {
-        let Some(Value::List(items)) = val else {
+        let Some(Value::Array(items)) = val else {
             return Err(err_text(|out| {
                 out.str("task '")
                     .str(tid)
@@ -663,7 +661,7 @@ use blaze_own::{
         };
         let mut out = LinearGuard::new(Vec::<String>::new(), |v| drop(v));
         for item in items.iter() {
-            let Value::Text(s) = item else {
+            let Value::String(s) = item else {
                 return Err(err_text(|out| {
                     out.str("task '")
                         .str(tid)
@@ -685,7 +683,7 @@ use blaze_own::{
     ) -> Result<Option<String>, DagError> {
         match val {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::Text(s)) => {
+            Some(Value::String(s)) => {
                 if !allow_empty && s.as_str().trim().is_empty() {
                     return Err(err_text(|out| {
                         out.str("task '")
@@ -700,11 +698,9 @@ use blaze_own::{
             }
             Some(
                 Value::Bool(_)
-                | Value::Int(_)
-                | Value::Float(_)
-                | Value::Bytes(_)
-                | Value::List(_)
-                | Value::Map(_)
+                | Value::Number(_)
+                | Value::Array(_)
+                | Value::Object(_)
             ) => Err(err_text(|out| {
                 out.str("task '")
                     .str(tid)
@@ -1064,7 +1060,7 @@ use blaze_own::{
         obj.put("id", json::text(task.id.as_str()));
         obj.put("title", json::text(task.title.as_str()));
         obj.put("status", json::text(task.status.as_str()));
-        obj.put("priority", Value::Int(Int::from_u64(task.priority)));
+        obj.put("priority", Value::from(task.priority));
         obj.put(
             "deps",
             json::list(task.deps.iter().map(|s| json::text(s.as_str()))),
@@ -1083,23 +1079,23 @@ use blaze_own::{
             obj.put("commit", json::text(commit));
         }
         if let Some(pr) = task.pr {
-            obj.put("pr", Value::Int(Int::from_u64(pr)));
+            obj.put("pr", Value::from(pr));
         }
         if let Some(notes) = task.notes.as_deref().filter(|s| !s.is_empty()) {
             obj.put("notes", json::text(notes));
         }
-        Value::Map(obj)
+        Value::Object(obj)
     }
 
     /// Serializes a canonicalized [`TaskFile`] into exact 2-space pretty JSON with trailing `\n`.
     pub(super) fn task_file_to_json(file: &TaskFile, alloc: Alloc<'_>) -> String {
         let mut root = json::map();
-        root.put("version", Value::Int(Int::from_u64(file.version)));
+        root.put("version", Value::from(file.version));
         root.put(
             "tasks",
             json::list(file.tasks.iter().map(task_to_value)),
         );
-        let rendered = json::to_string_pretty(&Value::Map(root));
+        let rendered = json::to_string_pretty(&Value::Object(root));
         frame_text_in(|out| out.str(rendered.as_str()).byte(b'\n'), alloc)
     }
 
@@ -1119,7 +1115,7 @@ use blaze_own::{
             "conflicts_with",
             json::list(item.conflicts_with.iter().map(|s| json::text(s.as_str()))),
         );
-        Value::Map(obj)
+        Value::Object(obj)
     }
 
     fn join_strings<P: TextPut + ?Sized>(
@@ -1204,20 +1200,20 @@ use blaze_own::{
 
         let stdout = match format {
             OutputFormat::Json => {
-                let mut counts_map: Map = json::map();
+                let mut counts_map: Map<String, Value> = json::map();
                 for st in ALL_STATUSES {
-                    counts_map.put(st.as_str(), Value::Int(Int::from_u64(usize_to_u64(count_for(st)))));
+                    counts_map.put(st.as_str(), Value::from(usize_to_u64(count_for(st))));
                 }
                 let mut res = json::map();
                 res.put("ok", Value::Bool(true));
                 res.put("file", json::text(file_label));
-                res.put("task_count", Value::Int(Int::from_u64(usize_to_u64(file.tasks.len()))));
-                res.put("counts", Value::Map(counts_map));
+                res.put("task_count", Value::from(usize_to_u64(file.tasks.len())));
+                res.put("counts", Value::Object(counts_map));
                 res.put(
                     "topological_order",
                     json::list(topo.iter().map(|s| json::text(s.as_str()))),
                 );
-                pretty_json_line(&Value::Map(res), alloc)
+                pretty_json_line(&Value::Object(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("OK: ")
@@ -1265,7 +1261,7 @@ use blaze_own::{
                     "deferred_by_conflict",
                     json::list(info.deferred_by_conflict.iter().map(deferred_to_value)),
                 );
-                pretty_json_line(&Value::Map(res), alloc)
+                pretty_json_line(&Value::Object(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 let mode = if info.include_staged_deps {
@@ -1380,9 +1376,9 @@ use blaze_own::{
                 );
                 res.put(
                     "count",
-                    Value::Int(Int::from_u64(usize_to_u64(popped_canon.len()))),
+                    Value::from(usize_to_u64(popped_canon.len())),
                 );
-                pretty_json_line(&Value::Map(res), alloc)
+                pretty_json_line(&Value::Object(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 if popped_canon.is_empty() {
@@ -1440,7 +1436,7 @@ use blaze_own::{
             OutputFormat::Json => {
                 let mut res = json::map();
                 res.put("added", task_to_value(added));
-                pretty_json_line(&Value::Map(res), alloc)
+                pretty_json_line(&Value::Object(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("Added task:\n");
@@ -1531,7 +1527,7 @@ use blaze_own::{
                     "parallel_wave_with_staged_deps",
                     json::list(after_info.parallel_wave.iter().map(task_to_value)),
                 );
-                pretty_json_line(&Value::Map(res), alloc)
+                pretty_json_line(&Value::Object(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("Staged task:\n");
@@ -1621,7 +1617,7 @@ use blaze_own::{
                     "parallel_wave",
                     json::list(after_info.parallel_wave.iter().map(task_to_value)),
                 );
-                pretty_json_line(&Value::Map(res), alloc)
+                pretty_json_line(&Value::Object(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("Completed task:\n");
@@ -1671,7 +1667,7 @@ use blaze_own::{
                 let mut counts_map = json::map();
                 let mut by_status_map = json::map();
                 for (st, items) in grouped.iter() {
-                    counts_map.put(st.as_str(), Value::Int(Int::from_u64(usize_to_u64(items.len()))));
+                    counts_map.put(st.as_str(), Value::from(usize_to_u64(items.len())));
                     by_status_map.put(
                         st.as_str(),
                         json::list(items.iter().map(task_to_value)),
@@ -1681,10 +1677,10 @@ use blaze_own::{
                 res.put("file", json::text(file_label));
                 res.put(
                     "total",
-                    Value::Int(Int::from_u64(usize_to_u64(file.tasks.len()))),
+                    Value::from(usize_to_u64(file.tasks.len())),
                 );
-                res.put("counts", Value::Map(counts_map));
-                res.put("by_status", Value::Map(by_status_map));
+                res.put("counts", Value::Object(counts_map));
+                res.put("by_status", Value::Object(by_status_map));
                 res.put(
                     "ready",
                     json::list(ready_strict.ready.iter().map(task_to_value)),
@@ -1701,7 +1697,7 @@ use blaze_own::{
                     "parallel_wave_with_staged_deps",
                     json::list(ready_staged.parallel_wave.iter().map(task_to_value)),
                 );
-                pretty_json_line(&Value::Map(res), alloc)
+                pretty_json_line(&Value::Object(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("DAG Task Queue (")
@@ -1792,7 +1788,7 @@ use blaze_own::{
                 let mut res = json::map();
                 res.put("ok", Value::Bool(false));
                 res.put("error", json::text(message));
-                pretty_json_line(&Value::Map(res), alloc)
+                pretty_json_line(&Value::Object(res), alloc)
             }
             OutputFormat::Text => {
                 frame_text_in(|out| out.str("tasks: ").str(message).byte(b'\n'), alloc)
@@ -1833,8 +1829,7 @@ use blaze_own::{
 mod converge {
     #![blaze::sans_io]
 
-    use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec}, replace_linear};
+    use blaze_own::{Alloc, cap::{BTreeSet, FlatMap, FlatSet, String, Vec}, replace_linear};
     use blaze_text::{PutDisplay as _, Writes as _, frame_text_in};
 
     use super::changed::converge::Batch;
@@ -2079,7 +2074,7 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
     #[cfg(test)]
     #[test]
     fn reconciliation_releases_owned_fields_and_scratch() {
-        use blaze_own::{Erased, testing::{Counting, heap}};
+        use blaze_own::{DropWith, Erased, testing::{Counting, heap}};
 
         fn exercise(alloc: Alloc<'_>) {
             let mut file = TaskFile { version: 1, tasks: Vec::new() };
@@ -2161,7 +2156,7 @@ struct RequestArgs {
 fn opt_u64_field(f: &Fields<'_>, name: &str) -> Result<Option<u64>, InputError> {
     match f.get(name) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Int(n)) => match n.as_u64() {
+        Some(Value::Number(n)) => match n.as_u64() {
             Some(v) => Ok(Some(v)),
             None => {
                 let mut msg = f.at(name);
@@ -2171,11 +2166,9 @@ fn opt_u64_field(f: &Fields<'_>, name: &str) -> Result<Option<u64>, InputError> 
         },
         Some(
             Value::Bool(_)
-            | Value::Float(_)
-            | Value::Text(_)
-            | Value::Bytes(_)
-            | Value::List(_)
-            | Value::Map(_)
+            | Value::String(_)
+            | Value::Array(_)
+            | Value::Object(_)
         ) => {
             let mut msg = f.at(name);
             msg.push_str(" must be a non-negative integer or null");
@@ -2309,7 +2302,7 @@ fn build_remote_payload(args: &RequestArgs) -> String {
         obj.put("include_staged_deps", Value::Bool(true));
     }
     if let Some(m) = args.max {
-        obj.put("max", Value::Int(Int::from_u64(m)));
+        obj.put("max", Value::from(m));
     }
     if let Some(ref id) = args.id {
         obj.put("id", json::text(id));
@@ -2321,7 +2314,7 @@ fn build_remote_payload(args: &RequestArgs) -> String {
         obj.put("status", json::text(status));
     }
     if let Some(priority) = args.priority {
-        obj.put("priority", Value::Int(Int::from_u64(priority)));
+        obj.put("priority", Value::from(priority));
     }
     if !args.deps.is_empty() {
         obj.put("deps", json::list(args.deps.iter().map(|s| json::text(s))));
@@ -2342,12 +2335,12 @@ fn build_remote_payload(args: &RequestArgs) -> String {
         obj.put("commit", json::text(commit));
     }
     if let Some(pr) = args.pr {
-        obj.put("pr", Value::Int(Int::from_u64(pr)));
+        obj.put("pr", Value::from(pr));
     }
     if let Some(ref notes) = args.notes {
         obj.put("notes", json::text(notes));
     }
-    json::to_string(&Value::Map(obj))
+    json::to_string(&Value::Object(obj))
 }
 
 /// Forwards one typed JSON command to the remote coordinator (Cloudflare Worker + Durable Object)
@@ -3283,11 +3276,11 @@ fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
         .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         let parsed1 = json::parse(popped1.stdout.as_str())
             .unwrap_or_else(|_| blaze_script::fail(SCRIPT, "pop1 stdout is valid JSON"));
-        let Value::Map(ref m1) = parsed1 else {
+        let Value::Object(ref m1) = parsed1 else {
             blaze_script::fail(SCRIPT, "pop1 stdout is a JSON object");
         };
         check_ok(
-            matches!(m1.get("count"), Some(Value::Int(n)) if n.as_u64() == Some(2)),
+            matches!(m1.get("count"), Some(Value::Number(n)) if n.as_u64() == Some(2)),
             "first pop claims 2 tasks",
         );
 
@@ -3295,11 +3288,11 @@ fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
             .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         let parsed2 = json::parse(popped2.stdout.as_str())
             .unwrap_or_else(|_| blaze_script::fail(SCRIPT, "pop2 stdout is valid JSON"));
-        let Value::Map(ref m2) = parsed2 else {
+        let Value::Object(ref m2) = parsed2 else {
             blaze_script::fail(SCRIPT, "pop2 stdout is a JSON object");
         };
         check_ok(
-            matches!(m2.get("count"), Some(Value::Int(n)) if n.as_u64() == Some(0)),
+            matches!(m2.get("count"), Some(Value::Number(n)) if n.as_u64() == Some(0)),
             "second pop claims 0 tasks because remaining tasks conflict",
         );
     }
@@ -3351,11 +3344,11 @@ fn check_kahn_forward_wake_and_round_trip() {
         .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         let parsed_stage = json::parse(staged.stdout.as_str())
             .unwrap_or_else(|_| blaze_script::fail(SCRIPT, "stage stdout valid JSON"));
-        let Some(Value::List(unlocked)) = parsed_stage.get("newly_unlocked_with_staged_deps") else {
+        let Some(Value::Array(unlocked)) = parsed_stage.get("newly_unlocked_with_staged_deps") else {
             blaze_script::fail(SCRIPT, "stage stdout has newly_unlocked_with_staged_deps list");
         };
         check_ok(
-            matches!(unlocked.as_slice(), [Value::Map(item)]
+            matches!(unlocked.as_slice(), [Value::Object(item)]
                 if item.get("id").and_then(Value::as_str) == Some("step-2")),
             "staging step-1 unlocks only step-2 under staged deps",
         );
@@ -3382,16 +3375,16 @@ fn check_kahn_forward_wake_and_round_trip() {
         .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         let parsed_done = json::parse(done.stdout.as_str())
             .unwrap_or_else(|_| blaze_script::fail(SCRIPT, "done stdout valid JSON"));
-        let Value::Map(ref dm) = parsed_done else {
+        let Value::Object(ref dm) = parsed_done else {
             blaze_script::fail(SCRIPT, "done stdout is JSON object");
         };
-        let Some(Value::List(unlocked)) = dm.get("newly_unlocked") else {
+        let Some(Value::Array(unlocked)) = dm.get("newly_unlocked") else {
             blaze_script::fail(SCRIPT, "done stdout has newly_unlocked list");
         };
         check_ok(unlocked.len() == 1, "done step-1 unlocks exactly 1 task");
-        if let [Value::Map(item)] = unlocked.as_slice() {
+        if let [Value::Object(item)] = unlocked.as_slice() {
             check_ok(
-                matches!(item.get("id"), Some(Value::Text(s)) if s.as_str() == "step-2"),
+                matches!(item.get("id"), Some(Value::String(s)) if s.as_str() == "step-2"),
                 "done step-1 wakes step-2 (not step-3)",
             );
         } else {

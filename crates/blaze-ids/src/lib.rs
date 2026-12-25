@@ -66,9 +66,7 @@ pub use blaze_radix as radix;
 #[cfg(feature = "rng")]
 pub use blaze_rng as rng;
 mod std_hash;
-// blaze-data's forms of the IDs (`ToValue`, `FromValue`): one byte string each, the IDs' only
-// persisted form.
-#[cfg(feature = "data")]
+#[cfg(feature = "serde")]
 mod data;
 
 /// Borrow a fixed-width prefix and its remainder without copying or advancing on short input.

@@ -1823,6 +1823,9 @@ impl SpanPoolShard {
 static SPANS_POOLED: [SpanPoolShard; SPAN_POOL_SHARDS] =
     [const { SpanPoolShard::new() }; SPAN_POOL_SHARDS];
 
+#[cfg(test)]
+pub(crate) static SPAN_POOL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// 128-byte cache-padded word of the non-empty shard bitmap for [`SPANS_POOLED`].
 #[repr(align(128))]
 struct SpanPoolMaskWord(AtomicU64);
@@ -2962,7 +2965,7 @@ use std::panic;
 
     use super::{
         Abandoned, CHUNK, Describe, FRAME_RESERVE, Frame, HEADER, LOWEST, Layout, Ordering,
-        SPAN_POOL, SPAN_POOL_NONEMPTY, SPAN_POOL_SHARDS, SPAN_WARM, STACK, ShelfSize, Tag,
+        SPAN_POOL, SPAN_POOL_NONEMPTY, SPAN_POOL_SHARDS, SPAN_POOL_TEST_LOCK, SPAN_WARM, STACK, ShelfSize, Tag,
         UNSEALED, check_outer_address, cool_span_pool, header, in_task, pooled_span_bytes,
         ptr, put_current, tag, take_current, task, trim_span_pool,
     };
@@ -3100,9 +3103,12 @@ use std::panic;
 
     #[test]
     fn sharded_span_pool_handles_concurrent_non_task_frames_within_budget() {
+        let _exclusive_pool = SPAN_POOL_TEST_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
         trim_span_pool();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(16));
         let handles: Vec<_> = (0..16)
             .map(|tid| {
+                let barrier = std::sync::Arc::clone(&barrier);
                 std::thread::spawn(move || {
                     for round in 0..4u8 {
                         let frame = ok(Frame::with_reserve(16 << 20, Tag::Other));
@@ -3110,6 +3116,7 @@ use std::panic;
                             u8::try_from((i.wrapping_add(tid).wrapping_add(usize::from(round))) & 0xff).unwrap_or(0)
                         });
                         assert_eq!(slice.len(), 3 << 20);
+                        barrier.wait();
                     }
                 })
             })

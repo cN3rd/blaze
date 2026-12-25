@@ -10,7 +10,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::LangItem;
-use blaze_own::{DropWith, LenIdx, cap, format_in, replace_linear};
+use blaze_own::{LenIdx, cap, format_in};
 use blaze_zir::body::form::{
     ExprId as LExprId, Field as LField, Param, SegKind, Segment, SelfKind, Shape, TypeId, TypeRef, Variant as LVariant,
 };
@@ -1055,8 +1055,9 @@ impl World {
     #[cfg(test)]
     #[track_caller]
     pub(crate) fn assert_build(&mut self) {
-        if let Err((key, why)) = self.build() {
-            panic!("body {:#x}: {why:?}", key.0);
+        let failure = self.build().err().map(|(key, why)| (*key, alloc::format!("{why:?}")));
+        if let Some((key, why)) = failure {
+            panic!("body {:#x} ({}): {why}", key.0, self.fx.name_of(key));
         }
     }
 

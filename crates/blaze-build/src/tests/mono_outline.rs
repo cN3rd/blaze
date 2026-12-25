@@ -347,12 +347,14 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     let mut sym_subst = crate::Subst { args: &[sym_p], ground: &mut sym_ground, scratch: alloc };
+    let mut sym_adts = test_adts(&w, &b);
+    sym_adts.symbolic_air = true;
     let sym_air = match crate::lower_checked_to_air(
         &b.view(PROCESS_FN, proc_root),
         &checked,
         &proc_sig,
         &mut sym_subst,
-        &test_adts(&w, &b),
+        &sym_adts,
         alloc,
     ) {
         Ok(air) => air,

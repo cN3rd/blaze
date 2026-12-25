@@ -554,7 +554,11 @@ impl Tree {
                         let kind = entry.file_type().map_err(|error| fault("stat a directory entry of", error))?;
                         let is_dir = if kind.is_symlink() {
                             let child = Path::new(rel).join(&name);
-                            disk_node(root, child, blaze_own::planted::NoPlant)?.map_or(false, |(_, meta)| meta.is_dir())
+                            match disk_node(root, child, blaze_own::planted::NoPlant) {
+                                Ok(found) => found.is_some_and(|(_, meta)| meta.is_dir()),
+                                Err(TreeFault::Outside(_)) => continue,
+                                Err(other) => return Err(other),
+                            }
                         } else {
                             kind.is_dir()
                         };

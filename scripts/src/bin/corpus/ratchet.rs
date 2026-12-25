@@ -5,7 +5,8 @@ use std::{
     path::Path,
 };
 
-use blaze_script::{Put, Value, json};
+use blaze_script::{Put, json};
+use serde_json::Value;
 
 use super::{
     Args, CrateResult, Kind, SCRIPT,
@@ -53,7 +54,7 @@ pub(crate) fn load_baseline(path: &Path) -> Result<BTreeMap<String, LedgerEntry>
     let first = text.lines().find(|line| !line.trim().is_empty())
         .ok_or_else(|| format!("empty baseline {}", path.display()))?;
     if first.trim_end().ends_with('}')
-        && json::parse(first).is_ok_and(|v| v.as_map().is_some_and(|m| m.get("crate_name").is_some()))
+        && json::parse(first).is_ok_and(|v| v.as_object().is_some_and(|m| m.get("crate_name").is_some()))
     {
         return CorpusLedger::parse_jsonl(path, &text);
     }
@@ -62,10 +63,10 @@ pub(crate) fn load_baseline(path: &Path) -> Result<BTreeMap<String, LedgerEntry>
     } else {
         json::parse(&text).map_err(|e| format!("baseline {}: {e}", path.display()))?
     };
-    let obj = report.as_map().ok_or_else(|| "baseline report must be an object".to_owned())?;
+    let obj = report.as_object().ok_or_else(|| "baseline report must be an object".to_owned())?;
     if let Some(ledger) = obj.get("ledger") {
         let mut entries = BTreeMap::new();
-        let rows = ledger.as_list().ok_or_else(|| "baseline ledger must be an array".to_owned())?;
+        let rows = ledger.as_array().ok_or_else(|| "baseline ledger must be an array".to_owned())?;
         for (idx, row) in rows.iter().enumerate() {
             let entry = LedgerEntry::from_json_value(row)
                 .map_err(|e| format!("baseline ledger[{idx}]: {e}"))?;
@@ -210,7 +211,7 @@ fn sub_unit_regressions_keep_raw_counts_and_rates() -> Result<(), String> {
     assert!(markdown.contains("10 ms → 14 ms, 30000 → 30000 LOC (0.33 → 0.47 ms/KLOC)"));
     assert!(markdown.contains("20 KiB RSS → 28 KiB RSS"));
     let json = report.regressions_json();
-    let row = json.get("perf_rss_regressions").and_then(|v| v.as_list())
+    let row = json.get("perf_rss_regressions").and_then(|v| v.as_array())
         .and_then(|rows| rows.first()).ok_or("missing regression")?;
     assert_eq!(row.get("prev_loc"), Some(&json::of(&30_000_u64)));
     assert_eq!(row.get("cur_loc"), Some(&json::of(&30_000_u64)));
@@ -508,10 +509,10 @@ pub(crate) fn render_clusters_tab(clusters: &[BlastRadiusCluster]) -> String {
 
 pub(crate) fn render_ratchet_tab(summary: &Value) -> String {
     let mut out = String::from("{\n");
-    let obj = summary.as_map().unwrap_or_else(|| super::fail(SCRIPT, "invalid ratchet summary"));
+    let obj = summary.as_object().unwrap_or_else(|| super::fail(SCRIPT, "invalid ratchet summary"));
     for (key, value) in obj.iter() {
         out.push_str(&format!("  {key}: "));
-        if let Some(values) = value.as_list() {
+        if let Some(values) = value.as_array() {
             out.push('[');
             if key == "top_clusters" {
                 let fields = ["rank", "cluster_id", "layer", "unique_crates_unblocked"];
@@ -616,7 +617,7 @@ impl<'a> TabReader<'a> {
             if !self.eat(']') {
                 return Err("expected end of TAB row".to_owned());
             }
-            rows.push(Value::Map(row));
+            rows.push(Value::Object(row));
             self.require_separator(']')?;
         }
         Ok(json::list(rows))
@@ -638,7 +639,7 @@ impl<'a> TabReader<'a> {
                 }
                 self.require_separator('}')?;
             }
-            return Ok(Value::Map(obj));
+            return Ok(Value::Object(obj));
         }
         if self.eat('[') {
             if self.eat('[') {

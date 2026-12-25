@@ -435,6 +435,9 @@ impl<'a> Property {
             (PropPlant::None | PropPlant::AcceptUnfailed, seen) => seen,
         };
         let same = seen == Some(first.fault);
+        if seen.is_none() {
+            fill_from_values(&mut self.record, self.tape.iter().copied());
+        }
         let Some(shrinker) = self.shrinker.as_mut() else {
             return Err(PropertyError::NotWaiting { id, waiting: None });
         };

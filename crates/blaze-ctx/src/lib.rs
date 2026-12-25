@@ -1,25 +1,18 @@
 //! `blaze-ctx`: hierarchical 3-level repository context engine and hybrid search core.
 //!
-//! Pure `#![no_std]`, `#![blaze::sans_io]`, `#![forbid(unsafe_code)]`, zero third-party
-//! dependencies, explicit allocators (`blaze_own::Alloc`).
+//! The indexing and retrieval library is independent of filesystem and process access.
 //!
 //! - **Level 0** ([`DomainSummary`]): grouped architectural domain map across crates, docs, and `agents/`.
 //! - **Level 1** ([`CrateNode`], [`DocNode`], [`AgentNoteNode`]): unified concept nodes with status badges.
 //! - **Level 2** ([`SlicePtr`]): exact `file#Lstart-Lend` pointers on headings, exports, and notes.
 //! - **Hybrid Retrieval** ([`search`]): identifier-aware BM25 + character 3-gram overlap + optional
 //!   dense [`EmbeddingStore`] cosine similarity + 1-hop typed concept graph expansion, packed into
-//!   a strict token budget and rendered in compact LLM-first `blaze-tab` (or `blaze-json`).
+//!   a strict token budget and rendered in compact LLM-first `blaze-tab` (or serde JSON).
 //! - **Incremental Cache**: per-file BLAKE3 content hashes persisted in deterministic RFC 8949 CBOR.
 
-#![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
-#![deny(blaze::std_use)]
-#![deny(blaze::implicit_allocator)]
-#![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
 
 use core::borrow::Borrow;
 use core::cmp::Ordering;
@@ -27,7 +20,8 @@ use core::fmt;
 
 use blaze_own::Alloc;
 use blaze_own::cap::String;
-use blaze_tool_rt::guarded::{Guarded, format_scratch, guard};
+use blaze_tool_rt::guarded::{Guarded, guard};
+pub mod cache_wire;
 
 /// Index text can move independently through maps, vectors and fallible decoders.
 /// Keep its teardown attached so replacing a key or dropping a partial record
@@ -36,16 +30,16 @@ use blaze_tool_rt::guarded::{Guarded, format_scratch, guard};
 pub struct Text<'a>(Guarded<'a, String>);
 
 impl<'a> Text<'a> {
-    pub fn new() -> Self using alloc: Alloc<'a> {
-        Self(guard(String::new(), alloc))
+    pub fn new() -> Self {
+        Self(guard(String::new(), Alloc::global()))
     }
 
-    pub fn from_str(text: &str) -> Self using alloc: Alloc<'a> {
-        Self(guard(String::from_str(text), alloc))
+    pub fn from_str(text: &str) -> Self {
+        Self(guard(String::from(text), Alloc::global()))
     }
 
-    pub fn formatted(args: fmt::Arguments<'_>) -> Self using alloc: Alloc<'a> {
-        Self(format_scratch(alloc, args))
+    pub fn formatted(args: fmt::Arguments<'_>) -> Self {
+        Self(guard(format!("{args}"), Alloc::global()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -65,15 +59,11 @@ impl<'a> Text<'a> {
     }
 
     pub fn push_str(&mut self, text: &str) {
-        with alloc = self.0.1 {
-            self.0.0.push_str(text);
-        }
+        self.0.0.push_str(text);
     }
 
     fn push(&mut self, ch: char) {
-        with alloc = self.0.1 {
-            self.0.0.push(ch);
-        }
+        self.0.0.push(ch);
     }
 
     fn truncate(&mut self, len: usize) {

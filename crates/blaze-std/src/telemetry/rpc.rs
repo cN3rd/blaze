@@ -9,7 +9,6 @@ use core::{alloc::Allocator, fmt};
 
 use minicbor::{Decoder, data::Type};
 use crate::cbor_wire::{EncodeError, Error as CborError, Writer};
-use blaze_data::Int;
 use crate::int::{Cast, idx};
 use crate::safety::IntNarrowExt;
 use blaze_meter::{Bytes, Grouped, Ns};
@@ -453,7 +452,7 @@ fn write_custom_metric<A: Allocator, B: Allocator>(writer: &mut Writer<'_, B>, m
     writer.uint(m.sum)?;
     writer.uint(m.min)?;
     writer.uint(m.max)?;
-    writer.int(Int::from_i64(m.last))?;
+    writer.int(m.last)?;
     writer.uint(m.hits)?;
     writer.uint(m.total)?;
     match &m.dist {

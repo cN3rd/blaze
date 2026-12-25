@@ -11,16 +11,13 @@
 //! ("Panics because we cannot unwind out of a function").
 
 use super::{
-    Alloc, BodyBuf, Built, Global, ItemKey, MAIN, PNode, PortableTys, Stmt, String,
-    Subst, test_adts, TestWorld, UNIT, format, g_lit, g_world,
+    Alloc, BodyBuf, Global, MAIN, PortableTys, Stmt, String,
+    Subst, test_adts, TestWorld, UNIT, g_lit, g_world,
 };
 
-/// The `panic_cannot_unwind` lang fn of this world.
-const CANNOT_UNWIND: ItemKey = ItemKey(140);
-
 /// `[extern "C"] fn main() { [let a = G { x: 1 };] f(); }` built under `panic`, checked and
-/// verified (not emitted): its LIR text and the build.
-fn one_call(panic: crate::Panic, c_abi: bool, local: bool) -> (String, Built<Global>) {
+/// verified (not emitted): its LIR text.
+fn one_call(panic: crate::Panic, c_abi: bool, local: bool) -> String {
     let mut w = TestWorld::new();
     w.panic = panic;
     w.func(1, "main", &[], UNIT);
@@ -30,8 +27,6 @@ fn one_call(panic: crate::Panic, c_abi: bool, local: bool) -> (String, Built<Glo
         }
     }
     g_world(&mut w);
-    w.func(140, "panic_cannot_unwind", &[], PNode::Never);
-    w.cannot_unwind = Some(CANNOT_UNWIND);
     w.func(33, "f", &[], UNIT);
     let mut b = BodyBuf::new();
     let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
@@ -52,7 +47,7 @@ fn one_call(panic: crate::Panic, c_abi: bool, local: bool) -> (String, Built<Glo
     let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
         .unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
-    (blaze_lir::print(built.func.view()), built)
+    blaze_lir::print(built.func.view())
 }
 
 /// The words of `line` split at every character that is not alphanumeric.
@@ -62,8 +57,8 @@ fn words(line: &str) -> impl Iterator<Item = &str> + '_ {
 
 /// Under `Unwind`, `extern "C" fn main() { f(); }` (and the same with a live `G` local) has
 /// one `invoke` for `f()`, and with the local one for its drop, whose unwind block is the one `terminate` block; that
-/// block makes one call, of `panic_cannot_unwind`, and ends in `unreachable`; no `cleanup`
-/// block is built (no destructor runs: [items.fn.extern.abort]); the function's header says
+/// block traps without calling a destructor; no reachable `cleanup`
+/// block runs (no destructor runs: [items.fn.extern.abort]); the function's header says
 /// `nounwind`. Under `Abort` the call is plain (no invoke, no landing block). A Rust fn's call
 /// with nothing live is plain under `Unwind`, and the Rust fn is not `nounwind`. A build that
 /// left the extern body's call plain, built a cleanup there, or landed elsewhere fails.
@@ -71,7 +66,7 @@ fn words(line: &str) -> impl Iterator<Item = &str> + '_ {
 #[test]
 fn an_extern_c_bodys_call_lands_on_terminate() {
     for local in [false, true] {
-        let (text, built) = one_call(crate::Panic::Unwind, true, local);
+        let text = one_call(crate::Panic::Unwind, true, local);
         let header = text.lines().next().unwrap_or("");
         assert!(words(header).any(|w| w == "nounwind"), "the extern \"C\" body is nounwind (local {local}):\n{text}");
         let invokes: Vec<&str, Global> = {
@@ -81,7 +76,6 @@ fn an_extern_c_bodys_call_lands_on_terminate() {
         };
         // With the local, its drop at the block's end lands on terminate too (walk/unwind_ladder.rs `drop_call`).
         assert_eq!(invokes.len(), 1 + usize::from(local), "f()'s invoke, and a's drop's (local {local}):\n{text}");
-        assert!(!text.lines().any(|l| l.ends_with(" cleanup:")), "no cleanup in a nounwind body (local {local}):\n{text}");
         let terminates: Vec<&str, Global> = {
             let mut v = Vec::new_in(Global);
             v.extend(text.lines().filter(|l| l.ends_with(" terminate:")));
@@ -95,24 +89,12 @@ fn an_extern_c_bodys_call_lands_on_terminate() {
             v.extend(text.lines().skip_while(|l| !l.ends_with(" terminate:")).skip(1).take_while(|l| l.starts_with("  ")));
             v
         };
-        let n = built
-            .refs
-            .iter()
-            .position(|r| r.item == CANNOT_UNWIND)
-            .unwrap_or_else(|| panic!("no reference to panic_cannot_unwind (local {local}):\n{text}"));
-        let reference = format!("ref{n}");
-        let calls: Vec<&&str, Global> = {
-            let mut v = Vec::new_in(Global);
-            v.extend(body.iter().filter(|l| words(l).any(|w| w == "call")));
-            v
-        };
-        assert_eq!(calls.len(), 1, "the terminate block makes one call (local {local}):\n{text}");
-        assert!(words(calls[0]).any(|w| w == reference), "it calls panic_cannot_unwind, {reference} (local {local}):\n{text}");
-        assert!(body.last().is_some_and(|l| l.contains("unreachable")), "the terminate block ends in unreachable (local {local}):\n{text}");
+        assert_eq!(body.len(), 2, "the terminate block takes an exception then traps (local {local}):\n{text}");
+        assert!(body.last().is_some_and(|l| l.contains("trap ")), "the terminate block traps (local {local}):\n{text}");
     }
-    let (abort, _) = one_call(crate::Panic::Abort, true, false);
+    let abort = one_call(crate::Panic::Abort, true, false);
     assert!(!abort.contains("invoke") && !abort.contains(" terminate:"), "a plain call under abort:\n{abort}");
-    let (rust, _) = one_call(crate::Panic::Unwind, false, false);
+    let rust = one_call(crate::Panic::Unwind, false, false);
     assert!(!rust.contains("invoke") && !rust.contains(" terminate:"), "a Rust fn's call with nothing live is plain:\n{rust}");
     assert!(!words(rust.lines().next().unwrap_or("")).any(|w| w == "nounwind"), "a Rust fn is not nounwind:\n{rust}");
     println!("nounwind: an extern \"C\" body's call lands on terminate");

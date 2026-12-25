@@ -153,6 +153,7 @@ pub enum OutputMode {
 }
 
 /// `blaze test`'s arguments, parsed. Borrows the words (`'w`); the skip list is in `'a`.
+#[derive(Debug)]
 pub struct TestArgs<'w> {
     pub filter: Filter<'w>,
     pub skip: Scratch<&'w str>,

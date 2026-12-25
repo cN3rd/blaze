@@ -327,7 +327,7 @@ impl Decls {
             heads.push(leak(opaque, head));
         }
         // An ADT with a declared field: one head per ADT, its parameters the ADT's lifetimes.
-        let mut adts: vec::Vec<ItemKey> = vec::Vec::new();
+        let mut adts: vec::Vec<ItemKey> = self.adts.iter().map(|&(adt, _)| adt).collect();
         for &(adt, ..) in self.fields.iter() {
             if !adts.contains(&adt) {
                 adts.push(adt);

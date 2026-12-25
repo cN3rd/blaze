@@ -11,11 +11,11 @@
 //! have outgrown a refusal by cargo naming the lock, never a quiet update. This file only reads
 //! the JSON: it starts no cargo itself.
 
-use blaze_own::cap::VecInCompat;
 use std::collections::{BTreeMap, BTreeSet};
 use core::fmt;
 
-use blaze_script::{Value, json};
+use blaze_script::json;
+use serde_json::Value;
 
 use super::{DepsError, Fixture, Tree, expect, get_table, line_of, with_toml};
 
@@ -170,7 +170,7 @@ fn string<'v>(value: &'v Value, key: &str, path: &str, what: &'static str, at: &
 }
 
 fn array<'v>(value: &'v Value, key: &str, path: &str, what: &'static str, at: &str) -> Result<&'v [Value], ReachError> {
-    field(value, key, path, what, at)?.as_list().ok_or_else(|| ReachError::Shape { path: path.to_owned(), what, at: at.to_owned() })
+    field(value, key, path, what, at)?.as_array().map(Vec::as_slice).ok_or_else(|| ReachError::Shape { path: path.to_owned(), what, at: at.to_owned() })
 }
 
 /// The resolve in `text`, the metadata at `path` (named in errors). Read strictly
@@ -741,8 +741,8 @@ fn metadata(edges: &[(&str, &str, Option<&str>)]) -> String {
         .iter()
         .filter(|(name, _, _, member, _)| used(name, *member))
         .map(|(name, source, dir, _, bin)| {
-            let targets = if *bin { json!([{"kind": ["bin"], "name": BINARY}]) } else { json!([{"kind": ["lib"], "name": name}]) };
-            json!({"id": id(name), "name": name, "version": "1.0.0", "source": source, "manifest_path": (format!("{dir}/Cargo.toml")), "targets": targets})
+            let targets = if *bin { serde_json::json!([{"kind": ["bin"], "name": BINARY}]) } else { serde_json::json!([{"kind": ["lib"], "name": name}]) };
+            serde_json::json!({"id": id(name), "name": name, "version": "1.0.0", "source": source, "manifest_path": (format!("{dir}/Cargo.toml")), "targets": targets})
         })
         .collect();
     let members: Vec<String> = PKGS.iter().filter(|it| it.3).map(|it| id(it.0)).collect();
@@ -753,12 +753,12 @@ fn metadata(edges: &[(&str, &str, Option<&str>)]) -> String {
             let deps: Vec<Value> = edges
                 .iter()
                 .filter(|(from, ..)| from == name)
-                .map(|(_, to, kind)| json!({"name": to, "pkg": (id(to)), "dep_kinds": [{"kind": kind, "target": null}]}))
+                .map(|(_, to, kind)| serde_json::json!({"name": to, "pkg": (id(to)), "dep_kinds": [{"kind": kind, "target": null}]}))
                 .collect();
-            json!({"id": (id(name)), "deps": deps})
+            serde_json::json!({"id": (id(name)), "deps": deps})
         })
         .collect();
-    json::to_string(&json!({"packages": packages, "workspace_members": members, "resolve": {"nodes": nodes, "root": null}}))
+    json::to_string(&serde_json::json!({"packages": packages, "workspace_members": members, "resolve": {"nodes": nodes, "root": null}}))
 }
 
 fn lists(held: &str, tests: &str) -> Fixture {

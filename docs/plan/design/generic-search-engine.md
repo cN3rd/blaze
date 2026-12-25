@@ -93,7 +93,7 @@ Every `SearchHit` carries an exact additive `ScoreBreakdown` (`lexical + rrf +
 graph_authority + frecency + navboost_vote + recency + external == total`) and sorted
 `matched_terms`. `SearchResponse` renders directly to:
 
-- `blaze_data::Value` (`ToValue`, `crates/blaze-data`) for typed `blaze-repl` / `blaze-shell` pipelines
+- typed serde schemas and `serde_json::Value` for `blaze-repl` / `blaze-shell` pipelines; `blaze_tab::Value` only for lossless TAB bytes and special floats
 - `blaze-tab` (`format_tab`, `crates/blaze-tab`) compressing hits into compact union-header tables
 - RFC 8259 JSON (`format_json`, `crates/blaze-json`)
 - Human/LLM `--explain` text (`format_explain`)

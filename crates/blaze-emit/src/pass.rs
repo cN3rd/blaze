@@ -2752,9 +2752,12 @@ mod tests {
             }, "emit the padded pair forwarder");
             let words = code.bytes.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
             let mut incoming = words.clone();
-            let mut outgoing = words;
-            // Three slots round up to 32 bytes. Ignore stores to local cells before the call area opens.
-            assert!(outgoing.any(|w| w == enc::sub_imm(SP, SP, 32, false)));
+            let mut outgoing = words.clone();
+            // Three slots round up to 32 bytes, possibly reserved as a paired pad and a 16-byte subtraction.
+            let paired_pad = words.clone().any(|w| w == enc::stp_pre(31, 31, SP, -16));
+            let sub_16 = words.clone().any(|w| w == enc::sub_imm(SP, SP, 16, false));
+            assert!(words.clone().any(|w| w == enc::sub_imm(SP, SP, 32, false)) || (paired_pad && sub_16),
+                "{os:?}: the outgoing call area must reserve 32 bytes");
             for (ty, at) in params[8..].iter().zip([0, 8, 16]) {
                 assert_eq!(regs.next(*ty), None);
                 assert_eq!(nsaa.place(*ty), Some(stack::Stacked { at, bytes: 8 }));

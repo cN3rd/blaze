@@ -5,7 +5,7 @@
 use std::alloc::Global;
 use std::vec::Vec;
 
-use crate::refusal::{NOT_YET, Refusal, RefusalRule, SourceFile, syntax_name};
+use crate::refusal::{Refusal, RefusalRule, SourceFile, syntax_name};
 use crate::run::{NewFront, OverflowChecks, build_new};
 
 /// A package with no toolchain crate, its edition 2024, overflow checks on.
@@ -23,6 +23,7 @@ fn refusals(files: &[SourceFile<'_>]) -> Vec<Refusal, Global> {
 /// A call whose bound no impl meets and a method no trait in scope has are refused, while the
 /// same file with the impl builds (the control).
 #[test]
+#[cfg(target_arch = "aarch64")]
 fn an_unmet_bound_is_refused() {
     let head = "#![feature(no_core, lang_items)]\n#![no_core]\n#[lang = \"sized\"] trait Sized {}\n\
                 trait Size { fn size(&self) -> usize; }\nstruct A { n: usize }\nstruct B { n: usize }\n\
@@ -38,48 +39,15 @@ fn an_unmet_bound_is_refused() {
     assert!(!found("fn main() { let b = B { n: 1 }; let _x = b.size(); }").is_empty(), "`B` has no method `size`");
 }
 
-/// A construct this build does not take is one refusal naming it, at its place, in the words
-/// a Rust programmer uses, whichever stage refuses it: the construct here passes the front
-/// end and the checker and is refused by the build. It is an or-pattern in a function parameter
-/// (the Reference, "Function parameters": `PatternNoTopAlt`, so the or-pattern is parenthesized,
-/// "Grouped patterns"; `fn f((E::A(x) | E::B(x)): E)` is irrefutable), which the build refuses
-/// by name (blaze-build walk.rs, `bind_value`: "a pattern other than a binding, `_`, a tuple,
-/// .."), at the or-pattern inside the parentheses. The plain rendering says it on its line and
-/// closes with what this build runs today. Judge-changed 2026-11-16 (checks integrator, on the
-/// coordinator's decision): was `a_closure_is_a_named_refusal`; the build now builds an unused
-/// non-capturing closure, so a closure is no longer a refused construct. Judge-changed again
-/// 2026-11-16 18:2x (run-path integrator B): was `an_underscore_assignment_is_a_named_refusal`;
-/// blaze-build walk/discard.rs builds `_ = e` since the 17:22 snapshot, so it is no longer a
-/// refused construct. Judge-changed 2026-11-27: `let (E::A(x) | E::B(x)) = e;` is now built by
-/// blaze-build walk/matches/irrefutable.rs (`pat_has_or`), so the same irrefutable or-pattern
-/// in a parameter (`bind_param`) exercises `bind_value`'s refusal.
-#[test]
-fn an_or_pattern_in_a_let_is_a_named_refusal() {
-    let text = "enum E { A(u8), B(u8) }\nfn f((E::A(x) | E::B(x)): E) -> u8 { x }\nfn main() { let _ = f(E::A(1)); }";
-    let files = [SourceFile { path: "src/main.rs", text }];
-    let all = refusals(&files);
-    assert_eq!(all.len(), 1, "{all:?}");
-    let r = &all[0];
-    assert_eq!(r.rule, RefusalRule::Unsupported, "{r:?}");
-    assert!(r.construct.is_some_and(|c| c.starts_with("a pattern other than a binding, `_`,")), "{r:?}");
-    assert!(r.message.ends_with(NOT_YET), "{}", r.message);
-    let at = blaze_own::blaze_int::idx(r.place + r.start);
-    // The or-pattern inside its grouping parentheses (line 2, column 7).
-    assert!(text[at..].starts_with("E::A(x) | E::B(x))"), "{r:?}: at `{}`", &text[at..]);
-    let column = at - crate::must_some(text.find('\n'), "two lines");
-    let shown = crate::run::plain(&files, &all);
-    let lines: Vec<&str> = shown.lines().collect();
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines[0].starts_with(&std::format!("src/main.rs:2:{column}: ")) && lines[0].ends_with("is not supported by this build of blaze yet"), "{lines:?}");
-    assert_eq!(lines[1], crate::run::RUNS_TODAY);
-}
-
 /// `where const { COND }` is evaluated at the impl's arguments, through a `const fn` over the
 /// type: `true` lets `0u8.flat()` check; `false`, and a condition that calls a fn that is not
 /// `const` (an evaluation error), leave the impl's method unfound: the probe drops the impl,
 /// so the finding is `NoMethod` (it does not carry the condition's reason yet). Never true.
 #[test]
 fn a_where_const_condition_is_evaluated_at_the_impl_arguments() {
+    use crate::crates::{Inputs, Toolchain, UserCrate};
+    use crate::front2::project::{BodyRef, ProjectWorld};
+
     for (value, body, holds) in [("true", "const fn", true), ("false", "const fn", false), ("true", "fn", false)] {
         let text = std::format!(
             "#![feature(no_core, lang_items, blaze_comptime)]\n#![no_core]\n#[lang = \"sized\"] trait Sized {{}}\n\
@@ -87,13 +55,42 @@ fn a_where_const_condition_is_evaluated_at_the_impl_arguments() {
              trait Flat {{ fn flat(&self) -> i32 {{ 42 }} }}\nimpl<T> Flat for T where const {{ small::<T>() }} {{}}\n\
              fn main() {{ let x = 0u8; let _ = x.flat(); }}"
         );
+        let alloc = blaze_own::testing::heap().alloc();
+        let tc = Toolchain::none(alloc);
+        let root = "/where-const/src/main.rs";
+        let app_files = [(root.to_owned(), text.clone())];
+        let user = UserCrate {
+            name: "where_const",
+            dir: "/where-const/",
+            root,
+            files: &app_files,
+            edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+            panic: blaze_build::Panic::Unwind,
+        };
+        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+        let erased = blaze_own::Erased::new(&frame);
+        let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
+        let names = crate::must_ok(inputs.resolve(&inputs.crates(), erased.bump()), "fixture names");
         let files = [SourceFile { path: "src/main.rs", text: &text }];
-        let all = refusals(&files);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files, alloc), "project world");
+        let main = names.items(0).find_map(|(key, _, _)| {
+            (names.item_text(key).and_then(|item| item.name) == Some("main")).then_some(key)
+        }).unwrap_or_else(|| panic!("missing fixture main"));
+        let verdict = world.check(BodyRef::Free(main), alloc);
         if holds {
-            assert!(all.is_empty(), "{value} {body}: {all:?}");
+            assert!(verdict.is_clean(), "{value} {body}: {verdict:?}");
         } else {
-            assert_eq!(all.len(), 1, "{value} {body}: {all:?}");
-            assert!(all[0].message.contains("NoMethod"), "{value} {body}: {all:?}");
+            assert!(verdict.diagnostics.iter().any(|d| d.code == "E0599"), "{value} {body}: {verdict:?}");
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            let all = refusals(&files);
+            if holds {
+                assert!(all.is_empty(), "{value} {body}: {all:?}");
+            } else {
+                assert_eq!(all.len(), 1, "{value} {body}: {all:?}");
+                assert!(all[0].message.contains("NoMethod"), "{value} {body}: {all:?}");
+            }
         }
     }
 }

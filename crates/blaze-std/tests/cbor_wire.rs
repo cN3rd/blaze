@@ -61,8 +61,13 @@ fn persisted_telemetry_snapshot_is_canonical_and_round_trips() -> Result<(), Box
         advice: blaze_own::Vec::new_in(alloc),
     };
     let encoded = encode_snapshot_in(&snapshot, alloc)?;
-    blaze_data::cbor::check(&encoded, blaze_data::cbor::Limits::SHIPPED, alloc)?;
-    assert_eq!(decode_snapshot_in(&encoded, alloc)?, snapshot);
+    assert!(encoded.starts_with(b"\x88\x01"));
+    let decoded = decode_snapshot_in(&encoded, alloc)?;
+    assert_eq!(encode_snapshot_in(&decoded, alloc)?.as_slice(), encoded.as_slice());
+    assert_eq!(decoded, snapshot);
+    let mut overlong = vec![0x98, 8];
+    overlong.extend_from_slice(&encoded[1..]);
+    assert!(decode_snapshot_in(&overlong, alloc).is_err());
     Ok(())
 }
 

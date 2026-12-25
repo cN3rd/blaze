@@ -5,13 +5,13 @@
 
 use core::fmt;
 
-use blaze_data::{Map, ToValue, Value};
 use blaze_own::cap::BTreeMap;
-use blaze_own::{Alloc, Vec as DataVec};
+use blaze_own::Alloc;
 use blaze_tool_rt::guarded::{Guarded, Scratch, guard};
+use std::collections::BTreeMap as CacheMap;
 
+use crate::cache_wire::CacheValue;
 use crate::Text;
-use crate::format::DataFields;
 use crate::math::sqrt_f64;
 use crate::tree::MAX_CACHE_RESERVE;
 
@@ -26,6 +26,7 @@ pub enum EmbedError {
     NonFiniteValue { index: usize },
     /// The cache dimension exceeds the host's addressable size.
     DimensionOverflow { dim: u64, cause: core::num::TryFromIntError },
+    DimensionEncoding { dim: usize, cause: core::num::TryFromIntError },
     /// Malformed serialized embedding data in cache.
     MalformedCache,
 }
@@ -41,6 +42,7 @@ impl fmt::Display for EmbedError {
                 write!(f, "embedding vector contains non-finite float at index {index}")
             }
             EmbedError::DimensionOverflow { dim, cause } => write!(f, "invalid embedding dimension {dim}: {cause}"),
+            EmbedError::DimensionEncoding { dim, cause } => write!(f, "embedding dimension {dim} cannot be encoded as u64: {cause}"),
             EmbedError::MalformedCache => f.write_str("malformed embedding store in cached index"),
         }
     }
@@ -82,7 +84,7 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> Result<f64, EmbedError> {
 /// Optional fixed-dimension dense vector store keyed by canonical node ID (`crate:...`, `doc:...`, `note:...`).
 pub struct EmbeddingStore<'a> {
     dim: usize,
-    vectors: Guarded<'a, BTreeMap<Text<'a>, Scratch<'a, f32>>>,
+    vectors: Guarded<'a, BTreeMap<Text<'a>, Scratch<f32>>>,
 }
 
 impl<'a> EmbeddingStore<'a> {
@@ -125,11 +127,9 @@ impl<'a> EmbeddingStore<'a> {
             return Err(EmbedError::MalformedCache);
         }
         self.validate_query(vec)?;
-        with alloc = self.vectors.1 {
-            let mut owned = Scratch::with_capacity(vec.len().min(MAX_CACHE_RESERVE));
-            owned.extend_from_slice(vec);
-            self.vectors.0.insert(Text::from_str(node_id), owned);
-        }
+        let mut owned = Scratch::with_capacity(vec.len().min(MAX_CACHE_RESERVE), Alloc::global());
+        owned.extend_from_slice(vec);
+        self.vectors.0.insert(Text::from_str(node_id), owned);
         self.dim = vec.len();
         Ok(())
     }
@@ -165,40 +165,43 @@ impl<'a> EmbeddingStore<'a> {
         }
     }
 
-    /// Serializes this store to a [`blaze_data::Value`] (little-endian `f32` byte blobs for compactness).
-    pub fn to_value(&self, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-        let mut root = Map::with_capacity_in(2, alloc);
-        root.field("dim", self.dim.to_value(alloc), alloc);
-        let mut vecs = Map::with_capacity_in(self.vectors.0.len().min(MAX_CACHE_RESERVE), alloc);
+    /// Encode finite vectors as little-endian `f32` CBOR byte strings.
+    pub(crate) fn to_cache_value(&self) -> Result<CacheValue, EmbedError> {
+        let dim = u64::try_from(self.dim).map_err(|cause| EmbedError::DimensionEncoding { dim: self.dim, cause })?;
+        let mut root = CacheMap::new();
+        drop(root.insert("dim".to_owned(), CacheValue::UInt(dim)));
+        let mut vecs = CacheMap::new();
         for (k, v) in self.vectors.0.iter() {
             let byte_len = core::mem::size_of_val(v.as_slice());
-            let mut bytes = DataVec::with_capacity_in(byte_len.min(MAX_CACHE_RESERVE), alloc);
-            for &f in v.as_slice() {
+            let mut bytes = Vec::with_capacity(byte_len.min(MAX_CACHE_RESERVE));
+            for (index, &f) in v.as_slice().iter().enumerate() {
+                if !f.is_finite() {
+                    return Err(EmbedError::NonFiniteValue { index });
+                }
                 bytes.extend_from_slice(&f.to_le_bytes());
             }
-            vecs.field(k.as_str(), Value::Bytes(bytes), alloc);
+            drop(vecs.insert(k.as_str().to_owned(), CacheValue::Bytes(bytes)));
         }
-        root.field("vectors", Value::Map(vecs), alloc);
-        Value::Map(root)
+        drop(root.insert("vectors".to_owned(), CacheValue::Map(vecs)));
+        Ok(CacheValue::Map(root))
     }
 
-    /// Deserializes an [`EmbeddingStore`] from a [`blaze_data::Value`].
-    pub fn from_value(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Self, EmbedError> {
-        let Value::Map(map) = value else {
+    /// Decode the cache's bounded, byte-exact embedding wire fields.
+    pub(crate) fn from_cache_value(value: &CacheValue, alloc: Alloc<'a>) -> Result<Self, EmbedError> {
+        let CacheValue::Map(map) = value else {
             return Err(EmbedError::MalformedCache);
         };
-        let Some(Value::Int(n)) = map.get("dim") else {
+        let Some(CacheValue::UInt(dim)) = map.get("dim") else {
             return Err(EmbedError::MalformedCache);
         };
-        let dim = n.as_u64().ok_or(EmbedError::MalformedCache)?;
-        let dim = usize::try_from(dim).map_err(|cause| EmbedError::DimensionOverflow { dim, cause })?;
+        let dim = usize::try_from(*dim).map_err(|cause| EmbedError::DimensionOverflow { dim: *dim, cause })?;
         Self::validate_cache_dim(dim)?;
-        let Some(Value::Map(vecs_map)) = map.get("vectors") else {
+        let Some(CacheValue::Map(vecs_map)) = map.get("vectors") else {
             return Err(EmbedError::MalformedCache);
         };
         let mut store = Self::with_dim_in(dim, alloc);
         for (k, v) in vecs_map.iter() {
-            let Value::Bytes(raw) = v else {
+            let CacheValue::Bytes(raw) = v else {
                 return Err(EmbedError::MalformedCache);
             };
             if raw.is_empty() {
@@ -211,19 +214,17 @@ impl<'a> EmbeddingStore<'a> {
             if found != dim {
                 return Err(EmbedError::DimensionMismatch { expected: dim, found });
             }
-            with alloc = alloc {
-                let mut floats = Scratch::with_capacity(found.min(MAX_CACHE_RESERVE));
-                let mut wire = bstd::safety::WireSlice::new(raw.as_slice());
-                for index in 0..found {
-                    let bits = wire.take_u32_le().ok_or(EmbedError::MalformedCache)?;
-                    let value = f32::from_bits(bits);
-                    if !value.is_finite() {
-                        return Err(EmbedError::NonFiniteValue { index });
-                    }
-                    floats.push(value);
+            let mut floats = Scratch::with_capacity(found.min(MAX_CACHE_RESERVE), Alloc::global());
+            let mut wire = bstd::safety::WireSlice::new(raw.as_slice());
+            for index in 0..found {
+                let bits = wire.take_u32_le().ok_or(EmbedError::MalformedCache)?;
+                let value = f32::from_bits(bits);
+                if !value.is_finite() {
+                    return Err(EmbedError::NonFiniteValue { index });
                 }
-                store.vectors.0.insert(Text::from_str(k), floats);
+                floats.push(value);
             }
+            store.vectors.0.insert(Text::from_str(k), floats);
         }
         Ok(store)
     }
@@ -240,12 +241,10 @@ impl<'a> EmbeddingStore<'a> {
         keep: impl Fn(&str) -> bool,
     ) -> EmbeddingStore<'b> {
         let mut out = EmbeddingStore::with_dim_in(self.dim, alloc);
-        with alloc = alloc {
-            for (k, v) in self.vectors.0.iter().filter(|(k, _)| keep(k.as_str())) {
-                let mut owned = Scratch::with_capacity(v.len().min(MAX_CACHE_RESERVE));
-                owned.extend_from_slice(v.as_slice());
-                out.vectors.0.insert(Text::from_str(k.as_str()), owned);
-            }
+        for (k, v) in self.vectors.0.iter().filter(|(k, _)| keep(k.as_str())) {
+            let mut owned = Scratch::with_capacity(v.len().min(MAX_CACHE_RESERVE), Alloc::global());
+            owned.extend_from_slice(v.as_slice());
+            out.vectors.0.insert(Text::from_str(k.as_str()), owned);
         }
         out
     }

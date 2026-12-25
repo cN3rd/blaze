@@ -1,6 +1,6 @@
 //! LLM-first compact `blaze-tab` formatters for causal provenance reports and `blaze why`.
 //!
-//! Each helper builds a structured [`blaze_data::Value`] shaped for automatic homogeneous
+//! Each helper builds a TAB-specific [`Value`] shaped for automatic homogeneous
 //! columnar table compression (`[[col1 col2 ...]; [row1] ...]`), minimizing token count while
 //! staying 100% losslessly parseable by `blaze_tab::read`.
 //!
@@ -9,11 +9,10 @@
 
 use core::alloc::Allocator;
 
-use blaze_data::{Int as DataInt, Map, Value};
 use blaze_int::Int;
 // Value owns its strings and lists, and the tab writer returns its native string directly.
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, String, Vec};
-use blaze_tab::{KeyOrder, Limits, Style, TableMode, WriteError, WriteOptions};
+use blaze_tab::{KeyOrder, Limits, Map, Style, TableMode, Value, WriteError, WriteOptions};
 
 use crate::graph::CausalGraph;
 use crate::model::{CAUSAL_SCHEMA, CausalMeta, StageCutoffStats};
@@ -44,11 +43,11 @@ fn report_error<'a>(reason: &str, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
 }
 
 fn u64_val<'a>(value: u64) -> Value<Alloc<'a>> {
-    Value::Int(DataInt::from_u64(value))
+    Value::Int(value.into())
 }
 
 fn u32_val<'a>(value: u32) -> Value<Alloc<'a>> {
-    Value::Int(DataInt::from_u64(u64::from(value)))
+    Value::Int(u64::from(value).into())
 }
 
 fn digest_val<'a>(digest: u64, alloc: Alloc<'a>) -> Value<Alloc<'a>> {

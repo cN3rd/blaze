@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_data::{Int, Map, Value};
+use serde_json::{Map, Value};
 use blaze_own::Alloc;
 #[cfg(all(test, unix))]
 use blaze_own::cap::String as CapString;
@@ -19,7 +19,6 @@ use blaze_paths::{BLAZE_BIN, LAUNCHER_BIN, FACT_SHIM_BIN};
 pub const DEFAULT_KEEP_RECENT: usize = 5;
 const SNAPSHOT_HASH_HEX_LEN: usize = 16;
 type ShortHash = [u8; SNAPSHOT_HASH_HEX_LEN];
-pub(crate) type Json<'a> = Value<Alloc<'a>>;
 
 #[derive(Clone, Copy)]
 pub enum BinShelfIgnore {
@@ -231,23 +230,24 @@ pub struct GenerationRecord {
     pinned: bool,
 }
 
-pub(crate) fn json_text<'a>(text: &str, alloc: Alloc<'a>) -> Json<'a> {
-    Value::Text(blaze_own::String::from_str_in(text, alloc))
+pub(crate) fn json_text(text: &str) -> Value {
+    Value::String(text.to_owned())
 }
 
-pub(crate) fn json_number<'a>(number: u64) -> Json<'a> {
-    Value::Int(Int::from_u64(number))
+pub(crate) fn json_number(number: u64) -> Value {
+    Value::Number(number.into())
 }
 
-pub(crate) fn json_object<'a, const N: usize>(fields: [(&str, Json<'a>); N], alloc: Alloc<'a>) -> Json<'a> {
-    let mut map = Map::new_in(alloc);
+pub(crate) fn json_object<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    let mut map = Map::new();
     for (key, value) in fields {
-        drop(map.insert(blaze_own::String::from_str_in(key, alloc), value));
+        drop(map.insert(key.to_owned(), value));
     }
-    Value::Map(map)
+    map.sort_keys();
+    Value::Object(map)
 }
 
-pub fn json_encode<'a>(value: &Json<'a>, alloc: Alloc<'a>) -> Result<blaze_own::String<Alloc<'a>>, BinShelfError> {
+pub fn json_encode<'a>(value: &Value, alloc: Alloc<'a>) -> Result<blaze_own::String<Alloc<'a>>, BinShelfError> {
     serde_json::to_string(value).map(|json| blaze_own::String::from_str_in(&json, alloc))
         .map_err(|e| BinShelfError::Json(e.to_string()))
 }
@@ -257,23 +257,23 @@ impl GenerationRecord {
         hash_str(&self.short_hash)
     }
 
-    pub fn to_json<'a>(&self, alloc: Alloc<'a>) -> Json<'a> {
+    pub fn to_json(&self) -> Value {
         json_object([
             ("gen_id", json_number(self.gen_id)),
-            ("short_hash", json_text(self.hash(), alloc)),
-            ("binary_blake3", json_text(&self.binary_blake3, alloc)),
-            ("launcher_blake3", self.launcher_blake3.as_deref().map_or(Value::Null, |s| json_text(s, alloc))),
-            ("fact_shim_blake3", self.fact_shim_blake3.as_deref().map_or(Value::Null, |s| json_text(s, alloc))),
-            ("version", json_text(&self.version, alloc)),
-            ("src_rev", json_text(&self.src_rev, alloc)),
+            ("short_hash", json_text(self.hash())),
+            ("binary_blake3", json_text(&self.binary_blake3)),
+            ("launcher_blake3", self.launcher_blake3.as_deref().map_or(Value::Null, |s| json_text(s))),
+            ("fact_shim_blake3", self.fact_shim_blake3.as_deref().map_or(Value::Null, |s| json_text(s))),
+            ("version", json_text(&self.version)),
+            ("src_rev", json_text(&self.src_rev)),
             ("store_format", json_number(u64::from(self.store_format))),
             ("created_at", json_number(self.created_at)),
             ("verified", Value::Bool(self.verified)),
             ("pinned", Value::Bool(self.pinned)),
-        ], alloc)
+        ])
     }
 
-    fn from_json(value: &Json<'_>) -> Result<Self, &'static str> {
+    fn from_json(value: &Value) -> Result<Self, &'static str> {
         let get = |key| value.get(key);
         let text = |key| get(key).and_then(Value::as_str);
         let number = |key| get(key).and_then(Value::as_u64);
@@ -284,7 +284,7 @@ impl GenerationRecord {
             .filter(|s| is_digest(s) && s.starts_with(hash_str(&short_hash)))
             .ok_or("invalid binary_blake3 or short_hash prefix")?;
         let launcher = get("launcher_blake3").ok_or("invalid launcher_blake3")?;
-        let launcher_blake3 = if matches!(launcher, Value::Null) {
+        let launcher_blake3 = if launcher.is_null() {
             None
         } else {
             Some(String::from(launcher.as_str().filter(|s| is_digest(s)).ok_or("invalid launcher_blake3")?))
@@ -309,13 +309,13 @@ impl GenerationRecord {
     }
 }
 
-fn read_generations(root: &ShelfRoot, alloc: Alloc<'_>) -> Result<Option<Vec<GenerationRecord>>, BinShelfError> {
+fn read_generations(root: &ShelfRoot) -> Result<Option<Vec<GenerationRecord>>, BinShelfError> {
     let path = root.generations_path();
     let Some(bytes) = read_optional(&path)? else { return Ok(None) };
-    decode_generations(&path, &bytes, alloc).map(Some)
+    decode_generations(&path, &bytes).map(Some)
 }
 
-fn decode_generations(path: &Path, bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<GenerationRecord>, BinShelfError> {
+fn decode_generations(path: &Path, bytes: &[u8]) -> Result<Vec<GenerationRecord>, BinShelfError> {
     let mut gens = Vec::new();
     for (index, line) in bytes.split_inclusive(|byte| *byte == b'\n').enumerate() {
         let invalid = |detail| BinShelfError::InvalidHistory {
@@ -326,11 +326,9 @@ fn decode_generations(path: &Path, bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec
         if line.len() > 256 << 20 {
             return Err(invalid(String::from("JSON history line exceeds 256 MiB")));
         }
-        serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(line)
+        serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(line)
             .map_err(|e| invalid(e.to_string()))?;
-        let parsed: serde_json::Value = serde_json::from_slice(line).map_err(|e| invalid(e.to_string()))?;
-        let value = blaze_data::serde_value::from_json_in(&parsed, alloc)
-            .map_err(|e| invalid(e.to_owned()))?;
+        let value: Value = serde_json::from_slice(line).map_err(|e| invalid(e.to_string()))?;
         let generation = GenerationRecord::from_json(&value).map_err(|e| invalid(String::from(e)))?;
         if gens.last().map_or(false, |last: &GenerationRecord| last.gen_id >= generation.gen_id) {
             return Err(invalid(String::from("generation IDs must be strictly increasing")));
@@ -346,9 +344,8 @@ pub fn doctor_history<'a>(
     current: Option<&str>,
     snapshot_exists: impl Fn(&str) -> bool,
     snapshots: impl Iterator<Item = &'a str>,
-    alloc: Alloc<'_>,
 ) -> Result<(usize, usize, usize), BinShelfError> {
-    let generations = decode_generations(Path::new(BINS_GENERATIONS), bytes, alloc)?;
+    let generations = decode_generations(Path::new(BINS_GENERATIONS), bytes)?;
     let broken = generations.iter().filter(|generation| !snapshot_exists(generation.hash())).count();
     let current = current.and_then(parse_hash_name);
     let plan = plan_gc_retention(&generations, current.as_ref(), None, DEFAULT_KEEP_RECENT);
@@ -356,9 +353,9 @@ pub fn doctor_history<'a>(
     Ok((generations.len(), broken, evictable))
 }
 
-pub fn list_generations(root: &ShelfRoot, alloc: Alloc<'_>) -> Result<(Vec<GenerationRecord>, Option<ShortHash>), BinShelfError> {
+pub fn list_generations(root: &ShelfRoot) -> Result<(Vec<GenerationRecord>, Option<ShortHash>), BinShelfError> {
     let current = root.current()?;
-    Ok((read_generations(root, alloc)?.unwrap_or_default(), current))
+    Ok((read_generations(root)?.unwrap_or_default(), current))
 }
 
 fn resolve_selector<'a>(gens: &'a [GenerationRecord], selector: &str) -> Result<&'a GenerationRecord, BinShelfError> {
@@ -543,7 +540,7 @@ fn write_generations<'a>(
     let mut file = fs::File::create_new(&tmp).map_err(|e| io_err("creating temporary history", &tmp, e))?;
     let write = || -> Result<(), BinShelfError> {
         for generation in gens {
-            let line = json_encode(&generation.to_json(alloc), alloc)?;
+            let line = json_encode(&generation.to_json(), alloc)?;
             file.write_all(line.as_bytes()).and_then(|()| file.write_all(b"\n"))
                 .map_err(|e| io_err("writing history", &tmp, e))?;
         }
@@ -595,7 +592,7 @@ fn stage_snapshot(
         if let Some(bytes) = shim {
             write_snapshot_file(&stage, FACT_SHIM_BIN, bytes, 0o555)?;
         }
-        let meta = json_encode(&generation.to_json(alloc), alloc)?;
+        let meta = json_encode(&generation.to_json(), alloc)?;
         write_snapshot_file(&stage, BINS_META, meta.as_bytes(), 0o444)?;
         sync_dir(&stage)?;
         fs::rename(&stage, &dst).map_err(|e| io_err("publishing snapshot", &dst, e))?;
@@ -734,7 +731,7 @@ pub fn promote_generation(root: &ShelfRoot, opts: PromoteOpts<'_>, alloc: Alloc<
     let snapshot = root.snapshot(hash_str(&short_hash));
 
     let _lock = root.lock()?;
-    let (mut gens, current) = list_generations(root, alloc)?;
+    let (mut gens, current) = list_generations(root)?;
     let (exists, (launcher_blake3, fact_shim_blake3)) = match fs::symlink_metadata(&snapshot) {
         Ok(meta) if meta.is_dir() => {
             let previous = latest_for_hash(&gens, &short_hash);
@@ -783,17 +780,17 @@ pub fn promote_generation(root: &ShelfRoot, opts: PromoteOpts<'_>, alloc: Alloc<
     Ok(PromoteOutcome { generation, already_present: false })
 }
 
-pub fn use_generation(root: &ShelfRoot, selector: &str, alloc: Alloc<'_>) -> Result<GenerationRecord, BinShelfError> {
-    switch_generation(root, Some(selector), SwitchFault::None, alloc)
+pub fn use_generation(root: &ShelfRoot, selector: &str) -> Result<GenerationRecord, BinShelfError> {
+    switch_generation(root, Some(selector), SwitchFault::None)
 }
 
-pub fn rollback_generation(root: &ShelfRoot, alloc: Alloc<'_>) -> Result<GenerationRecord, BinShelfError> {
-    switch_generation(root, None, SwitchFault::None, alloc)
+pub fn rollback_generation(root: &ShelfRoot) -> Result<GenerationRecord, BinShelfError> {
+    switch_generation(root, None, SwitchFault::None)
 }
 
-fn switch_generation(root: &ShelfRoot, selector: Option<&str>, fault: SwitchFault, alloc: Alloc<'_>) -> Result<GenerationRecord, BinShelfError> {
+fn switch_generation(root: &ShelfRoot, selector: Option<&str>, fault: SwitchFault) -> Result<GenerationRecord, BinShelfError> {
     let _lock = root.lock()?;
-    let (mut gens, current) = list_generations(root, alloc)?;
+    let (mut gens, current) = list_generations(root)?;
     let generation = match selector {
         Some(selector) => resolve_selector(&gens, selector)?,
         None => select_rollback_target(&gens, current.as_ref()).ok_or(BinShelfError::NoRollbackTarget)?,
@@ -834,7 +831,7 @@ impl ShelfGc {
         // A dry run must not create either the shelf or a writer lock.
         let lock = if dry_run { None } else { Some(root.lock()?) };
         let current = root.current()?;
-        let Some(history) = read_generations(root, alloc)? else {
+        let Some(history) = read_generations(root)? else {
             let retained_hashes = legacy_retention(root, keep_verified, current.as_ref())?;
             return Ok(Self { _lock: lock, retained_hashes, evicted_generations: 0 });
         };
@@ -1010,20 +1007,20 @@ pub fn sibling_launcher(host: &bstd::host::Host) -> Option<PathBuf> {
 }
 
 impl PromoteOutcome {
-    pub fn to_json<'a>(&self, alloc: Alloc<'a>) -> Json<'a> {
+    pub fn to_json(&self) -> Value {
         json_object([
-            ("generation", self.generation.to_json(alloc)),
+            ("generation", self.generation.to_json()),
             ("already_present", Value::Bool(self.already_present)),
-        ], alloc)
+        ])
     }
 
-    pub fn upgrade_json<'a>(&self, hot: bool, fast_dev: bool, alloc: Alloc<'a>) -> Json<'a> {
+    pub fn upgrade_json(&self, hot: bool, fast_dev: bool) -> Value {
         json_object([
-            ("generation", self.generation.to_json(alloc)),
+            ("generation", self.generation.to_json()),
             ("hot", Value::Bool(hot)),
             ("fast_dev", Value::Bool(hot || fast_dev)),
             ("already_present", Value::Bool(self.already_present)),
-        ], alloc)
+        ])
     }
 }
 
@@ -1052,20 +1049,17 @@ pub fn print_listing(
     Ok(())
 }
 
-pub fn listing_json<'a>(
+pub fn listing_json(
     gens: &[GenerationRecord],
     current: Option<&ShortHash>,
-    alloc: Alloc<'a>,
-) -> Result<Json<'a>, &'static str> {
+) -> Value {
     let active = current.and_then(|hash| latest_for_hash(gens, hash));
-    let mut rows = blaze_own::Vec::try_with_capacity_in(gens.len(), alloc)
-        .map_err(|_| "the generation list exceeded the command frame")?;
-    rows.extend(gens.iter().map(|generation| generation.to_json(alloc)));
-    Ok(json_object([
-        ("current_hash", current.map_or(Value::Null, |hash| json_text(hash_str(hash), alloc))),
+    let rows = gens.iter().map(GenerationRecord::to_json).collect();
+    json_object([
+        ("current_hash", current.map_or(Value::Null, |hash| json_text(hash_str(hash)))),
         ("current_gen_id", active.map_or(Value::Null, |generation| json_number(generation.gen_id))),
-        ("generations", Value::List(rows)),
-    ], alloc))
+        ("generations", Value::Array(rows)),
+    ])
 }
 
 impl GcOutcome {
@@ -1081,21 +1075,18 @@ impl GcOutcome {
         Ok(())
     }
 
-    pub fn to_json<'a>(&self, dry_run: bool, alloc: Alloc<'a>) -> Result<Json<'a>, &'static str> {
-        Ok(json_object([
+    pub fn to_json(&self, dry_run: bool) -> Value {
+        json_object([
             ("dry_run", Value::Bool(dry_run)),
-            ("retained_hashes", json_hashes(&self.retained_hashes, alloc)?),
-            ("evicted_hashes", json_hashes(&self.evicted_hashes, alloc)?),
+            ("retained_hashes", json_hashes(&self.retained_hashes)),
+            ("evicted_hashes", json_hashes(&self.evicted_hashes)),
             ("evicted_generations", json_number(bstd::int::Cast::<usize, u64>::widen(self.evicted_generations))),
-        ], alloc))
+        ])
     }
 }
 
-fn json_hashes<'a>(hashes: &[String], alloc: Alloc<'a>) -> Result<Json<'a>, &'static str> {
-    let mut list = blaze_own::Vec::try_with_capacity_in(hashes.len(), alloc)
-        .map_err(|_| "the snapshot hash list exceeded the command frame")?;
-    list.extend(hashes.iter().map(|hash| json_text(hash, alloc)));
-    Ok(Value::List(list))
+fn json_hashes(hashes: &[String]) -> Value {
+    Value::Array(hashes.iter().map(|hash| json_text(hash)).collect())
 }
 
 #[cfg(all(test, unix))]
@@ -1153,7 +1144,6 @@ mod tests {
 
     #[test]
     fn promote_gen1_then_gen2_keeps_gen1_immutable_and_flips_current_atomically() -> TestResult {
-        let alloc = test_alloc();
         let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-promote-");
         let root = ShelfRoot::from_user_home(base.join("home").as_path());
         let stage = base.join("stage");
@@ -1197,7 +1187,7 @@ mod tests {
         assert!(fs::read(root.bin_dir().join(LAUNCHER_BIN))? == b"launcher-v2");
         assert!(fs::read(snap1.join(BLAZE_BIN))? == b"blaze-binary-v1-payload");
 
-        let (gens, cur) = list_generations(&root, alloc)?;
+        let (gens, cur) = list_generations(&root)?;
         assert!(gens.len() == 2);
         assert!(cur == Some(p2.generation.short_hash));
         Ok(())
@@ -1205,36 +1195,35 @@ mod tests {
 
     #[test]
     fn rollback_flips_back_to_prior_verified_and_preserves_forward_use() -> TestResult {
-        let alloc = test_alloc();
         let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-rollback-");
         let root = ShelfRoot::from_user_home(base.join("home").as_path());
         let stage = base.join("stage");
         fs::create_dir_all(&stage)?;
 
         // No generations -> rollback fails cleanly.
-        assert!(matches!(rollback_generation(&root, alloc), Err(BinShelfError::NoRollbackTarget)));
+        assert!(matches!(rollback_generation(&root), Err(BinShelfError::NoRollbackTarget)));
 
         let b1 = write_bin(&stage, "blaze-1", b"compiler-v1")?;
         let b2 = write_bin(&stage, "blaze-2", b"compiler-v2-unverified")?;
         let b3 = write_bin(&stage, "blaze-3", b"compiler-v3")?;
 
         let p1 = promote_test(&root, &b1, None, "0.2-dev", "src-aaaa0001", 100, true, false)?;
-        assert!(matches!(rollback_generation(&root, alloc), Err(BinShelfError::NoRollbackTarget)));
+        assert!(matches!(rollback_generation(&root), Err(BinShelfError::NoRollbackTarget)));
 
         let _p2 = promote_test(&root, &b2, None, "0.2-dev", "src-aaaa0002", 200, false, false)?;
         let p3 = promote_test(&root, &b3, None, "0.2-dev", "src-aaaa0003", 300, true, false)?;
 
         // Rollback skips unverified #2 and lands on verified #1 in 1 step.
-        let rolled = rollback_generation(&root, alloc)?;
+        let rolled = rollback_generation(&root)?;
         assert!(rolled.gen_id == 1);
         assert!(rolled.short_hash == p1.generation.short_hash);
         assert!(fs::read(root.bin_dir().join(BLAZE_BIN))? == b"compiler-v1");
 
         // No prior verified generation before #1 -> fails cleanly without ping-ponging.
-        assert!(matches!(rollback_generation(&root, alloc), Err(BinShelfError::NoRollbackTarget)));
+        assert!(matches!(rollback_generation(&root), Err(BinShelfError::NoRollbackTarget)));
 
         // Gen #3 is preserved intact so `use 3` goes forward again!
-        let forward = use_generation(&root, "3", alloc)?;
+        let forward = use_generation(&root, "3")?;
         assert!(forward.gen_id == 3);
         assert!(forward.short_hash == p3.generation.short_hash);
         assert!(fs::read(root.bin_dir().join(BLAZE_BIN))? == b"compiler-v3");
@@ -1243,7 +1232,6 @@ mod tests {
 
     #[test]
     fn use_resolves_gen_id_hash_and_src_prefixes_and_refuses_ambiguous_prefix() -> TestResult {
-        let alloc = test_alloc();
         let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-use-");
         let root = ShelfRoot::from_user_home(base.join("home").as_path());
         let stage = base.join("stage");
@@ -1256,19 +1244,19 @@ mod tests {
 
         // Unambiguous hash prefix resolves cleanly.
         let hash1_prefix = &p1.generation.binary_blake3[..8];
-        let activated = use_generation(&root, hash1_prefix, alloc)?;
+        let activated = use_generation(&root, hash1_prefix)?;
         assert!(activated.gen_id == 1);
 
         // Unambiguous src_rev prefix resolves cleanly.
-        let activated = use_generation(&root, "src-dead0002", alloc)?;
+        let activated = use_generation(&root, "src-dead0002")?;
         assert!(activated.gen_id == 2);
 
         // `#1` syntax resolves cleanly.
-        let activated = use_generation(&root, "#1", alloc)?;
+        let activated = use_generation(&root, "#1")?;
         assert!(activated.gen_id == 1);
 
         // Ambiguous prefix shared by gen #1 and gen #2 MUST refuse loudly!
-        let ambig = use_generation(&root, "src-dead", alloc);
+        let ambig = use_generation(&root, "src-dead");
         assert!(
             matches!(ambig, Err(BinShelfError::AmbiguousSelector { ref matches, .. }) if matches.len() == 2),
             "expected AmbiguousSelector, got {ambig:?}"
@@ -1384,8 +1372,8 @@ mod tests {
             let bin = write_bin(&stage, "blaze", &[i])?;
             promote_test(&root, &bin, None, "dev", "src", u64::from(i), true, false)?;
         }
-        let previous = use_generation(&root, "#1", alloc)?;
-        let current = use_generation(&root, "#3", alloc)?;
+        let previous = use_generation(&root, "#1")?;
+        let current = use_generation(&root, "#3")?;
         let gc = ShelfGc::for_home(home, false, alloc)?;
         assert!(gc.retains(previous.hash()));
         assert!(gc.retains(current.hash()));
@@ -1394,13 +1382,12 @@ mod tests {
         gc_generations(&root, DEFAULT_KEEP_RECENT, false, alloc)?;
         assert!(root.snapshot(previous.hash()).is_dir());
         assert_eq!(read_link_hash(&root.bins_dir(), BINS_PREVIOUS)?, Some(previous.short_hash));
-        assert_eq!(rollback_generation(&root, alloc)?.gen_id, 2);
+        assert_eq!(rollback_generation(&root)?.gen_id, 2);
         Ok(())
     }
 
     #[test]
     fn interrupted_atomic_symlink_swap_never_leaves_current_missing() -> TestResult {
-        let alloc = test_alloc();
         let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-fault-");
         let root = ShelfRoot::from_user_home(base.join("home").as_path());
         let stage = base.join("stage");
@@ -1412,11 +1399,11 @@ mod tests {
         let p2 = promote_test(&root, &b2, None, "0.2-dev", "src-0002", 2, true, false)?;
 
         // Switch back to #1 so current is #1.
-        let _ = use_generation(&root, "1", alloc)?;
+        let _ = use_generation(&root, "1")?;
         assert!(root.current()? == Some(p1.generation.short_hash));
 
         // Simulate crash/interruption right before `rename(2)` while switching to #2!
-        let err = switch_generation(&root, Some("2"), SwitchFault::FailBeforeRename, alloc);
+        let err = switch_generation(&root, Some("2"), SwitchFault::FailBeforeRename);
         assert!(err.is_err(), "injected fault must fail switch");
 
         // `current` MUST still exist and point cleanly to #1, and `bin/blaze` MUST still read #1!
@@ -1424,7 +1411,7 @@ mod tests {
         assert!(fs::read(root.bin_dir().join(BLAZE_BIN))? == b"stable-gen-1");
 
         // Retrying without fault succeeds cleanly and flips to #2!
-        let switched = use_generation(&root, "2", alloc)?;
+        let switched = use_generation(&root, "2")?;
         assert!(switched.short_hash == p2.generation.short_hash);
         assert!(fs::read(root.bin_dir().join(BLAZE_BIN))? == b"candidate-gen-2");
         Ok(())
@@ -1472,19 +1459,19 @@ mod tests {
                         expected_bytes.entry(String::from(out.generation.hash())).or_insert(payload);
                     }
                     2 => {
-                        let (gens, _) = list_generations(&root, alloc).map_err(|e| Broke::Oracle(std::format!("list: {e}")))?;
+                        let (gens, _) = list_generations(&root).map_err(|e| Broke::Oracle(std::format!("list: {e}")))?;
                         if !gens.is_empty() {
                             let target = &gens[tape.index(gens.len(), "target")];
                             let fault = if tape.coin("fault") { SwitchFault::FailBeforeRename } else { SwitchFault::None };
                             let sel = std::format!("{}", target.gen_id);
-                            let res = switch_generation(&root, Some(&sel), fault, alloc);
+                            let res = switch_generation(&root, Some(&sel), fault);
                             if matches!(fault, SwitchFault::None) {
                                 res.map_err(|e| Broke::Oracle(std::format!("use failed: {e}")))?;
                             }
                         }
                     }
                     3 => {
-                        drop(rollback_generation(&root, alloc));
+                        drop(rollback_generation(&root));
                     }
                     4 => {
                         let keep = tape.index(4, "keep");
@@ -1499,7 +1486,7 @@ mod tests {
 
                 // Invariant oracle after EVERY step: if `current` is set, it MUST point to a valid
                 // immutable snapshot whose `blaze` bytes match the exact original bytes ever promoted!
-                let (gens, cur) = list_generations(&root, alloc).map_err(|e| Broke::Oracle(std::format!("oracle list: {e}")))?;
+                let (gens, cur) = list_generations(&root).map_err(|e| Broke::Oracle(std::format!("oracle list: {e}")))?;
                 if let Some(cur_hash) = cur {
                     let h = hash_str(&cur_hash);
                     let snap = root.snapshot(h);

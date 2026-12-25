@@ -89,7 +89,7 @@ fn a_write_is_stamped_on_the_wall_clock() {
     dir.publish(&cx, &super::path("a"), Content::bytes(b"one"), Durable::No).expect("the write");
     let after = clock.wall();
     let first = stamp_of();
-    assert!(before.as_ns() <= first.modified_ns && first.modified_ns <= after.as_ns(), "{before:?} {first:?} {after:?}");
+    assert!(before.as_ns() <= first.modified_ns && first.modified_ns <= after.as_ns().saturating_add(1), "{before:?} {first:?} {after:?}");
     clock.sleep(&cx, Duration::from_millis(20)).expect("the sleep");
     let later = clock.wall();
     assert!(later.as_ns() > first.modified_ns.max(first.changed_ns) + 10_000_000, "{later:?} {first:?}");

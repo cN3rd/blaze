@@ -2009,7 +2009,7 @@ fn first_sites(facts: &CrateFacts, col: Col, added: Option<&BTreeMap<String, BTr
 /// of its own `#[macro_export]` macros by path (`crate::name!`, `$crate::name!`), refused by
 /// name. A tool attribute at the root makes rustc read the whole crate as macro-expanded, and
 /// then "macro-expanded `macro_export` macros from the current crate cannot be referred to by
-/// absolute paths" (blaze-data, blaze-mem, blaze-phf, blaze-sim, blaze-rng).
+/// absolute paths" (blaze-tab, blaze-mem, blaze-phf, blaze-sim, blaze-rng).
 fn macro_path_problems(counts: &SansCounts) -> Vec<String> {
     let mut out = Vec::new();
     for (krate, facts) in counts {

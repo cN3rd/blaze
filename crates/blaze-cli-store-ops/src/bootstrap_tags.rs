@@ -10,6 +10,7 @@ use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use blaze_own::Alloc;
+use serde::{Deserialize, Serialize};
 use blaze_paths::{BLAZE_BIN, FACT_SHIM_BIN, LAUNCHER_BIN};
 use crate::bin_shelf::{self as shelf, BinShelfError, ShelfRoot};
 #[cfg(unix)]
@@ -30,20 +31,24 @@ pub struct BootstrapTagStore {
     store_dir: PathBuf,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BootstrapProvenance {
     FromScratch,
     FromPrior { parent_digest: String },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TaggedBootstrapBin {
     pub version: String,
     pub git_commit: String,
     pub git_commit_short: String,
     pub tree_digest: String,
     pub binary_digest: String,
+    #[serde(deserialize_with = "index::required_nullable")]
     pub launcher_digest: Option<String>,
+    #[serde(deserialize_with = "index::required_nullable")]
     pub fact_shim_digest: Option<String>,
     pub target_triple: String,
     pub provenance: BootstrapProvenance,

@@ -740,20 +740,19 @@ fn a_computed_data_read_is_followed_as_a_checkout_read() {
     let (data, first) = given_of(FACT_FIRST);
     let noted = |lines: &[std::string::String]| lines.iter().any(|line| line.contains("without an available FileItems record") || line.contains("`target`"));
 
-    // 1. Discovery: checked, no note, not owed; the row holds what the body saw, and no task
-    //    defines the cell yet (the leaf is saved for the next request).
+    // 1. Discovery: checked, no note, not owed; the body makes the Given row that defines
+    //    the cell it read, so compact storage retains its full observed digest.
     let (_, lines, _) = said(&io, false);
     assert!(!noted(&lines), "the body is checked, with no note: {lines:?}");
     let cold = stored(&io);
     assert!(!cold.answer.rows[&target].failed, "the computed include is read as a literal one is");
     assert_eq!(cold.answer.rows[&target].read_of(&data).0, Some(first), "the row holds what the body read");
     assert!(!cold.answer.owed_tasks.contains_key(&target), "the leaf, not an owe, covers the read");
-    assert!(!cold.answer.rows.contains_key(&data.of), "no task defines the cell in the request that found it");
+    assert!(cold.answer.rows.contains_key(&data.of), "the first reader makes its Given cell");
 
     // 2. From the second request on, the file is a followed leaf whose answer is what the body
     //    saw. Either nothing moved and the certificate stands, or the phase path plans the leaf's
-    //    `Given` task, which defines the cell to what the row saw. In both cases no body is
-    //    entered.
+    //    `Given` task. In both cases no body is entered.
     let (_, replayed, second) = said(&io, false);
     assert_eq!(bodies_entered(&second), 0, "the second request after discovery enters no body");
     assert!(!noted(&replayed), "{replayed:?}");
@@ -787,16 +786,12 @@ fn a_computed_data_read_is_followed_as_a_checkout_read() {
 }
 
 #[test]
-#[should_panic(expected = "an edit of the included file must enter its reader")]
-fn the_oracle_catches_a_computed_data_read_left_unfollowed() {
+#[should_panic(expected = "stale compact observation")]
+fn a_computed_data_read_without_its_given_maker_cannot_be_published() {
     use crate::engine_bodies::BodyFault::DropDataLeaf;
     let io = fact_world(FACT_FIRST);
     write(&io, "a/src/lib.rs", COMPUTED);
     with_fault(DropDataLeaf, || said(&io, false));
-    with_fault(DropDataLeaf, || said(&io, false));
-    write(&io, FACT_PATH, FACT_EDIT);
-    let (_, _, edited) = with_fault(DropDataLeaf, || said(&io, false));
-    assert_eq!(bodies_entered(&edited), 2, "an edit of the included file must enter its reader");
 }
 
 // ---- D168 (2): A WORLD IS OPENED BY NEED ----------------------------------------------------

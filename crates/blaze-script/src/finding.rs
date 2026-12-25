@@ -17,7 +17,8 @@
 //! the site beyond its kind (a clone's `// clone:` comment, a recursive function's name), or null.
 
 // The module and, by the same name, the `json!` macro.
-use crate::{json, json::Value};
+use crate::json;
+use serde_json::Value;
 
 /// The schema every ratchet's `findings` document says it is.
 pub const SCHEMA: &str = "blaze-findings/1";
@@ -49,12 +50,12 @@ pub struct Finding {
 pub fn document(source: &str, kinds: &[Kind], mut findings: Vec<Finding>) -> Value {
     findings.sort();
     let kinds = json::list(kinds.iter().map(|it| {
-        json!({"name": it.name, "label": it.label, "rule": it.rule, "instead": it.instead, "mechanical": it.mechanical})
+        serde_json::json!({"name": it.name, "label": it.label, "rule": it.rule, "instead": it.instead, "mechanical": it.mechanical})
     }));
     let findings = json::list(findings.iter().map(|it| {
-        json!({"crate": it.krate, "file": it.file, "line": it.line, "kind": it.kind, "detail": it.detail})
+        serde_json::json!({"crate": it.krate, "file": it.file, "line": it.line, "kind": it.kind, "detail": it.detail})
     }));
-    json!({"schema": SCHEMA, "source": source, "kinds": kinds, "findings": findings})
+    serde_json::json!({"schema": SCHEMA, "source": source, "kinds": kinds, "findings": findings})
 }
 
 /// [`document`] as the one line `findings` prints: [`json::to_string`]'s compact form, the

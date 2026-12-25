@@ -218,7 +218,6 @@ fn bun_diff_screenshot_examples() {
     let stripped = crate::ansi::strip_in(colored.as_str(), h.alloc()).expect("strip ansi");
     assert_eq!(stripped.as_str(), patch.as_str());
 }
-
 #[test]
 fn multi_file_patch_and_fuzz_offset() {
     let h = heap();
@@ -587,42 +586,4 @@ fn inline_ansi_patch_strips_back_identically() {
     assert!(crate::ansi::has_ansi(inline.as_str()));
     let stripped = crate::ansi::strip_in(inline.as_str(), h.alloc()).expect("strip");
     assert_eq!(stripped.as_str(), patch.as_str());
-}
-
-#[test]
-fn value_diff_and_rfc6902_patch_round_trip() {
-    let h = heap();
-    let old = crate::tests::parsed_json(
-        br#"{"name":"app","scripts":{"start":"node","test":"jest"},"tags":[1,2,3],"a/b~c":true}"#,
-        h.alloc(),
-    );
-    let new = crate::tests::parsed_json(
-        br#"{"name":"app","scripts":{"start":"bun","lint":"oxlint"},"tags":[1,4],"a/b~c":false,"extra":null}"#,
-        h.alloc(),
-    );
-    let patch_ops = diff_values(&old, &new, h.alloc()).expect("diff values");
-    assert!(!patch_ops.is_empty());
-    let applied = apply_value_patch(&old, patch_ops.as_slice(), h.alloc()).expect("apply");
-    assert_eq!(applied, new);
-}
-
-#[test]
-fn patch_list_ranks_follow_shifts_and_discard_replaced_subtrees() {
-    let h = heap();
-    let json = |bytes: &[u8]| crate::tests::parsed_json(bytes, h.alloc());
-    let path = |name: &str| OwnString::from_str_in(name, h.alloc());
-    let old = json(br#"[{"x":[0,1]},[2],3]"#);
-    let ops = [
-        ValuePatchOp::Remove { path: path("/0/x/0") },
-        ValuePatchOp::Add { path: path("/0"), value: json(b"4") },
-        ValuePatchOp::Add { path: path("/1/x/-"), value: json(b"5") },
-        ValuePatchOp::Remove { path: path("/2/0") },
-        ValuePatchOp::Replace { path: path("/2"), value: json(b"[6,7]") },
-        ValuePatchOp::Remove { path: path("/0") },
-        ValuePatchOp::Add { path: path("/1/1"), value: json(b"8") },
-        ValuePatchOp::Remove { path: path("/2") },
-        ValuePatchOp::Add { path: path("/-"), value: json(b"9") },
-    ];
-    let applied = apply_value_patch(&old, &ops, h.alloc()).expect("apply");
-    assert_eq!(applied, json(br#"[{"x":[1,5]},[6,8,7],9]"#));
 }

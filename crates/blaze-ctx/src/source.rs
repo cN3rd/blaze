@@ -2,7 +2,7 @@
 //! comments and literals opaque, even when scanning an unfinished file.
 
 use blaze_own::cap::BTreeSet;
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 use blaze_tool_rt::guarded::Scratch;
 use unicode_ident::{is_xid_continue, is_xid_start};
 
@@ -192,12 +192,11 @@ fn interpolated(mut body: &str) -> &str {
 /// visible to the expression index and keeping private functions out of the public API.
 pub(crate) fn index_source<'a>(
     src: &str,
-    exports: &mut Scratch<'a, ExportItem<'a>>,
-    private_fns: &mut Scratch<'a, ExportItem<'a>>,
+    exports: &mut Scratch<ExportItem<'a>>,
+    private_fns: &mut Scratch<ExportItem<'a>>,
     terms: &mut Text<'a>,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) {
-    with alloc = alloc {
         let mut words = BTreeSet::<&str>::new();
         let mut stream = tokens(src, false);
         let mut previous = "";
@@ -239,7 +238,6 @@ pub(crate) fn index_source<'a>(
             terms.push(' ');
         }
         drop(words);
-    }
 }
 
 fn declaration<'s>(

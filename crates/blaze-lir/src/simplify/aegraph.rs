@@ -1013,7 +1013,7 @@ enum ENode {
     /// Rewritten binary op (`Add`, `Sub`, `Mul`, `And`, `Or`, `Xor`, `Shl`, `Lshr`, `Ashr`).
     Binary { op: Op, ty: u16, a: EClassId, b: EClassId },
     /// Hardware FMA contracted from `fadd[contract](fmul[contract](a, b), c)`.
-    Fma { ty: u16, a: EClassId, b: EClassId, c: EClassId },
+    Fma { ty: u16, reassoc: bool, a: EClassId, b: EClassId, c: EClassId },
     /// Granlund–Montgomery magic 64-bit unsigned division / remainder (`is_rem`).
     MagicDiv64 { a: EClassId, plan: DivId, is_rem: bool },
 }
@@ -2189,12 +2189,14 @@ pub fn aegraph_optimize_with_laws<'a>(
                             }
                             let product = resolve(&mut eg, &inst_class, raw)?;
                             let ClassShape::Fmul { a, b } = eg.shape_of(product) else { return None };
-                            Some((a, b, resolve(&mut eg, &inst_class, addend)?))
+                            Some((a, b, resolve(&mut eg, &inst_class, addend)?, view.flags(mul).contains(Flags::REASSOC)))
                         };
                         let fma_ops = extra_pair(&view, u32_ix(*view.data.get(inst).ok_or(BAD_POOL)?))
                             .and_then(|(a, b)| contract(a, b).or_else(|| contract(b, a)));
-                        if let Some((fa, fb, fc)) = fma_ops {
-                            let key = GvnKey { op: 0xFE, cond: flags.0, ty: ty.0, a: fa.0, b: fb.0, c: fc.0 };
+                        if let Some((fa, fb, fc, mul_reassoc)) = fma_ops {
+                            let reassoc = flags.contains(Flags::REASSOC) && mul_reassoc;
+                            let proof_flags = flags.without(Flags::REASSOC).union(if reassoc { Flags::REASSOC } else { Flags::NONE });
+                            let key = GvnKey { op: 0xFE, cond: proof_flags.0, ty: ty.0, a: fa.0, b: fb.0, c: fc.0 };
                             if let Some(prev) = gvn.lookup(key) {
                                 let prev_root = eg.find(prev);
                                 if let Some(slot) = inst_class.get_mut(inst) {
@@ -2204,7 +2206,7 @@ pub fn aegraph_optimize_with_laws<'a>(
                                 continue;
                             }
                             let c = eg.make_class(ty.0, inst_u32, ENode::Orig(inst_u32))?;
-                            eg.add_enode(c, ENode::Fma { ty: ty.0, a: fa, b: fb, c: fc })?;
+                            eg.add_enode(c, ENode::Fma { ty: ty.0, reassoc, a: fa, b: fb, c: fc })?;
                             gvn.insert(key, c);
                             if let Some(slot) = inst_class.get_mut(inst) {
                                 *slot = c.0;
@@ -4554,7 +4556,7 @@ fn emit_enode(
             push_extra(func, vb)?;
             push_raw_inst(func, op, Flags::NONE, Ty(ty), at, 0, loc)
         }
-        ENode::Fma { ty, a, b, c: fc } => {
+        ENode::Fma { ty, reassoc, a, b, c: fc } => {
             let at = output_index(func.extra.len(), 1)?;
             let pa = func.extra.len();
             let va = resolve_class_operand(a, eg, class_emitted, fixups, true, pa, loc, func)?;
@@ -4565,9 +4567,9 @@ fn emit_enode(
             let pc = func.extra.len();
             let vc = resolve_class_operand(fc, eg, class_emitted, fixups, true, pc, loc, func)?;
             push_extra(func, vc)?;
-            // Contraction consumes CONTRACT. Add-only promises do not cover the
-            // multiply inputs or the result after single rounding.
-            push_raw_inst(func, Op::Fma, Flags::NONE, Ty(ty), at, 0, loc)
+            // Contraction consumes CONTRACT; reassociation requires both inputs' promises.
+            let flags = if reassoc { Flags::REASSOC } else { Flags::NONE };
+            push_raw_inst(func, Op::Fma, flags, Ty(ty), at, 0, loc)
         }
         ENode::MagicDiv64 { a, plan, is_rem } => {
             let (divisor, plan) = *eg.divisions.get(u32_ix(plan.0)).ok_or(BAD_POOL)?;
@@ -4824,6 +4826,37 @@ mod tests {
         func::{BlockKind, Conv, SlotKind},
         verify::{verify, verify_in},
     };
+
+    #[test]
+    fn contracted_fma_reassociates_only_when_both_sources_allow_it() {
+        let heap = blaze_own::testing::heap();
+        let alloc = heap.alloc();
+        for (add_flags, mul_flags, reassoc) in [
+            (Flags::CONTRACT | Flags::REASSOC, Flags::CONTRACT | Flags::REASSOC, true),
+            (Flags::CONTRACT | Flags::REASSOC, Flags::CONTRACT, false),
+            (Flags::CONTRACT, Flags::CONTRACT | Flags::REASSOC, false),
+        ] {
+            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F32); 3], &[Param::of(Ty::F32)]);
+            b.set_signature(sig);
+            let entry = b.create_block(BlockKind::Normal);
+            b.begin(entry);
+            let a = b.param(Ty::F32);
+            let c = b.param(Ty::F32);
+            let d = b.param(Ty::F32);
+            let product = b.binary(Op::Fmul, mul_flags, a, c);
+            let sum = b.binary(Op::Fadd, add_flags, product, d);
+            b.ret(&[sum]);
+            let func = must_ok(b.finish_verified());
+            let out = must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true), alloc));
+            let view = out.func.view();
+            must_ok(verify_in(view, alloc));
+            let mut fma = (0..view.len()).filter(|&inst| view.op(inst) == Op::Fma);
+            let inst = must_some(fma.next());
+            assert!(fma.next().is_none());
+            assert_eq!(view.flags(inst).contains(Flags::REASSOC), reassoc);
+        }
+    }
 
     #[test]
     fn from_exposed_preserves_provenance_but_ptr_addr_recovers_the_address() {

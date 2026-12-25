@@ -1778,7 +1778,7 @@ pub(crate) fn root_marks_gate_id(bytes: &[u8]) -> ContentId {
 }
 
 /// Whether the root holds an `allow` or `expect` of `blaze::std_use` that is not test-only: a
-/// named hatch for a shipped std bridge (blaze-own's and blaze-data's `std` feature). A line
+/// named hatch for a shipped std bridge (for example blaze-own's `std` feature). A line
 /// behind an opt-in feature is shipped when the workspace turns the feature on, so such a crate
 /// is not std-free and stays on `std-allow-rust`. Test-only means one of the attributes stacked
 /// on the same item, above the hatch, is `#[cfg(test)]` or `#[cfg(all(test, ..))]`. Read by
@@ -2866,7 +2866,7 @@ version = \"0.1.0\"
     /// (c) `far` with a `src/main.rs` beside its library: `member.bins.is_empty()` in
     ///     [`std_look`] (a binary of a Rust edition has Rust's `std`); its root is not read;
     /// (d) a root with both marks and a shipped hatch, `#[cfg(feature = "std")]` over
-    ///     an allowance for `blaze::std_use` (blaze-data's and blaze-own's bridge): `&&
+    ///     an allowance for `blaze::std_use` (a std bridge such as blaze-own's): `&&
     ///     !shipped_std_use_allow(root)` in [`root_marks_gate`].
     #[test]
     fn std_bstd_accepts_a_core_only_library_by_its_root_marks_and_refuses_the_controls() {

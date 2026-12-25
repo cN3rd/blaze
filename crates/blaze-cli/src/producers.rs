@@ -610,7 +610,8 @@ mod tests {
                 let a = table_with_stages(b"build-a", mode, stages).unwrap_or_else(|why| panic!("producer inputs: {why}"));
                 let b = table_with_stages(b"build-b", mode, stages).unwrap_or_else(|why| panic!("producer inputs: {why}"));
                 for row in Row::ALL {
-                    let bound = row == Row::Whole || (stages.is_none() && row != Row::Lowering);
+                    let bound = row == Row::Whole
+                        || (stages.is_none() && (row != Row::Lowering || !cfg!(blaze)));
                     assert_eq!(a.row(row) != b.row(row), bound, "{row:?}");
                     assert_ne!(a.row(row).0, [0; 32]);
                 }
@@ -627,26 +628,9 @@ mod tests {
     }
 
     #[test]
-    fn stage_manifest_matches_workspace_and_bootstrap_specs() -> std::io::Result<()> {
-        fn section<'a>(source: &'a str, name: &str) -> std::io::Result<&'a str> {
-            let begin = std::format!("// BEGIN SHARED {name}\n");
-            let end = std::format!("// END SHARED {name}\n");
-            assert_eq!(source.matches(begin.as_str()).count(), 1, "{begin}");
-            assert_eq!(source.matches(end.as_str()).count(), 1, "{end}");
-            source.split_once(begin.as_str())
-                .and_then(|(_, rest)| rest.split_once(end.as_str()))
-                .map(|(body, _)| body)
-                .filter(|body| !body.trim().is_empty())
-                .ok_or_else(|| std::io::Error::other(std::format!("invalid shared section {name}")))
-        }
-
+    fn stage_manifest_matches_live_driver_inputs() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let bootstrap = std::fs::read_to_string(root.join("crates/blaze-bootstrap/src/graph.rs"))?;
         let driver = "crates/blaze-cli/src/build_id_graph.rs";
-        let cli = std::fs::read_to_string(root.join(driver))?;
-        for name in ["STAGE_SPECS", "STAGE_INPUTS"] {
-            assert_eq!(section(&bootstrap, name)?, section(&cli, name)?, "{name}");
-        }
         let outputs = super::build_id_graph::compute_all_stage_digests(&root).unwrap_or_else(|why| panic!("producer fixture: {why:?}"));
         assert!(outputs.watches.contains(Path::new(driver)), "unwatched stage source {driver}");
         assert!(outputs.watches.contains(Path::new("crates/blaze-cli/RELEASE")), "unwatched blaze-tool-rt release");
@@ -665,7 +649,6 @@ mod tests {
         if let Some(compiled) = StageManifest::compiled().unwrap_or_else(|why| panic!("producer inputs: {why}")) {
             assert_eq!(compiled, &live);
         }
-        Ok(())
     }
 
     #[test]
@@ -916,9 +899,8 @@ mod tests {
                          "blaze-causal", "blaze-env", "blaze-remote"] {
                 assert!(!closure.contains(name), "{}: {name}", spec.name);
             }
-            // The manifest walk includes optional dependencies such as git and cad
-            // wherever blaze-std is reachable.
-            for name in ["blaze-report", "blaze-git", "blaze-cad"] {
+            // The manifest walk includes blaze-std's report dependency wherever it is reachable.
+            for name in ["blaze-report"] {
                 let via_std = backend || matches!(spec.name, "units" | "file-items" | "lint" | "names" | "scripts" | "scripts-driver");
                 assert_eq!(closure.contains(name), via_std, "{}: {name}", spec.name);
             }

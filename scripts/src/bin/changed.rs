@@ -174,7 +174,7 @@ struct Package {
 fn tables(manifest: &Table) -> Vec<(&'static str, &Table)> {
     let mut holders = vec![manifest];
     if let Some(Toml::Table(targets)) = manifest.get("target") {
-        holders.extend(targets.iter().map(|(_, it)| it).filter_map(Toml::as_map));
+        holders.extend(targets.iter().map(|(_, it)| it).filter_map(Toml::as_table));
     }
     let mut out = Vec::new();
     for holder in holders {
@@ -240,7 +240,7 @@ fn read_workspace(root: &Path, convergence: bool) -> Result<(Vec<Package>, BTree
     let canonical_root = root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
     let top = read_toml(&root.join("Cargo.toml"))?;
     let root_name = top.get("package").and_then(|it| it.get("name")).and_then(Toml::as_str);
-    let ws = top.get("workspace").and_then(Toml::as_map)
+    let ws = top.get("workspace").and_then(Toml::as_table)
         .filter(|ws| !ws.is_empty() || root_name.is_some())
         .ok_or_else(|| format!("{} has no [workspace]", root.join("Cargo.toml").display()))?;
     let root_s = root.to_str().ok_or_else(|| format!("workspace path is not UTF-8: {root:?}"))?;
@@ -291,7 +291,7 @@ fn read_workspace(root: &Path, convergence: bool) -> Result<(Vec<Package>, BTree
         }
         canonical.insert(dir, name.as_str());
     }
-    let shared = ws.get("dependencies").and_then(Toml::as_map);
+    let shared = ws.get("dependencies").and_then(Toml::as_table);
     let mut out: Vec<Package> = Vec::new();
     let mut names = BTreeSet::new();
     for (directory, (name, toml)) in &found {
@@ -737,7 +737,7 @@ impl RoutePlan {
     fn shown(&self, base: &str) -> String {
         let found = &self.found;
         let secs = self.groups().filter_map(|g| g.iter().map(|s| s.est_secs).max()).fold(0usize, usize::saturating_add);
-        let steps = json::list(self.steps.iter().map(|s| json!({
+        let steps = json::list(self.steps.iter().map(|s| serde_json::json!({
             "id": s.id,
             "kind": s.kind,
             "parallel_group": s.parallel_group,
@@ -745,7 +745,7 @@ impl RoutePlan {
             "why": s.why,
             "est_secs": s.est_secs,
         })));
-        let value = json!({
+        let value = serde_json::json!({
             "command": "route",
             "base": base,
             "changed": found.changed,
@@ -848,7 +848,7 @@ fn main_with(mut args: Args) {
 
 /// `found` as the JSON `changed.py` printed: Python's `json.dumps(indent=1)` (no float in it).
 fn shown(found: &Found) -> String {
-    let value = json!({
+    let value = serde_json::json!({
         "changed": found.changed,
         "dependents": found.dependents,
         "order": found.order,
@@ -1234,8 +1234,9 @@ pub fn main() {
 /// Both binaries use the same ownership rules for the queue and the task DAG.
 pub(crate) mod converge {
     use super::{Package, atomic, normpath, read_workspace};
+    use serde_json::Value;
     use blaze_script::{
-        Value, TempDir, json, run, Put as _,
+        TempDir, json, run, Put as _,
         input::{self, Fields, Input, InputError},
     };
     use std::{
@@ -1334,7 +1335,7 @@ pub(crate) mod converge {
                     return Err(InputError(format!("duplicate option {flag}")));
                 }
             }
-            Self::json(&Value::Map(fields), tasks)
+            Self::json(&Value::Object(fields), tasks)
         }
     }
 
@@ -1760,7 +1761,7 @@ pub(crate) mod converge {
     fn graph_fingerprint(packages: &[Package]) -> String {
         let graph = json::list(packages.iter().map(|p| {
             let needs = json::list(p.needs.iter().map(|name| json::text(name)));
-            json!({"name": p.name, "dir": p.dir, "needs": needs})
+            serde_json::json!({"name": p.name, "dir": p.dir, "needs": needs})
         }));
         const_hex::display(&blaze_blake3::hash(json::to_string(&graph).as_bytes())).to_string()
     }
@@ -1778,7 +1779,7 @@ pub(crate) mod converge {
 
         fn parse(f: &Fields<'_>) -> Result<Self, InputError> {
             if f.int("version", None)? != 1 { return Err(InputError("unsupported checkpoint version".into())); }
-            let completed = f.get("completed_layers").and_then(Value::as_list)
+            let completed = f.get("completed_layers").and_then(Value::as_array)
                 .ok_or_else(|| InputError("missing or invalid completed_layers".into()))?;
             let mut completed_layers = Vec::new();
             for item in completed {
@@ -1844,7 +1845,7 @@ pub(crate) mod converge {
 
         fn encode(&self) -> String {
             let green = json::list(self.green_crates.iter().map(|s| json::text(s)));
-            json::to_string(&json!({
+            json::to_string(&serde_json::json!({
                 "version": 1, "graph_fingerprint": self.graph_fingerprint, "completed_layers": self.completed_layers,
                 "green_crates": green, "halted_layer": self.halted_layer,
             }))
@@ -1935,23 +1936,23 @@ pub(crate) mod converge {
         fn json(&self) -> Value {
             let (total, green, failed) = self.counts();
             let layers = json::list(self.layers.iter().map(|l| {
-                let metrics = json::list(l.members.iter().map(|m| json!({
+                let metrics = json::list(l.members.iter().map(|m| serde_json::json!({
                     "name": m.package.name, "loc": m.loc,
                     "kloc_tenths": m.loc / 100 + u64::from(m.loc % 100 >= 50),
                     "downstream_count": m.downstream.len(),
                 })));
-                json!({
+                serde_json::json!({
                     "layer": l.index, "crates": l.names(), "green_crates": l.green,
                     "failed_crates": l.failed, "loc": l.loc, "status": l.status(), "metrics": metrics,
                 })
             }));
-            let batches = json::list(self.batches.iter().map(|b| json!({
+            let batches = json::list(self.batches.iter().map(|b| serde_json::json!({
                 "batch_id": b.batch_id, "layer": b.layer, "crates": b.crates,
                 "error_count": b.error_count, "loc": b.loc, "downstream_unblocked": b.downstream_unblocked,
                 "affected_files": b.affected_files, "ownership_paths": b.ownership_paths,
                 "unparsed_failure": b.unparsed_failure, "verify_cmd": b.verify_cmd, "sample_errors": b.sample_errors,
             })));
-            json!({
+            serde_json::json!({
                 "version": 1, "status": self.status(), "halted_layer": self.halted_layer,
                 "total_crates": total, "total_layers": self.layers.len(),
                 "green_count": green, "failed_count": failed, "layers": layers, "batches": batches,
@@ -2267,10 +2268,10 @@ pub(crate) mod converge {
             || opts.max_layer != Some(2) || opts.root != path {
             return Err("converge CLI options".into());
         }
-        let valid = Options::json(&json!({"command":"converge","max_parallel":0}), false).map_err(|e| e.0)?;
+        let valid = Options::json(&serde_json::json!({"command":"converge","max_parallel":0}), false).map_err(|e| e.0)?;
         if valid.max_parallel != 1 || valid.resume || valid.plan_only || valid.max_layer.is_some()
-            || Options::json(&json!({"command":"converge","resum":true}), false).is_ok()
-            || Options::json(&json!({"command":"converge","resume":"true"}), false).is_ok() {
+            || Options::json(&serde_json::json!({"command":"converge","resum":true}), false).is_ok()
+            || Options::json(&serde_json::json!({"command":"converge","resume":"true"}), false).is_ok() {
             return Err("strict converge input".into());
         }
         write(&root.join("Cargo.toml"), r#"[workspace]
@@ -2400,8 +2401,8 @@ alias = { package = "a", path = "crates/a" }
             return Err(format!("wrong converge plan: {}", plan.render("json")));
         }
         let plan_json = plan.json();
-        let largest_leaf = plan_json.get("layers").and_then(Value::as_list).and_then(|rows| rows.first())
-            .and_then(|row| row.get("metrics")).and_then(Value::as_list).and_then(|rows| rows.last());
+        let largest_leaf = plan_json.get("layers").and_then(Value::as_array).and_then(|rows| rows.first())
+            .and_then(|row| row.get("metrics")).and_then(Value::as_array).and_then(|rows| rows.last());
         if largest_leaf.and_then(|m| m.get("kloc_tenths")).and_then(Value::as_u64) != Some(1) {
             return Err("51 lines must round to one tenth of a KLOC".into());
         }
@@ -2499,7 +2500,7 @@ alias = { package = "a", path = "crates/a" }
         }
         let tab = fs::read_to_string(root.join("out.tab")).map_err(|e| e.to_string())?;
         let data = input::read(queue.to_str().ok_or("non-UTF-8 queue")?).map_err(|e| e.0)?;
-        let Some([unknown, shared]) = data.get("batches").and_then(Value::as_list) else {
+        let Some([unknown, shared]) = data.get("batches").and_then(Value::as_array).map(Vec::as_slice) else {
             return Err("expected two persisted fix batches".into());
         };
         if data.get("version").and_then(Value::as_u64) != Some(1)
@@ -2507,11 +2508,11 @@ alias = { package = "a", path = "crates/a" }
             || data.get("green_count").and_then(Value::as_u64) != Some(4)
             || data.get("failed_count").and_then(Value::as_u64) != Some(3)
             || data.get("halted_layer").and_then(Value::as_u64) != Some(1)
-            || !data.get("layers").and_then(Value::as_list).is_some_and(|v| v.len() == 3)
+            || !data.get("layers").and_then(Value::as_array).is_some_and(|v| v.len() == 3)
             || unknown.get("unparsed_failure").and_then(Value::as_bool) != Some(true)
             || unknown.get("error_count").and_then(Value::as_u64) != Some(0)
             || shared.get("unparsed_failure").and_then(Value::as_bool) != Some(false)
-            || !shared.get("ownership_paths").and_then(Value::as_list).is_some_and(|paths|
+            || !shared.get("ownership_paths").and_then(Value::as_array).is_some_and(|paths|
                 paths.iter().filter_map(Value::as_str).eq(["crates/d", "crates/e", "shared.rs"]))
             || tab != stopped.render("tab")
             || tab != concat!(

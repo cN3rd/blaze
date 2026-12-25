@@ -19,7 +19,6 @@ doctest = false
 [dependencies]
 blaze-own.workspace = true
 # The wire's canonical CBOR validation and format-neutral value model.
-blaze-data = { workspace = true, features = ["cbor"] }
 # LEB128 of the unwind entry (frame.rs): the one home, on blaze-own alone.
 leb128.workspace = true
 # A record's short digits in a refusal (`ImageError::NotGiven`).

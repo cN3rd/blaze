@@ -354,7 +354,7 @@ impl<'a> Line<'_, 'a> {
     }
 
     fn parsed(&self, line: &[u8]) -> Result<serde_json::Value, IndexRefused> {
-        serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(line).map_err(|error| {
+        serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(line).map_err(|error| {
             if let Some(quoted) = error.to_string().strip_prefix("a key the object already has: ")
                 .and_then(|rest| rest.rsplit_once(" at line ").map(|(name, _)| name.to_string()))
             {

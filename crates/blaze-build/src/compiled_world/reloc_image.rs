@@ -1256,7 +1256,9 @@ pub(super) mod tests {
                 (code.relocations, h.code_index, 23),
             ] {
                 let start = u32_to_usize(section.offset) + offset;
-                assert!(core::ptr::eq(bytes, &mapped[start..start + bytes.len()]));
+                if !bytes.is_empty() {
+                    assert!(core::ptr::eq(bytes, &mapped[start..start + bytes.len()]));
+                }
             }
             assert_eq!(view.crate_entry(CrateIdx(u32::MAX)), None);
             assert_eq!(view.world_item(CrateIdx(0), LocalItemIdx(u32::MAX)), None);

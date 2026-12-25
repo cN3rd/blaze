@@ -350,12 +350,10 @@ fn cost_summary_controls_equal_without_summary() {
     same_reads("controls", &controls_text());
 }
 
-/// 40 impls of one trait whose headers differ only at depth four (`Box<Box<Box<Kj>>>`), below
-/// what the fingerprint sees (an argument's head and its first children's): every header
-/// survives the prefilter, and before the pre-match each was imported and related. With
-/// `controls`, goals the pre-match must let through: an inference variable at the depth the
-/// impls differ (ambiguous), an impl parameter there, and a repeated impl parameter whose two
-/// uses disagree (the relation refuses it, not the pre-match).
+/// 40 impls of one trait whose headers differ at depth four (`Box<Box<Box<Kj>>>`).
+/// The indexed candidate lookup now distinguishes these heads before pre-match.
+/// With `controls`, goals with inference variables and repeated impl parameters
+/// still exercise the pre-match without rejecting a possible match.
 fn deep_text(controls: bool) -> String {
     let mut s = String::new();
     s.push_str("trait Tr\n");
@@ -582,12 +580,13 @@ fn cost_fixture_counters() {
     // failing.
     ceil("nested frames over distinct goals", n.stats.frames, n.stats.distinct_goals);
     ceil("chain frames over distinct goals", c.stats.frames, c.stats.distinct_goals);
-    // The header pre-match (step 4): without it, deep imports 6400 terms and relates 1560
-    // headers that fail; with it, 160 terms, and the 1560 are refused in place.
+    // The indexed candidate lookup excludes all 1560 mismatching headers before
+    // either variant reaches the header pre-match.
     ceil("deep (no pre-match) impl_header_mismatch", d0.stats.impl_header_mismatch, 1560);
     ceil("deep terms_imported", d.stats.terms_imported, 160);
     ceil("deep impl_header_mismatch", d.stats.impl_header_mismatch, 0);
-    assert_eq!(d.stats.impl_prematch_rejected, 1560, "deep: the pre-match refused other than the 1560 failing headers\n{line}");
+    ceil("deep impl candidates", d.stats.impl_candidates, 40);
+    assert_eq!(d.stats.impl_prematch_rejected, 0, "deep: indexed lookup should leave no mismatching headers\n{line}");
 }
 
 /// The pull against the stop (rule 78), over the world that lacks every fact at its first ask

@@ -54,6 +54,13 @@ fn world() -> World {
     w
 }
 
+fn world_with_sized() -> World {
+    let mut w = world();
+    let sized = w.fx.tr("Sized", 0, AllocVec::new(), &[]);
+    w.fx.lang(blaze_typeck::LangItem::Sized, sized);
+    w
+}
+
 /// `const C: TY = BODY;` alone in the prelude world: its value as an integer, or the refusal.
 fn int(ty: &str, body: &str) -> Result<u128, String> {
     let mut w = world();
@@ -1739,7 +1746,7 @@ fn raw_borrows_of_locals_fields_elements_and_wide_places() {
     w.konst(
         "DST_HEAD",
         "u16",
-        "{ let a = [0x34u8, 0x12, 0x78, 0x56]; let s: &[u8] = &a; let d: *const Dst = s as *const [u8] as *const Dst; unsafe { *(&raw const (*d).head) } }",
+        "{ let a = [0x1234u16, 0x5678]; let s: &[u16] = &a; let d: *const Dst = s as *const [u16] as *const Dst; unsafe { *(&raw const (*d).head) } }",
     );
     w.assert_build();
 
@@ -2087,7 +2094,7 @@ fn static_writability_is_confined_to_the_cell_before_and_after_loading() -> Resu
 
 #[test]
 fn discarded_typed_loads_check_reference_addresses_and_metadata() -> Result<(), String> {
-    let mut w = world();
+    let mut w = world_with_sized();
     let ptr = w.ty("*const u8");
     let count = w.fx.usize();
     w.intrinsic("offset", 0, &[ptr, count], ptr, Intrinsic::Offset);

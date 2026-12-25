@@ -48,7 +48,7 @@ use blaze_scope::task::Loc;
 use blaze_surface::{BuiltinDerive, CallShape, Path, PathKind, ScopeError};
 use blaze_toolchain::Shelf;
 use blaze_unit_graph::{Ask, CfgAtom, Package, Pass, Records, Resolution, Resolver, Scratch, StoreSources, TargetDesc, UnitGraph, UnitId, UnitKind};
-use blaze_world::{Checkout, Fetched, Script, World};
+use blaze_world::{Checkout, Fetched, Script, Tree, World};
 
 type N = &'static str;
 
@@ -825,7 +825,7 @@ impl blaze_scope::task::Par for Threads {
             return blaze_scope::task::Par::outline_files(&blaze_scope::task::Serial, krate, files, edition, defaults, alloc, out);
         }
         let parsed = par_map(self.0, files.len(), |i| {
-            let (path, text) = files[i];
+            let (_path, text) = files[i];
             let extensions = defaults;
             blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, extensions, blaze_own::SharedAlloc::global())
         });
@@ -886,7 +886,7 @@ struct KeptDir<'w> {
     /// The checkout's root (paths `/0/<inner>`), and whether a file's stamp may stand for it.
     root: PathBuf,
     stamps: bool,
-    texts: &'w blaze_world::Texts<'static>,
+    checkout: &'w Checkout,
     read: &'w [std::sync::Mutex<CheckoutReads>],
     inputs: &'w [CrateInput<'static>],
     found: AtomicUsize,
@@ -961,10 +961,11 @@ impl KeptDir<'_> {
     /// A checkout file's surface today: zeros when absent.
     fn surface(&self, krate: usize, path: &str) -> [u8; 32] {
         self.outlined.fetch_add(1, Ordering::Relaxed);
-        assert!(path.starts_with("/0/"), "invalid kept checkout path: {path}");
-        let text = self.texts.source(krate, path).known().unwrap_or_else(|e| panic!("checkout {path}: {e}"));
+        let inner = path.strip_prefix("/0/").unwrap_or_else(|| panic!("invalid kept checkout path: {path}"));
+        let text = self.checkout.source(inner).known().unwrap_or_else(|e| panic!("checkout {path}: {e}"));
         match text {
             Some(text) => {
+                let text = std::str::from_utf8(text).unwrap_or_else(|e| panic!("checkout {path}: not UTF-8: {e}"));
                 let alloc = g();
                 let edition = blaze_zir::parser_edition(self.inputs[krate].edition);
                 let file = blaze_zir::outline_auto_extensions(text, edition, blaze_zir::Bodies::Skipped, alloc)
@@ -1054,7 +1055,8 @@ impl blaze_scope::crate_scope::Kept for KeptDir<'_> {
             };
             if why.is_none() {
                 // The world resolves the full tree path independently of the including file.
-                let data = self.texts.source_data(krate, "", path).known()
+                let inner = path.strip_prefix("/0/").unwrap_or_else(|| panic!("invalid kept data path: {path}"));
+                let data = self.checkout.source(inner).known()
                     .unwrap_or_else(|e| panic!("reading {path}: {e}"));
                 if data.map(data_digest) != was {
                     why = Some(format!("the data at {path} changed"));
@@ -1954,7 +1956,7 @@ fn run_names(cx: &blaze_proc_macro::bstd::cx::Cx, io: blaze_proc_macro::bstd::io
                 dir: dir.clone(),
                 root: root.clone(),
                 stamps: !args.iter().any(|a| a == "--no-stamps"),
-                texts: texts.inner,
+                checkout,
                 read: &texts.read,
                 inputs,
                 found: AtomicUsize::new(0),

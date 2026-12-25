@@ -201,7 +201,7 @@ fn held_body_imports_variant_through_alias_of_unloaded_enum() -> Result<(), std:
     static SOURCES: Texts = Texts(&[&[("/user/lib.rs", "#![no_core]
         mod inner { pub enum E { V } }
         use inner::E as Alias;
-        fn f() { use crate::Alias::V; }")]]);
+        fn f() { use crate::Alias::V; struct Witness; }")]]);
     let bump = super::SyncFrame::leaked();
     let krate = input("user", "/user/lib.rs", &[]);
     let names = resolve_crates(&[krate], Sysroot::default(), &SOURCES, &HoldBodies, bump)

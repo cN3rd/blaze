@@ -3,7 +3,8 @@
 //! `fractions.Fraction` holds it ([`fraction`]), so a ported script's message is the bytes the
 //! Python printed.
 
-use crate::{json::Value, pyjson};
+use crate::pyjson;
+use serde_json::Value;
 
 /// `f"{x:g}"`: six significant digits, trailing zeros dropped, an exponent (`1e+06`, `1e-05`)
 /// when the number's is below -4 or at least 6.
@@ -146,9 +147,8 @@ pub fn repr(value: &Value) -> String {
 /// its `repr`.
 pub fn py_str(value: &Value) -> String {
     match value {
-        Value::Text(s) => s.as_str().to_owned(),
-        Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Bytes(_) | Value::List(_)
-        | Value::Map(_) => repr(value),
+        Value::String(s) => s.to_owned(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => repr(value),
     }
 }
 
@@ -184,7 +184,6 @@ pub fn repr_bytes(b: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecInCompat;
 use super::*;
     use crate::json;
 
@@ -250,9 +249,9 @@ use super::*;
         assert_eq!(repr_str("it's"), "\"it's\"");
         assert_eq!(repr_str("'\""), "'\\'\"'");
         assert_eq!(repr_str("a\tb\\\u{1}é\u{2028}"), "'a\\tb\\\\\\x01é\\u2028'");
-        assert_eq!(repr(&json!({"a": [1, 2.5, null, true, "x"]})), "{'a': [1, 2.5, None, True, 'x']}");
-        assert_eq!(py_str(&json!("x")), "x");
-        assert_eq!(py_str(&json!(null)), "None");
+        assert_eq!(repr(&serde_json::json!({"a": [1, 2.5, null, true, "x"]})), "{'a': [1, 2.5, None, True, 'x']}");
+        assert_eq!(py_str(&serde_json::json!("x")), "x");
+        assert_eq!(py_str(&serde_json::json!(null)), "None");
         assert_eq!(repr_strs(&["a", "b"]), "['a', 'b']");
     }
 }

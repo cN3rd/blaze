@@ -160,6 +160,9 @@ fn lib_world() -> (Fx, Lib, Decls) {
     let send = fx.tr("Send", 1, vec::Vec::new(), &[]);
     fx.auto(send);
     fx.lang(LangItem::Send, send);
+    let sync = fx.tr("Sync", 1, vec::Vec::new(), &[]);
+    fx.auto(sync);
+    fx.lang(LangItem::Sync, sync);
     let never = fx.tr("Never", 1, vec::Vec::new(), &[]);
     // The library-shaped futures.
     let sleep = fx.strukt("Sleep", 0, &[]);

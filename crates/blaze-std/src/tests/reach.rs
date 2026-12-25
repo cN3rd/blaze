@@ -71,6 +71,11 @@ fn allowed(file: &str, reach: &str) -> bool {
         || (file == "local.rs" && reach == "blaze_sys::")
         // `fs/probe.rs`: thin runtime mount probe calling safe `blaze-sys` `fstatfs`/`open` once per mount root.
         || (file == "fs/probe.rs" && reach == "blaze_sys::")
+        || (matches!(file, "block/direct_io.rs" | "block/mapped_file.rs" | "io.rs"
+            | "io/bulk.rs" | "io/bulk/sim.rs" | "io/fast.rs"
+            | "procs/hermetic/inode_record.rs" | "procs/linked/run.rs")
+            && reach == "blaze_sys::")
+        || (file == "procs/hermetic.rs" && matches!(reach, "blaze_sys::" | "clock_gettime"))
 }
 
 /// Files that are tests, which run on the host's std and are not the program: `tests.rs`,

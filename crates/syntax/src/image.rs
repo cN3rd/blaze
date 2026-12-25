@@ -501,7 +501,7 @@ mod tests {
         use crate::{SyntaxKind, SyntaxTreeBuilder, TextRange, TextSize, Tree, VerificationEnabled};
 
         let text = Text::from("{}");
-        let Ok(len) = TextSize::of(text.as_str()) else {
+        let Ok(len) = TextSize::try_from(text.len()) else {
             panic!("block fixture exceeds TextSize");
         };
         let mut builder = SyntaxTreeBuilder::sourced_range(text.clone(), TextRange::up_to(len));

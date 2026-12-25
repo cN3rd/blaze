@@ -1729,7 +1729,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
         gather_alias_copy(r, ctx, copy_tr, &mut g, &mut owner_copy_adts, alloc);
     }
     gather_rpitit_metadata(r, &mut g, &mut work, alloc);
-    let adts = collect_body_adts(r, c, &g, &work, alloc);
+    let mut adts = collect_body_adts(r, c, &g, &work, alloc);
     // The types the owner assumes well-formed (RFC 1214): its signature's and its impl's
     // header's, laid now; the ADTs they name join the roots of the ADT facts.
     let implied_in = owner_implied_input(r, owner, alloc);
@@ -1745,6 +1745,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     let adt_facts = if plant == FactsPlant::NoVariances { None } else { Some(adt_facts_of(r, &roots, alloc)) };
     if let Some(t) = &adt_facts {
         for (k, input) in t.reads() {
+            adts.push(k);
             g.reads.push(Read {
                 fact: super::reads::Fact { kind: super::reads::FactKind::BorrowAdt, key: k, detail: super::adt_facts::ADT_FACTS_DETAIL },
                 answer: Some(input),
@@ -1760,6 +1761,8 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
             });
         }
     }
+    adts.sort_unstable();
+    dedup_sorted(&mut adts);
     gather_adt_rows(r, ctx, &adts, adt_facts.as_ref(), &mut g, alloc);
     gather_inst_drop_and_copy(r, ctx, adt_facts.as_ref(), owner_copy_adts.as_slice(), &mut g, alloc);
     ensure_deref_selected_impls(r, &mut g, &mut work.selected);
@@ -6585,7 +6588,7 @@ fn scope_mut_capture_ok(xs: &mut [u8], tag: &u8) {
 fn scope_generic_param_ok<A: Send>(first: impl FnOnce() -> A + Send) -> A {
     std::thread::scope(|scope| {
         let handle = scope.spawn(first);
-        crate::must_ok(handle.join(), "join checker thread")
+        handle.join().unwrap()
     })
 }
 
@@ -8536,64 +8539,6 @@ fn crc_for_loop_ok() -> u32 {
         let (warm, second) = worker();
         assert!(blaze_own::Arc::ptr_eq(&cold, &warm));
         assert_eq!(first.as_slice(), second.as_slice());
-    }
-
-    #[test]
-    fn private_receiver_after_effect_check_preserves_borrows() {
-        use super::opaque_output_free_regions_tests::with_single_file_world;
-        const APP: &str = r#"
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-struct Cancel { set: AtomicBool }
-struct LocalCancel(Arc<Cancel>);
-impl LocalCancel {
-    fn arc(&self) -> &Arc<Cancel> { &self.0 }
-}
-struct Cx { cancel: Option<LocalCancel>, span: &'static str }
-impl Cx {
-    fn cancellation(&self) -> &Arc<Cancel> {
-        match &self.cancel {
-            Some(cancel) => cancel.arc(),
-            None => panic!("cancelled outside a scope: {}", self.span),
-        }
-    }
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
-    fn cancel(&self) {
-        self.cancellation().set.store(true, Ordering::Release);
-    }
-    fn conflict(&mut self) {
-        let held = self.cancellation();
-        self.cancel = None;
-        held.set.store(true, Ordering::Release);
-    }
-}
-fn main() {}
-"#;
-        with_single_file_world("receiver", "/receiver/", "/receiver/src/main.rs", APP, |names, world, alloc| {
-            let bodies = world.bodies(alloc);
-            let member = |method: &str| crate::must_some(bodies.iter().find_map(|&(body, _)| {
-                let BodyRef::Member { name, .. } = body else { return None };
-                (name == method).then_some(body)
-            }), "method");
-            let cancel = member("cancel");
-            let BodyRef::Member { container, .. } = cancel else { unreachable!() };
-            world.store.stretch_facts_crate = Some(crate::must_some(names.crate_of(container), "fixture crate"));
-            world.store.stretch_facts = Some(blaze_typeck::infer::FactCache::new_in(alloc));
-            let effects = world.check_then(cancel, super::Stalls::Decide, alloc, |_, _, _| {});
-            assert!(effects.is_clean(), "{effects:?}");
-            let key = crate::must_some(world.body_key(member("cancellation")), "callee");
-            let digest = crate::must_some(world.store.reads.get(key), "effect check must visit cancellation");
-            assert_eq!(world.store.method_views.checks, 0);
-            let (types, borrows) = world.check_borrows(cancel, alloc);
-            assert!(types.is_clean(), "{types:?}");
-            assert!(borrows.is_clean(), "{borrows:?}");
-            assert_eq!(world.store.reads.get(key), Some(digest));
-            assert!(world.store.method_views.checks > 0);
-            assert!(world.store.stretch_facts.is_some());
-            let (types, bad) = world.check_borrows(member("conflict"), alloc);
-            assert!(types.is_clean(), "{types:?}");
-            assert!(bad.refused.is_none() && !bad.findings.is_empty(), "{bad:?}");
-        });
     }
 
     #[test]

@@ -904,6 +904,9 @@ pub trait StageBLowerCx {
     }
 
     fn witness_for(&mut self, callee: CalleeId, tys: &PortableTys) -> WitnessPlan;
+    fn inert_drop_call(&mut self, _callee: CalleeId) -> Result<bool, StageBError> {
+        Ok(false)
+    }
     fn coroutine_layout(
         &mut self,
         coro_ty: AirTy,
@@ -1050,6 +1053,7 @@ pub enum StageBError {
     Place { place: PlaceId },
     /// Attempted to form a direct byte-aligned reference/address to a bit-packed field.
     UnalignedBitfieldRef { place: PlaceId },
+    TailCallResultAbi { statement: u32, caller: CallPass, callee: CallPass },
     Unsupported { statement: u32, operation: &'static str },
     Allocation { statement: u32, operation: &'static str, cause: AllocFailure },
     LayoutAllocation { ty: AirTy, cause: AllocFailure },
@@ -1086,7 +1090,8 @@ impl core::error::Error for StageBError {
             Self::MissingScalarConstant { .. } | Self::MissingConstantData { .. }
             | Self::MissingDropState { .. } | Self::MissingDropTarget { .. }
             | Self::Layout { .. } | Self::Place { .. } | Self::UnalignedBitfieldRef { .. }
-            | Self::Unsupported { .. } | Self::Witness { .. } | Self::CoroutineLayout => None,
+            | Self::TailCallResultAbi { .. } | Self::Unsupported { .. }
+            | Self::Witness { .. } | Self::CoroutineLayout => None,
         }
     }
 }
@@ -2030,7 +2035,7 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
             AirBlockKind::Terminate => BlockKind::Terminate,
         };
         let entry = builder.create_block(kind);
-        let body = if kind.is_landing() { builder.create_block(BlockKind::Normal) } else { entry };
+        let body = if kind.is_landing() { builder.create_block(BlockKind::Cold) } else { entry };
         has_landing |= kind.is_landing();
         blocks.push(Some(Blocks { entry, body }));
     }
@@ -2058,6 +2063,7 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
         stats: StageBStats { elided_bump_drops, ..StageBStats::default() },
         target,
         conv: opts.conv,
+        entry_nounwind: false,
         plan,
         return_local,
         exception: None,
@@ -2223,6 +2229,7 @@ struct Lower<'a, 'b, 's, A: Allocator + Clone, C, S: Sink<A>> {
     stats: StageBStats,
     target: TargetLayout,
     conv: Conv,
+    entry_nounwind: bool,
     plan: Option<CoroutinePlan>,
     return_local: Option<Local>,
     exception: Option<SlotId>,
@@ -2335,6 +2342,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
 
     fn emit(&mut self, throw_storage: bool, alloc: Alloc<'_>) -> Result<(), StageBError> {
         let abi = self.cx.entry_abi(self.conv)?;
+        self.entry_nounwind = abi.nounwind;
         let mut attrs = self.cx.entry_attrs();
         if abi.nounwind {
             attrs.0 |= FnAttrs::NOUNWIND;
@@ -4725,6 +4733,19 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         let witnesses = self.operand_range(witness_args)?;
         let regular = self.operand_range(args)?;
         let using = self.operand_range(using_args)?;
+        if self.cx.inert_drop_call(callee)? {
+            for &arg in witnesses.iter().chain(regular).chain(using) {
+                self.consume_move(arg)?;
+            }
+            if let Some(dest) = dest {
+                self.set_drop_flags(dest, true)?;
+            }
+            if let Some(next) = next {
+                return self.jump(next, liveness);
+            }
+            self.end_stmt_temps();
+            return Ok(());
+        }
         let mut dynamic_receiver = None;
         let (target, conv, pass_witnesses) = match plan {
             WitnessPlan::Monomorphic { reference, pass_witnesses, conv } => {
@@ -4803,11 +4824,40 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             Some(ty) => self.cx.call_pass(ty, self.tys, abi)?,
             None => CallPass::Ignore,
         };
-        if tail.map_or(false, |caller_pass| caller_pass != pass) {
-            return Err(self.unsupported("tail-call result ABI mismatch"));
+        if let Some(caller) = tail && caller != pass {
+            return Err(StageBError::TailCallResultAbi { statement: self.statement, caller, callee: pass });
         }
         let (result_regs, result_count, hidden) = pass.result_registers();
         let returns = result_regs.get(..result_count).ok_or_else(|| self.unsupported("result register count"))?;
+        let mut direct_result = hidden.is_some() && tail.is_none() && dynamic_receiver.is_none()
+            && witnesses.is_empty() && using.is_empty();
+        let mut destination_local = None;
+        if let Some(place) = dest {
+            let row = self.place(place)?;
+            destination_local = Some(row.local);
+            direct_result &= row.parent.is_none()
+                && matches!(self.view.locals.get(row.local.index()).map(|local| local.kind), Some(LocalKind::Var(_) | LocalKind::Temp(_)));
+        } else {
+            direct_result = false;
+        }
+        if direct_result {
+            for &arg in regular {
+                let ty = self.operand_ty(arg)?;
+                direct_result &= match self.cx.call_pass(ty, self.tys, abi)? {
+                    CallPass::Ignore => true,
+                    CallPass::Scalar { ty, .. } => !ty.is_ptr(),
+                    CallPass::Indirect | CallPass::Memory { .. } => match arg {
+                        Operand::Copy(place) | Operand::Move(place) => {
+                            let row = self.place(place)?;
+                            row.parent.is_none() && destination_local != Some(row.local)
+                                && matches!(self.view.locals.get(row.local.index()).map(|local| local.kind), Some(LocalKind::Temp(_)))
+                        }
+                        Operand::Const(_) => false,
+                    },
+                    CallPass::Wide(_) | CallPass::Word(_) | CallPass::Pair { .. } | CallPass::Hfa { .. } => false,
+                };
+            }
+        }
         let mut indirect = None;
         if let Some(param) = hidden {
             if abi.c_abi {
@@ -4815,6 +4865,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             }
             let address = if tail.is_some() {
                 self.return_address.ok_or_else(|| self.unsupported("missing result pointer"))?
+            } else if direct_result {
+                self.address(dest.ok_or_else(|| self.unsupported("missing direct destination"))?)?
             } else {
                 let ty = ty.ok_or_else(|| self.unsupported("missing indirect result type"))?;
                 let layout = self.local_layout(ty)?;
@@ -4866,7 +4918,23 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     }
                 }
             }
-            let value = if pass.indirect() { self.capture_value(arg)? } else { self.operand(arg)? };
+            let last_fresh_temp = if index + 1 == regular.len() + using.len() {
+                match arg {
+                    Operand::Copy(place) | Operand::Move(place) => {
+                        let row = self.place(place)?;
+                        row.parent.is_none()
+                            && matches!(self.view.locals.get(row.local.index()).map(|local| local.kind), Some(LocalKind::Temp(_)))
+                    }
+                    Operand::Const(_) => false,
+                }
+            } else {
+                false
+            };
+            let value = if pass.indirect() && !last_fresh_temp {
+                self.capture_value(arg)?
+            } else {
+                self.operand(arg)?
+            };
             self.call_params.extend(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
             let words = self.read_passed(value, pass)?;
             self.call_args.extend(words.into_iter().filter(|&value| value != ZST));
@@ -4895,7 +4963,13 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 }
             }
         }
-        let unwind = if tail.is_some() || abi.nounwind { None } else { self.unwind_block(unwind)? };
+        let unwind = if tail.is_some() || abi.nounwind {
+            None
+        } else if self.entry_nounwind && unwind != Unwind::Unreachable {
+            self.unwind_block(Unwind::Terminate)?
+        } else {
+            self.unwind_block(unwind)?
+        };
         let sig = self.builder.sig(abi.conv, abi.variadic(), self.call_params.as_slice(), returns);
         if tail.is_some() {
             self.stmt_temps.clear();
@@ -4907,20 +4981,21 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         }
         let value = self.call_with_sig(target, sig, unwind);
         if let Some(dest) = dest {
-            let mut values = [ZST; 4];
-            for (i, slot) in (0u32..).zip(values.iter_mut()) {
-                *slot = if i == 0 && returns.is_empty() {
-                    indirect.unwrap_or(ZST)
-                } else if idx(i) >= returns.len() {
-                    ZST
-                } else if returns.len() == 1 {
-                    value
-                } else {
-                    // The array has exactly four ABI registers.
-                    self.builder.project(value, i)
-                };
+            if !direct_result {
+                let mut values = [ZST; 4];
+                for (i, slot) in (0u32..).zip(values.iter_mut()) {
+                    *slot = if i == 0 && returns.is_empty() {
+                        indirect.unwrap_or(ZST)
+                    } else if idx(i) >= returns.len() {
+                        ZST
+                    } else if returns.len() == 1 {
+                        value
+                    } else {
+                        self.builder.project(value, i)
+                    };
+                }
+                self.write_passed(dest, pass, values)?;
             }
-            self.write_passed(dest, pass, values)?;
             if next.is_some() {
                 self.set_drop_flags(dest, true)?;
             }
@@ -5114,7 +5189,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         for _ in 1..steps.len() {
             suffix.push((
                 self.builder.create_block(BlockKind::Cleanup),
-                self.builder.create_block(BlockKind::Normal),
+                self.builder.create_block(BlockKind::Cold),
             ));
         }
         for (i, &step) in steps.iter().enumerate() {
@@ -5498,6 +5573,14 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     SuspendKind::Do { operand, dest } if plan.do_machine.is_some() => {
                         let value = self.operand(operand)?;
                         self.write_machine_out(value, self.operand_ty(operand)?)?;
+                        if let Operand::Move(place) = operand {
+                            let local = self.place(place)?.local;
+                            if matches!(self.view.locals.get(local.index()).map(|row| row.kind), Some(LocalKind::Temp(_))) {
+                                if let Some(slot) = self.locals.get(local.index()).and_then(|state| state.slot) {
+                                    self.builder.slot_dead(slot);
+                                }
+                            }
+                        }
                         pending = [
                             self.builder.iconst(Ty::I64, DO_STATUS_ASK),
                             self.builder.iconst(Ty::I64, u128::from(point)),
@@ -6212,9 +6295,9 @@ mod tests {
                 let word = types.push(PortableTy::U64);
                 let pair = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
                 let mut body = AirBodyBuilder::new(types);
-                for kind in [blaze_typeck::typed_body::ref_kind::ADT, blaze_typeck::typed_body::ref_kind::FN] {
+                for (index, kind) in [blaze_typeck::typed_body::ref_kind::ADT, blaze_typeck::typed_body::ref_kind::FN].into_iter().enumerate() {
                     body.refs.push(RefEntry {
-                        key: [u32::from(kind), 0, 0, 0], name_start: 0, name_end: 0, arity: 0, kind, flags: 0,
+                        key: [fixture_index(index + 1), 0, 0, 0], name_start: 0, name_end: 0, arity: 0, kind, flags: 0,
                     });
                 }
                 body.callees.push(Callee::FnItem { item: ItemId(1), args: EMPTY });
@@ -6253,7 +6336,7 @@ mod tests {
                 let mut facts = PairFacts {
                     c_abi, fields: [FieldLayout::byte(Some(word), 0), FieldLayout::byte(Some(word), 8)],
                 };
-                let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
+                let checked = body.verify().unwrap_or_else(|error| panic!("invalid fixture AIR: {error:?}"));
                 let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),

@@ -718,7 +718,7 @@ fn direct_flat_tree_sink_matches_output_builder_bit_for_bit() {
             true => parser::TopEntryPoint::SourceFile.parse_outline(&input),
             false => parser::TopEntryPoint::SourceFile.parse(&input),
         };
-        let Ok(len) = TextSize::of(&**text) else { panic!("source exceeds TextSize") };
+        let Ok(len) = TextSize::try_from(text.len()) else { panic!("source exceeds TextSize") };
         let range = TextRange::up_to(len);
         let mut builder = SyntaxTreeBuilder::sourced_range(text.clone(), range);
         lexed.intersperse_trivia_outline(&output, &mut |step| match step {
@@ -730,7 +730,7 @@ fn direct_flat_tree_sink_matches_output_builder_bit_for_bit() {
                 builder.error(msg.to_owned(), at)
             }
             OutlineStrStep::Lazy { kind, text } => {
-                let Ok(len) = TextSize::of(text) else { panic!("lazy body exceeds TextSize") };
+                let Ok(len) = TextSize::try_from(text.len()) else { panic!("lazy body exceeds TextSize") };
                 builder.lazy(kind, len)
             }
         });
@@ -977,7 +977,7 @@ fn verification_survives_incremental_body_edits() -> Result<(), core::num::TryFr
     use crate::{Extensions, VerificationEnabled};
 
     let before = "proof fn f() { let x = 1; ghost { x } }";
-    let at = TextSize::of("proof fn f() { let x = 1; ")?;
+    let at = TextSize::try_from("proof fn f() { let x = 1; ".len())?;
     let insert = "proof { ghost let y = x; } ";
     let after = "proof fn f() { let x = 1; proof { ghost let y = x; } ghost { x } }";
     let edition = Edition::CURRENT;
@@ -1006,7 +1006,7 @@ fn verification_survives_incremental_body_edits() -> Result<(), core::num::TryFr
         assert_eq!(edited.verification(), enabled);
         assert_eq!(edited, parse(after));
         assert!(edited.errors_with_bodies().is_empty());
-        let inner = TextSize::of("proof fn f() { let x = 1; proof { ghost let y = x; ")?;
+        let inner = TextSize::try_from("proof fn f() { let x = 1; proof { ghost let y = x; ".len())?;
         let expected = "proof fn f() { let x = 1; proof { ghost let y = x; ghost { y } } ghost { x } }";
         let Some(nested) = edited.incremental_reparse(
             TextRange::empty(inner),

@@ -31,7 +31,8 @@ and an earlier snapshot with 66 direct and 129 total default dependencies.
 
 The following partition covers all 84 keys in the CLI's normal dependencies,
 including the optional HTTP edge enabled by default. It excludes development
-dependencies. H579 would keep 74 direct edges and move 10. Keeping an edge
+dependencies. At H579, 74 direct edges stayed and 10 moved; this historical snapshot
+predates the removal of the data-model crate. Keeping an edge
 may require narrowing its features or splitting its implementation.
 
 | Proposed owner | Count | Direct dependencies |
@@ -41,7 +42,7 @@ may require narrowing its features or splitting its implementation.
 | Code generation and execution | 13 | `blaze-ladder`, `blaze-tier`, `blaze-lir`, `blaze-export`, `blaze-launch`, `blaze-native`, `blaze-code`, `blaze-emit`, `blaze-bpg2`, `blaze-run`, `blaze-launch-rt`, `blaze-sfi-verify`, `blaze-profile` |
 | Local storage and identity | 10 | `blaze-cas`, `blaze-keyed`, `blaze-hash`, `blaze-hex`, `blaze-ids`, `blaze-sha256`, `blaze-blake3`, `blaze-core`, `blaze-id`, `blaze-sha1` |
 | Compiler workspace and local sources | 12 | `blaze-paths`, `blaze-apple-sdk`, `blaze-env`, `blaze-manifest`, `blaze-unit-graph`, `blaze-proc-macro`, `blaze-build-script`, `blaze-world`, `blaze-toolchain`, `blaze-fetch`, `blaze-git`, `blaze-toml` |
-| Compiler runtime and reports | 10 | `blaze-sys`, `blaze-std`, `blaze-own`, `blaze-mem`, `blaze-meter`, `blaze-api`, `blaze-data`, `blaze-causal`, `blaze-report`, `blaze-text` |
+| Compiler runtime and reports | 10 | `blaze-sys`, `blaze-std`, `blaze-own`, `blaze-mem`, `blaze-meter`, `blaze-api`, `blaze-data` (retired), `blaze-causal`, `blaze-report`, `blaze-text` |
 | Compiler command adapters | 14 | `blaze-cli-cmd`, `blaze-cli-core`, `blaze-cli-daemon-wire`, `blaze-cli-fault`, `blaze-cli-inputs`, `blaze-cli-journal`, `blaze-cli-pgo`, `blaze-cli-records`, `blaze-cli-sandbox`, `blaze-cli-source`, `blaze-cli-spec`, `blaze-cli-store-ops`, `blaze-cli-test-cone`, `blaze-cli-ui` |
 | Network sibling | 6 | `blaze-cli-peer`, `blaze-cli-prebuilt`, `blaze-remote`, `blaze-h1`, `blaze-http`, `blaze-git-fetch` |
 | Terminal sibling | 1 | `blaze-screen` |

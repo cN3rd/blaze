@@ -596,15 +596,19 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     blaze_lir::verify(unwrap_pair.func.view()).unwrap_or_else(|e| panic!("unwrap_pair does not verify: {e}"));
     let view = unwrap_pair.func.view();
     let text = blaze_lir::print(view);
-    let ptr_loads = (0..view.ops.len())
-        .filter(|&i| {
-            view.op(i) == blaze_lir::Op::Load && {
-                let Ok(index) = u32::try_from(i) else { panic!("fixture index") };
-                view.ty(blaze_lir::Value(index)) == Ty::PTR
+    for i in 0..view.ops.len() {
+        if view.op(i) == blaze_lir::Op::Load {
+            let Ok(index) = u32::try_from(i) else { panic!("fixture index") };
+            if view.ty(blaze_lir::Value(index)) == Ty::PTR {
+                let address = view.operands(i).value();
+                assert_eq!(
+                    view.op(address.index()),
+                    blaze_lir::Op::SlotAddr,
+                    "a pointer load may recover a wide-pointer word from its stack slot, never dereference its thin pointee:\n{text}"
+                );
             }
-        })
-        .count();
-    assert_eq!(ptr_loads, 0, "matching `&Wrapper` must keep the wide pointer without loading a thin pointer:\n{text}");
+        }
+    }
 
     // fn main() -> usize
     let mut b = BodyBuf::new();

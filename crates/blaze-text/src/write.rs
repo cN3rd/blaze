@@ -192,24 +192,20 @@ pub trait Writes: Put {
         self
     }
 
-    /// `x` in `{:?}`'s layout, read from its type by reflection: `Point { x: 1, y: 2 }`,
-    /// `Some("a\n")`, `[1, 2]`, `(1,)`; a type's own [`crate::DebugForm`] where it has one. No
-    /// derive and no bound; what reflection cannot read stops the build naming the type.
+    /// `x` in `{:?}`'s layout, using its [`core::fmt::Debug`] implementation.
     #[inline]
-    fn debug<T: ?Sized>(&mut self, x: &T) -> &mut Self {
+    fn debug<T: core::fmt::Debug + ?Sized>(&mut self, x: &T) -> &mut Self {
+        let pretty = self.pretty();
         let mut sink: &mut Self = self;
-        crate::debug::debug(x, &mut sink);
+        crate::adapt::put_debug(&mut sink, x, pretty);
         self
     }
 
-    /// `x` in `{:#?}`'s layout: [`Writes::debug`]'s form with each field, entry and element
-    /// on its own line, indented four spaces a level and ended by `,`, and an address with
-    /// every hex digit; byte for byte `core`'s pretty form (the shapes are listed in the crate's
-    /// tests, each against `format!("{:#?}")`).
+    /// `x` in `{:#?}`'s layout, using its [`core::fmt::Debug`] implementation.
     #[inline]
-    fn debug_pretty<T: ?Sized>(&mut self, x: &T) -> &mut Self {
+    fn debug_pretty<T: core::fmt::Debug + ?Sized>(&mut self, x: &T) -> &mut Self {
         let mut sink: &mut Self = self;
-        crate::debug::debug(x, &mut crate::debug::Pretty { inner: &mut sink });
+        crate::adapt::put_debug(&mut sink, x, true);
         self
     }
 

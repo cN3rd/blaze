@@ -36,8 +36,9 @@ use std::{
 
 use blaze_cli_spec::blaze_app::{BLAZE_APP, find_subcommand};
 use blaze_pins::{CLANG_VERSION, LLVM_COMMIT, LLVM_VERSION, RELEASE, TOOLCHAIN};
+use serde_json::Value;
 use blaze_script::{
-    TempDir, Value, exit, expect, fail,
+    TempDir, exit, expect, fail,
     input::{self, Fields, Input, InputError},
     json,
     ratchet::{
@@ -1175,19 +1176,19 @@ fn inspect_pin_json(path: &str, value: &Value) -> Result<PinInfo, String> {
 
     if let Some(targets) = value.get("targets") {
         match targets {
-            Value::Map(m) if m.is_empty() => {
+            Value::Object(m) if m.is_empty() => {
                 reasons.insert("targets empty");
             }
-            Value::Map(m) => live_targets = m.len(),
-            Value::List(l) if l.is_empty() => {
+            Value::Object(m) => live_targets = m.len(),
+            Value::Array(l) if l.is_empty() => {
                 reasons.insert("targets empty");
             }
-            Value::List(l) => live_targets = l.len(),
-            Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Text(_) | Value::Bytes(_) => {
+            Value::Array(l) => live_targets = l.len(),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
                 return Err(format!("{path}: targets must be an object or list"));
             }
         }
-    } else if let Some(Value::Map(platforms)) = value.get("platforms") {
+    } else if let Some(Value::Object(platforms)) = value.get("platforms") {
         if platforms.is_empty() {
             reasons.insert("platforms empty");
         } else {
@@ -1203,10 +1204,10 @@ fn inspect_pin_json(path: &str, value: &Value) -> Result<PinInfo, String> {
             return Err(format!("{path}: exceeds max JSON node budget ({MAX_JSON_NODES})"));
         }
         match node {
-            Value::Map(map) => {
+            Value::Object(map) => {
                 for (k, v) in map.iter() {
                     if v.as_str() == Some("PENDING") {
-                        match k {
+                        match k.as_str() {
                             "release" => {
                                 reasons.insert("release=PENDING");
                             }
@@ -1222,12 +1223,12 @@ fn inspect_pin_json(path: &str, value: &Value) -> Result<PinInfo, String> {
                     stack.push(v);
                 }
             }
-            Value::List(items) => {
+            Value::Array(items) => {
                 for item in items.iter() {
                     stack.push(item);
                 }
             }
-            Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Text(_) | Value::Bytes(_) => {}
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
 
@@ -1965,10 +1966,10 @@ fn selftest() {
         "cfg excludes an item only when it is false without test",
     );
     // 1. Typed JSON input validation (Rule 42).
-    let parsed: Args = input::of(&json!({"command": "check"}), "")
+    let parsed: Args = input::of(&serde_json::json!({"command": "check"}), "")
         .unwrap_or_else(|e| fail(SCRIPT, &format!("selftest parse check: {}", e.0)));
     expect(SCRIPT, parsed.command == "check" && parsed.root == ".", "default root is '.'");
-    let refused = input::of::<Args>(&json!({"command": "write", "extra": 1}), "").err();
+    let refused = input::of::<Args>(&serde_json::json!({"command": "write", "extra": 1}), "").err();
     expect(
         SCRIPT,
         refused.as_ref().is_some_and(|e| e.0.contains("no field extra")),

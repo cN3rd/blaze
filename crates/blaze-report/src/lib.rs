@@ -29,10 +29,8 @@
 //! - paths are shown from the workspace or `~`, hashes cut to 8 characters; the data keeps
 //!   them whole.
 //!
-//! Every struct declares its fields in the order of their keys' encoding (shorter names first,
-//! then bytewise), as blaze-api's types do, and its value (`data`: blaze-data's `ToValue` and
-//! `FromValue`) puts them in that order, so JSON shows them so and deterministic CBOR has
-//! nothing to reorder.
+//! Typed serde decoding refuses unknown fields and invalid patches. The JSON renderer keeps
+//! the established field order and writes cause chains iteratively without recursive descent.
 //!
 //! - [`render`]: the renderer, a pure function of a report, the terminal's [`Caps`] and the
 //!   [`Roots`] paths are shown from.
@@ -48,10 +46,6 @@
 #![forbid(unsafe_code)]
 #![feature(register_tool)]
 #![register_tool(blaze)]
-#![feature(allocator_ext)]
-// The field order promised above is held by the test `cbor_is_deterministic_and_in_key_order`
-// (tests.rs): `blaze::cbor_field_order` looks only at serde derives, and the crate has none.
-
 mod data;
 pub mod finding;
 pub mod frame;
@@ -90,7 +84,7 @@ pub use say::say;
 pub use witness::{PatchEdit, PatchError, PatchRef, WitnessChain, WitnessKind, WitnessStep, WitnessStepRef};
 
 /// How bad it is.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Severity {
     Error,
     Warning,
@@ -111,7 +105,7 @@ impl Severity {
 /// One thing blaze says. Build it with [`Report::error`] (or [`Report::warning`],
 /// [`Report::note`]) and the builder methods; [`Report::text`] is the one constructor for
 /// words not yet given their structure, which the plan's inventory counts down.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize)]
 pub struct Report {
     /// What it is about, as precisely as known: `build script of llvm-sys 231.0.1
     /// (vendor/llvm-sys)`, a file, a query.
@@ -129,6 +123,7 @@ pub struct Report {
     /// What it failed because of, outermost first.
     pub causes: Vec<Report>,
     /// Evidence for this finding, in explanatory order.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub witness: Option<WitnessChain>,
     /// The cause in plain words.
     pub headline: Text,
@@ -142,11 +137,8 @@ enum Visit {
 }
 
 impl Report {
-    fn walk<'a>(
-        &'a self,
-        alloc: blaze_own::Alloc<'a>,
-    ) -> impl Iterator<Item = (Visit, &'a Report, usize)> + 'a {
-        use blaze_own::{DropWith, LinearGuard, cap};
+    fn walk(&self) -> impl Iterator<Item = (Visit, &Report, usize)> + '_ {
+        use blaze_own::cap;
         let mut parents = cap::Vec::new();
         let mut current = Some((self, self.causes.iter()));
         let rest = core::iter::from_fn(move || {
@@ -283,8 +275,7 @@ impl Report {
 
     /// [`Report::flat`] at the end of `out`.
     pub fn flat_into(&self, out: &mut String) {
-        let scratch = blaze_own::Erased::new(std::alloc::Global);
-        for (visit, report, depth) in self.walk(scratch.handle()) {
+        for (visit, report, depth) in self.walk() {
             if let Visit::Enter = visit {
                 if depth != 0 {
                     out.push_str("\n  caused by: ");
@@ -330,7 +321,7 @@ impl Report {
 }
 
 /// Words with their parts typed. Never formatted ahead: the renderer styles each [`Span`].
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Text(pub Vec<Span>);
 
 impl Text {
@@ -457,7 +448,8 @@ fn push_number(out: &mut String, n: u64) {
 }
 
 /// One typed part of a [`Text`].
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Span {
     /// Words, in the terminal's own colour.
     Plain(String),
@@ -488,17 +480,19 @@ pub enum Span {
 
 /// One line of what was expected or found. `key` names it for data (`needs`, `found`,
 /// `stderr`); the line is `text` alone, which reads on its own.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Fact {
     pub key: String,
     pub text: Text,
 }
 
 /// One way out, with guidance, shell commands in order and edits to apply together.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize)]
 pub struct Fix {
     pub note: Option<Text>,
     pub lines: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     patches: Vec<PatchEdit>,
 }
 
@@ -542,7 +536,8 @@ impl Fix {
 /// What a failure held back: `count` of them (`what`: `packages`, `units`, `tests`), every
 /// one in `all` where the producer knows them, and `notable`, the at most three a person
 /// should see named (the one that matters first).
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Blocks {
     pub all: Vec<String>,
     pub what: String,

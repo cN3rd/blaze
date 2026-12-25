@@ -379,7 +379,6 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
         None,
         SkipRearmLease,
         SkipEnsurePersisted,
-        SkipLentEntries,
     }
 
     fn next_u64(state: &mut u64) -> u64 {
@@ -449,9 +448,6 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
         lent_build.put(&ids_table, Namespace::LOCAL, ReservedTag::Drive.tag(), b"run-ids-bytes").map_err(|e| told(alloc, "put ids", e))?;
 
         let mut codes = HomeCodeStore::new(&lent_build);
-        if plant == ProtocolPlant::SkipLentEntries {
-            codes.disable_lent_entries_for_test();
-        }
 
         let mut stepped = Scratch::new(alloc);
         let mut next_new_id = 10u32;
@@ -629,11 +625,8 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
     let caught_restore = run_protocol_schedule(2, ProtocolPlant::SkipEnsurePersisted);
     assert!(caught_restore.is_err(), "control failed: oracle did not catch missing ensure_persisted (holed root)");
 
-    let caught_cache = run_protocol_schedule(2, ProtocolPlant::SkipLentEntries);
-    assert!(caught_cache.is_err(), "control failed: oracle did not catch missing lent_entries (MissingEntry)");
-
     println!(
-        "dst lease+gc protocol: 24/24 seeds passed (crashes + sync failures + concurrent GC); all 3 planted controls caught"
+        "dst lease+gc protocol: 24/24 seeds passed (crashes + sync failures + concurrent GC); both planted controls caught"
     );
 }
 

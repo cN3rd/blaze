@@ -86,6 +86,26 @@ pub use syntax_tree::{
     TextRange, TextSize, TokenAtOffset, WalkEvent, api::Preorder,
 };
 
+trait CheckedRange: Sized {
+    fn checked_new(start: TextSize, end: TextSize) -> Option<Self>;
+    fn checked_at(start: TextSize, len: TextSize) -> Option<Self>;
+    fn checked_slice<'a>(&self, text: &'a str) -> Option<&'a str>;
+}
+
+impl CheckedRange for TextRange {
+    fn checked_new(start: TextSize, end: TextSize) -> Option<Self> {
+        (start <= end).then(|| TextRange::new(start, end))
+    }
+
+    fn checked_at(start: TextSize, len: TextSize) -> Option<Self> {
+        Self::checked_new(start, start.checked_add(len)?)
+    }
+
+    fn checked_slice<'a>(&self, text: &'a str) -> Option<&'a str> {
+        text.get(usize::from(self.start())..usize::from(self.end()))
+    }
+}
+
 /// `Parse` is the result of the parsing: a syntax tree and a collection of
 /// errors.
 ///

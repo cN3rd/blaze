@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use parser::unescape::{EscapeError, unescape_byte, unescape_char};
 
 use crate::{
-    SyntaxKind, TextRange, TextSize,
+    CheckedRange, SyntaxKind, TextRange, TextSize,
     view::{self as ast, AstToken, Token},
 };
 

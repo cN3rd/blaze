@@ -38,6 +38,12 @@ mod extent_write;
 const STORE_TAGS: u64 = 1 << 50;
 const OWN_TAGS: u64 = STORE_TAGS + TAGS;
 
+#[derive(Clone, Copy)]
+enum ReadPurpose {
+    Value,
+    RootDependency,
+}
+
 /// A driver with effects in flight and no completion for this long has stalled: an error
 /// naming what the store waited for.
 const STALL: Duration = Duration::from_secs(120);
@@ -751,13 +757,21 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
     /// generation): probes already-mapped segments first, then the hinted generation's segment,
     /// then remaining segments in probe order with Ribbon filtering.
     pub fn get_hinted(&mut self, key: &Key, hint_gen: Option<u64>) -> Result<Option<Found>, StoreError> {
+        self.get_hinted_for(key, hint_gen, ReadPurpose::Value)
+    }
+
+    fn get_hinted_for(&mut self, key: &Key, hint_gen: Option<u64>, purpose: ReadPurpose) -> Result<Option<Found>, StoreError> {
         let before = self.core.probes().probes;
         let lost = self.core.report().lost.len();
         self.core.set_probe_hint(hint_gen);
         // Bounded: each map is of a row not mapped before, and the generation names few.
         let result = loop {
             let now = self.driver.wall_ns();
-            match self.core.find_read(key, now, &mut self.effects) {
+            let probe = match purpose {
+                ReadPurpose::Value => self.core.find_read(key, now, &mut self.effects),
+                ReadPurpose::RootDependency => self.core.find_root_dependency(key, now, &mut self.effects),
+            };
+            match probe {
                 Ok(Probe::Hit(found)) => break Ok(Some(found)),
                 Ok(Probe::Absent) => break Ok(None),
                 Ok(Probe::Map) => {
@@ -901,7 +915,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         }
         self.core.count_root_probes(keys.len().widen_to::<u64>());
         for key in keys {
-            if own(key) || self.get(key)?.is_some() {
+            if own(key) || self.get_hinted_for(key, None, ReadPurpose::RootDependency)?.is_some() {
                 continue;
             }
             return Err(StoreError::RootNamesUnheld { root: name.to_owned(), key: key.0 });

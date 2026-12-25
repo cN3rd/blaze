@@ -402,7 +402,6 @@ impl<'a> TierUpDown<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_data::cbor;
     use blaze_own::{DropWith, LinearGuard, cap::Vec as CapVec};
 
     use super::*;
@@ -412,7 +411,6 @@ mod tests {
 
     #[test]
     fn tier_up_messages_round_trip_canonical_cbor_and_reject_cuts() {
-        let alloc = blaze_own::testing::heap().alloc();
         let req = TierUpUp::Request(TierUpRequest { slot: Slot(17), symbol: Symbol([0x42; 32]) });
         let mut buf = CapVec::new();
         req.encode_into(9, &mut buf).expect("encode TierUpRequest");
@@ -421,7 +419,7 @@ mod tests {
         assert!(is_tier_up_frame(item));
         // The frame ends immediately after "tu", before its schema or body.
         assert!(!is_tier_up_frame(&item[..8]));
-        assert_eq!(cbor::check(item, cbor::Limits::SHIPPED, alloc).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
         assert_eq!(TierUpUp::decode(item), Ok((9, req)));
         assert!(TierUpDown::decode(item).is_err());
         assert!(Up::decode(item).is_err());
@@ -437,7 +435,7 @@ mod tests {
         enable.encode_into(1, &mut buf).expect("encode TierUpEnable");
         let (item, _) = split(&buf).expect("split").expect("whole");
         assert!(is_tier_up_frame(item));
-        assert_eq!(cbor::check(item, cbor::Limits::SHIPPED, alloc).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
         assert_eq!(TierUpDown::decode(item), Ok((1, enable)));
         let at = item.len();
         buf.extend_from_slice(&[0]);
@@ -455,7 +453,7 @@ mod tests {
         ready.encode_into(10, &mut buf).expect("encode TierUpReady");
         let (item, _) = split(&buf).expect("split").expect("whole");
         assert!(is_tier_up_frame(item));
-        assert_eq!(cbor::check(item, cbor::Limits::SHIPPED, alloc).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
         assert_eq!(TierUpDown::decode(item), Ok((10, ready)));
         assert!(TierUpUp::decode(item).is_err());
         for cut in 0..item.len() {
@@ -468,7 +466,7 @@ mod tests {
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
-        assert_eq!(cbor::check(item, cbor::Limits::SHIPPED, alloc).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
         assert_eq!(TierUpDown::decode(item), Ok((11, skip)));
         assert!(TierUpUp::decode(item).is_err());
         assert!(Up::decode(item).is_err());
@@ -508,7 +506,7 @@ mod tests {
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
-        assert_eq!(cbor::check(item, cbor::Limits::SHIPPED, alloc).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
         assert_eq!(TierUpUp::decode(item), Ok((12, heat)));
         assert!(iter_heat_entries(&heat_bytes).eq([(Slot(5), 42), (Slot(99), 64)]));
 
@@ -521,7 +519,6 @@ mod tests {
 
     #[test]
     fn osr_messages_round_trip_canonical_cbor_and_validate_bounds() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut buf = CapVec::new();
 
         // 1. `TierUpUp::OsrRequest` canonical CBOR round-trip + truncation rejection.
@@ -536,7 +533,7 @@ mod tests {
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
-        assert_eq!(cbor::check(item, cbor::Limits::SHIPPED, alloc).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
         assert_eq!(TierUpUp::decode(item), Ok((21, osr_req)));
         assert!(TierUpDown::decode(item).is_err());
         assert!(Up::decode(item).is_err());
@@ -571,7 +568,7 @@ mod tests {
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
-        assert_eq!(cbor::check(item, cbor::Limits::SHIPPED, alloc).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
         assert_eq!(TierUpDown::decode(item), Ok((23, osr_ready)));
         assert!(TierUpUp::decode(item).is_err());
         assert!(Up::decode(item).is_err());

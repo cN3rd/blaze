@@ -311,18 +311,19 @@ fn inner_attributes_errors_empty_and_single_huge_items_keep_serial_semantics() -
 
 #[test]
 fn explicit_extensions_and_leading_extension_attributes_survive_assembly() -> Result<(), std::string::String> {
-    let extensions = Extensions::UNIQ.with(Extensions::RECORDS);
+    let extensions = Extensions::RECORDS;
     let extended = concat!(
-        "//! Extension crate\n#![blaze::uniq]\n#![blaze::records]\n",
-        "fn first(ui: &uniq Ui, p: { name: &str, depth: u32 = 0 }) {}\n",
-        "mod nested { fn second(ui: &uniq Ui) {} }\n",
+        "//! Extension crate\n#![blaze::records]\n",
+        "fn first(ui: &mut Ui, p: { name: &str, depth: u32 = 0 }) {}\n",
+        "mod nested { fn second(ui: &mut Ui) {} }\n",
         "fn last(p: { open: bool = false }) {}\n",
     );
     let alloc = heap().alloc();
     let serial = file_items::outline_with_extensions(
         extended, Edition::E2024, Bodies::Skipped, extensions, alloc,
     );
-    assert!(serial.errors().is_empty(), "{:?}", serial.errors());
+    assert!(serial.errors().is_empty(), "{:?}",
+        serial.errors().iter().map(|error| (error.range, serial.message(error))).collect::<std::vec::Vec<_>>());
     assert_eq!(serial.extensions(), extensions);
     for bodies in [Bodies::Skipped, Bodies::Parsed] {
         check_case(extended, Edition::E2024, bodies, extensions, &[0, 1, 2, 7])?;

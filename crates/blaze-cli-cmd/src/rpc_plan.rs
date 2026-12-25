@@ -405,7 +405,7 @@ pub fn parse_json_diagnostics<'a>(
         if !line.starts_with('{') {
             continue;
         }
-        if line.len() > 256 << 20 || serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(line).is_err() {
+        if line.len() > 256 << 20 || serde_json::from_str::<blaze_json_check::UniqueObjectKeys>(line).is_err() {
             continue;
         }
         let Ok(data) = serde_json::from_str::<serde_json::Value>(line) else { continue };

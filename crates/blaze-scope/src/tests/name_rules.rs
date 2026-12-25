@@ -578,7 +578,8 @@ fn r5e_member_waiting_on_a_spared_call_is_not_failed() {
 /// fails (no `mx` in the textual or path scope: the Reference, "Textual scope"), then `mk!`
 /// writes `m2` and `crate::m2::*` resolves: in the fully expanded crate `crate::m2` exists, and
 /// a name "must resolve to the same definition regardless of the order in which macros are
-/// expanded and imports are resolved" (`names.resolution.expansion`). One error: `mx!`.
+/// expanded and imports are resolved" (`names.resolution.expansion`). The root's
+/// self-glob is invalid independently of the missing `mx!`.
 #[test]
 fn r5f_import_behind_a_spared_call_resolves() {
     let mut w = World::new();
@@ -591,10 +592,14 @@ fn r5f_import_behind_a_spared_call_resolves() {
     w.glob(root, "crate::m2", V::Priv);
     rule("r5f", &w, &|s| {
         let macros = s.errors(root).iter().filter(|e| matches!(e, ScopeError::Macro { .. })).count();
-        names(s, root, Namespace::Types, "m2", Some(m2)).and(if macros == 1 && s.errors(root).len() == 1 {
+        let self_globs = s.errors(root).iter().filter(|e| matches!(
+            e, ScopeError::Import { path, why: Unresolved::NotFound, .. }
+                if path.kind == crate::PathKind::Crate && path.segments.is_empty()
+        )).count();
+        names(s, root, Namespace::Types, "m2", Some(m2)).and(if macros == 1 && self_globs == 1 && s.errors(root).len() == 2 {
             Ok(())
         } else {
-            Err(format!("root errors {:?}, the rule says one: `mx!` not found", s.errors(root)))
+            Err(format!("root errors {:?}, the rule says `mx!` and the root self-glob fail", s.errors(root)))
         })
     });
 }
@@ -1020,8 +1025,16 @@ fn r5g_stalled_later_segment_taken_as_absent() {
     w.glob(root, "crate::m1", V::Priv);
     w.call(root, "mx", CallShape::FnLike);
     rule("r5g", &w, &|s| {
-        let imports = s.errors(root).iter().filter(|e| matches!(e, ScopeError::Import { .. })).count();
-        if imports == 0 { Ok(()) } else { Err(format!("errors {:?}, the rule: no import fails (only `mx!`)", s.errors(root))) }
+        let self_globs = s.errors(root).iter().filter(|e| matches!(
+            e, ScopeError::Import { path, why: Unresolved::NotFound, .. }
+                if path.kind == crate::PathKind::Crate && path.segments.is_empty()
+        )).count();
+        let macros = s.errors(root).iter().filter(|e| matches!(e, ScopeError::Macro { .. })).count();
+        if self_globs == 1 && macros == 1 && s.errors(root).len() == 2 {
+            Ok(())
+        } else {
+            Err(format!("errors {:?}, only the root self-glob and `mx!` may fail", s.errors(root)))
+        }
     });
 }
 

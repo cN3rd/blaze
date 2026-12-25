@@ -15,7 +15,7 @@ doctest = false
 
 [features]
 default = []
-data = ["dep:blaze-data"]
+serde = ["dep:serde"]
 roots = ["dep:blaze-roots"]
 radix = ["dep:blaze-radix"]
 rng = ["dep:blaze-rng"]
@@ -25,8 +25,7 @@ meter = ["dep:blaze-meter"]
 # By path, not `.workspace`: the workspace entries turn on the adapter features the crates above
 # need, which a member's entry cannot turn off, so this crate's own graph would hold them.
 blaze-blake3.workspace = true
-# The IDs' `ToValue`/`FromValue` (src/data.rs); on blaze-own alone.
-blaze-data = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 blaze-own.workspace = true
 blaze-hash = { path = "../blaze-hash", default-features = false }
 # A `ContentId`'s digits through `{}` and `{:x}` (on blaze-own alone).
@@ -43,7 +42,8 @@ hashbrown.workspace = true
 parking_lot.workspace = true
 
 [dev-dependencies]
-blaze-ids = { workspace = true, features = ["data", "roots", "radix", "rng", "meter"] }
+blaze-ids = { workspace = true, features = ["serde", "roots", "radix", "rng", "meter"] }
+serde_json.workspace = true
 blaze-alloc-count.workspace = true
 # `testing::TestHeap`: the tests' root allocator (D102).
 blaze-own = { workspace = true, features = ["testing"] }

@@ -53,8 +53,9 @@ use std::{
 };
 
 use blaze_own::Alloc;
+use serde_json::Value;
 use blaze_script::{
-    Put, Value, exit, fail,
+    Put, exit, fail,
     input::{self, Fields, Input, InputError},
     json,
 };
@@ -475,9 +476,9 @@ fn write_campaign_json(
         m.put("signature", json::text(&c.signature));
         m.put("first_example", json::text(&c.first_example));
         m.put("examples", json::list(c.examples.iter().map(|s| json::text(s))));
-        Value::Map(m)
+        Value::Object(m)
     })));
-    write_stdout(&format!("{}\n", json::to_string(&Value::Map(root))));
+    write_stdout(&format!("{}\n", json::to_string(&Value::Object(root))));
 }
 
 fn run_fuzz(args: &CliArgs, alloc: Alloc<'_>) {
@@ -590,7 +591,7 @@ fn run_slice(args: &CliArgs, alloc: Alloc<'_>) {
             root.put("files", json::of(&files.len()));
             root.put("leaf", json::of(&leaf_count));
             root.put("one_hop", json::of(&hop1_count));
-            write_stdout(&format!("{}\n", json::to_string(&Value::Map(root))));
+            write_stdout(&format!("{}\n", json::to_string(&Value::Object(root))));
             return;
         }
         let mut out = String::new();

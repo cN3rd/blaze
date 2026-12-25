@@ -435,12 +435,12 @@ mod tests {
             ("fn f() { wire_count |> reserve(buf, _); }", "reserve"),
             ("fn f() { buf |> reserve(_, wire_count); }", "reserve"),
             ("fn f() { if wire_count <= MAX |> invert() { v.reserve(wire_count); } }", "reserve"),
+            ("fn f() { v.reserve(reader.read_len); }", "reserve"),
         ] {
             assert_eq!(found(RULE.rule, text, FILE), [("unbounded-with-capacity", site)], "{text}");
         }
         none(RULE.rule, &[
             "fn f() { wire_count |> min(MAX) |> Vec::with_capacity(); }",
-            "fn f() { v.reserve(reader.read_len); }",
             "fn f() { wire_count |> checked_reserve_count(MAX)?; wire_count |> Vec::with_capacity(); }",
             "fn f() { if wire_count <= MAX { wire_count |> buf.reserve(); } }",
             "fn f() { if wire_count <= (config |> limit()) { v.reserve(wire_count); } }",

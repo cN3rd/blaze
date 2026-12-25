@@ -22,9 +22,7 @@
 //! The one `unsafe` of bstd is in this file: the two views of a cell's value through its
 //! token, and the `Sync` of a cell.
 //!
-//! Two live `get_mut` through one token are refused as the crate compiles (E0499). bstd builds
-//! with `doctest = false`, so this example is compiled as `refusals/token_two_borrows.rs`, by
-//! `tests/refusals.rs`.
+//! Two live `get_mut` through one token are refused by Rust's borrow checker (E0499).
 //!
 //! ```compile_fail,E0499
 //! use bstd::cell::{Token, TokenCell};

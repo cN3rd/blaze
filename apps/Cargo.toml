@@ -135,7 +135,9 @@ hashbrown = { version = "0.17.2", default-features = false, features = ["nightly
 smallvec = { version = "1.16.7", default-features = false }
 blaze-ctx = { path = "../crates/blaze-ctx" }
 unicode-ident = "1.0.27"
-blaze-data = { path = "../crates/blaze-data" }
+unicode-normalization = { version = "0.1.26", default-features = false }
+hanconv = { version = "0.6.1", default-features = false }
+blaze-json-check = { path = "../crates/blaze-json-check" }
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 crc32fast = "1.5.6"
 adler2 = { version = "2.0.1", default-features = false }

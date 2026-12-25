@@ -1,6 +1,4 @@
-//! Text out and in without `core::fmt` (docs/plan/design/std.md, "What Rust's std got
-//! wrong": "typed writers straight into a string", and "`FromStr` cannot borrow from its
-//! input").
+//! Text out and in with chainable writers; `Debug` output uses `core::fmt`.
 //!
 //! Every `{}` in Rust goes through `fmt::Arguments`, a `dyn Write` and a function pointer per
 //! argument: slow, large, and opaque to the optimizer. Here a line is a chain of direct calls
@@ -17,7 +15,7 @@
 //! | [`Show`] | a type's human form, in place of `Display` for blaze's own types; [`Fixed`], [`Hex`], [`HexUpper`], [`Bin`], [`Oct`], [`Nanos`], [`Bytes`], [`Quoted`] make a writer's form a value, for columns |
 //! | [`Parse<'a>`] | a value and the rest of the text, the value free to borrow from it; combinators in [`parse`] |
 //! | [`adapt`] | the one module that names `core::fmt`: [`Shown`] makes a `Show` a `Display`; [`PutDisplay::put_display`] writes a foreign `Display` through `fmt`, named so its cost shows |
-//! | [`Writes::debug`], [`Dbg`], [`DebugForm`] | `{:?}` for any type, read by compile-time reflection, with no derive and no bound; a type supplies its own form by `DebugForm`, written with [`DebugStruct`], [`DebugTuple`], [`DebugList`], [`DebugMap`]; [`Writes::debug_pretty`] is `{:#?}` |
+//! | [`Writes::debug`], [`Dbg`] | `{:?}` for types implementing `core::fmt::Debug`; [`Writes::debug_pretty`] is `{:#?}` |
 //! | [`show_with`] | a `Show` from a writing closure, for what was `format_args!` |
 //! | [`text_in`], [`text_exact_in`] | a string in an allocator from one chain; the exact form counts first and allocates once |
 //!
@@ -42,7 +40,7 @@
 //! | `f.debug_tuple("P").field(&a).finish()` | `out.debug_tuple("P", \|t\| t.field(&a))` |
 //! | `f.debug_list().entries(it).finish()`, `debug_set` | `out.debug_list(\|l\| l.entries(it))`, `out.debug_set(..)` |
 //! | `f.debug_map().entries(it).finish()` | `out.debug_map(\|m\| m.entries(it))` |
-//! | `{:?}` of a type borrowing (`struct S<'a> { name: &'a str }`) | `.debug(&s)`: reflection asks no `'static` |
+//! | `{:?}` of a type borrowing (`struct S<'a> { name: &'a str }`) | `.debug(&s)`: `Debug` asks no `'static` |
 //! | `println!(..)` | bstd's `out.line_with(cx, \|o\| o.str(..))?` |
 //!
 //! # An error type: `impl Show`, and `Shown` at the border
@@ -50,8 +48,8 @@
 //! An error's text is a [`Show`] impl: a chain into the caller's sink, no `fmt::Formatter`, no
 //! `write!`. A foreign API that wants `Display` (`core::error::Error`, `{}` in code not yet
 //! moved) gets one through [`Shown`], one line that writes nothing of its own. Its `Debug`
-//! (for `unwrap` and `assert_eq!`) is the derived one, or a [`DebugForm`] bridged the same
-//! way. A TOML parser error, before:
+//! (for `unwrap` and `assert_eq!`) is its `core::fmt::Debug` implementation.
+//! A TOML parser error, before:
 //!
 //! ```text
 //! impl fmt::Display for Error {

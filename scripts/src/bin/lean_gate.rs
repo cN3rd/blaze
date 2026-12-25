@@ -2,7 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecInCompat;
 const DOC: &str = r#"lean_gate: blaze's Lean proofs, held by the gate (rule verified-compiler;
 docs/plan/design/formal-verification.md). A proof nothing rebuilds is a claim: this builds both
 Lake packages with the pinned Lean, asks Lean which axioms each named theorem rests on, and holds
@@ -59,8 +58,9 @@ use std::{
     time::Instant,
 };
 
+use serde_json::Value;
 use blaze_script::{
-    TempDir, Value, fail,
+    TempDir, fail,
     input::{self, Fields, Input, InputError},
     json,
     pyfmt::{py_str, repr_str, repr_strs},
@@ -347,7 +347,7 @@ fn mathlib_rev(lakefile: &str) -> Result<String, String> {
                 None => Ok(String::new()),
                 Some(rev) => match rev.as_str() {
                     Some(rev) => Ok(rev.to_owned()),
-                    None => Err(format!("lakefile.toml's mathlib `rev` is {}, not a string", rev.kind())),
+                    None => Err(format!("lakefile.toml's mathlib `rev` is {}, not a string", rev.type_str())),
                 },
             };
         }
@@ -360,23 +360,21 @@ fn py_type(value: &Value) -> &'static str {
     match value {
         Value::Null => "NoneType",
         Value::Bool(_) => "bool",
-        Value::Float(_) => "float",
-        Value::Int(_) => "int",
-        Value::Text(_) => "str",
-        Value::List(_) => "list",
-        Value::Map(_) => "dict",
-        // JSON reads no bytes.
-        Value::Bytes(_) => "bytes",
+        Value::Number(number) if number.is_f64() => "float",
+        Value::Number(_) => "int",
+        Value::String(_) => "str",
+        Value::Array(_) => "list",
+        Value::Object(_) => "dict",
     }
 }
 
 /// `value[key]` as Python indexes what `json.loads` gave: its `KeyError` or `TypeError` words.
 fn py_index<'v>(value: &'v Value, key: &str) -> Result<&'v Value, String> {
     match value {
-        Value::Map(map) => map.get(key).ok_or_else(|| repr_str(key)),
-        Value::List(_) => Err("list indices must be integers or slices, not str".to_owned()),
-        Value::Text(_) => Err("string indices must be integers, not 'str'".to_owned()),
-        Value::Null | Value::Bool(_) | Value::Float(_) | Value::Int(_) | Value::Bytes(_) => {
+        Value::Object(map) => map.get(key).ok_or_else(|| repr_str(key)),
+        Value::Array(_) => Err("list indices must be integers or slices, not str".to_owned()),
+        Value::String(_) => Err("string indices must be integers, not 'str'".to_owned()),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {
             Err(format!("'{}' object is not subscriptable", py_type(value)))
         }
     }
@@ -387,12 +385,10 @@ fn falsy(value: &Value) -> bool {
     match value {
         Value::Null => true,
         Value::Bool(b) => !b,
-        Value::Int(n) => n.as_i64() == Some(0) || n.as_u64() == Some(0),
-        Value::Float(f) => *f == 0.0,
-        Value::Text(s) => s.is_empty(),
-        Value::Bytes(b) => b.is_empty(),
-        Value::List(items) => items.is_empty(),
-        Value::Map(map) => map.is_empty(),
+        Value::Number(n) => n.as_i64() == Some(0) || n.as_u64() == Some(0) || n.as_f64() == Some(0.0),
+        Value::String(s) => s.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
     }
 }
 
@@ -403,17 +399,17 @@ fn pinned_of(manifest: &str) -> Result<Vec<(Value, Value)>, String> {
     let data: Value = json::parse(manifest).map_err(|e| e.to_string())?;
     let packages = py_index(&data, "packages")?;
     let items: Vec<Value> = match packages {
-        Value::List(items) => items.iter().cloned().collect(),
-        Value::Map(map) => map.iter().map(|(k, _)| json::text(k)).collect(),
-        Value::Text(s) => s.chars().map(|c| json::text(c.encode_utf8(&mut [0; 4]))).collect(),
-        Value::Null | Value::Bool(_) | Value::Float(_) | Value::Int(_) | Value::Bytes(_) => {
+        Value::Array(items) => items.iter().cloned().collect(),
+        Value::Object(map) => map.iter().map(|(k, _)| json::text(k)).collect(),
+        Value::String(s) => s.chars().map(|c| json::text(c.encode_utf8(&mut [0; 4]))).collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {
             return Err(format!("'{}' object is not iterable", py_type(packages)));
         }
     };
     let mut pinned: Vec<(Value, Value)> = Vec::new();
     for item in &items {
         let name = py_index(item, "name")?.clone();
-        if matches!(name, Value::List(_) | Value::Map(_)) {
+        if matches!(name, Value::Array(_) | Value::Object(_)) {
             return Err(format!("unhashable type: '{}'", py_type(&name)));
         }
         let rev = item.get("rev").cloned().unwrap_or_else(|| json::text(""));
@@ -841,7 +837,7 @@ fn main_with(p: &Patterns, it: &Args) {
 /// The `out` file: `json.dumps` of the one outcome and a newline (`pyjson`, the bytes the Python
 /// script wrote).
 fn outcomes(verdict: &str, detail: &str) -> String {
-    dumps(&json!({"outcomes": [{"name": "lean-gate", "verdict": verdict, "detail": detail}]})) + "\n"
+    dumps(&serde_json::json!({"outcomes": [{"name": "lean-gate", "verdict": verdict, "detail": detail}]})) + "\n"
 }
 
 // The self-test.
@@ -989,10 +985,10 @@ fn selftest(p: &Patterns) {
     expect(rev == "abc", &rev);
     let first = |problems: Vec<String>, says: &str| problems.first().is_some_and(|w| w.contains(says));
     expect(first(problems_or_fail(manifest_problems(lakefile, None)), "is not checked in"), "a missing manifest is a problem");
-    let good = dumps(&json!({"packages": [{"name": "mathlib", "rev": "abc"}, {"name": "batteries", "rev": "d"}, {"name": "blaze", "type": "path"}]}));
+    let good = dumps(&serde_json::json!({"packages": [{"name": "mathlib", "rev": "abc"}, {"name": "batteries", "rev": "d"}, {"name": "blaze", "type": "path"}]}));
     let held = problems_or_fail(manifest_problems(lakefile, Some(&good)));
     expect(held.is_empty(), &repr_strs(&held));
-    let moved = dumps(&json!({"packages": [{"name": "mathlib", "rev": "abd"}]}));
+    let moved = dumps(&serde_json::json!({"packages": [{"name": "mathlib", "rev": "abd"}]}));
     expect(
         first(problems_or_fail(manifest_problems(lakefile, Some(&moved))), "pins mathlib at `abd`"),
         "a manifest at another commit is a problem",

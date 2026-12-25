@@ -46,7 +46,7 @@ fn shown(value: &impl blaze_text::Show) -> OwnString<Alloc<'static>> {
     out
 }
 
-fn debugged<T>(value: &T) -> OwnString<Alloc<'static>> {
+fn debugged<T: core::fmt::Debug>(value: &T) -> OwnString<Alloc<'static>> {
     let mut out = OwnString::new_in(alloc());
     out.debug(value);
     out

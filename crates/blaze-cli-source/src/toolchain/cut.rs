@@ -139,23 +139,23 @@ struct CrateFacts {
 }
 
 /// Parsed `pins/answers/rustc.json` and `pins/answers/own_targets.json` loaded once per cut.
-struct AnswerDocs<'f> {
+struct AnswerDocs {
     rustc_path: PathBuf,
-    rustc: blaze_data::Value<Alloc<'f>>,
+    rustc: serde_json::Value,
     own_path: PathBuf,
-    own: blaze_data::Value<Alloc<'f>>,
+    own: serde_json::Value,
 }
 
-impl<'f> AnswerDocs<'f> {
-    fn load(tree: &Path, alloc: Alloc<'f>) -> Result<AnswerDocs<'f>, CutError> {
+impl AnswerDocs {
+    fn load(tree: &Path) -> Result<AnswerDocs, CutError> {
         let rustc_path = tree.join(ANSWERS_PATH);
         let own_path = tree.join(OWN_TARGETS_PATH);
-        let rustc = read_json(&rustc_path, alloc)?;
-        let own = read_json(&own_path, alloc)?;
+        let rustc = read_json(&rustc_path)?;
+        let own = read_json(&own_path)?;
         Ok(AnswerDocs { rustc_path, rustc, own_path, own })
     }
 
-    fn entries(&self) -> [(&Path, &blaze_data::Value<Alloc<'f>>); 2] {
+    fn entries(&self) -> [(&Path, &serde_json::Value); 2] {
         [
             (self.rustc_path.as_path(), &self.rustc),
             (self.own_path.as_path(), &self.own),
@@ -342,24 +342,21 @@ fn resolve_layout<'f>(files: &Files<'_>, start: &str, alloc: Alloc<'f>) -> Resul
 }
 
 /// Parses one JSON file under `tree` with serde_json.
-fn read_json<'f>(path: &Path, alloc: Alloc<'f>) -> Result<blaze_data::Value<Alloc<'f>>, CutError> {
+fn read_json(path: &Path) -> Result<serde_json::Value, CutError> {
     let bytes = std::fs::read(path).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
     if bytes.len() > 256 << 20 {
         return Err(CutError::new(format!("{}: JSON exceeds 256 MiB", path.display())));
     }
-    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(&bytes)
+    serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(&bytes)
         .map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
-    let data: serde_json::Value = serde_json::from_slice(&bytes)
-        .map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
-    blaze_data::serde_value::from_json_in(&data, alloc)
-        .map_err(|e| CutError::new(format!("{}: {e}", path.display())))
+    serde_json::from_slice(&bytes).map_err(|e| CutError::new(format!("{}: {e}", path.display())))
 }
 
 /// Targets recorded in `pins/answers/rustc.json` and `pins/answers/own_targets.json`.
-fn recorded_targets(answers: &AnswerDocs<'_>) -> Result<Vec<String>, CutError> {
+fn recorded_targets(answers: &AnswerDocs) -> Result<Vec<String>, CutError> {
     let mut out = Vec::new();
     for (path, data) in answers.entries() {
-        let Some(targets) = data.get("targets").and_then(|t| t.as_map()) else {
+        let Some(targets) = data.get("targets").and_then(serde_json::Value::as_object) else {
             return Err(CutError::new(format!("{}: no `targets` object", path.display())));
         };
         out.extend(targets.iter().map(|(triple, _)| triple.to_owned()));
@@ -371,7 +368,7 @@ fn recorded_targets(answers: &AnswerDocs<'_>) -> Result<Vec<String>, CutError> {
 
 /// A target's cfgs from parsed `pins/answers/rustc.json` and `pins/answers/own_targets.json`.
 fn target_desc<'f>(
-    answers: &AnswerDocs<'_>,
+    answers: &AnswerDocs,
     triple: &str,
     alloc: Alloc<'f>,
 ) -> Result<(TargetDesc<'f>, Vec<(String, Option<String>)>), CutError> {
@@ -384,7 +381,7 @@ fn target_desc<'f>(
                     return Ok(Vec::new());
                 }
                 let invalid = || CutError::new(format!("{}: {triple} {key} must be a list of strings", path.display()));
-                let entries = value.and_then(|v| v.as_list()).ok_or_else(invalid)?;
+                let entries = value.and_then(serde_json::Value::as_array).ok_or_else(invalid)?;
                 entries.iter().map(|s| s.as_str().map(str::to_owned).ok_or_else(invalid)).collect()
             };
             let Some(panic) = target.get("panic").and_then(|p| p.as_str()) else {
@@ -1117,7 +1114,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
     let frame_ref: &blaze_mem::Frame = &frame;
     let alloc: Alloc<'_> = frame_ref.alloc(blaze_own::Erased::new(frame_ref)).handle();
 
-    let answers = AnswerDocs::load(req.tree, alloc)?;
+    let answers = AnswerDocs::load(req.tree)?;
     let mut http = CrateHttpClient::new();
     let sources = req.sources_dir.ok_or_else(|| CutError::new(String::from("toolchain cut needs a source cache")))?;
     let library_path = library::materialize(req.tree, sources, req.offline).map_err(CutError::new)?;

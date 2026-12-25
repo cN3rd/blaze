@@ -267,7 +267,7 @@ fn pattern_single_r_here<S: Sink>(
         let m = p.start();
         p.bump(DOT2);
         if at_optional_bound(p) {
-            atom_pat(p, recovery_set, context);
+            range_bound_pat(p, recovery_set, context);
             return (Some(m.complete(p, RANGE_PAT)), Some(DOT2));
         }
         return (Some(m.complete(p, REST_PAT)), None);
@@ -330,12 +330,24 @@ fn pattern_single_r_here<S: Sink>(
                 //     if let 0..=::m::MAX = 1 {}
                 // }
             } else {
-                atom_pat(p, recovery_set, context);
+                range_bound_pat(p, recovery_set, context);
             }
             return (Some(m.complete(p, RANGE_PAT)), Some(range_op));
         }
     }
     (Some(lhs), None)
+}
+
+fn range_bound_pat<S: Sink>(
+    p: &mut Parser<'_, S>,
+    recovery_set: TokenSet,
+    context: PatternContext,
+) {
+    if p.at(IDENT) {
+        path_or_macro_pat(p, true);
+    } else {
+        atom_pat(p, recovery_set, context);
+    }
 }
 
 fn inclusive_range_end<S: Sink>(
@@ -344,7 +356,7 @@ fn inclusive_range_end<S: Sink>(
     context: PatternContext,
 ) {
     if p.at_ts(RANGE_PAT_END_FIRST) && (!p.at(COLON) || p.at(COLON2)) {
-        atom_pat(p, recovery_set, context);
+        range_bound_pat(p, recovery_set, context);
     } else {
         p.error("expected an upper bound for an inclusive range pattern");
     }

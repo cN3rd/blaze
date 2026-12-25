@@ -35,13 +35,11 @@ mod patience;
 #[cfg(test)]
 mod tests;
 mod tokenize;
-mod value;
 
 pub use merge::{ConflictStyle, MergeOpts, MergeRegion, MergeResult, merge3};
 pub use myers::DEFAULT_BUDGET;
 pub use patch::{DiffStats, Hunk, HunkLine, Patch};
 use tokenize::Token;
-pub use value::{ValuePatchError, ValuePatchOp, apply_value_patch, diff_values};
 
 /// Which diff algorithm to run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

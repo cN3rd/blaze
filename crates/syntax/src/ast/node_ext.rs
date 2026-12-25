@@ -8,7 +8,7 @@ use core::{fmt, iter::successors};
 use parser::SyntaxKind;
 use syntax_tree::TextSize;
 
-use crate::ast::token_ext::marked_comment_contents;
+use crate::{CheckedRange, ast::token_ext::marked_comment_contents};
 use crate::{
     NodeOrToken, SmolStr, SyntaxElement, SyntaxElementChildren, SyntaxToken,
     ast::{

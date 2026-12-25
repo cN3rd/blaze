@@ -48,7 +48,7 @@ pub(crate) const RULE: Module = Module {
 
 const LINT_NAME: &str = "prefer_bstd_battery";
 
-// A bstd glob imports csv, for example, but not serde_yaml (its replacement is yaml).
+// A bstd glob imports csv, for example, but not an external XML parser.
 // The registry checks the bstd:: prefix and the 128-entry limit at compile time.
 const BSTD_GLOB: u128 = {
     let mut mask = 0u128;
@@ -1009,18 +1009,18 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
     #[test]
     fn malformed_imports_stop_at_the_next_keyword_even_inside_groups() {
-        let expected = super::top_level_battery_bound("use serde_yaml;");
-        assert_eq!(super::top_level_battery_bound("use local::Thing use serde_yaml::Value;"), expected);
+        let expected = super::top_level_battery_bound("use roxmltree;");
+        assert_eq!(super::top_level_battery_bound("use local::Thing use roxmltree::Document;"), expected);
         {
             let mut src = blaze_own::cap::String::new();
             for _ in 0..2048 {
                 src.push_str("use local::{");
             }
-            src.push_str("use serde_yaml::Value;");
+            src.push_str("use roxmltree::Document;");
             for _ in 0..2048 {
                 src.push('}');
             }
-            assert_eq!(found(R, src.as_str(), FILE), [("prefer-bstd-battery", "serde_yaml")]);
+            assert_eq!(found(R, src.as_str(), FILE), [("prefer-bstd-battery", "roxmltree")]);
             assert_eq!(super::top_level_battery_bound(src.as_str()), expected);
             drop(src);
         }
@@ -1035,16 +1035,16 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
     #[test]
     fn nested_roots_raw_names_and_aliases_agree_across_walks() {
-        let source = "use {{r#serde_yaml as url}, {csv::Table}}; fn f() { url::parse(); }";
+        let source = "use {{r#roxmltree as url}, {csv::Table}}; fn f() { url::parse(); }";
         assert_eq!(found(R, source, FILE), [
-            ("prefer-bstd-battery", "r#serde_yaml"),
+            ("prefer-bstd-battery", "r#roxmltree"),
             ("prefer-bstd-battery", "csv"),
         ]);
         assert_eq!(
             super::top_level_battery_bound(source),
-            super::top_level_battery_bound("use serde_yaml; use csv; mod url;"),
+            super::top_level_battery_bound("use roxmltree; use csv; mod url;"),
         );
-        assert_eq!(super::top_level_battery_bound("tokens!(use serde_yaml;); tokens![mod url;];"), 0);
+        assert_eq!(super::top_level_battery_bound("tokens!(use roxmltree;); tokens![mod url;];"), 0);
         assert_eq!(
             super::top_level_battery_bound("use local::{x as r#use, url, k#csv};"),
             super::top_level_battery_bound("mod url; mod csv;"),
@@ -1061,7 +1061,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             ("use bstd::csv::{{self}, Table}; fn f() { csv::parse(); }", true),
             ("use bstd::{{*}}; fn f() { csv::parse(); }", true),
             ("use bstd::csv::{{self as u}}; fn f() { csv::parse(); }", false),
-            ("use bstd::{{yaml::{*}}}; fn f() { csv::parse(); }", false),
+            ("use bstd::{{xml::{*}}}; fn f() { csv::parse(); }", false),
             ("use bstd::other::bstd::*; fn f() { csv::parse(); }", false),
             ("use bstd::other::bstd::{*}; fn f() { csv::parse(); }", false),
         ] {
@@ -1075,9 +1075,9 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     fn deep_sibling_glob_restores_its_named_parent() {
         let csv = super::top_level_battery_bound("mod csv;");
         for (source, local) in [
-            ("use bstd::{{{{{{{{{{{{{{{{{{yaml, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", true),
+            ("use bstd::{{{{{{{{{{{{{{{{{{xml, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", true),
             ("use bstd::{{{{{{{{{{{{{{{{{{csv::{Value}, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", true),
-            ("use bstd::yaml::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", false),
+            ("use bstd::xml::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", false),
         ] {
             assert_eq!(found(R, source, FILE).is_empty(), local, "{source}");
             assert_eq!(super::top_level_battery_bound(source) & csv != 0, local, "{source}");
@@ -1120,20 +1120,20 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             assert!(step.rules().runs(R), "{} must run {}", step.name(), R.name());
             assert!(step.levels().of(R) == Level::Advice);
         }
-        let allow = RootMarks::read("#![allow(blaze::prefer_bstd_battery)]\nuse serde_yaml::Value;");
+        let allow = RootMarks::read("#![allow(blaze::prefer_bstd_battery)]\nuse roxmltree::Document;");
         assert!(allow.levels(Step::Suggest.levels()).of(R) == Level::Off);
     }
 
     #[test]
     fn flags_use_extern_crate_grouped_and_qualified_paths() {
         assert!(
-            found(R, "use serde_yaml::Value;", FILE) == [("prefer-bstd-battery", "serde_yaml")]
+            found(R, "use roxmltree::Document;", FILE) == [("prefer-bstd-battery", "roxmltree")]
         );
         assert!(
-            found(R, "pub use serde_yaml;", FILE) == [("prefer-bstd-battery", "serde_yaml")]
+            found(R, "pub use roxmltree;", FILE) == [("prefer-bstd-battery", "roxmltree")]
         );
         assert!(
-            found(R, "use serde_yaml as sy;", FILE) == [("prefer-bstd-battery", "serde_yaml")]
+            found(R, "use roxmltree as xml;", FILE) == [("prefer-bstd-battery", "roxmltree")]
         );
         assert_eq!(found(R, "use ::blake3::Hasher;", FILE), [("prefer-bstd-battery", "blake3")]);
         assert!(
@@ -1147,7 +1147,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                 == [("prefer-bstd-battery", "csv")]
         );
         assert!(
-            found(R, "use ::{csv::Reader, bstd::yaml, my_crate::{tar, hex}};", FILE)
+            found(R, "use ::{csv::Reader, bstd::xml, my_crate::{tar, hex}};", FILE)
                 == [("prefer-bstd-battery", "csv")]
         );
         assert!(
@@ -1163,23 +1163,23 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     #[test]
     fn deduplicates_qualified_paths_and_formats_exact_message() {
         // `use` suppresses subsequent bare qualified paths for the same crate in the file.
-        let with_use = "use serde_yaml::Value;\nfn f(s: &str) { let _ = serde_yaml::from_str::<Value>(s); let _ = serde_yaml::to_string(&1); }";
-        assert!(found(R, with_use, FILE) == [("prefer-bstd-battery", "serde_yaml")]);
+        let with_use = "use roxmltree::Document;\nfn f(s: &str) { let _ = roxmltree::Document::parse(s); }";
+        assert!(found(R, with_use, FILE) == [("prefer-bstd-battery", "roxmltree")]);
 
         // Multiple bare qualified paths emit at most once per (file, external_crate).
         let multi_qual = "fn f(b: &[u8]) { let _ = blake3::hash(b); let _ = blake3::Hasher::new(); }\nfn g(b: &[u8]) { let _ = blake3::hash(b); }";
         assert_eq!(found(R, multi_qual, FILE), [("prefer-bstd-battery", "blake3")]);
 
         // Separate `use` sites each emit their own diagnostic.
-        let multi_use = "use serde_yaml::Value;\nuse serde_yaml::Map;";
+        let multi_use = "use roxmltree::Document;\nuse roxmltree::Node;";
         assert!(
             found(R, multi_use, FILE)
-                == [("prefer-bstd-battery", "serde_yaml"), ("prefer-bstd-battery", "serde_yaml")]
+                == [("prefer-bstd-battery", "roxmltree"), ("prefer-bstd-battery", "roxmltree")]
         );
 
         // Test-only import must NOT suppress production code below it.
-        let test_then_prod = "#[cfg(test)]\nmod tests { use serde_yaml::Value; }\nfn prod(s: &str) { let _ = serde_yaml::from_str(s); }";
-        assert!(found(R, test_then_prod, FILE) == [("prefer-bstd-battery", "serde_yaml")]);
+        let test_then_prod = "#[cfg(test)]\nmod tests { use roxmltree::Document; }\nfn prod(s: &str) { let _ = roxmltree::Document::parse(s); }";
+        assert!(found(R, test_then_prod, FILE) == [("prefer-bstd-battery", "roxmltree")]);
 
         // A local battery import does not suppress a bare path in a sibling function.
         let scoped_local = "fn a() { use bstd::csv; let _ = csv::Reader::parse(\"x\"); }\nfn b() { let _ = csv::Reader::parse(\"y\"); }";
@@ -1187,7 +1187,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
         // Exact diagnostic message format check.
         let alloc = blaze_own::testing::heap().alloc();
-        let src = "use serde_yaml::Value;";
+        let src = "use roxmltree::Document;";
         let only = RuleSet::only(&[R]);
         let mut out = Findings::new_in(alloc);
         assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
@@ -1195,26 +1195,26 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(
             msg.as_str().starts_with(
-                "third-party crate `serde_yaml` can be replaced with audited built-in `bstd::yaml` (leaf `bstd`): "
+                "third-party crate `roxmltree` can be replaced with audited built-in `bstd::xml` (leaf `bstd`): "
             ),
             "msg: {}",
             msg.as_str()
         );
-        let Some(battery) = blaze_lint_defs::batteries::lookup_external_crate("serde_yaml") else {
-            panic!("serde_yaml missing from registry");
+        let Some(battery) = blaze_lint_defs::batteries::lookup_external_crate("roxmltree") else {
+            panic!("roxmltree missing from registry");
         };
         assert!(msg.as_str().ends_with(battery.note), "msg: {}", msg.as_str());
     }
 
     #[test]
     fn false_positive_guards_allows_and_test_exemptions() {
-        let glob = "use bstd::*; fn f() { url::Url::parse(s); serde_yaml::to_string(x); }";
-        assert_eq!(found(R, glob, FILE), [("prefer-bstd-battery", "serde_yaml")]);
+        let glob = "use bstd::*; fn f() { url::Url::parse(s); roxmltree::Document::parse(x); }";
+        assert_eq!(found(R, glob, FILE), [("prefer-bstd-battery", "roxmltree")]);
         none(
             R,
             &[
                 // First-party `bstd::*` and crate/self/super paths never trigger.
-                "use bstd::yaml;",
+                "use bstd::xml;",
                 "use bstd::{cap::Vec, *}; fn f() { url::Url::parse(s); }",
                 "use bstd::url; fn f() { let _ = url::Url::parse(\"https://example.com\"); }",
                 "use bstd::url::{self, Url}; fn f() { let _ = url::Url::parse(\"https://example.com\"); }",
@@ -1424,8 +1424,8 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             "fn f() { let _ = csv::Reader::parse(\"sample\"); }\n";
         assert_eq!(lint_item_grain(without_bstd_csv), ["csv"]);
         assert_eq!(
-            lint_item_grain("use bstd::*; fn f() { csv::Reader::parse(s); serde_yaml::to_string(x); }"),
-            ["serde_yaml"]
+            lint_item_grain("use bstd::*; fn f() { csv::Reader::parse(s); roxmltree::Document::parse(x); }"),
+            ["roxmltree"]
         );
         assert_eq!(top_level_battery_bound(without_bstd_csv), 0);
 

@@ -318,14 +318,20 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         Ok(Some((map, loc)))
     }
 
-    /// [`Plain::find`] in [`super::PlainConfig::reads`], in their order.
-    pub fn find_read(&mut self, key: &Key, now_ns: u64, effects: &mut Vec<Effect>) -> Result<Probe, StoreError> {
+    /// Resolve a proposed root dependency without treating validation as a
+    /// command read that must keep the entire segment alive across a flip.
+    pub(crate) fn find_root_dependency(&mut self, key: &Key, now_ns: u64, effects: &mut Vec<Effect>) -> Result<Probe, StoreError> {
         // Moved out and back (no allocation): `find` takes `&mut self` and the namespaces.
         // An empty vector in the store's allocator holds no block (`new_in` does not allocate).
         let reads = core::mem::replace(&mut self.cfg.reads, Vec::new_in(self.alloc.clone()));
         let out = self.find(&reads, key, now_ns, effects);
         self.cfg.reads = reads;
-        let out = out?;
+        out
+    }
+
+    /// [`Plain::find`] in [`super::PlainConfig::reads`], in their order.
+    pub fn find_read(&mut self, key: &Key, now_ns: u64, effects: &mut Vec<Effect>) -> Result<Probe, StoreError> {
+        let out = self.find_root_dependency(key, now_ns, effects)?;
         if let Probe::Hit(Found { key, at: At::Mapped { map, entry, .. }, .. }) = out {
             self.note_relied_mapped(map, key.0, entry.tag);
         }

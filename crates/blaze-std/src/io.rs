@@ -496,8 +496,6 @@ pub struct Offers {
     pub serial: bool,
     pub clipboard: bool,
     pub notify: bool,
-    /// Requests the host makes for the program ([`Io::http`]).
-    pub http: bool,
     /// Streams the host carries for the program ([`Io::streams`]).
     pub streams: bool,
     /// Standard output ([`Io::out`]).
@@ -517,7 +515,7 @@ impl Offers {
     pub const NAMES: &'static [&'static str] = &[
         "fs", "net", "env", "args", "clock", "rng", "mem", "host", "term", "keys", "roots", "locale", "user",
         "procs", "code", "windows", "automation", "opener", "power", "audio", "audio_in", "camera", "screen",
-        "location", "bluetooth", "usb", "serial", "clipboard", "notify", "http", "streams", "out", "err",
+        "location", "bluetooth", "usb", "serial", "clipboard", "notify", "streams", "out", "err",
     ];
 
     fn flags(self) -> [bool; Self::NAMES.len()] {
@@ -525,7 +523,7 @@ impl Offers {
             self.fs, self.net, self.env, self.args, self.clock, self.rng, self.mem, self.host, self.term,
             self.keys, self.roots, self.locale, self.user, self.procs, self.code, self.windows, self.automation,
             self.opener, self.power, self.audio, self.audio_in, self.camera, self.screen, self.location,
-            self.bluetooth, self.usb, self.serial, self.clipboard, self.notify, self.http, self.streams, self.out,
+            self.bluetooth, self.usb, self.serial, self.clipboard, self.notify, self.streams, self.out,
             self.err,
         ]
     }
@@ -534,12 +532,12 @@ impl Offers {
         let [
             fs, net, env, args, clock, rng, mem, host, term, keys, roots, locale, user, procs, code, windows,
             automation, opener, power, audio, audio_in, camera, screen, location, bluetooth, usb, serial,
-            clipboard, notify, http, streams, out, err,
+            clipboard, notify, streams, out, err,
         ] = flags;
         Self {
             fs, net, env, args, clock, rng, mem, host, term, keys, roots, locale, user, procs, code, windows,
             automation, opener, power, audio, audio_in, camera, screen, location, bluetooth, usb, serial,
-            clipboard, notify, http, streams, out, err,
+            clipboard, notify, streams, out, err,
         }
     }
 

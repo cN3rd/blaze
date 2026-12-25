@@ -1114,19 +1114,19 @@ impl<T, A: Allocator> DebugForm for VecDeque<T, A> {
 
 impl<T: ?Sized, A: Allocator> DebugForm for Box<T, A> {
     fn debug_form(&self, out: &mut dyn Put) {
-        out.debug(&**self);
+        debug(&**self, out);
     }
 }
 
 impl<T: ?Sized, A: Allocator> DebugForm for Arc<T, A> {
     fn debug_form(&self, out: &mut dyn Put) {
-        out.debug(&**self);
+        debug(&**self, out);
     }
 }
 
 impl<T: ?Sized, A: Allocator> DebugForm for Rc<T, A> {
     fn debug_form(&self, out: &mut dyn Put) {
-        out.debug(&**self);
+        debug(&**self, out);
     }
 }
 
@@ -1179,14 +1179,18 @@ impl DebugForm for core::cmp::Ordering {
 /// `3..7`, as `{:?}` writes a range.
 impl<T> DebugForm for Range<T> {
     fn debug_form(&self, out: &mut dyn Put) {
-        out.debug(&self.start).str("..").debug(&self.end);
+        debug(&self.start, out);
+        out.str("..");
+        debug(&self.end, out);
     }
 }
 
 /// `3..=7`.
 impl<T> DebugForm for RangeInclusive<T> {
     fn debug_form(&self, out: &mut dyn Put) {
-        out.debug(self.start()).str("..=").debug(self.end());
+        debug(self.start(), out);
+        out.str("..=");
+        debug(self.end(), out);
         // An exhausted iterator exposes an excluded end even for equal endpoints.
         if let Bound::Excluded(_) = RangeBounds::<T>::end_bound(self) {
             out.put_str(" (exhausted)");

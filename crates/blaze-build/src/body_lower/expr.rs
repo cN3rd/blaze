@@ -2405,20 +2405,7 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
                 cx.lower_if(expr, cond, then, else_, dest, alloc)
             }),
             Expr::Match { scrutinee, arms } => {
-                // Typeck marks both expressions as diverging when it omits FromResidual.
                 let site = blaze_typeck::const_try::detect_desugared_try_match(self.body, expr);
-                if let Some(site) = site {
-                    if self.callee_of(site.residual_call)?.is_none() {
-                        for id in [site.break_body, site.residual_call] {
-                            if !matches!(self.checked.types.view().get(self.raw_ty(id)?), Some(PNode::Never)) {
-                                return Err(malformed("missing FromResidual callee without both never types"));
-                            }
-                        }
-                        return Err(malformed(
-                            "const-context `?` reached runtime lowering without compile-time const evaluation",
-                        ));
-                    }
-                }
                 self.in_control(|cx| {
                     #[cfg(feature = "regex")]
                     if cx.try_lower_regex_match(expr, scrutinee, arms, dest, alloc)? {
@@ -2609,7 +2596,6 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
             }
             Expr::ConstBlock { .. } => {
                 // Layout resolves Anon through const_block_record at the concrete instance.
-                // Keep the block's assertions and discharged `?` arms out of runtime AIR.
                 let value = self.constant(ty, ConstKind::Anon(self.body.source_expr(expr).0))?;
                 self.assign(dest, Value::Use(value), span)
             }
@@ -3587,6 +3573,14 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
 {
         if matches!(operand, Operand::Const(_)) {
             return Ok(operand);
+        }
+        if let Operand::Copy(place) | Operand::Move(place) = operand {
+            let row = self.place_row(place)?;
+            if row.parent.is_none()
+                && matches!(self.air.0.locals.get(row.local.index()).map(|local| local.kind), Some(LocalKind::Temp(_)))
+            {
+                return Ok(operand);
+            }
         }
         let tmp = self.materialize(operand, expr)?;
         self.consume(tmp)

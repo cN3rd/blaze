@@ -4188,15 +4188,21 @@ use super::scalar_replace;
     #[test]
     fn elides_interleaved_temp_memcpys_and_dead_rodata_copy() {
         use crate::Scalar;
+        use crate::builder::Facts;
+        use crate::func::ParamFactsRec;
         use crate::simplify::memssa::scalarize_small_memops;
 
         let alloc = blaze_own::testing::heap().alloc();
         let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
         let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let source = Param {
+            facts: Facts { deref: 16, bits: ParamFactsRec::NOALIAS, ..Facts::default() },
+            ..Param::of(Ty::PTR)
+        };
         let sig = b.sig(
             Conv::C,
             Variadic::No,
-            &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+            &[source, source, Param::of(Ty::PTR)],
             &[],
         );
         b.set_signature(sig);

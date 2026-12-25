@@ -693,6 +693,16 @@ pub(crate) struct Flags<'a> {
     block_scopes: blaze_scope::surface::BlockScopes,
 }
 
+impl core::fmt::Debug for Flags<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Flags")
+            .field("subcommand", &self.subcommand)
+            .field("manifest_path", &self.manifest_path)
+            .field("target", &self.target)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a> Flags<'a> {
     pub(crate) fn reflect_patches(&self) -> blaze_proc_macro::hook::ComptimePatch {
         use blaze_proc_macro::hook::ComptimePatch;
@@ -966,6 +976,11 @@ fn parse_command_words<'a>(
     let guest = matches!(words.first().copied(), Some("run" | "test"));
     let mut parts = words.splitn(2, |word| guest && *word == "--");
     let command = parts.next().ok_or_else(|| CliError::Usage("expected a command"))?;
+    if let Some(renamed) = command.first().and_then(|word| {
+        blaze_cli_spec::blaze_app::BLAZE_APP.renamed.iter().find(|renamed| renamed.old == *word)
+    }) {
+        return Err(CliError::NoSuchCommand { command: renamed.old, instead: renamed.message });
+    }
     let parsed = match blaze_cli_spec::clap_app::parse(command) {
         Ok(parsed) => parsed,
         Err(error) if matches!(error.kind(), clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion) => {
@@ -1031,9 +1046,9 @@ fn parse_command_words<'a>(
             return Err(CliError::Usage("invalid `--on-failure` policy (valid: `keep-going`, `fail-fast`)"));
         };
         if flags.test_fail_fast.map_or(false, |ff| crate::code_pool::FailurePolicy::from_test_fail_fast(ff) != policy) {
-            return Err(CliError::Usage(
-                "conflicting `--on-failure` and `--fail-fast`/`--no-fail-fast` flags",
-            ));
+            return Err(CliError::UsageText(format_usage_text(
+                &"conflicting `--on-failure` and `--fail-fast`/`--no-fail-fast` flags",
+            )));
         }
         flags.failure_policy = Some(policy);
     }
@@ -1057,11 +1072,15 @@ fn parse_command_words<'a>(
     }
     let targets = parsed.opt_all("target");
     for raw in targets {
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return Err(CliError::Usage("--target contains an empty triple"));
+        }
         let target = graph::TargetTriple::resolve(Some(raw))?;
         if !flags.targets.contains(&target) {
             flags.targets.push(target).map_err(|_| CliError::Text { what: "too many distinct --target triples" })?;
             if flags.target.is_none() {
-                flags.target = Some(raw);
+                flags.target = Some(target.as_str());
             }
         }
     }
@@ -2605,7 +2624,16 @@ use std::fmt::Write as _;
     /// (scripts/src/bin/toolchain_cut.rs `target_desc`: rustc's printed cfgs plus the target's
     /// `panic="<strategy>"`, sorted): blaze-world `panic::Cuts::read` refuses a row without the
     /// `panic` atom. The one row every blaze-cli test shelf is cut with.
-    pub(crate) const SHELF_CFG: &[(&str, Option<&str>)] = &[("panic", Some("unwind")), ("target_os", Some("macos")), ("unix", None)];
+    pub(crate) const SHELF_CFG: &[(&str, Option<&str>)] = &[
+        ("panic", Some("unwind")),
+        ("target_arch", Some(match graph::TargetTriple::host() {
+            Some(target) => target.target_arch(),
+            None => "aarch64",
+        })),
+        ("target_os", Some("macos")),
+        ("target_pointer_width", Some("64")),
+        ("unix", None),
+    ];
 
     /// blaze-world's fixture toolchain, cut for this machine's triple, written on the shelf of
     /// the home `/h` (as `main` would be given `HOME=/h`, started in `/`): its id.
@@ -3995,7 +4023,7 @@ use std::fmt::Write as _;
 
         let bad_lto_args = make_args(&["blaze", "build", "--emit=standalone", "--lto=ultra"]);
         match flags(&bad_lto_args) {
-            Err(CliError::Usage(_)) => {}
+            Err(CliError::UsageText(_)) => {}
             Ok(_) => panic!("invalid --lto must be refused strictly"),
             Err(err) => panic!("unexpected error for invalid --lto: {err}"),
         }

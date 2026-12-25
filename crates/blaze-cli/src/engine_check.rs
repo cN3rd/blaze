@@ -5590,6 +5590,16 @@ pub(crate) struct Checked {
     pub(crate) member_rows: crate::engine_member_rows::RowCounts,
 }
 
+impl core::fmt::Debug for Checked {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Checked")
+            .field("failures", &self.failures)
+            .field("tasks", &self.tasks)
+            .field("entered", &self.entered)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The check of the checkout at `root`, printed through `shown` to `out`; the store's words on
 /// `err`.
 #[expect(clippy::too_many_arguments, reason = "the command's edge: each argument one handle of it")]
@@ -13203,7 +13213,7 @@ fn bodies_phase<'r, 'm, 'p>(
     share_names_trees(rq);
     let (cx, frame, alloc, heap, tools, planned) = (rq.cx, rq.frame, rq.alloc, rq.heap, rq.tools, rq.planned);
     let body_tool = tools.of(Name { kind: blaze_drive::Kind::BodyCheck, subject: blaze_ids::ContentId([0; 32]) });
-    let handles = crate::engine_bodies::Handles { root: rq.root, env: rq.env, graph: rq.graph, names: rq.names.as_ref().map(crate::engine_names::NamesInputs::ran), outlined: rq.outlined, workers: rq.workers, clock: rq.phases.clock(), board: rq.board, tool: body_tool, scoped: rq.scoped, reachable };
+    let handles = crate::engine_bodies::Handles { root: rq.root, env: rq.env, graph: rq.graph, names: rq.names.as_ref().map(crate::engine_names::NamesInputs::ran), outlined: rq.outlined, workers: rq.workers, clock: rq.phases.clock(), board: rq.board, tool: body_tool, given_tool: tools.of(Name { kind: blaze_drive::Kind::Given, subject: blaze_ids::ContentId([0; 32]) }), scoped: rq.scoped, reachable };
     // Read standing impl tables and frozen heads lazily from `stored` whenever `Units` did not
     // move: even when `ImplBucket` tasks ran this request, their freshly built tables already live
     // in `rq.bodies.shelf` (checked first by `TableSet::paged`) while `StoredShelfOverlay` blocks
@@ -14616,6 +14626,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
             clock: phases.clock(),
             board,
             tool: body_tool,
+            given_tool: tools.of(Name { kind: blaze_drive::Kind::Given, subject: blaze_ids::ContentId([0; 32]) }),
             scoped,
             reachable,
         };
@@ -14823,7 +14834,7 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
         crate::engine_names::NamesInputs::stood(stage, crate::engine_names::Stood { pages, missing: &names_missing })
     });
     let body_tool = tools.of(Name { kind: Kind::BodyCheck, subject: blaze_ids::ContentId([0; 32]) });
-    let handles = crate::engine_bodies::Handles { root: rq.root, env, graph: rq.graph, names: names_inputs, outlined: rq.outlined, workers: rq.workers, clock: rq.phases.clock(), board: rq.board, tool: body_tool, scoped: rq.scoped, reachable: rq.serve.priority() };
+    let handles = crate::engine_bodies::Handles { root: rq.root, env, graph: rq.graph, names: names_inputs, outlined: rq.outlined, workers: rq.workers, clock: rq.phases.clock(), board: rq.board, tool: body_tool, given_tool: tools.of(Name { kind: blaze_drive::Kind::Given, subject: blaze_ids::ContentId([0; 32]) }), scoped: rq.scoped, reachable: rq.serve.priority() };
     // The crates' impl tables, overlaid with any `ImplBucket` entered in `ready_pre_heads`,
     // lazily paging all standing crates in place from CAS mmap.
     let entered_impl_bucket = pre_heads.iter().any(|one| one.done.name.kind == Kind::ImplBucket);
@@ -15042,7 +15053,7 @@ where
     share_names_trees(rq);
     let (cx, frame, alloc, heap, tools, pack_outlines, expansion_cache, env_clock) = (rq.cx, rq.frame, rq.alloc, rq.heap, rq.tools, &rq.upstream.pack_outlines, &rq.upstream.expansion_cache, &rq.env.clock);
     let body_tool = tools.of(Name { kind: blaze_drive::Kind::BodyCheck, subject: blaze_ids::ContentId([0; 32]) });
-    let handles = crate::engine_bodies::Handles { root: rq.root, env: rq.env, graph: rq.graph, names: rq.names.as_ref().map(crate::engine_names::NamesInputs::ran), outlined: rq.outlined, workers: rq.workers, clock: rq.phases.clock(), board: rq.board, tool: body_tool, scoped: rq.scoped, reachable };
+    let handles = crate::engine_bodies::Handles { root: rq.root, env: rq.env, graph: rq.graph, names: rq.names.as_ref().map(crate::engine_names::NamesInputs::ran), outlined: rq.outlined, workers: rq.workers, clock: rq.phases.clock(), board: rq.board, tool: body_tool, given_tool: tools.of(Name { kind: blaze_drive::Kind::Given, subject: blaze_ids::ContentId([0; 32]) }), scoped: rq.scoped, reachable };
     let crate::engine_bodies::BodiesStage { kept, shelf, .. } = &mut *rq.bodies;
     let once = heads_once.get_or_insert_with(|| {
         crate::engine_heads_once::HeadsOnce::new(heap, crate::engine_heads_once::OncePlant::Rule, rq.heads.head_sources)
@@ -18915,7 +18926,7 @@ mod r4_tests {
     use crate::phases::Phases;
     use crate::test_args::TestTargetFilter;
 
-    const TEST_CFG: &[(&str, Option<&str>)] = &[("panic", Some("unwind")), ("target_os", Some("macos")), ("unix", None)];
+    const TEST_CFG: &[(&str, Option<&str>)] = crate::tests::SHELF_CFG;
 
     fn write_file(io: &Io, rel: &str, text: &str) {
         write_file_in(io, "ws", rel, text);

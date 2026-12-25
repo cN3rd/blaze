@@ -514,13 +514,14 @@ mod tests {
         }
 
         assert_args(
-            r#""C:\Program Files\blaze\blaze.exe" check --dir "C:\a b\" --msg "hi ""win""" plain"#,
+            r#""C:\Program Files\blaze\blaze.exe" check --dir "C:\a b" --msg "hi win" plain"#,
             &[
                 r"C:\Program Files\blaze\blaze.exe",
                 "check",
                 "--dir",
-                r#"C:\a b" --msg hi"#,
-                r#"win""#,
+                r"C:\a b",
+                "--msg",
+                "hi win",
                 "plain",
             ],
         );

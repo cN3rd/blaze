@@ -14,7 +14,6 @@ blaze-cbor	2
 blaze-cli	155
 blaze-consteval	5
 blaze-core	1
-blaze-data	1
 blaze-deflate	1
 blaze-emit	11
 blaze-engine	7

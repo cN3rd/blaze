@@ -361,7 +361,7 @@ fn inclusive_is_ranges_require_an_upper_bound() {
 #[test]
 fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
     use crate::SyntaxKind::{
-        self, BLOCK_EXPR, EFFECT_ROW, FN, IDENT_PAT, LITERAL_PAT, PATH_PAT, RANGE_PAT, SPEC_CLAUSE,
+        self, BLOCK_EXPR, EFFECT_ROW, FN, LITERAL_PAT, PATH_PAT, RANGE_PAT, SPEC_CLAUSE,
         USING_CLAUSE,
     };
 
@@ -369,7 +369,7 @@ fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
         ("fn f() -> (u32) is 1.. using () { 1 }", &[LITERAL_PAT], &[USING_CLAUSE, BLOCK_EXPR]),
         (
             "fn f<E>() -> (u32) is 1..=LIMIT ! E { 1 }",
-            &[LITERAL_PAT, IDENT_PAT],
+            &[LITERAL_PAT, PATH_PAT],
             &[EFFECT_ROW, BLOCK_EXPR],
         ),
         (
@@ -383,33 +383,33 @@ fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
             &[LITERAL_PAT],
             &[USING_CLAUSE, EFFECT_ROW, BLOCK_EXPR],
         ),
-        ("fn f() -> u32 is 1..using {}", &[LITERAL_PAT, IDENT_PAT], &[BLOCK_EXPR]),
-        ("fn f() -> u32 is 1..using { 1 }", &[LITERAL_PAT, IDENT_PAT], &[BLOCK_EXPR]),
+        ("fn f() -> u32 is 1..using {}", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
+        ("fn f() -> u32 is 1..using { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
         ("fn f() -> u32 is 1..using::MAX { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
         ("fn f() -> u32 is 1..requires::MAX { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
         (
             "fn f() -> u32 is 1..requires using cap: Cap { 1 }",
-            &[LITERAL_PAT, IDENT_PAT],
+            &[LITERAL_PAT, PATH_PAT],
             &[USING_CLAUSE, BLOCK_EXPR],
         ),
         (
             "fn f() -> u32 is 1..requires using (cap: Cap) { 1 }",
-            &[LITERAL_PAT, IDENT_PAT],
+            &[LITERAL_PAT, PATH_PAT],
             &[USING_CLAUSE, BLOCK_EXPR],
         ),
         (
             "fn f() -> u32 is 1..requires using { cap: Cap } { 1 }",
-            &[LITERAL_PAT, IDENT_PAT],
+            &[LITERAL_PAT, PATH_PAT],
             &[USING_CLAUSE, BLOCK_EXPR],
         ),
         (
             "fn f() -> u32 is 1..requires using {} { 1 }",
-            &[LITERAL_PAT, IDENT_PAT],
+            &[LITERAL_PAT, PATH_PAT],
             &[USING_CLAUSE, BLOCK_EXPR],
         ),
         (
             "fn f() -> u32 is 1..requires using {} / {} { 1 }",
-            &[LITERAL_PAT, IDENT_PAT],
+            &[LITERAL_PAT, PATH_PAT],
             &[USING_CLAUSE, EFFECT_ROW, BLOCK_EXPR],
         ),
         (
@@ -419,12 +419,12 @@ fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
         ),
         (
             "fn f() -> u32 is 1..requires / {} { 1 }",
-            &[LITERAL_PAT, IDENT_PAT],
+            &[LITERAL_PAT, PATH_PAT],
             &[EFFECT_ROW, BLOCK_EXPR],
         ),
-        ("trait Api { fn f() -> u32 is 1..requires; }", &[LITERAL_PAT, IDENT_PAT], &[]),
+        ("trait Api { fn f() -> u32 is 1..requires; }", &[LITERAL_PAT, PATH_PAT], &[]),
         ("fn f() -> u32 is 1.. ensures(true) { 1 }", &[LITERAL_PAT], &[SPEC_CLAUSE, BLOCK_EXPR]),
-        ("fn f() -> (u32) is 1..=LIMIT { 1 }", &[LITERAL_PAT, IDENT_PAT], &[BLOCK_EXPR]),
+        ("fn f() -> (u32) is 1..=LIMIT { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
     ];
     for &(source, bounds, siblings) in cases {
         let mut endpoints = Vec::new();

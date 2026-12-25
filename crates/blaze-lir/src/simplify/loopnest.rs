@@ -36,6 +36,7 @@ use super::{
 use crate::{
     GuardedVec, Block, BlockKind, Flags, Func, IntCond, Op, Ty, View,
     cfg::{AllPreds, CfgAnalysis},
+    func::{ParamFactsRec, SigId},
     polyhedral::{ByteAccess, fusion_independent},
     verify,
 };
@@ -380,6 +381,7 @@ fn private_stream(view: &View<'_>, store: IndexedAccess, ptr_base: &[u32], forwa
     if view.op(base) != Op::SlotAddr {
         return None;
     }
+
     let slot = at_u32(view.data, base);
     let rec = view.slots.get(to_idx(slot))?;
     let bytes = store.bytes;
@@ -415,6 +417,36 @@ fn private_stream(view: &View<'_>, store: IndexedAccess, ptr_base: &[u32], forwa
         }
     }
     Some(dead)
+}
+
+fn verified_slab_access(view: &View<'_>, access: IndexedAccess, last: u64, facts: &[AssumeRel]) -> bool {
+    if view.blocks() == 0 {
+        return false;
+    }
+    let slab = super::alias::decompose_slab_ptr(view, access.base, 0);
+    if !slab.exact || !slab.sym_nowrap || view.op(to_idx(slab.root)) != Op::Param {
+        return false;
+    }
+    let params = view.params(Block(0));
+    let Some(index) = to_idx(slab.root).checked_sub(params.start).filter(|&i| i < params.len()) else {
+        return false;
+    };
+    let Some(ptr) = view.sig(SigId(view.head.sig)).params.get(index).and_then(|p| view.facts(p)) else {
+        return false;
+    };
+    if ptr.bits & ParamFactsRec::NOALIAS == 0 {
+        return false;
+    }
+    let cap = match slab.sym_var {
+        Some(var) => bound_ceiling(view, var, facts),
+        None => Some(0),
+    };
+    let end = cap.and_then(|c| u128::from(slab.sym_coeff).checked_mul(u128::from(c)))
+        .and_then(|offset| offset.checked_add(u128::try_from(slab.const_off).ok()?))
+        .and_then(|offset| offset.checked_add(u128::try_from(access.bytes.stride).ok()?.checked_mul(u128::from(last))?))
+        .and_then(|offset| offset.checked_add(u128::try_from(access.bytes.offset).ok()?))
+        .and_then(|offset| offset.checked_add(u128::try_from(access.bytes.width).ok()?));
+    end.is_some_and(|end| end <= u128::from(ptr.deref) && end <= i64::MAX as u128)
 }
 
 /// Parses a single counted loop `(header, body)` given its entering predecessor `enter_pred` and
@@ -774,6 +806,8 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(view: &View<'_>, alloc: &A, wa
         let crosses_memory = last != 0 && accesses.iter().any(|&a| {
             !producer(a) && at_u32(&forward, to_idx(a.inst)) == NONE
         });
+        let verified_slab = crosses_memory
+            && accesses.iter().all(|&a| verified_slab_access(view, a, last, &facts));
         for &a in accesses.iter() {
             if producer(a) {
                 let private = if a.store_val == NONE {
@@ -781,7 +815,7 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(view: &View<'_>, alloc: &A, wa
                 } else {
                     private_stream(view, a, &ptr_base, &forward, last)
                 };
-                if crosses_memory && private.is_none() {
+                if crosses_memory && private.is_none() && !verified_slab {
                     legal = false;
                     break;
                 }

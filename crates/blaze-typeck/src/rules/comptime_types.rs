@@ -2944,13 +2944,14 @@ mod tests {
         let alloc = test_alloc();
         {
             let unknown = ComptimeTypeError::UnknownComptimeFn { name: TextHead::of("Bogus") };
+            let not_alias = ComptimeTypeError::NotAComptimeTypeAlias { item: ItemIdx(0) };
             let invalid_lifetime = ComptimeTypeError::Synthesis(TypeSynthesisError::InvalidLifetime {
                 lifetime: TextHead::of("B"),
             });
             for (src, expected) in [
                 (b"type A = Bogus(B); type B = User;".as_slice(), unknown),
                 (b"type A = Required<Bogus<B>>; type B = User;".as_slice(), unknown),
-                (b"type A = Bogus<B>[\"field\"]; type B = User;".as_slice(), unknown),
+                (b"type A = Bogus<B>[\"field\"]; type B = User;".as_slice(), not_alias),
                 (b"type A = Required<C>; type C = Bogus<B>; type B = User;".as_slice(), unknown),
                 (b"type A = Borrowed<B, Bogus<User>>; type B = User;".as_slice(), invalid_lifetime),
             ] {
@@ -2965,7 +2966,7 @@ mod tests {
                 )?;
                 assert_eq!(
                     resolver.resolve_type_alias(file.view(), ItemIdx(0), alloc).map(|r| drop(r)),
-                    Err(expected),
+                    Err(expected), "{src:?}",
                 );
                 assert!(resolver.revision.is_none());
                 assert!(resolver.resolved_aliases.as_slice().is_empty());

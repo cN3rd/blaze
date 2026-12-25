@@ -267,10 +267,22 @@ impl<T: SoaRow> Soa<T> {
     }
 
     /// Return storage to the original allocator even on destructor unwind.
-    
     pub fn free(self, alloc: Alloc<'_>) {
-        let mut rows = self;
-        rows.clear();
+        struct FreeOnDrop<'a, T: SoaRow> {
+            rows: Option<Soa<T>>,
+            alloc: Alloc<'a>,
+        }
+        impl<T: SoaRow> Drop for FreeOnDrop<'_, T> {
+            fn drop(&mut self) {
+                if let Some(rows) = self.rows.take() {
+                    rows.free_empty_slab(&self.alloc);
+                }
+            }
+        }
+        let mut guard = FreeOnDrop { rows: Some(self), alloc };
+        if let Some(rows) = guard.rows.as_mut() {
+            rows.clear();
+        }
     }
 
     /// Drop the rows and let the enclosing region reclaim the slab.

@@ -16,7 +16,6 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecInCompat;
 const DOC: &str = r#"scripts/src/bin/kb.rs: code-anchored knowledge base CLI over agents/kb/*.jsonl.
 
     blaze run -q -p scripts --bin kb -- '{"command":"query", ...}'
@@ -75,8 +74,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use serde_json::Value;
 use blaze_script::{
-    TempDir, Value, exit, expect, fail, git,
+    TempDir, exit, expect, fail, git,
     input::{self, Fields, Input, InputError},
     json, os_error, py_round,
     pypath::{glob, join, normpath, relpath},
@@ -420,7 +420,7 @@ fn parse_path_hashes_map(
             Ok(BTreeMap::new())
         };
     };
-    let Value::Map(obj) = val else {
+    let Value::Object(obj) = val else {
         return Err(InputError(format!(
             "{} must be a JSON object mapping path to sha256 hex",
             f.at(name)
@@ -448,7 +448,7 @@ fn parse_finite_f64(f: &Fields<'_>, name: &str, non_negative: bool) -> Result<f6
     let Some(val) = f.get(name) else {
         return Err(InputError(format!("field {} is required", f.at(name))));
     };
-    if !matches!(val, Value::Int(_) | Value::Float(_)) {
+    if !matches!(val, Value::Number(_)) {
         return Err(InputError(format!("{} must be a finite number", f.at(name))));
     }
     // An integer a float does not hold exactly (past 2^53) is refused, never rounded.
@@ -509,7 +509,7 @@ fn read_toml_file(path: &Path) -> Result<TomlTable, String> {
 
 fn toml_strs(value: Option<&TomlValue>) -> Vec<&str> {
     value
-        .and_then(TomlValue::as_list)
+        .and_then(TomlValue::as_array)
         .map(|items| items.iter().filter_map(TomlValue::as_str).collect())
         .unwrap_or_default()
 }
@@ -517,9 +517,9 @@ fn toml_strs(value: Option<&TomlValue>) -> Vec<&str> {
 fn load_workspace_crates_from(ws_dir: &Path, names: &mut BTreeSet<String>) -> Result<(), String> {
     let ws_manifest = ws_dir.join("Cargo.toml");
     let top = read_toml_file(&ws_manifest)?;
-    let ws = top.get("workspace").and_then(TomlValue::as_map).filter(|ws| !ws.is_empty())
+    let ws = top.get("workspace").and_then(TomlValue::as_table).filter(|ws| !ws.is_empty())
         .ok_or_else(|| format!("{} has no [workspace]", ws_manifest.display()))?;
-    if let Some(name) = top.get("package").and_then(TomlValue::as_map).and_then(|pkg| pkg.get("name")).and_then(TomlValue::as_str)
+    if let Some(name) = top.get("package").and_then(TomlValue::as_table).and_then(|pkg| pkg.get("name")).and_then(TomlValue::as_str)
     {
         names.insert(name.to_owned());
     }
@@ -535,7 +535,7 @@ fn load_workspace_crates_from(ws_dir: &Path, names: &mut BTreeSet<String>) -> Re
                 continue;
             }
             let doc = read_toml_file(&manifest)?;
-            if let Some(name) = doc.get("package").and_then(TomlValue::as_map).and_then(|pkg| pkg.get("name")).and_then(TomlValue::as_str)
+            if let Some(name) = doc.get("package").and_then(TomlValue::as_table).and_then(|pkg| pkg.get("name")).and_then(TomlValue::as_str)
             {
                 names.insert(name.to_owned());
             }
@@ -1033,7 +1033,7 @@ impl Input for PruneArgs {
 }
 
 fn parse_command_value(value: &Value) -> Result<Command, InputError> {
-    let Value::Map(obj) = value else {
+    let Value::Object(obj) = value else {
         return Err(InputError(format!(
             "the input is a JSON object, not {}",
             json::to_string(value)
@@ -1079,7 +1079,7 @@ fn finite_json_number(value: f64, label: &str) -> Result<Value, String> {
     if !value.is_finite() {
         return Err(format!("{label} is not representable in JSON: {value}"));
     }
-    Ok(Value::Float(value))
+    Ok(Value::from(value))
 }
 
 fn fact_to_value(entry: &FactEntry) -> Value {
@@ -2704,7 +2704,7 @@ fn selftest() {
     // 0. Deleted legacy command `migrate_annoyances` is refused (Rule 24).
     expect(
         SCRIPT,
-        parse_command_value(&json!({"command": "migrate_annoyances", "root": root_str})).is_err(),
+        parse_command_value(&serde_json::json!({"command": "migrate_annoyances", "root": root_str})).is_err(),
         "migrate_annoyances must be deleted and refused",
     );
 
@@ -2712,7 +2712,7 @@ fn selftest() {
     //    bad scope, summary > 160, detail > 500, unanchored non-host, invalid crate.
     expect(
         SCRIPT,
-        parse_command_value(&json!({
+        parse_command_value(&serde_json::json!({
             "command": "add",
             "root": root_str,
             "table": "facts",
@@ -2732,7 +2732,7 @@ fn selftest() {
 
     expect(
         SCRIPT,
-        parse_command_value(&json!({
+        parse_command_value(&serde_json::json!({
             "command": "add",
             "root": root_str,
             "table": "facts",
@@ -2752,7 +2752,7 @@ fn selftest() {
 
     expect(
         SCRIPT,
-        parse_command_value(&json!({
+        parse_command_value(&serde_json::json!({
             "command": "add",
             "root": root_str,
             "table": "facts",
@@ -2770,7 +2770,7 @@ fn selftest() {
         "unknown field inside entry must be refused",
     );
 
-    let add_unanchored = parse_add_ok(&json!({
+    let add_unanchored = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "facts",
@@ -2791,7 +2791,7 @@ fn selftest() {
         "non-host fact with empty path_hashes must be refused",
     );
 
-    let add_bad_crate = parse_add_ok(&json!({
+    let add_bad_crate = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "facts",
@@ -2813,7 +2813,7 @@ fn selftest() {
     );
 
     let long_summary = "x".repeat(MAX_FACT_SUMMARY_CHARS + 1);
-    let add_long_summary = parse_add_ok(&json!({
+    let add_long_summary = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "facts",
@@ -2831,7 +2831,7 @@ fn selftest() {
     expect(SCRIPT, run_add(&add_long_summary).is_err(), "summary > 160 chars must be refused");
 
     let long_detail = "d".repeat(MAX_FACT_DETAIL_CHARS + 1);
-    let add_long_detail = parse_add_ok(&json!({
+    let add_long_detail = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "facts",
@@ -2849,7 +2849,7 @@ fn selftest() {
     expect(SCRIPT, run_add(&add_long_detail).is_err(), "detail > 500 chars must be refused");
 
     // 2. Valid adds: anchored invariant, anchored gotcha, host-scoped gotcha, dead_end with anchor, baseline.
-    let add_z = parse_add_ok(&json!({
+    let add_z = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "facts",
@@ -2868,7 +2868,7 @@ fn selftest() {
     let res = run_add(&add_z).unwrap_or_else(|e| fail(SCRIPT, &format!("add z failed: {e}")));
     expect(SCRIPT, res.contains("added facts/z-lir-valfixup"), "add z reports added");
 
-    let add_a = parse_add_ok(&json!({
+    let add_a = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "facts",
@@ -2886,7 +2886,7 @@ fn selftest() {
     }));
     let _msg = run_add(&add_a).unwrap_or_else(|e| fail(SCRIPT, &format!("add a failed: {e}")));
 
-    let add_host = parse_add_ok(&json!({
+    let add_host = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "facts",
@@ -2930,7 +2930,7 @@ fn selftest() {
     expect(SCRIPT, upd.contains("updated facts/a-cli-entry"), "overwrite reports updated");
 
     // DeadEnd with file anchor + dir anchor + crate-only + symbol-only.
-    let add_de_file = parse_add_ok(&json!({
+    let add_de_file = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "dead_ends",
@@ -2949,7 +2949,7 @@ fn selftest() {
     }));
     let _msg = run_add(&add_de_file).unwrap_or_else(|e| fail(SCRIPT, &format!("add de file: {e}")));
 
-    let add_de_prefix = parse_add_ok(&json!({
+    let add_de_prefix = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "dead_ends",
@@ -2969,7 +2969,7 @@ fn selftest() {
     let _msg =
         run_add(&add_de_prefix).unwrap_or_else(|e| fail(SCRIPT, &format!("add de prefix: {e}")));
 
-    let add_crate_only = parse_add_ok(&json!({
+    let add_crate_only = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "dead_ends",
@@ -2989,7 +2989,7 @@ fn selftest() {
     let _msg = run_add(&add_crate_only)
         .unwrap_or_else(|e| fail(SCRIPT, &format!("add crate_only dead_end: {e}")));
 
-    let add_sym_only = parse_add_ok(&json!({
+    let add_sym_only = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "dead_ends",
@@ -3009,7 +3009,7 @@ fn selftest() {
     let _msg = run_add(&add_sym_only)
         .unwrap_or_else(|e| fail(SCRIPT, &format!("add sym_only dead_end: {e}")));
 
-    let add_bl = parse_add_ok(&json!({
+    let add_bl = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": root_str,
         "table": "baselines",
@@ -3032,7 +3032,7 @@ fn selftest() {
     let _msg = run_add(&add_bl).unwrap_or_else(|e| fail(SCRIPT, &format!("add baseline: {e}")));
 
     // 3. Query ranking: exact path (+100) > prefix (+60) > crate (+50) > symbol (+40) > BM25.
-    let q_rank = parse_query_ok(&json!({
+    let q_rank = parse_query_ok(&serde_json::json!({
         "command": "query",
         "root": root_str,
         "paths": ["crates/blaze-cli/src/main.rs"],
@@ -3070,7 +3070,7 @@ fn selftest() {
     expect(SCRIPT, json::parse(&q_json).is_ok(), "query json output parses cleanly");
 
     // Identifier-aware BM25 matches CamelCase `ValFixup` when queried as `val_fixup` or `fixup`.
-    let q_bm25 = parse_query_ok(&json!({
+    let q_bm25 = parse_query_ok(&serde_json::json!({
         "command": "query",
         "root": root_str,
         "text": "val_fixup"
@@ -3084,7 +3084,7 @@ fn selftest() {
     );
 
     // Budget tokens truncates hits cleanly when tight.
-    let q_budget = parse_query_ok(&json!({
+    let q_budget = parse_query_ok(&serde_json::json!({
         "command": "query",
         "root": root_str,
         "crates": ["blaze-cli"],
@@ -3100,7 +3100,7 @@ fn selftest() {
 
     // 4. DeadEnd review warning when anchored file changes.
     selftest_write(&cas_lib, "pub fn open_store() { /* changed */ }\n");
-    let q_de = parse_query_ok(&json!({
+    let q_de = parse_query_ok(&serde_json::json!({
         "command": "query",
         "root": root_str,
         "paths": ["crates/blaze-cas/src/lib.rs"],
@@ -3130,7 +3130,7 @@ fn selftest() {
 
     // Edit anchored file -> excluded by default (`include_stale: false`), penalized x0.25 when true.
     selftest_write(&cli_main, "fn main() { /* v2 modified */ }\n");
-    let q_stale_default = parse_query_ok(&json!({
+    let q_stale_default = parse_query_ok(&serde_json::json!({
         "command": "query",
         "root": root_str,
         "paths": ["crates/blaze-cli/src/main.rs"],
@@ -3144,7 +3144,7 @@ fn selftest() {
         "stale fact omitted by default when include_stale=false",
     );
 
-    let q_stale_on = parse_query_ok(&json!({
+    let q_stale_on = parse_query_ok(&serde_json::json!({
         "command": "query",
         "root": root_str,
         "paths": ["crates/blaze-cli/src/main.rs"],
@@ -3188,7 +3188,7 @@ fn selftest() {
     // Refresh validation: id and ids mutually exclusive; batch refresh updates multiple entries.
     expect(
         SCRIPT,
-        parse_command_value(&json!({
+        parse_command_value(&serde_json::json!({
             "command": "refresh",
             "root": root_str,
             "id": "a-cli-entry",
@@ -3199,10 +3199,10 @@ fn selftest() {
     );
     expect(
         SCRIPT,
-        parse_command_value(&json!({"command": "refresh", "root": root_str})).is_err(),
+        parse_command_value(&serde_json::json!({"command": "refresh", "root": root_str})).is_err(),
         "refresh must require id or ids",
     );
-    let refresh_batch = parse_refresh_ok(&json!({
+    let refresh_batch = parse_refresh_ok(&serde_json::json!({
         "command": "refresh",
         "root": root_str,
         "ids": ["a-cli-entry", "z-lir-valfixup"],
@@ -3250,7 +3250,7 @@ fn selftest() {
         + "\n";
     selftest_write(&TableKind::Facts.path_under(prune_root), &legacy_jsonl);
 
-    let prune_dry = parse_prune_ok(&json!({"command": "prune", "root": prune_root_str}));
+    let prune_dry = parse_prune_ok(&serde_json::json!({"command": "prune", "root": prune_root_str}));
     expect(SCRIPT, prune_dry.dry_run, "prune defaults to dry_run=true");
     let dry_rep =
         run_prune(&prune_dry).unwrap_or_else(|e| fail(SCRIPT, &format!("prune dry failed: {e}")));
@@ -3269,7 +3269,7 @@ fn selftest() {
         .unwrap_or_else(|e| fail(SCRIPT, &format!("read after dry prune: {e}")));
     expect(SCRIPT, still_raw.lines().count() == 5, "dry_run must not modify disk");
 
-    let prune_apply = parse_prune_ok(&json!({
+    let prune_apply = parse_prune_ok(&serde_json::json!({
         "command": "prune",
         "root": prune_root_str,
         "drop_changed": true,
@@ -3344,7 +3344,7 @@ fn selftest() {
             && !dual_crates.contains("parked"),
         &format!("dual-workspace crate union mismatch: {dual_crates:?}"),
     );
-    let add_harness = parse_add_ok(&json!({
+    let add_harness = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": dual_root_str,
         "table": "facts",
@@ -3374,7 +3374,7 @@ fn selftest() {
         dual_chk.passed(&dual_check_args),
         &format!("dual-workspace strict check must pass: {}", dual_chk.render(&dual_check_args)),
     );
-    let add_parked = parse_add_ok(&json!({
+    let add_parked = parse_add_ok(&serde_json::json!({
         "command": "add",
         "root": dual_root_str,
         "table": "facts",

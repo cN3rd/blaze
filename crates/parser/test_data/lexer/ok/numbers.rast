@@ -10,9 +10,9 @@ INT_NUMBER "0z"
 WHITESPACE "\n"
 INT_NUMBER "01790"
 WHITESPACE " "
-INT_NUMBER "0b1790"
+INT_NUMBER "0b1790" error: invalid digit for a base 2 literal
 WHITESPACE " "
-INT_NUMBER "0o1790"
+INT_NUMBER "0o1790" error: invalid digit for a base 8 literal
 WHITESPACE " "
 INT_NUMBER "0x1790aAbBcCdDeEfF"
 WHITESPACE " "

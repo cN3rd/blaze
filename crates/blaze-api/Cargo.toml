@@ -15,9 +15,9 @@ doctest = false
 
 [dependencies]
 blaze-own.workspace = true
-blaze-data = { workspace = true, features = ["serde-json"] }
 serde.workspace = true
 serde_json.workspace = true
+blaze-json-check.workspace = true
 blaze-tab.workspace = true
 
 [dev-dependencies]

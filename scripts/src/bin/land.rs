@@ -22,8 +22,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde_json::Value;
 use blaze_script::{
-    Value, exit, expect, fail,
+    exit, expect, fail,
     input::{self, Fields, Input, InputError},
     json,
     pyjson::dumps,
@@ -97,17 +98,17 @@ impl Input for Asked {
         let follow = match f.get("follow") {
             None | Some(Value::Bool(false)) => Follow::No,
             Some(Value::Bool(true)) => Follow::Branch,
-            Some(Value::Int(n)) => match n.as_u64() {
+            Some(Value::Number(n)) => match n.as_u64() {
                 Some(num) if num > 0 && num <= MAX_PR_NUMBER => Follow::Pr(num),
                 Some(_) | None => {
                     return Err(InputError(format!(
                         "{} is a positive 32-bit int or bool, not {}",
                         f.at("follow"),
-                        dumps(&Value::Int(*n))
+                        dumps(&Value::Number(n.clone()))
                     )));
                 }
             },
-            Some(other @ (Value::Null | Value::Float(_) | Value::Text(_) | Value::Bytes(_) | Value::List(_) | Value::Map(_))) => {
+            Some(other @ (Value::Null | Value::String(_) | Value::Array(_) | Value::Object(_))) => {
                 return Err(InputError(format!(
                     "{} is a bool or positive int, not {}",
                     f.at("follow"),
@@ -213,30 +214,30 @@ fn gh(args: &[&str], cwd: &Path) -> Result<String, String> {
     Ok(out.trim().to_owned())
 }
 
-fn get_map_field<'a>(map: &'a blaze_script::Map, field: &str) -> Result<&'a blaze_script::Map, String> {
+fn get_map_field<'a>(map: &'a serde_json::Map<String, Value>, field: &str) -> Result<&'a serde_json::Map<String, Value>, String> {
     map.get(field)
-        .and_then(Value::as_map)
+        .and_then(Value::as_object)
         .ok_or_else(|| format!("missing JSON object field `{field}`"))
 }
 
-fn get_map<'a>(val: &'a Value, field: &str) -> Result<&'a blaze_script::Map, String> {
-    let Value::Map(map) = val else {
+fn get_map<'a>(val: &'a Value, field: &str) -> Result<&'a serde_json::Map<String, Value>, String> {
+    let Value::Object(map) = val else {
         return Err(format!("expected JSON object at `{field}`"));
     };
     get_map_field(map, field)
 }
 
-fn get_str<'a>(map: &'a blaze_script::Map, field: &str) -> Result<&'a str, String> {
+fn get_str<'a>(map: &'a serde_json::Map<String, Value>, field: &str) -> Result<&'a str, String> {
     map.get(field)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("missing JSON string field `{field}`"))
 }
 
-fn get_opt_str<'a>(map: &'a blaze_script::Map, field: &str) -> &'a str {
+fn get_opt_str<'a>(map: &'a serde_json::Map<String, Value>, field: &str) -> &'a str {
     map.get(field).and_then(Value::as_str).unwrap_or("")
 }
 
-fn get_u64(map: &blaze_script::Map, field: &str) -> Result<u64, String> {
+fn get_u64(map: &serde_json::Map<String, Value>, field: &str) -> Result<u64, String> {
     map.get(field)
         .and_then(Value::as_u64)
         .ok_or_else(|| format!("missing JSON integer field `{field}`"))
@@ -252,14 +253,14 @@ fn parse_pr_state(text: &str) -> Result<PrState, String> {
 
     let pr = get_map_field(repo, "pullRequest")?;
     let commits = get_map_field(pr, "commits")?;
-    let node = commits.get("nodes").and_then(Value::as_list).and_then(|nodes| nodes.last())
+    let node = commits.get("nodes").and_then(Value::as_array).and_then(|nodes| nodes.last())
         .ok_or_else(|| "pull request has no commits".to_owned())?;
     let head_commit = get_map(node, "commit")?;
     let head_oid = get_str(head_commit, "oid")?.to_owned();
     let head_tree_map = get_map_field(head_commit, "tree")?;
     let head_tree = get_str(head_tree_map, "oid")?.to_owned();
 
-    let merge_commit_oid = pr.get("mergeCommit").and_then(Value::as_map)
+    let merge_commit_oid = pr.get("mergeCommit").and_then(Value::as_object)
         .and_then(|mc| mc.get("oid")).and_then(Value::as_str).map(str::to_owned);
 
     Ok(PrState {
@@ -293,12 +294,12 @@ fn pr_state(number: u64, cwd: &Path) -> Result<PrState, String> {
 fn parse_required_checks(text: &str) -> Result<Vec<RequiredCheck>, String> {
     let trimmed = text.trim();
     let parsed = json::parse(trimmed).map_err(|e| format!("invalid required-checks JSON: {e}"))?;
-    let Some(items) = parsed.as_list() else {
+    let Some(items) = parsed.as_array() else {
         return Err("required-checks response is not a JSON array".to_owned());
     };
     let mut out = Vec::new();
     for item in items.iter() {
-        let Value::Map(map) = item else {
+        let Value::Object(map) = item else {
             return Err("required-checks entry is not a JSON object".to_owned());
         };
         out.push(RequiredCheck {
@@ -760,13 +761,13 @@ fn wait_for_merge(number: u64, cwd: &Path) -> ! {
 
 fn parse_first_pr_number(text: &str) -> Result<Option<u64>, String> {
     let parsed = json::parse(text).map_err(|e| format!("invalid PR list JSON: {e}"))?;
-    let Some(list) = parsed.as_list() else {
+    let Some(list) = parsed.as_array() else {
         return Err("PR list response is not a JSON array".to_owned());
     };
     let Some(first) = list.first() else {
         return Ok(None);
     };
-    let Value::Map(map) = first else {
+    let Value::Object(map) = first else {
         return Err("PR list entry is not a JSON object".to_owned());
     };
     Ok(Some(get_u64(map, "number")?))
@@ -774,16 +775,16 @@ fn parse_first_pr_number(text: &str) -> Result<Option<u64>, String> {
 
 fn parse_open_pr(text: &str) -> Result<Option<OpenPr>, String> {
     let parsed = json::parse(text).map_err(|e| format!("invalid open PR JSON: {e}"))?;
-    let Some(list) = parsed.as_list() else {
+    let Some(list) = parsed.as_array() else {
         return Err("open PR response is not a JSON array".to_owned());
     };
     let Some(first) = list.first() else {
         return Ok(None);
     };
-    let Value::Map(map) = first else {
+    let Value::Object(map) = first else {
         return Err("open PR entry is not a JSON object".to_owned());
     };
-    let has_auto_merge = matches!(map.get("autoMergeRequest"), Some(Value::Map(_)));
+    let has_auto_merge = matches!(map.get("autoMergeRequest"), Some(Value::Object(_)));
     Ok(Some(OpenPr {
         number: get_u64(map, "number")?,
         url: get_str(map, "url")?.to_owned(),

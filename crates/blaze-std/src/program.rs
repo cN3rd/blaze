@@ -10,8 +10,7 @@
 //!   capabilities).
 //! - **Self-describing schemas (zero MCP/OpenAPI boilerplate):** [`ProgramSchema`] carries name,
 //!   docs, typed [`FieldSpec`] inputs/outputs, and [`CapabilitySpec`] requirements, rendering
-//!   deterministically to `blaze-tab`, compact RFC 8259 JSON, plain human tables, or
-//!   [`blaze_data::Value`].
+//!   deterministically to `blaze-tab`, compact RFC 8259 JSON, or plain human tables.
 //! - **Dual-mode edge adapter:** [`run_edge`] decodes edge bytes (from `bash`/`zsh` pipes) via
 //!   [`EdgeDecode`], executes [`TypedProgram::run`], and encodes the typed result via [`EdgeEncode`]
 //!   into [`EdgeFormat::BlazeTab`], [`EdgeFormat::Json`], or [`EdgeFormat::Plain`]. Calling
@@ -30,12 +29,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use core::fmt;
 use core::iter::{Fuse, FusedIterator};
 
-use blaze_data::{Map as DataMap, Value};
-use blaze_own::{String as OwnString, Vec as OwnVec};
 
 use crate::pattern_domain::{IntIntervalDomain, IntIntervalPat, PatternDomain};
 use crate::tab::{is_bare_key, is_bare_value};
@@ -299,32 +295,6 @@ impl ProgramSchema {
         ]
     }
 
-    fn facts_value<A: Allocator + Clone>(&self, alloc: A) -> Value<A> {
-        let mut map = DataMap::new_in(alloc.clone());
-        for (name, fact) in self.entries() {
-            let value = match fact {
-                OptFactValue::Decision(Some(value)) => Value::Bool(value),
-                OptFactValue::Decision(None) => Value::Null,
-                OptFactValue::Evidence(evidence) => {
-                    Value::Text(OwnString::from_str_in(evidence.as_str(), alloc.clone()))
-                }
-                OptFactValue::Bounds(None) => Value::Null,
-                OptFactValue::Bounds(Some(bounds)) => {
-                    let mut ranges = OwnVec::with_capacity_in(bounds.as_slice().len(), alloc.clone());
-                    for interval in bounds.as_slice() {
-                        let mut pair = OwnVec::with_capacity_in(2, alloc.clone());
-                        pair.push(Value::Int(interval.lo.into()));
-                        pair.push(Value::Int(interval.hi.into()));
-                        ranges.push(Value::List(pair));
-                    }
-                    Value::List(ranges)
-                }
-            };
-            map.insert(OwnString::from_str_in(name, alloc.clone()), value);
-        }
-        Value::Map(map)
-    }
-
     fn write_facts(&self, out: &mut String, json: bool) {
         out.push('{');
         for (index, (name, fact)) in self.entries().into_iter().enumerate() {
@@ -376,8 +346,8 @@ enum OptFactValue<'a> {
 
 /// Self-describing metadata for any [`TypedProgram`].
 ///
-/// Renders deterministically to `blaze-tab`, compact RFC 8259 JSON, plain human text, or
-/// [`blaze_data::Value`], eliminating manual MCP/OpenAPI schema wrappers.
+/// Renders deterministically to `blaze-tab`, compact RFC 8259 JSON, or plain human text,
+/// eliminating manual MCP/OpenAPI schema wrappers.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ProgramSchema {
     pub name: Cow<'static, str>,
@@ -514,39 +484,6 @@ impl ProgramSchema {
         }
     }
 
-    /// Converts this schema into a format-neutral [`blaze_data::Value`] in `alloc`.
-    #[must_use]
-    pub fn to_value<A: Allocator + Clone>(&self, alloc: A) -> Value<A> {
-        let mk_str = |s: &str| OwnString::from_str_in(s, alloc.clone());
-
-        let mut inputs_list = OwnVec::with_capacity_in(self.inputs.len(), alloc.clone());
-        for field in self.inputs.iter() {
-            inputs_list.push(field_to_value(field, alloc.clone()));
-        }
-
-        let mut outputs_list = OwnVec::with_capacity_in(self.outputs.len(), alloc.clone());
-        for field in self.outputs.iter() {
-            outputs_list.push(field_to_value(field, alloc.clone()));
-        }
-
-        let mut caps_list = OwnVec::with_capacity_in(self.capabilities.len(), alloc.clone());
-        for cap in self.capabilities.iter() {
-            let mut cm = DataMap::new_in(alloc.clone());
-            cm.insert(mk_str("kind"), Value::Text(mk_str(cap.kind.as_str())));
-            cm.insert(mk_str("scope"), Value::Text(mk_str(cap.scope.as_ref())));
-            caps_list.push(Value::Map(cm));
-        }
-
-        let mut root = DataMap::new_in(alloc.clone());
-        root.insert(mk_str("name"), Value::Text(mk_str(self.name.as_ref())));
-        root.insert(mk_str("doc"), Value::Text(mk_str(self.doc.as_ref())));
-        root.insert(mk_str("inputs"), Value::List(inputs_list));
-        root.insert(mk_str("outputs"), Value::List(outputs_list));
-        root.insert(mk_str("capabilities"), Value::List(caps_list));
-        root.insert(mk_str("opt_facts"), self.facts_value(alloc.clone()));
-        Value::Map(root)
-    }
-
     /// Renders this schema deterministically as canonical `blaze-tab` text.
     #[must_use]
     pub fn render_blaze_tab(&self) -> String {
@@ -670,16 +607,6 @@ impl ProgramSchema {
             EdgeFormat::Plain => self.render_plain(),
         }
     }
-}
-
-fn field_to_value<A: Allocator + Clone>(field: &FieldSpec, alloc: A) -> Value<A> {
-    let mk_str = |s: &str| OwnString::from_str_in(s, alloc.clone());
-    let mut m = DataMap::new_in(alloc.clone());
-    m.insert(mk_str("name"), Value::Text(mk_str(field.name.as_ref())));
-    m.insert(mk_str("type"), Value::Text(mk_str(field.type_name.as_ref())));
-    m.insert(mk_str("required"), Value::Bool(field.required));
-    m.insert(mk_str("doc"), Value::Text(mk_str(field.doc.as_ref())));
-    Value::Map(m)
 }
 
 fn write_fields_tab(out: &mut String, fields: &[FieldSpec]) {
@@ -2062,10 +1989,11 @@ mod tests {
         schema.opt_facts.input_value_bounds = Some(disjoint);
         schema.opt_facts.output_value_bounds = Some(IntIntervalPat::EMPTY);
         let alloc = blaze_own::testing::heap().alloc();
-        assert_eq!(crate::tests::parsed_json(schema.render_json().as_bytes(), alloc), schema.to_value(alloc));
-        assert_eq!(crate::tab::read(
+        let schema_json: serde_json::Value = serde_json::from_str(&schema.render_json()).expect("valid schema JSON");
+        let schema_tab = crate::tab::read(
             schema.render_blaze_tab().as_bytes(), crate::tab::Limits::SHIPPED, alloc,
-        ).expect("facts TAB"), schema.to_value(alloc));
+        ).expect("facts TAB");
+        assert_eq!(serde_json::to_value(&schema_tab).expect("TAB schema is JSON-shaped"), schema_json);
         assert!(schema.render_plain().contains("opt_facts:"));
         let json = schema.render_json();
         assert!(json.contains("\"can_elide_net\":true"));
@@ -2333,6 +2261,15 @@ mod tests {
 
     #[test]
     fn composed_typed_pipeline_runs_zero_copy_and_via_edge_over_block_fs_and_synthetic_fs() {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(run_composed_typed_pipeline_runs_zero_copy_and_via_edge_over_block_fs_and_synthetic_fs)
+            .expect("spawn composed filesystem pipeline")
+            .join()
+            .expect("composed filesystem pipeline panicked");
+    }
+
+    fn run_composed_typed_pipeline_runs_zero_copy_and_via_edge_over_block_fs_and_synthetic_fs() {
         // Mount a real CoW `BlockFs` at `work` and a live `SyntheticFs` at `proc`.
         let mut block_fs =
             BlockFs::format(SimBlockVol::<128, 48>::new()).expect("format BlockFs");
@@ -2363,11 +2300,9 @@ mod tests {
         let parsed_tab_schema =
             crate::tab::read(tab_schema.as_bytes(), crate::tab::Limits::SHIPPED, alloc)
                 .expect("schema renders valid blaze-tab");
-        assert_eq!(parsed_tab_schema, schema.to_value(alloc));
-
         let json_schema = schema.render_json();
-        let parsed_json_schema = crate::tests::parsed_json(json_schema.as_bytes(), alloc);
-        assert_eq!(parsed_json_schema, schema.to_value(alloc));
+        let parsed_json_schema: serde_json::Value = serde_json::from_str(&json_schema).expect("schema JSON");
+        assert_eq!(serde_json::to_value(&parsed_tab_schema).expect("TAB schema is JSON-shaped"), parsed_json_schema);
 
         // 2. Direct zero-copy typed composition (`TypedProgram::run`, zero serialization).
         let mut pipeline = FilterLargeFiles::new(&ns).pipe(SummarizeSizes);
@@ -2396,7 +2331,7 @@ mod tests {
                 .expect("valid blaze-tab output");
         assert!(tab_out.contains("work/nested/huge.bin"));
         assert!(tab_out.contains("total_bytes: 1400"));
-        assert!(matches!(parsed_tab_out, blaze_data::Value::Map(_)));
+        assert!(parsed_tab_out.as_map().is_some());
 
         let json_out = run_edge_same(
             &mut pipeline,
@@ -2404,10 +2339,10 @@ mod tests {
             EdgeFormat::Json,
         )
         .expect("run_edge Json");
-        let parsed_json_out = crate::tests::parsed_json(json_out.as_bytes(), alloc);
+        let parsed_json_out: serde_json::Value = serde_json::from_str(&json_out).expect("JSON output");
         assert!(json_out.contains("\"total_bytes\":1400"));
         assert!(json_out.contains("\"largest_path\":\"work/nested/huge.bin\""));
-        assert!(matches!(parsed_json_out, blaze_data::Value::Map(_)));
+        assert!(parsed_json_out.is_object());
 
         // Asymmetric edge formats: JSON stdin -> Plain human table stdout!
         let plain_out = run_edge(

@@ -52,7 +52,6 @@
 use core::alloc::Allocator;
 use core::ops::Deref;
 
-use blaze_data::{Int, Map, Value};
 use blaze_own::{String, Vec};
 use blaze_text::Writes as _;
 
@@ -497,39 +496,39 @@ impl Manifest {
 
 /// The keys a parameter's form and direction add to its manifest entry; nothing for a plain
 /// one, so a manifest of plain parameters is byte-equal to one written before forms existed.
-pub(crate) fn write_shape<A: Allocator + Clone>(param: &Param, map: &mut Map<A>, a: A) {
-    let key = |k: &str| String::from_str_in(k, a.clone());
+pub(crate) fn write_shape(param: &Param, map: &mut serde_json::Map<alloc::string::String, serde_json::Value>) {
     match param.form {
         Form::One => {}
         Form::Optional => {
-            map.insert(key("form"), Value::Text(key(param.form.name())));
+            map.insert("form".into(), param.form.name().into());
         }
         Form::Many => {
-            map.insert(key("form"), Value::Text(key(param.form.name())));
-            map.insert(key("min"), Value::Int(Int::from_u64(0)));
+            map.insert("form".into(), param.form.name().into());
+            map.insert("min".into(), 0.into());
         }
         Form::OneOf(kinds) => {
-            map.insert(key("form"), Value::Text(key(param.form.name())));
-            let mut alternatives = Vec::with_capacity_in(kinds.len(), a.clone());
+            map.insert("form".into(), param.form.name().into());
+            let mut alternatives = alloc::vec::Vec::with_capacity(kinds.len());
             for kind in kinds {
-                let mut alternative = Map::new_in(a.clone());
-                alternative.insert(key("kind"), Value::Text(key(kind.name())));
+                let mut alternative = serde_json::Map::new();
+                alternative.insert("kind".into(), kind.name().into());
                 match kind {
                     Kind::Dir { write } => {
-                        alternative.insert(key("write"), Value::Bool(*write));
+                        alternative.insert("write".into(), (*write).into());
                     }
                     Kind::Whole(capability) => {
-                        alternative.insert(key("capability"), Value::Text(key(capability)));
+                        alternative.insert("capability".into(), (*capability).into());
                     }
                     Kind::Args | Kind::Out | Kind::In | Kind::Clock | Kind::Mem | Kind::Spec | Kind::Heap | Kind::Net | Kind::Env => {}
                 }
-                alternatives.push(Value::Map(alternative));
+                alternative.sort_keys();
+                alternatives.push(serde_json::Value::Object(alternative));
             }
-            map.insert(key("alternatives"), Value::List(alternatives));
+            map.insert("alternatives".into(), serde_json::Value::Array(alternatives));
         }
     }
     if !matches!(param.narrow, Narrow::None) {
-        map.insert(key("direction"), Value::Text(key(param.narrow.name())));
+        map.insert("direction".into(), param.narrow.name().into());
     }
 }
 

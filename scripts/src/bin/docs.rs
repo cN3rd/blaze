@@ -66,8 +66,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use serde_json::Value;
 use blaze_script::{
-    Value, fail,
+    fail,
     pyjson::dumps,
     pystr::is_word,
     universal_newlines,
@@ -1117,23 +1118,23 @@ fn python_problems(files: &[String], has_legacy_allowlist: bool) -> Vec<String> 
 }
 
 /// `python`'s input, `{"left": N}`: a field it does not have is refused.
-// when bstd::data is released: derive by reflection.
+// when typed schema derivation is supported: derive by reflection.
 fn left(text: &str) -> i64 {
     let value: Value = match blaze_script::json::parse(text) {
         Ok(value) => value,
         Err(e) => fail(SAYS, &format!("the input is not JSON: {e}")),
     };
-    let Value::Map(fields) = &value else {
+    let Value::Object(fields) = &value else {
         fail(SAYS, &format!("the input is a JSON object, not {}", dumps(&value)))
     };
-    let unknown: BTreeSet<&str> = fields.iter().map(|(key, _)| key).filter(|key| *key != "left").collect();
+    let unknown: BTreeSet<&str> = fields.iter().map(|(key, _)| key.as_str()).filter(|key| *key != "left").collect();
     if !unknown.is_empty() {
         let unknown: Vec<&str> = unknown.into_iter().collect();
         fail(SAYS, &format!("no field {} (the fields are left)", unknown.join(", ")));
     }
     match fields.get("left") {
         None => fail(SAYS, "field left is required"),
-        Some(Value::Int(n)) if n.as_i64().is_some() => n.as_i64().unwrap_or(0),
+        Some(Value::Number(n)) if n.as_i64().is_some() => n.as_i64().unwrap_or(0),
         Some(other) => fail(SAYS, &format!("left is a int, not {}", dumps(other))),
     }
 }

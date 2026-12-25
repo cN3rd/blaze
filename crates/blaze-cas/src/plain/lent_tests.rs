@@ -341,6 +341,9 @@ fn reused_handles_fresh_and_reused_committed_keys_identically() {
     must_ok(store.commit_with(&[]), "commit reuser");
 
     store.driver().advance(Duration::from_nanos(LEASE_NS) + Duration::from_secs(1));
+    store.release_lease();
+    let sim = store.into_driver();
+    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(3, u64::MAX, &root), &root), "reopen after lease expiry");
     must_ok(store.fold_slice(), "fold");
     store.release_lease();
     must_ok(store.commit_with(&[]), "commit after fold");

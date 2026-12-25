@@ -23,8 +23,8 @@ clang-fetch = ["dep:ureq"]
 default = ["runtime", "clang-fetch"]
 
 [dependencies]
-blaze-data = { workspace = true, features = ["serde-json"] }
 serde_json.workspace = true
+blaze-json-check.workspace = true
 parking_lot.workspace = true
 unicode-ident.workspace = true
 unicode-normalization.workspace = true

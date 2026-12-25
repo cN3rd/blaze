@@ -752,6 +752,13 @@ impl Disk {
     /// durable (the file's changes are as durable as they were), and the drive is flushed.
     /// `false`, and nothing changed, where there is no file under `from`.
     pub fn rename(&mut self, from: u64, to: u64) -> bool {
+        if from == to {
+            if self.find(from).is_none() {
+                return false;
+            }
+            self.sync_names();
+            return true;
+        }
         match self.take(from) {
             Some(mut file) => {
                 file.name = to;
@@ -767,6 +774,9 @@ impl Disk {
     /// put it back under `from` and what `to` held back under `to`. `false`, and nothing
     /// changed, where there is no file under `from`.
     pub fn rename_unsynced(&mut self, from: u64, to: u64) -> bool {
+        if from == to {
+            return self.find(from).is_some();
+        }
         match self.take(from) {
             Some(mut file) => {
                 let was = match self.take(to) {
@@ -1370,6 +1380,21 @@ pub(crate) mod tests {
         assert!(disk.allows(&calm));
         disk.crash(&calm);
         assert!(kept(b"bytes", &disk.contents(1)));
+    }
+
+    #[test]
+    fn renaming_a_file_to_itself_does_not_move_or_lose_it() {
+        let mut disk = Disk::new();
+        assert!(!disk.rename_unsynced(1, 1));
+        assert!(!disk.rename(1, 1));
+        disk.write_unsynced(1, b"payload".to_vec());
+        let names_before = disk.names.clone();
+        assert!(disk.rename_unsynced(1, 1));
+        assert_eq!(disk.names, names_before);
+        assert_eq!(disk.contents(1).as_deref(), Some(&b"payload"[..]));
+        assert!(disk.rename(1, 1));
+        assert!(disk.names.is_empty());
+        assert_eq!(disk.contents(1).as_deref(), Some(&b"payload"[..]));
     }
 
     /// A rename's name is durable only once its directory is synced: a crash may put the file

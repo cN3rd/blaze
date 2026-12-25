@@ -88,7 +88,7 @@ impl ObjectFormat {
 /// omitted. Replaces compile-time `cfg!` hardcoding so every target triple, ABI, object format
 /// (Mach-O / ELF64 / COFF-PE32+), and `cfg(target_arch / target_os)` set is selected purely from
 /// this runtime value (Rule 30).
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum TargetTriple {
     Aarch64AppleDarwin,
     Aarch64UnknownLinuxGnu,

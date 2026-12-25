@@ -141,7 +141,11 @@ impl<P: Put + ?Sized> fmt::Write for FromFormat<'_, P> {
 }
 
 /// Share the core Debug bridge with pointer formatting, including alternate padding.
-pub(crate) fn put_debug<P: Put + ?Sized>(out: &mut P, value: &dyn fmt::Debug, pretty: bool) {
+pub(crate) fn put_debug<P: Put + ?Sized, T: fmt::Debug + ?Sized>(
+    out: &mut P,
+    value: &T,
+    pretty: bool,
+) {
     use core::fmt::Write as _;
     let mut sink = FromFormat(out);
     let result = if pretty { write!(sink, "{value:#?}") } else { write!(sink, "{value:?}") };

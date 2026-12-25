@@ -3541,6 +3541,15 @@ pub(crate) struct RunIds<'a> {
     from: Option<ReadsFrom<'a>>,
 }
 
+impl core::fmt::Debug for RunIds<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("RunIds")
+            .field("total_bodies", &self.total_bodies)
+            .field("total_edges", &self.total_edges)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Zero-cost proof that a [`RunIds`] table has been attached to a [`ReadsFrom`] proof source and
 /// settled via [`RunIds::reading`] (Rules 73, 74): workspace proof lookups are guaranteed to have
 /// a proof source attached.

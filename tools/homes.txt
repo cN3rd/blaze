@@ -14,9 +14,9 @@ blake3	crates/blaze-blake3	blaze_blake3::hash
 blaze home and checkout paths	crates/blaze-paths	blaze_paths
 borrow flow rows and builder	crates/blaze-flow	blaze_flow::flow
 calling conventions and argument placement	crates/blaze-abi	blaze_abi
-cbor	crates/blaze-data	blaze_data::cbor
 cli parsing, man pages, and completions	crates/blaze-std	bstd::cli
 codemod (syntax-aware rust rewrites)	crates/blaze-codemod	blaze_codemod
+context cache deterministic CBOR	crates/blaze-ctx	blaze_ctx::cache_wire
 control-flow analysis and basic-block layout	crates/blaze-cfg-layout	blaze_cfg_layout
 cpu LIR optimization and verified rewrites	crates/blaze-lir	blaze_lir::simplify
 diff and patch	crates/blaze-std	bstd::diff
@@ -27,6 +27,7 @@ gpu IR and compute graphs	crates/blaze-gpu-emit	blaze_gpu_emit::gpu
 identical code folding and read-only data deduplication	crates/blaze-icf	blaze_icf
 integer casts	crates/blaze-int	blaze_int::Int
 isolated LIR execution	crates/blaze-lir	blaze_lir::interp
+json strict validation	crates/blaze-json-check	blaze_json_check
 json string escaping	crates/blaze-text	blaze_text::escape::json
 key encoding (KeyPart, KeyWriter)	crates/blaze-ids	blaze_ids::key
 mach-o ad-hoc code signing	crates/blaze-codesign	blaze_codesign
@@ -40,6 +41,7 @@ query answer (have / absent / need)	crates/blaze-query	blaze_query::Answer
 radix sort	crates/blaze-radix	blaze_radix::Radix
 ragged rows (CSR)	crates/blaze-own	blaze_own::cap::Lists
 simd byte scanning	crates/blaze-lex	blaze_lex::simd
+tab lossless values	crates/blaze-tab	blaze_tab::Value
 text formatting (Show, Writes, debug)	crates/blaze-text	blaze_text
 typed bodies and AIR records	crates/blaze-air	blaze_air
 url	crates/blaze-core	blaze_core::url::Url

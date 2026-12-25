@@ -15,6 +15,8 @@
 # (alloc/src/sync.rs: `unsafe impl<T: ?Sized + Sync + Send, A: Allocator + Send> Send for
 # Arc<T, A>`).
 extern struct Heap<T: ?Sized>(*const T)
+extern impl<T: ?Sized + Send> Send for Heap<T>
+extern impl<T: ?Sized + Sync> Sync for Heap<T>
 extern struct Arc<T: ?Sized>(*const T)
 extern impl<T: ?Sized + Send + Sync> Send for Arc<T>
 extern impl<T: ?Sized + Send + Sync> Sync for Arc<T>

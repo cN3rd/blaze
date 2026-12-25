@@ -249,7 +249,7 @@ fn dpor_explores_what_check_explores() {
 
 /// The executions `Builder::check` runs of `rmws_never_lose_an_update`'s model at
 /// `max_preemptions = Some(3)`: to be set from the first run's failure message.
-const RMWS_EXECUTIONS: u64 = 26;
+const RMWS_EXECUTIONS: u64 = 30;
 
 #[test]
 fn a_blocked_main_can_hand_off_to_either_child_without_preemption() {

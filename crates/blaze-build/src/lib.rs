@@ -1477,18 +1477,6 @@ pub enum BecomeRefusal {
     Coroutine,
     /// The callee is C-variadic.
     CVariadic,
-    /// An argument is passed in memory on the stack (`Pass::Memory`).
-    MemoryArg,
-    /// A parameter of the callee's signature is `byval`.
-    Byval,
-    /// The callee returns its value another way than the caller does.
-    ReturnDiffers,
-    /// One of the caller and the callee returns through a hidden result pointer and the other
-    /// does not, or the caller has no such pointer to hand on.
-    SretDiffers,
-    /// An argument passed by reference (`Pass::Ref`) has no parameter buffer of the caller's
-    /// large and aligned enough to carry it.
-    RefArgUnmatched,
 }
 
 impl fmt::Display for BecomeRefusal {
@@ -1511,17 +1499,6 @@ impl fmt::Display for BecomeRefusal {
             }
             BecomeRefusal::Coroutine => f.write_str("it is in a coroutine (`async`) body"),
             BecomeRefusal::CVariadic => f.write_str("its callee is C-variadic"),
-            BecomeRefusal::MemoryArg => f.write_str("an argument is passed in memory on the stack"),
-            BecomeRefusal::Byval => f.write_str("a parameter of its callee is `byval`"),
-            BecomeRefusal::ReturnDiffers => {
-                f.write_str("its callee returns its value another way than the caller")
-            }
-            BecomeRefusal::SretDiffers => f.write_str(
-                "only one of the caller and its callee returns through a hidden result pointer",
-            ),
-            BecomeRefusal::RefArgUnmatched => f.write_str(
-                "an argument passed by reference has no caller parameter buffer to carry it",
-            ),
         }
     }
 }
@@ -1720,7 +1697,7 @@ impl fmt::Display for BuildError {
             BuildError::MissingRecord { item } => {
                 write!(
                     f,
-                    "a layout needs the record of item {:#x} (an explicit discriminant), which is not made yet",
+                    "the record of item {:#x} is not made yet",
                     item.0
                 )
             }

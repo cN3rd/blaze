@@ -19,34 +19,20 @@
 //! occupying a whole predicate argument. An explicit stack distinguishes predicates from
 //! the attributes after the first comma of `cfg_attr`.
 
-use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::ops::Range;
 
 use blaze_lex::Cpu;
 use blaze_lex::lexer::{FrontmatterAllowed, TokenKind, tokenize};
-use blaze_data::{Cursor, FromValue, ShapeError, ToValue, Value};
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, String, Vec};
+use blaze_own::{Alloc, AllocFailure, Erased, String, Vec};
 use semver::{Version, VersionReq};
+use serde::Deserialize;
 use sha2::Digest as _;
 
 struct Requirement(VersionReq);
-
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Requirement {
-    fn from_value(cursor: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
-        VersionReq::parse(cursor.text()?)
-            .map(Requirement)
-            .map_err(|error| cursor.invalid("version requirement", &error))
-    }
-}
-
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Requirement {
-    fn to_value(&self, alloc: A) -> Value<A> {
-        Value::Text(blaze_own::format_in!(alloc, "{}", self.0))
-    }
-}
 
 impl fmt::Display for Requirement {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -84,8 +70,6 @@ pub struct Row<A: Allocator> {
     pub digests: Vec<FileDigest<A>, A>,
 }
 
-blaze_data::fields!(for<A> Row<A> { name, versions, files, find, replace, reason, decision, upstream, issue, digests });
-
 /// One file's bytes a row was checked against: its SHA-256 in lowercase hex, as fetched.
 pub struct FileDigest<A: Allocator> {
     /// The version, as a lock spells it.
@@ -95,14 +79,39 @@ pub struct FileDigest<A: Allocator> {
     pub sha256: String<A>,
 }
 
-blaze_data::fields!(for<A> FileDigest<A> { version, file, sha256 });
-
 /// The table.
 pub struct Table<A: Allocator> {
     pub rows: Vec<Row<A>, A>,
 }
 
-blaze_data::fields!(for<A> Table<A> { rows });
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTable {
+    rows: std::vec::Vec<RawRow>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRow {
+    name: std::string::String,
+    versions: std::string::String,
+    files: std::vec::Vec<std::string::String>,
+    find: std::string::String,
+    replace: std::string::String,
+    reason: std::string::String,
+    decision: std::string::String,
+    upstream: std::string::String,
+    issue: std::string::String,
+    digests: std::vec::Vec<RawFileDigest>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFileDigest {
+    version: std::string::String,
+    file: std::string::String,
+    sha256: std::string::String,
+}
 
 /// Why the table or a correction was refused; each names the row and, where there is one, the
 /// file.
@@ -486,10 +495,30 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
         if text.len() > MOST {
             return Err(TableError::TooLarge { len: text.len(), most: MOST });
         }
-        serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(text).map_err(TableError::Json)?;
-        let raw: serde_json::Value = serde_json::from_str(text).map_err(TableError::Json)?;
-        let value = blaze_data::serde_value::from_json_in(&raw, alloc.clone()).map_err(TableError::Invalid)?;
-        let table: Table<A> = Cursor::root(&value, alloc).get().map_err(TableError::Shape)?;
+        let raw: RawTable = serde_json::from_str(text).map_err(TableError::Json)?;
+        let mut rows = Vec::with_capacity_in(raw.rows.len(), alloc.clone());
+        for (at, row) in raw.rows.into_iter().enumerate() {
+            let versions = Requirement(VersionReq::parse(&row.versions)
+                .map_err(|why| TableError::Version { at, why })?);
+            let text = |value: std::string::String| String::from_str_in(&value, alloc.clone());
+            rows.push(Row {
+                name: text(row.name),
+                versions,
+                files: Vec::from_iter_in(row.files.into_iter().map(&text), alloc.clone()),
+                find: text(row.find),
+                replace: text(row.replace),
+                reason: text(row.reason),
+                decision: text(row.decision),
+                upstream: text(row.upstream),
+                issue: text(row.issue),
+                digests: Vec::from_iter_in(row.digests.into_iter().map(|digest| FileDigest {
+                    version: text(digest.version),
+                    file: text(digest.file),
+                    sha256: text(digest.sha256),
+                }), alloc.clone()),
+            });
+        }
+        let table = Table { rows };
         for (at, row) in table.rows.iter().enumerate() {
             if let Err(why) = row.check(cpu) {
                 return Err(TableError::Row { at, why: blaze_own::format_in!(table.rows.allocator().clone(), "{why}") });
@@ -564,8 +593,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
 pub enum TableError<A: Allocator> {
     Json(serde_json::Error),
     TooLarge { len: usize, most: usize },
-    Invalid(&'static str),
-    Shape(ShapeError<A>),
+    Version { at: usize, why: semver::Error },
     Row { at: usize, why: String<A> },
 }
 
@@ -574,8 +602,7 @@ impl<A: Allocator> fmt::Display for TableError<A> {
         match self {
             TableError::Json(error) => write!(f, "crates/blaze-fetch/corrections.json: {error}"),
             TableError::TooLarge { len, most } => write!(f, "crates/blaze-fetch/corrections.json: {len} bytes exceeds {most}"),
-            TableError::Invalid(why) => write!(f, "crates/blaze-fetch/corrections.json: {why}"),
-            TableError::Shape(error) => write!(f, "crates/blaze-fetch/corrections.json: {error}"),
+            TableError::Version { at, why } => write!(f, "crates/blaze-fetch/corrections.json row {at}: invalid version requirement: {why}"),
             TableError::Row { at, why } => write!(f, "crates/blaze-fetch/corrections.json row {at}: {}", why.as_str()),
         }
     }

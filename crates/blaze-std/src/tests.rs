@@ -113,15 +113,6 @@ mod flat;
 mod flight;
 mod forms;
 
-pub(crate) fn parsed_json<A: core::alloc::Allocator + Clone>(
-    bytes: &[u8],
-    alloc: A,
-) -> blaze_data::Value<A> {
-    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes)
-        .expect("JSON object keys are unique");
-    let raw: serde_json::Value = serde_json::from_slice(bytes).expect("valid JSON fixture");
-    blaze_data::serde_value::from_json_in(&raw, alloc).expect("representable JSON fixture")
-}
 mod freeze;
 mod fast_tests;
 mod hosted;
@@ -266,7 +257,7 @@ fn atomic_write_survives_crash_after_create_replace_and_truncate() {
     let child = path("state/child");
     assert!(crate::fs::write_atomic(&cx, &dir, &child, b"blocked").is_err());
     assert!(crate::fs::write_atomic(&cx, &dir.subdir(&target), &path("child"), b"blocked").is_err());
-    assert!(dir.stat(&cx, &child).expect("look for refused child").is_none());
+    assert!(dir.stat(&cx, &child).is_err(), "a child of a file cannot be statted");
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

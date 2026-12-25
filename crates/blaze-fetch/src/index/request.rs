@@ -245,7 +245,7 @@ pub fn config_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<RegistryConfig<'a
     if bytes.len() > CONFIG_MAX_BYTES {
         return Err(ConfigRefused::TooLarge { len: bytes.len(), most: CONFIG_MAX_BYTES });
     }
-    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(|error| {
+    serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes).map_err(|error| {
         let message = error.to_string();
         if let Some(quoted) = message.strip_prefix("a key the object already has: ")
             .and_then(|rest| rest.rsplit_once(" at line ").map(|(key, _)| key))

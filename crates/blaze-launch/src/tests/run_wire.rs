@@ -1,5 +1,5 @@
 //! The run wire's bytes ([`crate::wire::run`]): every message is one item of the core
-//! deterministic encoding (`blaze_data::cbor::check`, the oracle), reads back as the message it was,
+//! deterministic encoding (the local checker, the oracle), reads back as the message it was,
 //! and every cut of it is a typed refusal; a patch-protocol item, a run item of another schema
 //! and an unknown variant are refused by name.
 

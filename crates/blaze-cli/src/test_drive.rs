@@ -8006,7 +8006,7 @@ mod doctest_drive_tests {
     use bstd::path::Path;
     use bstd::test::BUDGET;
 
-    const TEST_CFG: &[(&str, Option<&str>)] = &[("panic", Some("unwind")), ("target_os", Some("macos")), ("unix", None)];
+    const TEST_CFG: &[(&str, Option<&str>)] = crate::tests::SHELF_CFG;
 
     struct BufSink {
         buf: std::sync::Arc<std::sync::Mutex<std::vec::Vec<u8>>>,
@@ -8157,15 +8157,18 @@ mod process_per_test_tests {
     use core::sync::atomic::{AtomicUsize, Ordering};
 
     use blaze_core::sim::{Faults, Sim};
+    use blaze_id::CrateItemKey;
+    use blaze_emit::{Arch, Isa, Os};
+    use blaze_ladder::run::OverflowChecks;
     use blaze_run::plan::{Asked, Config, FailFast, Filter, Ignored, ShouldPanic};
     use blaze_run::zygote::ProcessMode;
     use blaze_sys::posix::proc as sys_proc;
 
     use super::{
-        Cell, ContentId, Covariant, Cx, Deadline, DriveError, Duration, Effect, Event, Head, How, LoopConfig,
+        Cell, ContentId, Covariant, Cx, Deadline, DriveError, Duration, Effect, Event, Head, How, LibKey, LoopConfig,
         Nanos, OneEach, OneError, Output, ParentDeath, Piped, Postings, RefCell, Refuse, RunIds, RunOne,
         RunOutcome, RunSpec, Runner, Said, Scratch, Signals, Started, Status, Streams, SuiteId, TestHost,
-        TestId, TestLoop, Waited, Zygotes, cap, child_outcome, drive_pending, failure_short_label, list, next_turn,
+        SuiteSpec, TestId, TestLoop, TestRows, TestUnit, Waited, Zygotes, cap, child_outcome, drive_pending, failure_short_label, list, next_turn,
     };
 
     /// Forks a real OS child process that swaps `counter` to `42` and returns `(prev, after)`
@@ -8181,7 +8184,7 @@ mod process_per_test_tests {
     /// capturing stdout/stderr into `output` and returning the exact `How` (exit 0 or signal).
     fn run_sh_in_child(script: &str, output: &mut Output) -> How {
         let io = match bstd::io::Io::native(bstd::io::NativeWorld {
-            root: std::path::Path::new("/tmp"),
+            root: std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
             threads: 1,
             env: bstd::env::Vars::given(std::vec::Vec::new()),
             args: bstd::args::ArgList::given(std::vec::Vec::new()),
@@ -8205,12 +8208,13 @@ mod process_per_test_tests {
             Ok(spawner) => spawner,
             Err(err) => panic!("spawner: {err:?}"),
         };
+        let command = std::format!("ulimit -c 0; {script}");
         let spec = RunSpec {
             program: "/bin/sh",
             arg0: None,
-            args: &["-c", script],
+            args: &["-c", command.as_str()],
             env: &[],
-            dir: "/tmp",
+            dir: env!("CARGO_MANIFEST_DIR"),
             streams: Streams::PIPED,
             own_group: true,
             parent_death: ParentDeath::STRONGEST,
@@ -8375,9 +8379,32 @@ mod process_per_test_tests {
                 Err(err) => panic!("ids.reading: {err:?}"),
             };
             let cert = crate::start_list::Certificate::for_tests([0xbb; 32]);
-            match crate::test_cache::TestCache::open(&lent, &[], &rids, &cert, [0; 32], heap) {
+            let producer = blaze_ids::producer::Producers::for_tests(b"process_per_test").get::<blaze_ids::producer::CodeBuilder>();
+            let isa = Isa { arch: Arch::Arm64, os: Os::MacOs, lse: true };
+            let builder = match crate::run_parent::builder_for(
+                "2024", OverflowChecks::On, blaze_ladder::run::Panic::Unwind, producer, isa,
+            ) {
+                Ok(builder) => builder,
+                Err(err) => panic!("test builder: {err:?}"),
+            };
+            let unit = TestUnit {
+                at: 0,
+                key: CrateItemKey(ContentId([0x66; 32])),
+                package: "pkg",
+                target: "test",
+                tests: TestRows::Main(LibKey(ContentId([0x66; 32]))),
+                edition: blaze_surface::Edition::E2024,
+                expose_bins: false,
+            };
+            let spec = SuiteSpec {
+                unit,
+                builder,
+                digests: Some(crate::test_cache::test_suite_digests(unit.key, &builder, &rids, [0; 32])),
+                grants_digest: crate::test_cache::grants_digest(None),
+            };
+            match crate::test_cache::TestCache::open(&lent, &[spec], &rids, &cert, [0; 32], heap) {
                 Ok((cache, _, _, _)) => cache,
-                Err(err) => panic!("open empty test cache: {err:?}"),
+                Err(err) => panic!("open test suite cache: {err:?}"),
             }
         };
         let entered_sink: RefCell<Scratch<(SuiteId, crate::test_cache::EnteredFn)>> = RefCell::new({ let alloc = heap; Scratch::new(alloc) });

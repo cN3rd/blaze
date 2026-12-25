@@ -29,6 +29,7 @@ blaze-own = { workspace = true, features = ["std"] }
 blaze-pins.workspace = true
 # Validate published sysroots with the same header parser as the fetcher.
 blaze-script.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 hmac.workspace = true
 # A refused pack's reason as words (`Shown`).

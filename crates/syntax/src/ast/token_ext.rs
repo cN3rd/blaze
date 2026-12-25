@@ -11,7 +11,7 @@ use parser::unescape::{
 
 pub(crate) use crate::c_string::c_string_value;
 use crate::{
-    SyntaxToken, TextRange, TextSize,
+    CheckedRange, SyntaxToken, TextRange, TextSize,
     ast::{self, AstToken, AttrKind},
 };
 

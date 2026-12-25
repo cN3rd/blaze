@@ -2,7 +2,7 @@
 //!
 //! The implementations are usually trivial, and live in generated.rs
 use crate::{
-    Either, SyntaxKind, SyntaxNode, SyntaxToken,
+    CheckedRange, Either, SyntaxKind, SyntaxNode, SyntaxToken,
     ast::{self, AstChildren, AstNode, support},
 };
 

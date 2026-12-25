@@ -920,9 +920,11 @@ fn check_attrs(
     attr_at: impl Fn(usize) -> Attr,
 ) -> Result<(), u32> {
     let file_run = (file, u32::MAX, true);
-    let items = items.map(|(span, range)| (span, range.len(), false));
-    let first = (file.start == 0).then_some(file_run);
-    let last = (file.start != 0).then_some(file_run);
+    let mut items = items.map(|(span, range)| (span, range.len(), false)).peekable();
+    let file_first = file.start == 0
+        && items.peek().is_none_or(|(span, _, _)| span.start == file.end);
+    let first = file_first.then_some(file_run);
+    let last = (!file_first).then_some(file_run);
     let mut cursor = 0;
     for (span, len, mut inner) in first.into_iter().chain(items).chain(last) {
         if span.start != cursor || span.start > span.end || wide(span.end) > count {

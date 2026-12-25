@@ -1526,10 +1526,6 @@ pub(crate) enum Plant {
     /// Planted bug: `Liveness::Reached` forces `prune = true` on `plan_tiered` merges and ignores
     /// `young` (`WINDOW = 16`) protection on brand-new 1-2 gen segments.
     ReachedIgnoresYoung,
-    /// Planted bug: pre-fix livelock where `Liveness::Reached` tiered merges run as
-    /// `SliceMode::Pruned` and `apply_slice` aborts lossless merges on concurrent `.touched` bumps,
-    /// preventing background GC from draining segment backlogs under concurrent foreground commits.
-    TieredMergePrunesAndAbortsOnTouch,
     /// Planted bug: allows `already_named` commits (and `named_copy` matches) to skip writing
     /// bytes and blindly push `seg.id` into `m.segments` under the flip lock even after
     /// concurrent compaction retired and unlinked `seg-<id>` from disk (`segment_resurrect_tests`
@@ -10349,9 +10345,12 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         incoming.insert(entry.key.0, (entry.tag, batch.payload(entry)));
                     }
                 }
+                // Optional foreground sidecars consume only new records. Looking up
+                // committed indexes here would reread every unchanged shard of an
+                // edited root; incomplete filters fall back to the reachability walk.
                 let lookup = |key: Key| {
                     incoming.get(&key.0.0).copied().or_else(|| {
-                        self.get_mapped_in(&[Namespace::LOCAL], &key).map(|got| (got.tag, got.bytes))
+                        self.held_get(Namespace::LOCAL, &key).map(|got| (got.tag, got.bytes))
                     })
                 };
                 for root in edits {
@@ -11649,16 +11648,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                     // records intact. Dead bytes are reclaimed cleanly by sweep slices (`merged == false`).
                     match self.plant() {
                         Plant::ReachedIgnoresYoung => true,
-                        Plant::TieredMergePrunesAndAbortsOnTouch => {
-                            let protect_young_merge = !over_or_evict;
-                            let current = self.manifest.generation;
-                            if protect_young_merge {
-                                let leased_since = self.leased_since(now_ns);
-                                it.iter().any(|seg| seg.generation.saturating_add(WINDOW) <= current && self.sweepable(seg, leased_since))
-                            } else {
-                                true
-                            }
-                        }
                         #[cfg(test)]
                         Plant::ReachSkipsIndexLeaf(..) | Plant::RecheckAllowsMissingLeaf | Plant::PullIgnoresBroken => false,
                         Plant::None | Plant::SkipDataSync | Plant::FlipBeforeSync | Plant::IndexOffByOne
@@ -13202,7 +13191,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                             } else {
                                 false
                             };
-                            let folded_lossless = matches!(slice.mode, SliceMode::Lossless) && self.plant() != Plant::TieredMergePrunesAndAbortsOnTouch;
+                            let folded_lossless = matches!(slice.mode, SliceMode::Lossless);
                             slice.stats.aborted = apply_slice(m, &mut delta, &mut slice.seg, &slice.candidates, &slice.orphans, slice.evict.as_ref(), folded_base_roots_conflict || folded_revived_conflict, folded_lossless, &mut slice.stats);
                             if slice.stats.aborted && slice.staged.is_some() {
                                 // No canonical orphan was created.
@@ -13283,7 +13272,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                     let roots_conflict = !skip_roots_check
                         && !candidates.is_empty()
                         && matches!(mode, SliceMode::Pruned { plan_now_ns } if roots_may_have_gained_reach(own_roots, &m.roots, *plan_now_ns, now_ns, &self.alloc));
-                    let lossless = matches!(mode, SliceMode::Lossless) && self.plant() != Plant::TieredMergePrunesAndAbortsOnTouch;
+                    let lossless = matches!(mode, SliceMode::Lossless);
                     aborted = apply_slice(&mut m, &mut delta, seg, candidates, orphans, evict.as_ref(), roots_conflict, lossless, stats);
                 }
             }

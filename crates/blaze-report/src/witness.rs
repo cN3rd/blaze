@@ -1,6 +1,7 @@
 //! Evidence behind a diagnostic and exact source edits for its fixes.
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum WitnessKind {
     EffectCall,
     Counterexample,
@@ -32,7 +33,8 @@ impl WitnessKind {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WitnessStep {
     pub at: Option<String>,
     pub kind: WitnessKind,
@@ -76,7 +78,8 @@ impl WitnessStep {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WitnessChain {
     pub steps: Vec<WitnessStep>,
     pub summary: Option<String>,
@@ -211,7 +214,7 @@ fn normalize_path(path: &str) -> String {
 }
 
 /// Replace bytes `start..end` in `path` only if they still equal `replace`.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize)]
 pub struct PatchEdit {
     end: u32,
     path: String,
@@ -219,6 +222,26 @@ pub struct PatchEdit {
     start: u32,
     reason: String,
     replace: String,
+}
+
+impl<'de> serde::Deserialize<'de> for PatchEdit {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct RawPatchEdit {
+            end: u32,
+            path: String,
+            #[serde(rename = "with")]
+            replacement: String,
+            start: u32,
+            reason: String,
+            replace: String,
+        }
+
+        let raw = <RawPatchEdit as serde::Deserialize>::deserialize(decoder)?;
+        Self::new(raw.path, raw.start, raw.end, raw.replace, raw.replacement, raw.reason)
+            .map_err(serde::de::Error::custom)
+    }
 }
 
 impl PatchEdit {

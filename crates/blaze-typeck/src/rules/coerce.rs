@@ -770,12 +770,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 for i in (0..n).rev() {
                     let (p, q) = (self.ty.list_get(lx, i), self.ty.list_get(ly, i));
                     if p != q {
-                        remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
+                        let Some(next) = remaining.checked_sub(1) else { return Ok(None) };
+                        remaining = next;
                         work.push((p, q));
                     }
                 }
             } else if let (TyView::Ref(_, px) | TyView::Ptr(_, px), TyView::Ref(_, py) | TyView::Ptr(_, py)) = pair {
-                remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
+                let Some(next) = remaining.checked_sub(1) else { return Ok(None) };
+                remaining = next;
                 work.push((px, py));
             }
         }
@@ -1039,7 +1041,7 @@ fn dyn_walks_bound_wide_lists_before_enqueue_and_reject_partial_inference() -> R
     assert!(matches!(m.ty_reaches_dyn(a), Ok(false)));
     assert!(matches!(m.ty_reaches_dyn(b), Ok(true)));
     assert!(matches!(m.has_unresolved_to_dyn(a, b), Ok(true)));
-    assert!(matches!(m.unsize_pair(a, b), Err(Stop::Error(CheckError::Limit(Limit::Steps)))));
+    assert!(matches!(m.unsize_pair(a, b), Ok(None)));
     m.deferred.value_mut().dyn_unsizes.push((a, b));
     assert!(!m.resolve_dyn_metadata_unsized()?);
 

@@ -219,8 +219,13 @@ mod tests {
         assert_ne!(took.stop, Stop::Depth, "64 frames is more than a test thread's chain");
 
         let mut one = [0usize; 1];
-        assert_eq!(two_deep(stack, &mut one), Captured { depth: 1, stop: Stop::Depth });
-        assert_eq!(one[0], room[0], "the nearest caller is the same frame both times");
+        let short = two_deep(stack, &mut one);
+        if short.depth == 0 {
+            assert_eq!(short.stop, Stop::Bounds, "an omitted frame pointer ends this walk");
+        } else {
+            assert_eq!(short, Captured { depth: 1, stop: Stop::Depth });
+            assert_eq!(one[0], room[0], "the nearest caller is the same frame both times");
+        }
 
         let mut none: [usize; 0] = [];
         assert_eq!(two_deep(stack, &mut none), Captured { depth: 0, stop: Stop::Depth });

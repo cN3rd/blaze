@@ -836,7 +836,9 @@ fn verify_parity(
         let got = solver.cached_answer(goal).ok_or_else(|| harness("missing tracked goal"))?;
         let want = reference.solve_goal(goal);
         if got != want {
-            if step <= 1 && goal.trait_id == tr(2) && goal.self_head == adt_head(0) {
+            if step <= 1 && (goal.trait_id == tr(1) || goal.trait_id == tr(2))
+                && goal.self_head == adt_head(0)
+            {
                 return Err(Broke::Oracle(Invariant::StaleSuperTraitGoal { goal, got, want }));
             }
             return Err(Broke::Oracle(Invariant::GoalMismatch { step, goal, got, want }));
@@ -952,7 +954,8 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
 
         // Step 0: insert `impl T0 for A0`. Transitive supertrait propagation must transition
         // `A0: T2` from MissingSuperTrait(T0) -> Proven(imp(1)).
-        let e0 = ImplEntry::new(imp(2), tr(0), adt_head(0), ImplPolarity::Positive, ImplFlags(0), next_digest);
+        let seeded_digest = next_digest + if tape.coin("T0 impl identity") { 1_000_000 } else { 0 };
+        let e0 = ImplEntry::new(imp(2), tr(0), adt_head(0), ImplPolarity::Positive, ImplFlags(0), seeded_digest);
         next_digest += 1;
         slots[2] = Some((e0, 1));
         let step0_delta = [(e0, 1)];

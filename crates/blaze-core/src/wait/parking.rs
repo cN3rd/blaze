@@ -634,7 +634,10 @@ mod theorems {
     fn the_oracle_catches_a_lost_wakeup_in_a_schedule() {
         let schedule = steps(&[p(0), p(0), u(), p(0), p(0)]);
         let (parked, unparked, last) = ran(ParkPlant::CheckThenStore, &schedule, ns(0), None);
-        assert!(matches!((parked, unparked, last), (Ended::Asleep, Ended::Done(()), PARKED)));
+        assert!(
+            matches!((&parked, &unparked), (Ended::Asleep, Ended::Done(()))),
+            "{parked:?} {unparked:?} {last:#x}"
+        );
         assert!(!parks(ParkPlant::CheckThenStore, &schedule, ns(0), None));
         let (parked, unparked, last) = ran(ParkPlant::None, &schedule, ns(0), None);
         assert!(matches!((parked, unparked, last), (Ended::Done(Ok(Waited::Ready(()))), Ended::Running, EMPTY)), "{last:#x}");

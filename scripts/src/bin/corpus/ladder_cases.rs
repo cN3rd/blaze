@@ -764,7 +764,7 @@ pub(super) fn rerun_and_ratchet() -> Result<(), String> {
         "fixture", target, ScheduleStats::default(), &[], &current, &report, summary,
     );
     let document = json::parse(&rendered).map_err(|e| e.to_string())?;
-    let fields = document.as_map().ok_or("expected DAG report object")?;
+    let fields = document.as_object().ok_or("expected DAG report object")?;
     verify(
         report.correctness_regressions.len() == 1 && report.newly_fixed == [small.id()]
             && fields.get("regressions") == Some(&report.regressions_json())
@@ -924,11 +924,11 @@ pub(super) fn rerun_and_ratchet() -> Result<(), String> {
         "reject malformed row and map",
     )?;
     let tab = parse_blaze_tab(&render_clusters_tab(&clusters))?;
-    let Some([row]) = tab.as_list() else { return Err("expected one clusters.tab row".to_owned()) };
-    let fields = row.as_map().ok_or("expected clusters.tab fields")?;
+    let Some([row]) = tab.as_array().map(Vec::as_slice) else { return Err("expected one clusters.tab row".to_owned()) };
+    let fields = row.as_object().ok_or("expected clusters.tab fields")?;
     let verify_cmd = "blaze test b.rs --lib --fail-fast -- --skip network --skip online --skip internet";
     verify(
-        queue.as_list().and_then(|rows| rows.first()).and_then(|v| v.as_map())
+        queue.as_array().and_then(|rows| rows.first()).and_then(|v| v.as_object())
             .and_then(|obj| obj.get("verify_cmd")).and_then(|v| v.as_str()) == Some(verify_cmd)
             && fields.len() == 12
             && fields.get("verify_cmd").and_then(|v| v.as_str()) == Some(verify_cmd)

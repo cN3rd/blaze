@@ -112,6 +112,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
 
     fn cast_metadata(&mut self, inner: Ty) -> Result<Metadata, Stop> {
         let tail = self.struct_tail(inner)?;
+        if matches!(self.view(tail), TyView::Ref(..) | TyView::OutRef(..)
+            | TyView::Ptr(..) | TyView::FnPtr(..) | TyView::FnDef(..))
+        {
+            return Ok(Metadata::Thin);
+        }
         if self.ty.prop_state(tail, blaze_ty::Prop::IS_SIZED) == blaze_ty::PropState::True {
             return Ok(Metadata::Thin);
         }
@@ -346,6 +351,8 @@ mod tests {
         let words = fx.ty(PNode::Slice(word));
         let text = fx.ty(PNode::Str);
         let slice = fx.ty(PNode::Ptr(Mutbl::Not, bytes));
+        let slice_ref = fx.r(Mutbl::Not, bytes);
+        let slice_ref_ptr = fx.ty(PNode::Ptr(Mutbl::Not, slice_ref));
         let words_ptr = fx.ty(PNode::Ptr(Mutbl::Not, words));
         let text_ptr = fx.ty(PNode::Ptr(Mutbl::Not, text));
         let array = fx.array(byte, 4);
@@ -362,6 +369,7 @@ mod tests {
         let pb = fx.ty(PNode::Ptr(Mutbl::Not, b));
         check(fx, &[
             (thin, other, true), (slice, words_ptr, true), (text_ptr, slice, true),
+            (thin, slice_ref_ptr, true), (slice_ref_ptr, thin, true),
             (array_ptr, slice, true), (array_ptr, words_ptr, false), (slice, pa, false), (pa, slice, false),
             (pa, ma, true), (pa, pb, false), (pa, thin, true), (thin, pa, false),
         ]);

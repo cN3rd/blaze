@@ -2,7 +2,7 @@
 //! non-ASCII as `\uXXXX` unless told otherwise, a float as `repr` gives it. A generated file or
 //! an error that quotes a value is then the bytes the Python script wrote.
 
-use crate::json::Value;
+use serde_json::Value;
 
 /// `json.dumps(value)`.
 pub fn dumps(value: &Value) -> String {
@@ -62,8 +62,8 @@ impl Style {
 /// reader's depth limit. Writing into one buffer also avoids copying each subtree per ancestor.
 pub(crate) fn render(value: &Value, style: Style) -> String {
     enum Cursor<'a> {
-        List(&'a crate::json::List, usize),
-        Map(&'a crate::json::Map, usize),
+        List(&'a [Value], usize),
+        Map(Vec<(&'a String, &'a Value)>, usize),
     }
     let repr = style == Style::Repr;
     let mut out = String::new();
@@ -74,19 +74,24 @@ pub(crate) fn render(value: &Value, style: Style) -> String {
             Value::Null => out.push_str(if repr { "None" } else { "null" }),
             Value::Bool(true) => out.push_str(if repr { "True" } else { "true" }),
             Value::Bool(false) => out.push_str(if repr { "False" } else { "false" }),
-            Value::Int(n) => out.push_str(&n.to_string()),
-            Value::Float(f) if repr => out.push_str(&crate::pyfmt::float_repr(*f)),
-            Value::Float(f) => out.push_str(&float(*f)),
-            Value::Text(s) => style.quote(&mut out, s),
-            Value::Bytes(b) if repr => out.push_str(&crate::pyfmt::repr_bytes(b)),
-            Value::Bytes(_) => crate::fail("pyjson", "bytes have no JSON form"),
-            Value::List(items) => {
+            Value::Number(n) if n.is_f64() => match n.as_f64() {
+                Some(f) if repr => out.push_str(&crate::pyfmt::float_repr(f)),
+                Some(f) => out.push_str(&float(f)),
+                None => crate::fail("pyjson", "invalid float"),
+            },
+            Value::Number(n) => out.push_str(&n.to_string()),
+            Value::String(s) => style.quote(&mut out, s),
+            Value::Array(items) => {
                 out.push('[');
                 stack.push(Cursor::List(items, 0));
             }
-            Value::Map(fields) => {
+            Value::Object(fields) => {
                 out.push('{');
-                stack.push(Cursor::Map(fields, 0));
+                let mut entries: Vec<_> = fields.iter().collect();
+                if style == Style::Sorted {
+                    entries.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+                }
+                stack.push(Cursor::Map(entries, 0));
             }
         }
         loop {
@@ -102,7 +107,7 @@ pub(crate) fn render(value: &Value, style: Style) -> String {
                     (']', i)
                 }
                 Cursor::Map(fields, i) => {
-                    let entry = if style == Style::Sorted { fields.sorted_at(i) } else { fields.entry_at(i) };
+                    let entry = fields.get(i).copied();
                     if let Some((key, item)) = entry {
                         stack.push(Cursor::Map(fields, i + 1));
                         style.separate(&mut out, stack.len(), i != 0);
@@ -173,7 +178,6 @@ pub fn float(f: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecInCompat;
 use super::*;
     use crate::json;
 
@@ -191,23 +195,23 @@ use super::*;
 
     #[test]
     fn a_value_is_written_as_python_writes_it() {
-        let value = json!({"a": [1, 2.5, "x\ty", null, true], "é": {"b": 1.0}});
+        let value = serde_json::json!({"a": [1, 2.5, "x\ty", null, true], "é": {"b": 1.0}});
         assert_eq!(dumps(&value), r#"{"a": [1, 2.5, "x\ty", null, true], "\u00e9": {"b": 1.0}}"#);
         assert_eq!(dumps_unicode(&value), "{\"a\": [1, 2.5, \"x\\ty\", null, true], \"é\": {\"b\": 1.0}}");
-        assert_eq!(dumps(&json!("\u{1F600}\u{1}")), r#""\ud83d\ude00\u0001""#);
-        assert_eq!(dumps(&json!("\u{7f}")), r#""\u007f""#);
+        assert_eq!(dumps(&serde_json::json!("\u{1F600}\u{1}")), r#""\ud83d\ude00\u0001""#);
+        assert_eq!(dumps(&serde_json::json!("\u{7f}")), r#""\u007f""#);
     }
 
     #[test]
     fn an_indented_value_is_written_as_python_writes_it() {
-        let value = json!({"changed": ["a", "é"], "dependents": [], "all": false, "elsewhere": 1,
+        let value = serde_json::json!({"changed": ["a", "é"], "dependents": [], "all": false, "elsewhere": 1,
             "n": {"x": {}, "y": [[1, 2.5]]}});
         // json.dumps(value, indent=1) in Python 3.13.
         let said = "{\n \"changed\": [\n  \"a\",\n  \"\\u00e9\"\n ],\n \"dependents\": [],\n \"all\": false,\n \
             \"elsewhere\": 1,\n \"n\": {\n  \"x\": {},\n  \"y\": [\n   [\n    1,\n    2.5\n   ]\n  ]\n }\n}";
         assert_eq!(dumps_indent(&value, 1), said);
-        assert_eq!(dumps_indent(&json!([]), 1), "[]");
-        assert_eq!(dumps_sort_keys(&json!({"b": 1, "a": {"d": 2, "c": [1]}})), r#"{"a": {"c": [1], "d": 2}, "b": 1}"#);
+        assert_eq!(dumps_indent(&serde_json::json!([]), 1), "[]");
+        assert_eq!(dumps_sort_keys(&serde_json::json!({"b": 1, "a": {"d": 2, "c": [1]}})), r#"{"a": {"c": [1], "d": 2}, "b": 1}"#);
     }
 
     #[test]

@@ -6178,7 +6178,7 @@ fn name_ref<'p, 'f, P: FrontEnd>(
             {
                 return declare_shim(clone, ground);
             }
-            if let Some((hook_item, hook_args)) = crate::clone_shim::language_auto_struct_method_adt(program, i, called, trait_, ground)
+            if let Some((hook_item, hook_args)) = crate::clone_shim::language_default_method_adt(program, i, called, trait_, ground)
                 .map_err(|error| resolve_refusal(program, adts, ground, name(), called, error))?
             {
                 (hook_item, hook_args)
@@ -11342,6 +11342,7 @@ fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn fn_ptr_shim_tables_canonically_across_callers_without_two_tabled() {
         use blaze_typeck::LangItem;
 
@@ -12267,9 +12268,11 @@ fn main() -> i32 { 0 }
         }
         let (first, _) = make(drop_val, opt_a, "OptLike<*const A>", false);
         let (second, _) = make(drop_val, opt_b, "OptLike<*const B>", false);
-        assert_eq!((first.quotient_misses, second.quotient_hits), (1, 1));
-        assert_eq!(shared.stats().poly_dedup_hits, 5);
-        assert_eq!(shared.stats().poly_dedup_saved_items, 5);
+        // `Option<*const T>` is a tagged aggregate, not a thin pointer. Replacing it with a
+        // scalar representative would lose its tag and field layout, so both stay concrete.
+        assert_eq!((first.quotient_ineligible, second.quotient_ineligible), (1, 1));
+        assert_eq!(shared.stats().poly_dedup_hits, 4);
+        assert_eq!(shared.stats().poly_dedup_saved_items, 4);
     }
 
     #[test]
@@ -12640,6 +12643,7 @@ pub extern "C" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn drop_glue_elided_and_vtables_share_one_canonical_noop_drop_glue() {
         use crate::front_words::FnLang;
 
@@ -13021,12 +13025,12 @@ pub extern "C" fn main() -> i32 {
             id_rows, 4,
             "id must keep distinct unsigned, signed, pointer and floating-point classes"
         );
-        // - `metadata::<TagA/TagB/u32>` merge -> 1 Walk row (`()`)
-        // - `metadata::<[u32]/[u64]/str>` merge -> 1 Walk row (`[u8]`)
-        // Total `metadata` Walk rows = 2 (down from 6 concrete instantiations!).
+        // These six calls cannot share merely because their names match an intrinsic.
+        // The synthetic no-core program supplies no verified callee identity, so text-only
+        // `ptr_metadata(ptr)` must not erase the concrete signature or pointer metadata.
         bstd::test::assert_eq!(
-            meta_rows, 2,
-            "ptr::metadata across 3 thin + 3 slice/str types must collapse from 6 -> 2 Walk rows"
+            meta_rows, 6,
+            "unverified ptr_metadata calls must keep all six concrete Walk rows"
         );
         // - `type_name_len::<u64>` vs `type_name_len::<TagA>` MUST stay 2 distinct Walk rows!
         bstd::test::assert_eq!(
@@ -13034,15 +13038,18 @@ pub extern "C" fn main() -> i32 {
             "type_name::<T>() reflection functions MUST NOT merge across distinct types"
         );
         assert!(
-            state.poly_stats().canonicalized_calls >= 7,
-            "expected >= 7 Walk-insertion canonicalized calls, got {}",
+            state.poly_stats().canonicalized_calls >= 3,
+            "expected id<T> Walk-insertion canonicalization, got {}",
             state.poly_stats().canonicalized_calls
         );
 
         // End-to-end execution check: 10 + 20 + 30 + 4 + 3 + 2 + 4 + 1 = 74.
-        let exit = run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
-            .unwrap_or_else(|e| panic!("run walk_poly_dedup: {e}"));
-        bstd::test::assert_eq!(exit, 74);
+        #[cfg(target_arch = "aarch64")]
+        {
+            let exit = run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
+                .unwrap_or_else(|e| panic!("run walk_poly_dedup: {e}"));
+            bstd::test::assert_eq!(exit, 74);
+        }
     }
 
     const IMPL_PARENT_CANON_SOURCE: &str = r#"#![feature(no_core, lang_items, intrinsics, rustc_attrs)]
@@ -13226,6 +13233,7 @@ pub extern "C" fn main() -> i32 {
 "#;
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn walk_insertion_deduplicates_impl_parent_params_across_unused_opaque_layout_and_preserves_soundness() {
         let alloc = blaze_own::testing::heap().alloc();
         let shared_alloc = blaze_own::testing::heap().shared();
@@ -13335,6 +13343,7 @@ pub extern "C" fn main() -> i32 {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
     fn direct_isel_live_cold_jit_causal_hits_and_native_arm64_equivalence() {
         use super::{BuildSink, BuiltLir, run_instance_loop};
         use crate::code_records::{DirectIselCounters, InstanceNames, try_emit_direct_fast_isel_a64};

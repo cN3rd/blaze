@@ -1293,7 +1293,7 @@ impl<'w> Ref<'w> {
             }
         }
         if u.leaf == UseForm::Glob {
-            return Ok(Imp::Glob(cur));
+            return Ok(if cur == m { Imp::Failed(Unresolved::NotFound) } else { Imp::Glob(cur) });
         }
         let leaf = segs[segs.len() - 1];
         let ivis = self.vis_of(m, &u.vis);

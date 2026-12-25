@@ -3,7 +3,7 @@
 //! (`opt_all` on `jit`, `eager` on `experimental_aot`, `limit` on `why.target`), invalid tags,
 //! dotted error paths, `CompileMode` `--opts` decoding, `Response` round-trips, and `blaze-tab`.
 
-use blaze_data::{Kind, Shape};
+use crate::{Kind, Shape};
 use blaze_own::{Alloc, DropWith, LinearGuard, String, Vec, cap};
 
 use crate::{
@@ -547,7 +547,7 @@ fn response_json_and_tab_round_trip() {
     assert!(tab.as_str().contains("status:ok"), "tab: {}", tab.as_str());
     let decoded: Response<Alloc<'_>> =
         must_ok(
-            blaze_tab::read_typed(tab.as_str().as_bytes(), blaze_tab::Limits::SHIPPED, a),
+            crate::decode_response_tab(tab.as_str(), a),
             "decode sparse diagnostics from TAB",
         );
     assert_eq!(decoded, ok_resp);
@@ -566,7 +566,7 @@ fn response_json_and_tab_round_trip() {
     let tab = encoded(a, { encode_response_tab(&err_resp, a) });
     let decoded: Response<Alloc<'_>> =
         must_ok(
-            blaze_tab::read_typed(tab.as_str().as_bytes(), blaze_tab::Limits::SHIPPED, a),
+            crate::decode_response_tab(tab.as_str(), a),
             "decode typed TAB error",
         );
     assert_eq!(decoded, err_resp);

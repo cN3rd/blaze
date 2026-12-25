@@ -3,14 +3,13 @@
 
 use core::fmt;
 
-use blaze_data::ToValue;
 use blaze_own::cap::{BTreeMap, BTreeSet};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 use blaze_tool_rt::guarded::{Guarded, Scratch, guard};
 
 use crate::Text;
 use crate::embed::EmbedError;
-use crate::format::{render_tab, search_result_to_value};
+use crate::format::{ToValue as _, render_tab, search_result_to_value};
 use crate::graph::{EdgeKind, expand_1hop};
 use crate::math::{ln_f64, round3};
 use crate::tree::{AgentNoteNode, CrateNode, CrateStatus, CtxIndex, DocNode, DocStatus, NoteKind, format_slice_ptr};
@@ -173,8 +172,8 @@ pub struct SearchResult<'a> {
     pub total_candidates: usize,
     pub omitted: usize,
     pub kb_stale_omitted: u32,
-    pub hits: Scratch<'a, SearchHit<'a>>,
-    pub sections: Scratch<'a, SectionHit<'a>>,
+    pub hits: Scratch<SearchHit<'a>>,
+    pub sections: Scratch<SectionHit<'a>>,
 }
 
 /// Heading outline entry for `blaze-ctx outline`.
@@ -193,7 +192,7 @@ pub struct OutlineReport<'a> {
     pub title: Text<'a>,
     pub summary: Text<'a>,
     pub line_count: u32,
-    pub headings: Scratch<'a, OutlineEntry<'a>>,
+    pub headings: Scratch<OutlineEntry<'a>>,
 }
 
 /// Export item row in an [`AreaReport`].
@@ -231,11 +230,11 @@ pub struct AreaReport<'a> {
     pub domain: Text<'a>,
     pub ptr: Option<Text<'a>>,
     pub summary: Option<Text<'a>>,
-    pub deps: Scratch<'a, Text<'a>>,
-    pub dependents: Scratch<'a, Text<'a>>,
-    pub exports: Scratch<'a, AreaExport<'a>>,
-    pub design_docs: Scratch<'a, AreaDoc<'a>>,
-    pub kb: Scratch<'a, AreaNote<'a>>,
+    pub deps: Scratch<Text<'a>>,
+    pub dependents: Scratch<Text<'a>>,
+    pub exports: Scratch<AreaExport<'a>>,
+    pub design_docs: Scratch<AreaDoc<'a>>,
+    pub kb: Scratch<AreaNote<'a>>,
     pub kb_stale_omitted: u32,
 }
 
@@ -247,12 +246,11 @@ pub struct AreaReport<'a> {
 ///
 /// Handles `snake_case`, `CamelCase`, `HTTPServer` (`http`, `server`), `kebab-case`,
 /// Rust `::` paths, POSIX `/` paths, Unicode folding and CJK bigrams.
-pub fn tokenize<'a>(text: &str, alloc: Alloc<'a>) -> Scratch<'a, Text<'a>> {
-    let mut out: Scratch<'a, Text<'a>> = with alloc = alloc { Scratch::new() };
-    // Preserve syntax in order alongside the shared search normalizer's word parts.
+pub fn tokenize<'a>(text: &str, _alloc: Alloc<'a>) -> Scratch<Text<'a>> {
+    let mut out: Scratch<Text<'a>> = Scratch::new(Alloc::global());
+    // Preserve syntax in order alongside normalized word parts.
     let mut pipes = text.match_indices("|>").peekable();
-    bstd::search::engine::normalize::for_each_token_part(text, |token, start, end, _| {
-        with alloc = alloc {
+    for_each_token_part(text, |token, start, end| {
             while pipes.peek().is_some_and(|&(at, _)| at < start) {
                 let _ = pipes.next();
                 out.push(Text::from_str("|>"));
@@ -272,20 +270,77 @@ pub fn tokenize<'a>(text: &str, alloc: Alloc<'a>) -> Scratch<'a, Text<'a>> {
             } else {
                 out.push(Text::from_str(token));
             }
-        }
     });
-    with alloc = alloc {
-        for _ in pipes {
-            out.push(Text::from_str("|>"));
-        }
+    for _ in pipes {
+        out.push(Text::from_str("|>"));
     }
     out
 }
 
+fn for_each_token_part(text: &str, mut emit: impl FnMut(&str, usize, usize)) {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+
+    fn folded(text: &str) -> String {
+        text.nfkd()
+            .filter(|&ch| !is_combining_mark(ch))
+            .flat_map(|ch| match ch {
+                '\u{30a1}'..='\u{30f6}' => char::from_u32(u32::from(ch) - 0x60).unwrap_or(ch),
+                _ => ch,
+            }.to_lowercase())
+            .collect()
+    }
+
+    fn word(part: &str, start: usize, emit: &mut impl FnMut(&str, usize, usize)) {
+        let chars: Vec<_> = part.char_indices().collect();
+        if chars.is_empty() {
+            return;
+        }
+        let han = chars.iter().all(|&(_, ch)| ('\u{3400}'..='\u{9fff}').contains(&ch));
+        if han && chars.len() > 1 {
+            let simplified = hanconv::t2s(part);
+            let simplified_chars: Vec<_> = simplified.char_indices().collect();
+            for pair in simplified_chars.windows(2) {
+                let begin = pair[0].0;
+                let end = pair[1].0 + pair[1].1.len_utf8();
+                emit(&simplified[begin..end], start, start + part.len());
+            }
+            if simplified_chars.len() <= 8 && simplified_chars.len() > 2 {
+                emit(&simplified, start, start + part.len());
+            }
+            return;
+        }
+        let mut segment = 0usize;
+        for i in 1..chars.len() {
+            let prev = chars[i - 1].1;
+            let current = chars[i].1;
+            let next = chars.get(i + 1).map(|&(_, ch)| ch);
+            if (current.is_uppercase() && (prev.is_lowercase() || prev.is_numeric()))
+                || (current.is_uppercase() && prev.is_uppercase() && next.is_some_and(char::is_lowercase))
+            {
+                let end = chars[i].0;
+                let token = folded(&part[segment..end]);
+                emit(&token, start + segment, start + end);
+                segment = end;
+            }
+        }
+        let token = folded(&part[segment..]);
+        emit(&token, start + segment, start + part.len());
+    }
+
+    let mut start = None;
+    for (at, ch) in text.char_indices().chain(core::iter::once((text.len(), '\0'))) {
+        if ch.is_alphanumeric() || (is_combining_mark(ch) && start.is_some()) {
+            start.get_or_insert(at);
+        } else if let Some(begin) = start.take() {
+            word(&text[begin..at], begin, &mut emit);
+        }
+    }
+}
+
 /// Extracts unique lowercase ASCII character 3-grams from `tokens`.
-pub fn extract_trigrams(tokens: &[Text<'_>]) -> BTreeSet<[u8; 3]> using alloc: Alloc<'_> {
+pub fn extract_trigrams(tokens: &[Text<'_>]) -> BTreeSet<[u8; 3]> {
     let mut tris = BTreeSet::new();
-    visit_trigrams(tokens, |tri| with alloc = alloc { tris.insert(tri); });
+    visit_trigrams(tokens, |tri| { tris.insert(tri); });
     tris
 }
 
@@ -380,10 +435,10 @@ impl<'idx> NodeRef<'idx, '_> {
         }
     }
 
-    fn status_in<'a>(&self) -> Text<'a> using alloc: Alloc<'a> {
+    fn status_in<'a>(&self) -> Text<'a> {
         match self {
             NodeRef::Crate(c) => Text::from_str(c.status.as_str()),
-            NodeRef::Doc(d) => d.effective_status(alloc),
+            NodeRef::Doc(d) => d.effective_status(Alloc::global()),
             NodeRef::Note(n) => Text::from_str(if n.fresh { "fresh" } else { "stale" }),
         }
     }
@@ -457,10 +512,10 @@ fn add_weighted_tokens<'a>(
     tf: &mut BTreeMap<Text<'a>, f64>,
     len_acc: &mut f64,
     tris_target: Option<&mut BTreeSet<[u8; 3]>>,
-) using alloc: Alloc<'a> {
-    let toks = tokenize(text, alloc);
+) {
+    let toks = tokenize(text, Alloc::global());
     if let Some(tris) = tris_target {
-        visit_trigrams(toks.as_slice(), |tri| with alloc = alloc { tris.insert(tri); });
+        visit_trigrams(toks.as_slice(), |tri| { tris.insert(tri); });
     }
     for tok in toks {
         *len_acc += weight;
@@ -474,9 +529,10 @@ fn add_weighted_tokens<'a>(
 
 fn prepare_corpus<'a, 'idx, 'storage>(
     index: &'idx CtxIndex<'storage>,
-) -> Scratch<'a, PreparedDoc<'a, 'idx, 'storage>> using alloc: Alloc<'a> {
+) -> Scratch<PreparedDoc<'a, 'idx, 'storage>> {
+    let alloc = Alloc::global();
     let total = index.crates.len().saturating_add(index.docs.len()).saturating_add(index.notes.len());
-    let mut corpus = Scratch::with_capacity(total.min(crate::tree::MAX_CACHE_RESERVE));
+    let mut corpus = Scratch::with_capacity(total.min(crate::tree::MAX_CACHE_RESERVE), Alloc::global());
 
     for c in index.crates.as_slice() {
         let mut tf = guard(BTreeMap::new(), alloc);
@@ -557,9 +613,8 @@ pub fn search<'a>(
     opts: &QueryOpts<'_>,
     alloc: Alloc<'a>,
 ) -> Result<SearchResult<'a>, SearchError<'a>> {
-    with alloc = alloc {
         let raw_tokens = tokenize(opts.query, alloc);
-        let mut query_tokens: Scratch<'a, Text<'a>> = Scratch::new();
+        let mut query_tokens: Scratch<Text<'a>> = Scratch::new(Alloc::global());
         let all_stopwords = raw_tokens.iter().all(|t| is_stopword(t.as_str()));
         for t in raw_tokens {
             if all_stopwords || !is_stopword(t.as_str()) {
@@ -587,7 +642,7 @@ pub fn search<'a>(
         let n_docs = corpus.len();
         if n_docs == 0 {
             return pack_to_budget(
-                opts.query, opts.budget_tokens, 0, 0, Scratch::new(), Scratch::new(), Scratch::new(),
+                opts.query, opts.budget_tokens, 0, 0, Scratch::new(Alloc::global()), Scratch::new(Alloc::global()), Scratch::new(Alloc::global()),
             );
         }
 
@@ -636,8 +691,8 @@ pub fn search<'a>(
         }
 
         let mut nodes_by_id = BTreeMap::<&str, NodeRef<'_, '_>>::new();
-        let mut scored: Scratch<'a, ScoredCand<'a, '_, '_>> = Scratch::new();
-        let mut section_hits: Scratch<'a, SectionHit<'a>> = Scratch::new();
+        let mut scored: Scratch<ScoredCand<'a, '_, '_>> = Scratch::new(Alloc::global());
+        let mut section_hits: Scratch<SectionHit<'a>> = Scratch::new(Alloc::global());
         let mut stale_counted = BTreeSet::<&str>::new();
         let mut kb_stale_omitted = 0u32;
 
@@ -789,7 +844,7 @@ pub fn search<'a>(
 
         // 4. 1-hop graph expansion from top seeds (including top crate/doc seeds for `AppliesTo` KB surfacing).
         if opts.expand_hops && !scored.is_empty() {
-            let mut seeds: Scratch<'a, (&str, f64)> = Scratch::new();
+            let mut seeds: Scratch<(&str, f64)> = Scratch::new(Alloc::global());
             let mut seed_ids = BTreeSet::<&str>::new();
             for c in scored.as_slice().iter().take(6) {
                 let sid = c.node.id();
@@ -901,8 +956,8 @@ pub fn search<'a>(
 
         // Partition into primary (crate/doc) and KB candidates so fresh KB entries get a reserved
         // budget slice (up to 20% of `budget_tokens`, max 5 entries) without crowding out primary hits.
-        let mut primary_cands: Scratch<'a, ScoredCand<'a, '_, '_>> = Scratch::new();
-        let mut kb_cands: Scratch<'a, ScoredCand<'a, '_, '_>> = Scratch::new();
+        let mut primary_cands: Scratch<ScoredCand<'a, '_, '_>> = Scratch::new(Alloc::global());
+        let mut kb_cands: Scratch<ScoredCand<'a, '_, '_>> = Scratch::new(Alloc::global());
         for cand in scored {
             if cand.node.kind().is_kb() {
                 kb_cands.push(cand);
@@ -947,8 +1002,8 @@ pub fn search<'a>(
         }
 
         // 5. Build SearchHit lists and pack strictly inside `opts.budget_tokens`.
-        let mut primary_hits: Scratch<'a, SearchHit<'a>> =
-            Scratch::with_capacity(primary_cands.len().min(crate::tree::MAX_CACHE_RESERVE));
+        let mut primary_hits: Scratch<SearchHit<'a>> =
+            Scratch::with_capacity(primary_cands.len().min(crate::tree::MAX_CACHE_RESERVE), Alloc::global());
         for cand in primary_cands {
             let node = &cand.node;
             primary_hits.push(SearchHit {
@@ -965,8 +1020,8 @@ pub fn search<'a>(
             });
         }
 
-        let mut kb_hits: Scratch<'a, SearchHit<'a>> =
-            Scratch::with_capacity(kb_cands.len().min(crate::tree::MAX_CACHE_RESERVE));
+        let mut kb_hits: Scratch<SearchHit<'a>> =
+            Scratch::with_capacity(kb_cands.len().min(crate::tree::MAX_CACHE_RESERVE), Alloc::global());
         for cand in kb_cands {
             let node = &cand.node;
             kb_hits.push(SearchHit {
@@ -992,17 +1047,16 @@ pub fn search<'a>(
             kb_hits,
             section_hits,
         )
-    }
 }
 
-fn score_heading<'a>(
+fn score_heading(
     title: &str,
     excerpt: &str,
     query_terms: &BTreeSet<Text<'_>>,
     query_tris: &BTreeSet<[u8; 3]>,
-) -> f64 using alloc: Alloc<'a> {
-    let title_toks = tokenize(title, alloc);
-    let exc_toks = tokenize(excerpt, alloc);
+) -> f64 {
+    let title_toks = tokenize(title, Alloc::global());
+    let exc_toks = tokenize(excerpt, Alloc::global());
     let mut title_terms = BTreeSet::new();
     let mut exc_terms = BTreeSet::new();
     for t in title_toks.as_slice() {
@@ -1086,10 +1140,11 @@ fn pack_to_budget<'a>(
     budget_tokens: usize,
     total_candidates: usize,
     kb_stale_omitted: u32,
-    primary_hits: Scratch<'a, SearchHit<'a>>,
-    kb_hits: Scratch<'a, SearchHit<'a>>,
-    all_sections: Scratch<'a, SectionHit<'a>>,
-) -> Result<SearchResult<'a>, SearchError<'a>> using alloc: Alloc<'a> {
+    primary_hits: Scratch<SearchHit<'a>>,
+    kb_hits: Scratch<SearchHit<'a>>,
+    all_sections: Scratch<SectionHit<'a>>,
+) -> Result<SearchResult<'a>, SearchError<'a>> {
+    let alloc = Alloc::global();
     let kb_budget = (budget_tokens / 100) * QUERY_KB_BUDGET_PCT
         + (budget_tokens % 100) * QUERY_KB_BUDGET_PCT / 100;
     let mut kept_primary = primary_hits;
@@ -1186,9 +1241,9 @@ fn pack_to_budget<'a>(
 fn merge_ranked_hits<'a>(
     primary: &[SearchHit<'_>],
     kb: &[SearchHit<'_>],
-) -> Scratch<'a, SearchHit<'a>> using alloc: Alloc<'a> {
+) -> Scratch<SearchHit<'a>> {
     let total = primary.len().saturating_add(kb.len());
-    let mut out = Scratch::with_capacity(total.min(crate::tree::MAX_CACHE_RESERVE));
+    let mut out = Scratch::with_capacity(total.min(crate::tree::MAX_CACHE_RESERVE), Alloc::global());
     for h in primary.iter().chain(kb.iter()) {
         out.push(clone_hit(h));
     }
@@ -1205,7 +1260,7 @@ fn merge_ranked_hits<'a>(
     out
 }
 
-fn clone_hit<'a>(h: &SearchHit<'_>) -> SearchHit<'a> using alloc: Alloc<'a> {
+fn clone_hit<'a>(h: &SearchHit<'_>) -> SearchHit<'a> {
     SearchHit {
         rank: h.rank,
         kind: h.kind,
@@ -1216,7 +1271,7 @@ fn clone_hit<'a>(h: &SearchHit<'_>) -> SearchHit<'a> using alloc: Alloc<'a> {
         match_source: Text::from_str(h.match_source.as_str()),
         ptr: Text::from_str(h.ptr.as_str()),
         summary: Text::from_str(h.summary.as_str()),
-        via: h.via.as_ref().map(|v| with alloc = alloc { Text::from_str(v.as_str()) }),
+        via: h.via.as_ref().map(|v| Text::from_str(v.as_str())),
     }
 }
 
@@ -1226,16 +1281,15 @@ fn clone_hit<'a>(h: &SearchHit<'_>) -> SearchHit<'a> using alloc: Alloc<'a> {
 
 /// Outline a crate entry by repository path or look up a Markdown document by path or suffix.
 pub fn doc_outline<'a>(index: &CtxIndex<'_>, doc_path: &str, alloc: Alloc<'a>) -> Option<OutlineReport<'a>> {
-    with alloc = alloc {
         let norm = doc_path.trim_start_matches("./");
         if norm.ends_with(".rs") {
             let c = index.crates.iter().find(|c| c.entry_file.as_str() == norm)?;
-            let mut items = Scratch::new();
+            let mut items = Scratch::new(Alloc::global());
             for item in c.exports.iter().chain(c.private_fns.iter()) {
                 items.push(item);
             }
             items.sort_unstable_by_key(|item| item.line);
-            let mut headings = Scratch::with_capacity(items.len());
+            let mut headings = Scratch::with_capacity(items.len(), Alloc::global());
             for item in items {
                 headings.push(OutlineEntry {
                     level: 1,
@@ -1267,7 +1321,7 @@ pub fn doc_outline<'a>(index: &CtxIndex<'_>, doc_path: &str, alloc: Alloc<'a>) -
                     .find(|d| d.path.as_str().ends_with(norm))
             })?;
 
-        let mut headings = Scratch::with_capacity(doc.headings.len().min(crate::tree::MAX_CACHE_RESERVE));
+        let mut headings = Scratch::with_capacity(doc.headings.len().min(crate::tree::MAX_CACHE_RESERVE), Alloc::global());
         for h in doc.headings.as_slice() {
             let lines = h.end_line.saturating_sub(h.start_line).saturating_add(1);
             headings.push(OutlineEntry {
@@ -1281,13 +1335,12 @@ pub fn doc_outline<'a>(index: &CtxIndex<'_>, doc_path: &str, alloc: Alloc<'a>) -
         Some(OutlineReport {
             path: Text::from_str(doc.path.as_str()),
             status: doc.effective_status(alloc),
-            date: doc.date.as_ref().map(|s| with alloc = alloc { Text::from_str(s.as_str()) }),
+            date: doc.date.as_ref().map(|s| Text::from_str(s.as_str())),
             title: Text::from_str(doc.title.as_str()),
             summary: Text::from_str(doc.summary.as_str()),
             line_count: doc.line_count,
             headings,
         })
-    }
 }
 
 /// Builds a focused subsystem card (`blaze-ctx area <crate-or-topic>`) combining the crate node,
@@ -1299,7 +1352,6 @@ pub fn area_report<'a>(
     opts: AreaOpts,
     alloc: Alloc<'a>,
 ) -> Result<AreaReport<'a>, SearchError<'a>> {
-    with alloc = alloc {
         let clean = target.trim().trim_start_matches("crates/").trim_end_matches('/');
 
         let crate_match = index
@@ -1315,10 +1367,10 @@ pub fn area_report<'a>(
                     .find(|c| c.name.as_str().eq_ignore_ascii_case(clean))
             });
 
-        let mut deps = Scratch::new();
-        let mut dependents = Scratch::new();
-        let mut exports = Scratch::new();
-        let mut design_docs = Scratch::new();
+        let mut deps = Scratch::new(Alloc::global());
+        let mut dependents = Scratch::new(Alloc::global());
+        let mut exports = Scratch::new(Alloc::global());
+        let mut design_docs = Scratch::new(Alloc::global());
 
         if let Some(c) = crate_match {
             let mut seen_docs = BTreeSet::new();
@@ -1371,7 +1423,7 @@ pub fn area_report<'a>(
             dependents.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
 
             // Collect candidate KB notes: exact path/crate matches first (tier 0), indirect mentions second (tier 1).
-            let mut kb_cands = Scratch::new();
+            let mut kb_cands = Scratch::new(Alloc::global());
             let mut kb_stale_omitted = 0u32;
             for (idx, n) in index.notes.as_slice().iter().enumerate() {
                 let exact = note_matches_crate_name(n, c.name.as_str())
@@ -1445,7 +1497,7 @@ pub fn area_report<'a>(
             }
         }
 
-        let mut kb_cands = Scratch::new();
+        let mut kb_cands = Scratch::new(Alloc::global());
         let mut kb_stale_omitted = 0u32;
         for (idx, n) in index.notes.as_slice().iter().enumerate() {
             let exact = n.tags.as_slice().iter().any(|t| t.as_str().eq_ignore_ascii_case(clean))
@@ -1484,14 +1536,14 @@ pub fn area_report<'a>(
             kb,
             kb_stale_omitted,
         })
-    }
 }
 
 /// Orders KB candidates by `(match_tier, !fresh, kb_priority, note_id)` and packs up to
 /// [`AREA_KB_MAX_ENTRIES`] entries within [`AREA_KB_BUDGET_TOKENS`] rendered `blaze-tab` tokens.
 fn pack_area_kb<'a>(
-    mut cands: Scratch<'a, (u8, usize, &AgentNoteNode<'_>)>,
-) -> Result<Scratch<'a, AreaNote<'a>>, SearchError<'a>> using alloc: Alloc<'a> {
+    mut cands: Scratch<(u8, usize, &AgentNoteNode<'_>)>,
+) -> Result<Scratch<AreaNote<'a>>, SearchError<'a>> {
+    let alloc = Alloc::global();
     cands.sort_unstable_by(|&(ta, ia, na), &(tb, ib, nb)| {
         ta.cmp(&tb)
             .then_with(|| nb.fresh.cmp(&na.fresh))
@@ -1500,7 +1552,7 @@ fn pack_area_kb<'a>(
             .then_with(|| ia.cmp(&ib))
     });
 
-    let mut kb = Scratch::new();
+    let mut kb = Scratch::new(Alloc::global());
     for (_, _, n) in cands {
         if kb.len() >= AREA_KB_MAX_ENTRIES {
             break;

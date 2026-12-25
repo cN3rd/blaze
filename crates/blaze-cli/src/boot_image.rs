@@ -622,6 +622,12 @@ pub(crate) struct ImageView<'b> {
     pub(crate) header: Header,
 }
 
+impl core::fmt::Debug for ImageView<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ImageView").field("header", &self.header).finish()
+    }
+}
+
 impl<'b> ImageView<'b> {
     /// Parses and structurally validates all header fields, limits, and section bounds.
     pub(crate) fn read(bytes: &'b [u8]) -> Result<ImageView<'b>, BootImageError> {
@@ -2716,6 +2722,7 @@ mod tests {
         rec.code.extend_from_slice(&0x5280_0540u32.to_le_bytes()); // mov w0, #42
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         rec.code.extend_from_slice(b"src/lib.rs\0");
+        rec.code.push(0); // Keep the inline bytes instruction-aligned for AArch64 unwind validation.
         rec.unwind_frame = Some(UnwindFrame::PLAIN);
         declare(&mut rec, &BasicDeclares).expect("declare inline data record");
         encoded(&seal(rec).expect("seal inline data record"), alloc)
@@ -2776,7 +2783,7 @@ mod tests {
         let mut area = { CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())) };
         let area = area.as_mut_slice();
         rebase_buffers(&view, base, 0, &[0x2000], area, &mut [0; 16]).expect("rebase ordered image");
-        // 40-byte caller, then two 19-byte leaves, all 16-byte aligned.
+        // 40-byte caller, then two 20-byte leaves, all 16-byte aligned.
         for (i, (slot, group, off)) in [(4, 1, 0), (0, 2, 48), (3, 0, 80)].into_iter().enumerate() {
             let row = view.slot(slot);
             assert_eq!(row.symbol, groups[group].symbol);
@@ -2815,15 +2822,15 @@ mod tests {
         let area = view.area_bytes();
         for (i, start) in [0u32, 32].into_iter().enumerate() {
             let slot = view.slot(i);
-            assert_eq!((slot.code_off, slot.code_len), (start, 19));
+            assert_eq!((slot.code_off, slot.code_len), (start, 20));
             let span = view.unwind_span(i);
             assert_eq!(usize::try_from(span.slot).expect("slot"), i);
-            assert_eq!((span.code_lo_off, span.code_hi_off), (start, start + 19));
+            assert_eq!((span.code_lo_off, span.code_hi_off), (start, start + 20));
             let tail = usize::try_from(start).expect("entry") + 8;
             assert_eq!(&area[tail..tail + 11], b"src/lib.rs\0");
             let cie = usize::try_from(span.eh_at_off).expect("CIE offset");
             let fde = cie + 4 + usize::try_from(read_u32(area, cie)).expect("CIE size");
-            assert_eq!(&area[fde + 16..fde + 24], &19u64.to_le_bytes(), "FDE pc_range");
+            assert_eq!(&area[fde + 16..fde + 24], &20u64.to_le_bytes(), "FDE pc_range");
         }
     }
 

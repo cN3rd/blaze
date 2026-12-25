@@ -580,7 +580,7 @@ fn write_json_str(out: &mut String<&Frame>, s: &str) -> core::fmt::Result {
     Ok(())
 }
 
-/// Build the structured [`bstd::data::Value`] for a `blaze ci` report.
+/// Build TAB-specific values for a `blaze ci` report.
 ///
 /// Absent optional fields (`file` when empty, `line`/`col` when 0, `suggestion` and `command`
 /// when `None`) are omitted from each row map so [`bstd::tab`] emits compact sparse union-schema
@@ -590,26 +590,26 @@ fn build_report_value<'a>(
     summary: &Summary,
     allow_incomplete: bool,
     alloc: blaze_own::Alloc<'a>,
-) -> bstd::data::Value<blaze_own::Alloc<'a>> {
-    use bstd::data::{Int, Map, Value};
+) -> bstd::tab::Value<blaze_own::Alloc<'a>> {
+    use bstd::tab::{Map, Value};
 
     let status = if summary.passed(allow_incomplete) { "passed" } else { "failed" };
 
     let mut sum_map = Map::new_in(alloc);
-    sum_map.insert(String::from_str_in("errors", alloc), Value::Int(Int::from_u64(u64::from(summary.errors))));
-    sum_map.insert(String::from_str_in("warnings", alloc), Value::Int(Int::from_u64(u64::from(summary.warnings))));
+    sum_map.insert(String::from_str_in("errors", alloc), Value::Int((u64::from(summary.errors)).into()));
+    sum_map.insert(String::from_str_in("warnings", alloc), Value::Int((u64::from(summary.warnings)).into()));
     sum_map.insert(
         String::from_str_in("unused_deps", alloc),
-        Value::Int(Int::from_u64(u64::from(summary.unused_deps))),
+        Value::Int((u64::from(summary.unused_deps)).into()),
     );
-    sum_map.insert(String::from_str_in("format", alloc), Value::Int(Int::from_u64(u64::from(summary.format))));
+    sum_map.insert(String::from_str_in("format", alloc), Value::Int((u64::from(summary.format)).into()));
     sum_map.insert(
         String::from_str_in("test_failures", alloc),
-        Value::Int(Int::from_u64(u64::from(summary.test_failures))),
+        Value::Int((u64::from(summary.test_failures)).into()),
     );
     sum_map.insert(
         String::from_str_in("incomplete", alloc),
-        Value::Int(Int::from_u64(u64::from(summary.incomplete))),
+        Value::Int((u64::from(summary.incomplete)).into()),
     );
 
     let mut todo = Vec::with_capacity_in(items.len(), alloc);
@@ -620,10 +620,10 @@ fn build_report_value<'a>(
             row.insert(String::from_str_in("file", alloc), Value::Text(String::from_str_in(item.file, alloc)));
         }
         if item.line > 0 {
-            row.insert(String::from_str_in("line", alloc), Value::Int(Int::from_u64(u64::from(item.line))));
+            row.insert(String::from_str_in("line", alloc), Value::Int((u64::from(item.line)).into()));
         }
         if item.col > 0 {
-            row.insert(String::from_str_in("col", alloc), Value::Int(Int::from_u64(u64::from(item.col))));
+            row.insert(String::from_str_in("col", alloc), Value::Int((u64::from(item.col)).into()));
         }
         row.insert(String::from_str_in("code", alloc), Value::Text(String::from_str_in(item.code, alloc)));
         row.insert(String::from_str_in("message", alloc), Value::Text(String::from_str_in(item.message, alloc)));
@@ -631,9 +631,9 @@ fn build_report_value<'a>(
             let mut sug = Map::new_in(alloc);
             sug.insert(
                 String::from_str_in("start_line", alloc),
-                Value::Int(Int::from_u64(u64::from(s.start_line))),
+                Value::Int((u64::from(s.start_line)).into()),
             );
-            sug.insert(String::from_str_in("end_line", alloc), Value::Int(Int::from_u64(u64::from(s.end_line))));
+            sug.insert(String::from_str_in("end_line", alloc), Value::Int((u64::from(s.end_line)).into()));
             sug.insert(
                 String::from_str_in("replacement", alloc),
                 Value::Text(String::from_str_in(s.replacement, alloc)),
@@ -647,7 +647,7 @@ fn build_report_value<'a>(
     }
 
     let mut root = Map::new_in(alloc);
-    root.insert(String::from_str_in("schema", alloc), Value::Int(Int::from_u64(1)));
+    root.insert(String::from_str_in("schema", alloc), Value::Int((1).into()));
     root.insert(String::from_str_in("status", alloc), Value::Text(String::from_str_in(status, alloc)));
     root.insert(String::from_str_in("summary", alloc), Value::Map(sum_map));
     root.insert(String::from_str_in("todo", alloc), Value::List(todo));
@@ -671,6 +671,7 @@ pub(crate) fn render_btab<'f>(
     let written = bstd::tab::write_pretty(&value, alloc)
         .map_err(|error| match error.what {
             bstd::tab::WriteWhat::TooDeep { .. } => CliError::Text { what: "blaze ci: todo.btab exceeds the serializer's nesting limit" },
+            bstd::tab::WriteWhat::UnrepresentableJson => CliError::Text { what: "blaze ci: todo.btab contains an unrepresentable JSON number" },
         })?;
     let mut out = String::with_capacity_in(written.len().saturating_add(1), frame);
     out.push_str(written.as_str());

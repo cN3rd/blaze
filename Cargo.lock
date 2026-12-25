@@ -246,7 +246,7 @@ dependencies = [
 name = "blaze-api"
 version = "0.0.0"
 dependencies = [
- "blaze-data",
+ "blaze-json-check",
  "blaze-own",
  "blaze-tab",
  "serde",
@@ -344,11 +344,11 @@ name = "blaze-build-script"
 version = "0.0.0"
 dependencies = [
  "blaze-build-script",
- "blaze-data",
  "blaze-expand",
  "blaze-fetch",
  "blaze-hash",
  "blaze-ids",
+ "blaze-json-check",
  "blaze-manifest",
  "blaze-mem",
  "blaze-own",
@@ -426,7 +426,6 @@ version = "0.0.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
- "blaze-data",
  "blaze-int",
  "blaze-own",
  "blaze-sim",
@@ -496,7 +495,6 @@ dependencies = [
  "blaze-comptime",
  "blaze-comptime-sys",
  "blaze-core",
- "blaze-data",
  "blaze-drive",
  "blaze-driver",
  "blaze-effects",
@@ -510,6 +508,7 @@ dependencies = [
  "blaze-hash",
  "blaze-id",
  "blaze-ids",
+ "blaze-json-check",
  "blaze-keyed",
  "blaze-ladder",
  "blaze-launch",
@@ -549,6 +548,7 @@ dependencies = [
  "flate2",
  "parking_lot",
  "parser",
+ "serde",
  "serde_json",
  "sha1",
  "sha2",
@@ -568,8 +568,8 @@ dependencies = [
  "blaze-cli-sandbox",
  "blaze-cli-spec",
  "blaze-core",
- "blaze-data",
  "blaze-env",
+ "blaze-json-check",
  "blaze-own",
  "blaze-report",
  "blaze-run",
@@ -759,10 +759,10 @@ dependencies = [
  "blaze-build-script",
  "blaze-cli-core",
  "blaze-core",
- "blaze-data",
  "blaze-export",
  "blaze-fetch",
  "blaze-ids",
+ "blaze-json-check",
  "blaze-launch",
  "blaze-manifest",
  "blaze-mem",
@@ -805,12 +805,12 @@ dependencies = [
  "blaze-cli-core",
  "blaze-cli-ui",
  "blaze-core",
- "blaze-data",
  "blaze-drive",
  "blaze-emit",
  "blaze-fetch",
  "blaze-hash",
  "blaze-ids",
+ "blaze-json-check",
  "blaze-keyed",
  "blaze-ladder",
  "blaze-mem",
@@ -828,6 +828,7 @@ dependencies = [
  "blaze-typeck",
  "const-hex",
  "edition",
+ "serde",
  "serde_json",
  "sha1",
  "zstd",
@@ -979,20 +980,6 @@ dependencies = [
  "crossbeam-queue",
  "parking_lot",
  "url",
-]
-
-[[package]]
-name = "blaze-data"
-version = "0.0.0"
-dependencies = [
- "blaze-own",
- "blaze-sim",
- "const-hex",
- "half",
- "minicbor",
- "serde",
- "serde_json",
- "toml_edit",
 ]
 
 [[package]]
@@ -1187,8 +1174,8 @@ name = "blaze-fetch"
 version = "0.0.0"
 dependencies = [
  "blaze-core",
- "blaze-data",
  "blaze-ids",
+ "blaze-json-check",
  "blaze-lex",
  "blaze-machine",
  "blaze-manifest",
@@ -1294,7 +1281,6 @@ dependencies = [
  "blaze-alloc-count",
  "blaze-blake3",
  "blaze-check",
- "blaze-data",
  "blaze-hash",
  "blaze-ids",
  "blaze-int",
@@ -1308,6 +1294,8 @@ dependencies = [
  "const-hex",
  "hashbrown",
  "parking_lot",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1325,6 +1313,14 @@ dependencies = [
 [[package]]
 name = "blaze-int"
 version = "0.0.0"
+
+[[package]]
+name = "blaze-json-check"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "blaze-keyed"
@@ -1409,7 +1405,6 @@ name = "blaze-launch"
 version = "0.0.0"
 dependencies = [
  "blaze-blake3",
- "blaze-data",
  "blaze-own",
  "blaze-sim",
  "const-hex",
@@ -1478,6 +1473,7 @@ version = "0.0.0"
 dependencies = [
  "blaze-drive",
  "blaze-engine",
+ "blaze-format",
  "blaze-ids",
  "blaze-lex",
  "blaze-own",
@@ -1570,7 +1566,7 @@ version = "0.0.0"
 dependencies = [
  "blaze-c",
  "blaze-cond",
- "blaze-data",
+ "blaze-json-check",
  "blaze-manifest",
  "blaze-mem",
  "blaze-own",
@@ -1578,6 +1574,7 @@ dependencies = [
  "glob",
  "globset",
  "semver",
+ "serde",
  "serde_json",
  "toml_edit",
  "unicode-ident",
@@ -1634,7 +1631,6 @@ dependencies = [
 name = "blaze-new"
 version = "0.0.0"
 dependencies = [
- "blaze-data",
  "blaze-manifest",
  "blaze-own",
  "edition",
@@ -1701,13 +1697,13 @@ dependencies = [
  "blaze-comptime",
  "blaze-comptime-sys",
  "blaze-core",
- "blaze-data",
  "blaze-expand",
  "blaze-fact-shim",
  "blaze-fetch",
  "blaze-format",
  "blaze-id",
  "blaze-ids",
+ "blaze-json-check",
  "blaze-lex",
  "blaze-manifest",
  "blaze-mem",
@@ -1791,7 +1787,7 @@ dependencies = [
 name = "blaze-report"
 version = "0.0.0"
 dependencies = [
- "blaze-data",
+ "blaze-json-check",
  "blaze-lex",
  "blaze-own",
  "blaze-paths",
@@ -1887,13 +1883,14 @@ name = "blaze-script"
 version = "0.0.0"
 dependencies = [
  "blaze-core",
- "blaze-data",
+ "blaze-json-check",
  "blaze-own",
  "blaze-paths",
  "blaze-pins",
  "blaze-sim",
  "const-hex",
  "serde",
+ "serde-value",
  "serde_json",
  "toml",
  "toml_edit",
@@ -1946,11 +1943,11 @@ dependencies = [
  "blaze-columns",
  "blaze-comptime",
  "blaze-core",
- "blaze-data",
  "blaze-format",
  "blaze-hash",
  "blaze-ids",
  "blaze-int",
+ "blaze-json-check",
  "blaze-kit",
  "blaze-lex",
  "blaze-machine",
@@ -2017,10 +2014,13 @@ dependencies = [
 name = "blaze-tab"
 version = "0.0.0"
 dependencies = [
- "blaze-data",
+ "blaze-hash",
+ "blaze-json-check",
  "blaze-own",
  "const-hex",
+ "serde",
  "serde_json",
+ "serde_path_to_error",
 ]
 
 [[package]]
@@ -3137,6 +3137,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "ordered-float"
+version = "2.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68f19d67e5a2795c94e73e0bb1cc1a7edeb2e28efd39e2e1c9b7a40c1108b11c"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3444,6 +3453,7 @@ dependencies = [
  "edition",
  "hmac",
  "lzma-rs",
+ "serde_json",
  "sha2",
  "tar",
  "toml",
@@ -3470,6 +3480,16 @@ checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
+]
+
+[[package]]
+name = "serde-value"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3a1a3341211875ef120e117ea7fd5228530ae7e7036a779fdc9117be6b3282c"
+dependencies = [
+ "ordered-float",
+ "serde",
 ]
 
 [[package]]
@@ -3505,6 +3525,17 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "serde_path_to_error"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
+dependencies = [
+ "itoa",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]

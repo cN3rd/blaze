@@ -32,8 +32,9 @@ The JSON is inline, a file's path, or `-` for stdin.
 
 use std::{path::Path, time::Duration};
 
+use serde_json::{Map, Value};
 use blaze_script::{
-    Map, Put, Value, expect, fail,
+    Put, expect, fail,
     input::{self, Fields, Input, InputError},
     json, os_error, run_within,
 };
@@ -99,16 +100,16 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// A row's string field, or the script fails naming the row and the field.
-fn row_text<'r>(row: &'r Map, at: usize, name: &str) -> &'r str {
+fn row_text<'r>(row: &'r Map<String, Value>, at: usize, name: &str) -> &'r str {
     row.get(name).and_then(Value::as_str).unwrap_or_else(|| fail(SCRIPT, &format!("rows[{at}].{name} is a string")))
 }
 
 /// A row's map of strings to strings (`env`, `files`), in the table's order.
-fn row_pairs<'r>(row: &'r Map, at: usize, name: &str) -> Vec<(&'r str, &'r str)> {
-    let Some(Value::Map(map)) = row.get(name) else { fail(SCRIPT, &format!("rows[{at}].{name} is an object")) };
+fn row_pairs<'r>(row: &'r Map<String, Value>, at: usize, name: &str) -> Vec<(&'r str, &'r str)> {
+    let Some(Value::Object(map)) = row.get(name) else { fail(SCRIPT, &format!("rows[{at}].{name} is an object")) };
     map.iter()
         .map(|(key, value)| {
-            (key, value.as_str().unwrap_or_else(|| fail(SCRIPT, &format!("rows[{at}].{name}.{key} is a string"))))
+            (key.as_str(), value.as_str().unwrap_or_else(|| fail(SCRIPT, &format!("rows[{at}].{name}.{key} is a string"))))
         })
         .collect()
 }
@@ -165,14 +166,14 @@ fn to_host(text: &str, paths: &[(String, String)], out_dir: &str, sdk: Option<&s
     }
 }
 
-fn answer(given: &Given, sources: &Map, row: &Map, at: usize) -> Value {
+fn answer(given: &Given, sources: &Map<String, Value>, row: &Map<String, Value>, at: usize) -> Value {
     let program = row_text(row, at, "program");
     let driver_cxx = match program.rsplit('/').next().unwrap_or(program) {
         "cc" | "clang" | "gcc" => false,
         "c++" | "clang++" | "g++" => true,
         other => fail(SCRIPT, &format!("rows[{at}].program `{other}` is not a C or C++ compiler name")),
     };
-    let Some(Value::List(args)) = row.get("args") else { fail(SCRIPT, &format!("rows[{at}].args is a list")) };
+    let Some(Value::Array(args)) = row.get("args") else { fail(SCRIPT, &format!("rows[{at}].args is a list")) };
     let args: Vec<&str> = args
         .iter()
         .map(|arg| arg.as_str().unwrap_or_else(|| fail(SCRIPT, &format!("rows[{at}].args holds strings"))))
@@ -194,7 +195,7 @@ fn answer(given: &Given, sources: &Map, row: &Map, at: usize) -> Value {
     paths.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
     paths.dedup();
     for (guest, digest) in row_pairs(row, at, "files") {
-        let Some(Value::Text(text)) = sources.get(digest) else {
+        let Some(Value::String(text)) = sources.get(digest) else {
             fail(SCRIPT, &format!("rows[{at}].files names {digest}, which `sources` lacks"))
         };
         if hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(text.as_str().as_bytes()))) != digest {
@@ -252,7 +253,7 @@ fn answer(given: &Given, sources: &Map, row: &Map, at: usize) -> Value {
             }
         }
     }
-    json!({"code": ran.status, "stdout": stdout, "stderr": stderr})
+    serde_json::json!({"code": ran.status, "stdout": stdout, "stderr": stderr})
 }
 
 /// The table as written: serde_json's two-space pretty form (no float is in it; every key in
@@ -305,19 +306,19 @@ fn main() {
     if table.get("form").and_then(Value::as_u64) != Some(FORM) {
         fail(SCRIPT, &format!("{} is not form {FORM}", given.table));
     }
-    let Some(sources) = table.get("sources").cloned().and_then(Value::into_map) else {
+    let Some(Value::Object(sources)) = table.get("sources").cloned() else {
         fail(SCRIPT, &format!("{} has no `sources` object", given.table))
     };
-    let Some(Value::List(rows)) = table.get_mut("rows") else { fail(SCRIPT, &format!("{} has no `rows` list", given.table)) };
+    let Some(Value::Array(rows)) = table.get_mut("rows") else { fail(SCRIPT, &format!("{} has no `rows` list", given.table)) };
     let (mut answered, mut others, mut kept) = (0usize, 0usize, 0usize);
     for (at, row) in rows.iter_mut().enumerate() {
-        let Value::Map(row) = row else { fail(SCRIPT, &format!("rows[{at}] is an object")) };
+        let Value::Object(row) = row else { fail(SCRIPT, &format!("rows[{at}] is an object")) };
         if row_text(row, at, "clang") != clang {
             others += 1;
             continue;
         }
         match row.get("answer") {
-            Some(Value::Map(answer)) => {
+            Some(Value::Object(answer)) => {
                 if answer.get("code").and_then(Value::as_u64).map_or(true, |code| code > 255)
                     || answer.get("stdout").and_then(Value::as_str).is_none()
                     || answer.get("stderr").and_then(Value::as_str).is_none()
@@ -327,9 +328,9 @@ fn main() {
                 kept += 1;
                 continue;
             }
-            Some(Value::Text(text)) if text.as_str() == "PENDING" => {}
-            Some(Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_)
-                | Value::Text(_) | Value::Bytes(_) | Value::List(_))
+            Some(Value::String(text)) if text.as_str() == "PENDING" => {}
+            Some(Value::Null | Value::Bool(_) | Value::Number(_)
+                | Value::String(_) | Value::Array(_))
             | None => fail(SCRIPT, &format!("rows[{at}].answer must be an object or PENDING")),
         }
         let answer = answer(&given, &sources, row, at);

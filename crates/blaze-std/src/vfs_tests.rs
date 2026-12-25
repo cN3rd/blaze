@@ -198,8 +198,21 @@ fn conformance_mem_fs() {
     assert_eq!(fs.write_file(p("dyn.txt"), u64::MAX - 2, b"abc"), Err(FsError::FileTooLarge));
 }
 
+fn on_large_stack(test: fn()) {
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(test)
+        .expect("spawn filesystem conformance")
+        .join()
+        .expect("filesystem conformance panicked");
+}
+
 #[test]
 fn conformance_block_fs_over_sim_block_vol() {
+    on_large_stack(run_conformance_block_fs_over_sim_block_vol);
+}
+
+fn run_conformance_block_fs_over_sim_block_vol() {
     let sim = SimBlockVol::<128, 64>::new();
     let mut fs = BlockFs::format(sim).expect("format BlockFs");
     run_vfs_conformance(&mut fs);
@@ -208,6 +221,10 @@ fn conformance_block_fs_over_sim_block_vol() {
 
 #[test]
 fn conformance_subtree_fs_over_block_fs() {
+    on_large_stack(run_conformance_subtree_fs_over_block_fs);
+}
+
+fn run_conformance_subtree_fs_over_block_fs() {
     let sim = SimBlockVol::<128, 64>::new();
     let mut base = BlockFs::format(sim).expect("format BlockFs");
     base.write_all(p("outside.txt"), b"protected-host-secret").expect("write outside");
@@ -231,6 +248,10 @@ fn conformance_subtree_fs_over_block_fs() {
 
 #[test]
 fn conformance_and_copy_up_whiteouts_overlay_fs_over_block_fs_and_mem_fs() {
+    on_large_stack(run_conformance_and_copy_up_whiteouts_overlay_fs_over_block_fs_and_mem_fs);
+}
+
+fn run_conformance_and_copy_up_whiteouts_overlay_fs_over_block_fs_and_mem_fs() {
     // 1. Run full generic VFS conformance on OverlayFs<BlockFs<SimBlockVol>, MemFs>.
     let upper = BlockFs::format(SimBlockVol::<128, 64>::new()).expect("format upper");
     let mut lower = MemFs::new();
@@ -352,6 +373,10 @@ fn os_fs_smoke_over_sim_io() {
 
 #[test]
 fn block_fs_over_time_travel_volume_reads_historical_snapshot() {
+    on_large_stack(run_block_fs_over_time_travel_volume_reads_historical_snapshot);
+}
+
+fn run_block_fs_over_time_travel_volume_reads_historical_snapshot() {
     let backing = SimBlockVol::<160, 32>::new();
     let ttv = TimeTravelVolume::format(backing, 32).expect("format TimeTravelVolume");
     let mut fs = BlockFs::format(ttv).expect("format BlockFs over TimeTravelVolume");

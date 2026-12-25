@@ -94,6 +94,8 @@ pub struct Chan<T, A: Allocator, M: Messages = Copies> {
     recv_waiters: CachePadded<AtomicUsize>,
     not_empty: Condvar,
     not_full: Condvar,
+    recv_lock: Lock<()>,
+    send_lock: Lock<()>,
     messages: PhantomData<M>,
 }
 
@@ -469,6 +471,8 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
             recv_waiters: CachePadded::new(AtomicUsize::new(0)),
             not_empty: Condvar::new(),
             not_full: Condvar::new(),
+            recv_lock: Lock::new(()),
+            send_lock: Lock::new(()),
             messages: PhantomData,
         }
     }
@@ -490,8 +494,8 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
         self.name
     }
 
-    // Each waiter uses a private lock so neither notification nor Condvar's lock
-    // reacquisition can block behind a producer suspended inside try_push.
+    // Each condition variable has one lock shared by its waiters (parking_lot requires
+    // this). Producers only signal; they never acquire either waiter lock.
     // The Release slot store and paired fences protect registration.
     // If a notify races the final predicate check and entry to Condvar::wait_for,
     // wait_ready rechecks the slot within the same bounded cancellation slice.
@@ -584,7 +588,7 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
         self.send_waiters.fetch_add(1, Ordering::SeqCst);
         let waiter = WaiterGuard(&self.send_waiters);
         fence(Ordering::SeqCst);
-        let sent = wait_ready(cx, &Lock::new(()), &self.not_full, |_| {
+        let sent = wait_ready(cx, &self.send_lock, &self.not_full, |_| {
             let value = held.take()?;
             match self.queue.try_push(value) {
                 Ok(()) => Some(Ok(())),
@@ -672,7 +676,7 @@ impl<T, A: Allocator, M: Messages> Chan<T, A, M> {
         self.recv_waiters.fetch_add(1, Ordering::SeqCst);
         let waiter = WaiterGuard(&self.recv_waiters);
         fence(Ordering::SeqCst);
-        let got = wait_ready(cx, &Lock::new(()), &self.not_empty, |_| match self.queue.try_pop() {
+        let got = wait_ready(cx, &self.recv_lock, &self.not_empty, |_| match self.queue.try_pop() {
             Ok(value) => Some(Ok(value)),
             Err(Take::Closed) => Some(Err(RecvError::Closed { chan })),
             Err(Take::Empty | Take::Pending) => None,

@@ -110,7 +110,6 @@ pub fn join(mut text: Text, more: Text) -> Text {
 #[cfg(test)]
 mod tests {
     use super::{At, Cmd, Code, Count, Duration, Part, say};
-    use blaze_data::ToValue;
     use crate::{Caps, Roots, render::text_into};
 
     /// One message, each rendering: a terminal draws the roles and no backtick, a pipe gets
@@ -137,8 +136,7 @@ mod tests {
         text_into(&mut drawn, &text, Caps { color: true, links: false, width: None }, &roots);
         assert!(!drawn.contains('`'), "{drawn:?}");
         assert!(drawn.contains("hello::add") && drawn.contains("src/main.rs"), "{drawn:?}");
-        let alloc = blaze_own::testing::heap().alloc();
-        let Ok(json) = serde_json::to_string(&text.to_value(alloc)) else {
+        let Ok(json) = serde_json::to_string(&text) else {
             panic!("typed message must encode as JSON");
         };
         let json = json.as_str();

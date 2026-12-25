@@ -236,9 +236,9 @@ pub const fn blaze_code_id<F: ?Sized>() -> [u8; 32] {
     }
 }
 
-/// Single-home deterministic compile-time field & type reflection descriptors
-/// (`FieldDesc` / `FieldInfo`, `TypeReflect`, `TypeTag`, `ReflectType`).
-pub use blaze_data::reflect::{FieldDesc, FieldDesc as FieldInfo, ReflectType, TypeReflect, TypeTag};
+/// Deterministic compile-time field and type reflection descriptors.
+mod metadata;
+pub use metadata::{FieldDesc, FieldDesc as FieldInfo, ReflectType, TypeReflect, TypeTag};
 
 /// Single-home typed comptime structural type construction (`Type::struct_from`, `StructDesc`,
 /// `FieldVis`, `StructRepr`, `SynthesizedStructKey`) and checked `comptime for` impl expansion

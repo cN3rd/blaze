@@ -63,7 +63,7 @@ fn empty_memory_ranges_require_live_in_bounds_endpoints() -> Result<(), Refusal<
 
 /// The suite's world with `read_via_copy<T>(ptr: *const T) -> T` declared.
 fn world_read_via_copy() -> crate::fixture::World {
-    let mut w = world();
+    let mut w = super::world_with_sized();
     let p0 = w.fx.param(0);
     let ptr = w.fx.ty(PNode::Ptr(Mutbl::Not, p0));
     w.intrinsic("read_via_copy", 1, &[ptr], p0, Intrinsic::ReadViaCopy);

@@ -1,5 +1,5 @@
 //! The tests: the core under every schedule a case's tape draws, with its planted bugs
-//! ([`sim`]); the wire's bytes against `blaze_data::cbor::check` of the deterministic encoding
+//! ([`sim`]); the wire's bytes against a schema-independent deterministic CBOR check
 //! ([`wire`], [`deterministic`]); and here, what one call of the core refuses and what the
 //! area gives back.
 
@@ -35,11 +35,11 @@ fn alloc() -> Alloc<'static> {
 }
 
 /// `Ok` when `bytes` are one value of RFC 8949 4.2.1's core deterministic encoding, by
-/// [`blaze_data::cbor::check`]: the oracle every test of the wire and the
+/// a schema-independent check: the oracle every test of the wire and the
 /// records holds this crate's hand codec (wire/cbor.rs) to. Otherwise the first offence and
 /// its offset.
-pub(crate) fn deterministic(bytes: &[u8]) -> Result<(), blaze_data::cbor::Error> {
-    blaze_data::cbor::check(bytes, blaze_data::cbor::Limits::SHIPPED, alloc())
+pub(crate) fn deterministic(bytes: &[u8]) -> Result<(), crate::wire::WireError> {
+    crate::wire::cbor::check_deterministic(bytes)
 }
 
 fn bind(slot: u32, len: u64) -> Bind {

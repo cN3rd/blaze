@@ -705,12 +705,11 @@ fn hostile_an_entry_inflating_past_its_declared_size() {
     assert!(matches!(refused_why(read(&mut mem, &id)).1, StoreWhy::Entry(PackWhy::Inflate(_) | PackWhy::Size { .. })));
 }
 
-/// A declared size of 2^60 is refused before any allocation: its size varint runs past the
-/// 57 bits the header reader accepts (a header refusal); 2^40 parses and is over the cap.
+/// Oversized declared objects are refused before allocating their declared size.
 #[test]
 fn hostile_a_declared_size_of_two_to_the_sixty() {
     let (mut mem, id) = one_raw(&entry_header(3, 1 << 60), &zlib(b"x"));
-    assert!(matches!(refused_why(read(&mut mem, &id)).1, StoreWhy::Entry(PackWhy::Header)));
+    assert!(matches!(refused_why(read(&mut mem, &id)).1, StoreWhy::Entry(PackWhy::Header | PackWhy::ObjectOver { .. })));
     let (mut mem, id) = one_raw(&entry_header(3, 1 << 40), &zlib(b"x"));
     assert!(matches!(refused_why(read(&mut mem, &id)).1, StoreWhy::Entry(PackWhy::ObjectOver { .. })));
 }

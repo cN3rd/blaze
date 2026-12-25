@@ -235,6 +235,15 @@ goal <dyn Iterator<Item = u32> as Iterator>::Item == u32 => yes
 case dyn_projection_mismatch = normalizes_to.rs probe_and_consider_object_bound_candidate
 goal <dyn Iterator<Item = u32> as Iterator>::Item == u8 => no
 
+case dyn_projection_duplicate_equivalent = normalizes_to.rs object projection witness agreement
+goal <dyn Iterator<Item = u8, Item = u8> as Iterator>::Item == u8 => yes
+
+case dyn_projection_duplicate_conflicting = normalizes_to.rs object projection witness agreement
+goal <dyn Iterator<Item = u8, Item = u32> as Iterator>::Item == u8 => maybe
+
+case dyn_projection_duplicate_lifetime = normalizes_to.rs object projection witness agreement
+goal <dyn Iterator<Item = &u8, Item = &'static u8> as Iterator>::Item == &u8 => maybe
+
 # --- opaque types (project_goals/opaque_types.rs normalize_opaque_type, analysis) ---
 
 case opaque_rigid = project_goals/opaque_types.rs normalize_opaque_type (not in defining scope: rigid)

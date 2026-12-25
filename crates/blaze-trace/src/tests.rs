@@ -162,15 +162,19 @@ impl Sink for NeverLeaves {
     }
 }
 
-/// The control of [`spans_nest_as_the_thread_entered_them`]: with exits lost, the event after
-/// `inner` ended is put inside `inner`, after its end, and the oracle says so.
+/// A closed span is not reused as a parent even when a sink forgets its exit.
 #[test]
-fn the_oracle_catches_a_sink_that_never_leaves_a_span() {
+fn closing_a_span_recovers_from_a_sink_that_forgets_its_exit() {
     let never: &'static NeverLeaves =
         blaze_own::Box::leak_static(blaze_own::Box::new_in(NeverLeaves(Capture::new(Counter::new(), heap())), heap()));
     crate::with_thread_sink(never, nest);
-    let found = nested(&never.0.records()).unwrap_err();
-    assert!(found.contains("after inner") || found.contains("event "), "{found}");
+    let records = never.0.records();
+    ok(nested(&records));
+    let outer = some(records.iter().find(|record| record.name == "outer")).id;
+    let after = some(records.iter().find(|record| {
+        record.event && record.field("message").and_then(|field| field.text()) == Some("after inner")
+    }));
+    assert_eq!(after.parent, Some(outer));
 }
 
 struct Shown;

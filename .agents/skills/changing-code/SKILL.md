@@ -155,7 +155,7 @@ text-munging, quoting/escaping bugs, untyped stringly-typed arguments, hidden en
 stdout/stderr scraping. Design every tool, query language, IR, compiler command, script, and
 subsystem around **one strict typed Algebraic Data Type (ADT) schema** as its single canonical core
 (`one-concept-one-home`): (a) **Strict typed inputs** — decode a single typed value strictly via
-`bstd::data::decode_strict` in JSON or TAB (file path, stdin `-`, or inline; refusing unknown fields
+`blaze-api`'s strict typed JSON or TAB codecs (file path, stdin `-`, or inline; refusing unknown fields
 and ambient env vars; existing scripts using `blaze_script::Input` move onto this strict ADT
 decoding when next touched); (b) **Raw high-bandwidth structured outputs** — emit structured
 `blaze-tab` / Parquet (and typed `Report`) data, faceted histograms, and batch results directly

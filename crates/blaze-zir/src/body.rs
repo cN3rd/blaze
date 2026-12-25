@@ -981,29 +981,25 @@ mod tests {
     };
 
     #[test]
-    fn copied_signature_folds_crate_before_enabling_extensions() -> Result<(), &'static str> {
+    fn copied_signature_folds_crate_before_parsing() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        for (text, expected) in [
-            ("fn inner(_: &$crate::T) {}", Mutbl::Not),
-            ("fn inner(_: &uniq $crate::T) {}", Mutbl::Mut),
-        ] {
-            let lowered = lower_signature_with_extensions(
-                text, Edition::E2024, parser::Extensions::UNIQ, &mut TestCfg, alloc,
-            ).map_err(|_| "could not lower copied signature")?;
-            let view = lowered.view();
-            assert!(view.diags.is_empty(), "{text}: {:?}", view.diags);
-            let count = u32::try_from(view.types.len()).map_err(|_| "too many types")?;
-            let mut found = false;
-            for id in (0..count).map(TypeId) {
-                if let TypeRef::Ref { mutbl, inner, .. } = view.ty(id).map_err(|_| "invalid type")? {
-                    let range = view.type_range(inner).map_err(|_| "missing inner type range")?;
-                    found |= mutbl == expected
-                        && matches!(view.ty(inner).map_err(|_| "invalid inner type")?, TypeRef::Path(_))
-                        && view.text_at(range).map_err(|_| "invalid inner type range")? == "$crate::T";
-                }
+        let text = "fn inner(_: &$crate::T) {}";
+        let lowered = lower_signature_with_extensions(
+            text, Edition::E2024, parser::Extensions::NONE, &mut TestCfg, alloc,
+        ).map_err(|_| "could not lower copied signature")?;
+        let view = lowered.view();
+        assert!(view.diags.is_empty(), "{text}: {:?}", view.diags().collect::<std::vec::Vec<_>>());
+        let count = u32::try_from(view.types.len()).map_err(|_| "too many types")?;
+        let mut found = false;
+        for id in (0..count).map(TypeId) {
+            if let TypeRef::Ref { mutbl, inner, .. } = view.ty(id).map_err(|_| "invalid type")? {
+                let range = view.type_range(inner).map_err(|_| "missing inner type range")?;
+                found |= mutbl == Mutbl::Not
+                    && matches!(view.ty(inner).map_err(|_| "invalid inner type")?, TypeRef::Path(_))
+                    && view.text_at(range).map_err(|_| "invalid inner type range")? == "$crate::T";
             }
-            assert!(found, "{text}");
         }
+        assert!(found, "{text}");
         Ok(())
     }
 

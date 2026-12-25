@@ -194,7 +194,7 @@ impl<'a> Parsed<'a> {
                 return Some(*token);
             }
             if let Some(start) = token.rfind(value) {
-                if start > 0 && (token.starts_with('-') || token.contains(',')) {
+                if token.starts_with('-') || token.contains(',') {
                     *cursor = index + usize::from(!token.contains(','));
                     if self.command.opts.iter().any(|opt| {
                         opt.long == name && opt.short.is_some_and(|short| {

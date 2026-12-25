@@ -1,10 +1,11 @@
 //! Daemon status and build reports read from the client's JSON output.
 
 use std::{collections::BTreeMap, path::Path};
+use serde_json::{Map, Value};
 
 use super::{Ended, Env, Fault, Ran, STATUS_FORMAT, Unran, WORK_COUNTS, failed, os_error_name, process::run_to_end};
 use crate::{
-    json::{self, Map, Value},
+    json,
     pyfmt::{repr, repr_str},
     pystr,
 };
@@ -64,18 +65,18 @@ pub struct BlazeStatus {
 }
 
 // Keep status payloads out of diagnostics. Settings can include private environment values.
-fn int_of(message: &Map, field: &str, where_: &str) -> Result<i64, Fault> {
+fn int_of(message: &Map<String, Value>, field: &str, where_: &str) -> Result<i64, Fault> {
     message.get(field).and_then(Value::as_i64)
         .ok_or_else(|| Fault::Failed(format!("{where_}'s `{field}` must be a signed 64-bit integer")))
 }
 
-fn str_of(message: &Map, field: &str, where_: &str) -> Result<String, Fault> {
+fn str_of(message: &Map<String, Value>, field: &str, where_: &str) -> Result<String, Fault> {
     message.get(field).and_then(Value::as_str).map(str::to_owned)
         .ok_or_else(|| Fault::Failed(format!("{where_}'s `{field}` must be a string")))
 }
 
-fn only(where_: &str, value: &Map, names: &[&str]) -> Result<(), Fault> {
-    let mut unknown: Vec<&str> = value.iter().map(|(k, _)| k).filter(|k| !names.contains(k)).collect();
+fn only(where_: &str, value: &Map<String, Value>, names: &[&str]) -> Result<(), Fault> {
+    let mut unknown: Vec<&str> = value.iter().map(|(k, _)| k.as_str()).filter(|k| !names.contains(k)).collect();
     unknown.sort_unstable();
     if !unknown.is_empty() {
         return failed(format!("{where_} has fields this harness does not know: {}", unknown.join(", ")));
@@ -92,7 +93,7 @@ pub fn blaze_status_of(text: &str) -> Result<BlazeStatus, Fault> {
             return failed(format!("{where_} is not JSON ({e})"));
         }
     };
-    let Value::Map(value) = &parsed else {
+    let Value::Object(value) = &parsed else {
         return failed(format!("{where_} is not a JSON object"));
     };
     only(where_, value, &["format", "version", "api_schema", "home", "state", "socket", "daemon"])?;
@@ -103,7 +104,7 @@ pub fn blaze_status_of(text: &str) -> Result<BlazeStatus, Fault> {
     let mut daemon = None;
     if let Some(raw) = value.get("daemon").filter(|it| !it.is_null()) {
         let inner = format!("{where_}'s `daemon`");
-        let Value::Map(it) = raw else {
+        let Value::Object(it) = raw else {
             return failed(format!("{inner} is not a JSON object"));
         };
         only(
@@ -111,7 +112,7 @@ pub fn blaze_status_of(text: &str) -> Result<BlazeStatus, Fault> {
             it,
             &["pid", "build", "exe", "uptime_ms", "memory_bytes", "budget_bytes", "bugs", "requests", "views", "history", "settings"],
         )?;
-        let (Some(Value::List(requests_raw)), Some(Value::Map(settings_raw))) = (it.get("requests"), it.get("settings"))
+        let (Some(Value::Array(requests_raw)), Some(Value::Object(settings_raw))) = (it.get("requests"), it.get("settings"))
         else {
             return failed(format!("{inner}'s `requests` must be a list and `settings` an object"));
         };
@@ -123,11 +124,13 @@ pub fn blaze_status_of(text: &str) -> Result<BlazeStatus, Fault> {
             requests.push(number);
         }
         let mut settings = Vec::with_capacity(settings_raw.len());
-        for (key, setting) in settings_raw.sorted() {
+        let mut ordered: Vec<_> = settings_raw.iter().collect();
+        ordered.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        for (key, setting) in ordered {
             let value = match setting {
                 Value::Null => None,
-                Value::Text(s) => Some(s.as_str().to_owned()),
-                Value::Int(_) | Value::Float(_) | Value::Bool(_) | Value::List(_) | Value::Map(_) | Value::Bytes(_) => {
+                Value::String(s) => Some(s.as_str().to_owned()),
+                Value::Number(_) | Value::Bool(_) | Value::Array(_) | Value::Object(_) => {
                     return failed(format!("{inner}'s settings must contain only strings or null"));
                 }
             };
@@ -194,11 +197,14 @@ pub fn json_answer(step: &str, ran: Ran) -> Result<Value, Fault> {
 }
 
 /// The `blaze-work` lines of a command's `--message-format=json` output.
-pub fn worked_lines(stdout: &str) -> Vec<Map> {
+pub fn worked_lines(stdout: &str) -> Vec<Map<String, Value>> {
     pystr::splitlines(stdout)
         .into_iter()
         .filter(|text| text.starts_with('{') && text.contains("\"blaze-work\""))
-        .filter_map(|text| json::parse(text).ok().and_then(Value::into_map))
+        .filter_map(|text| json::parse(text).ok().and_then(|value| match value {
+            Value::Object(map) => Some(map),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => None,
+        }))
         .filter(|line| line.get("reason").and_then(Value::as_str) == Some("blaze-work"))
         .collect()
 }
@@ -211,14 +217,14 @@ pub fn report_lines(stdout: &str) -> Vec<String> {
         .filter(|text| text.starts_with('{') && text.contains("\"blaze-report\"") && text.contains("\"why:"))
         .filter(|text| {
             matches!(json::parse(text),
-                Ok(Value::Map(ref line)) if line.get("reason").and_then(Value::as_str) == Some("blaze-report"))
+                Ok(Value::Object(ref line)) if line.get("reason").and_then(Value::as_str) == Some("blaze-report"))
         })
         .map(str::to_owned)
         .collect()
 }
 
 /// `line`, checked whole; a request without one is a `Failed` naming it.
-pub fn required<'a>(label: &str, line: Option<&'a Map>) -> Result<&'a Map, Fault> {
+pub fn required<'a>(label: &str, line: Option<&'a Map<String, Value>>) -> Result<&'a Map<String, Value>, Fault> {
     let Some(line) = line else {
         return failed(format!(
             "{label}: no `blaze-work` line, so what it did is not known (it is printed only under `--message-format=json`, and every build, test and run that runs reports it)"
@@ -228,24 +234,24 @@ pub fn required<'a>(label: &str, line: Option<&'a Map>) -> Result<&'a Map, Fault
         work_count(label, line, field)?;
     }
     let link = line.get("link");
-    if !matches!(link, Some(Value::Text(it)) if it == "patched" || it == "placed") {
+    if !matches!(link, Some(Value::String(it)) if it == "patched" || it == "placed") {
         return failed(format!(
             "{label}: `blaze-work` has link {}, not \"patched\" or \"placed\": {}",
             repr(link.unwrap_or(&Value::Null)),
-            repr(&Value::Map(line.clone()))
+            repr(&Value::Object(line.clone()))
         ));
     }
     Ok(line)
 }
 
 /// The count `field` of a `blaze-work` line: an int, not a bool, not below 0.
-pub fn work_count(label: &str, line: &Map, field: &str) -> Result<u64, Fault> {
+pub fn work_count(label: &str, line: &Map<String, Value>, field: &str) -> Result<u64, Fault> {
     match line.get(field) {
-        Some(Value::Int(n)) if n.as_u64().is_some() => Ok(n.as_u64().unwrap_or(0)),
+        Some(Value::Number(n)) if n.as_u64().is_some() => Ok(n.as_u64().unwrap_or(0)),
         value => failed(format!(
             "{label}: `blaze-work` has {field} {}, not a count: {}",
             repr(value.unwrap_or(&Value::Null)),
-            repr(&Value::Map(line.clone()))
+            repr(&Value::Object(line.clone()))
         )),
     }
 }

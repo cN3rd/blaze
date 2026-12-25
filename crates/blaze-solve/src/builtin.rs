@@ -227,7 +227,7 @@ pub(crate) fn adt_fields<T: Tys, F: Facts>(
 
 /// Whether `pairs` all unify, in a probe rolled back after: `projection_may_match` without
 /// evaluating the alias pairs unification defers (see the module doc).
-fn may_unify<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, pairs: &[(Ty, Ty)]) -> Result<bool, Stop> {
+pub(crate) fn may_unify<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, pairs: &[(Ty, Ty)]) -> Result<bool, Stop> {
     let snap = cx.tys.snapshot();
     let mut deferred: Vec<(Ty, Ty), Alloc<'_>> = Vec::new_in(cx.alloc);
     let mut ok = true;

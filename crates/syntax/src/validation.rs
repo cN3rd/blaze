@@ -9,9 +9,10 @@ use parser::{
     unescape::{EscapeError, Mode, check_for_errors},
 };
 use syntax_tree::Direction;
+use smallvec::SmallVec;
 
 use crate::{
-    SyntaxError,
+    CheckedRange, SyntaxError,
     SyntaxKind::{self, BLOCK_EXPR, CONST, FN, INT_NUMBER, TYPE_ALIAS},
     TextRange, TextSize, WalkEvent,
     view::{
@@ -20,16 +21,18 @@ use crate::{
     },
 };
 
+type Ancestors<'t> = SmallVec<[(Node<'t>, bool); 8]>;
+
 pub(crate) fn validate(root: Node<'_>, extensions: Extensions, errors: &mut Vec<SyntaxError>) {
-    validate_subtree(root, extensions, errors, &mut Vec::new(), &mut Vec::new());
+    validate_subtree(root, extensions, errors, &mut Ancestors::new(), &mut Ancestors::new());
 }
 
 fn validate_subtree<'t>(
     root: Node<'t>,
     extensions: Extensions,
     errors: &mut Vec<SyntaxError>,
-    chains: &mut Vec<(Node<'t>, bool)>,
-    prefixes: &mut Vec<(Node<'t>, bool)>,
+    chains: &mut Ancestors<'t>,
+    prefixes: &mut Ancestors<'t>,
 ) {
     let _p = blaze_trace::info_span!(target: "blaze", "parser::validate").entered();
     // FIXME:
@@ -55,10 +58,10 @@ pub(crate) fn validate_outline(
 ) {
     let _p = blaze_trace::info_span!(target: "blaze", "parser::validate_outline").entered();
     let mut lazies = lazies.iter().peekable();
-    let mut chains = Vec::new();
-    let mut prefixes = Vec::new();
-    let mut body_chains = Vec::new();
-    let mut body_prefixes = Vec::new();
+    let mut chains = Ancestors::new();
+    let mut prefixes = Ancestors::new();
+    let mut body_chains = Ancestors::new();
+    let mut body_prefixes = Ancestors::new();
     let mut preorder = root.preorder();
     while let Some(event) = preorder.next() {
         let WalkEvent::Enter(node) = event else { continue };
@@ -81,8 +84,8 @@ fn validate_node<'t>(
     node: Node<'t>,
     extensions: Extensions,
     errors: &mut Vec<SyntaxError>,
-    chains: &mut Vec<(Node<'t>, bool)>,
-    prefixes: &mut Vec<(Node<'t>, bool)>,
+    chains: &mut Ancestors<'t>,
+    prefixes: &mut Ancestors<'t>,
 ) {
     // Read the flat tree once per descendant, including kinds stored in its side table.
     let kind = node.kind();
@@ -361,7 +364,7 @@ fn validate_range_expr(expr: ast::RangeExpr<'_>, errors: &mut Vec<SyntaxError>) 
 fn validate_path_keywords<'t>(
     segment: ast::PathSegment<'t>,
     errors: &mut Vec<SyntaxError>,
-    prefixes: &mut Vec<(Node<'t>, bool)>,
+    prefixes: &mut Ancestors<'t>,
 ) {
     let Some(path) = segment.syntax().parent().and_then(ast::Path::cast) else {
         errors.push(SyntaxError::new("Path segment outside a path", segment.syntax().text_range()));
@@ -385,7 +388,7 @@ fn validate_path_keywords<'t>(
         ));
     }
 
-    fn has_use_prefix<'a>(mut path: ast::Path<'a>, prefixes: &mut Vec<(Node<'a>, bool)>) -> bool {
+    fn has_use_prefix<'a>(mut path: ast::Path<'a>, prefixes: &mut Ancestors<'a>) -> bool {
         // Siblings in nested pathless lists share the same prefix search. Keep only
         // enclosing lists in preorder, with the innermost shared list on top.
         let range = path.syntax().text_range();
@@ -520,7 +523,7 @@ fn validate_const(const_: ast::Const<'_>, errors: &mut Vec<SyntaxError>) {
 fn validate_let_expr<'t>(
     let_: ast::LetExpr<'t>,
     errors: &mut Vec<SyntaxError>,
-    chains: &mut Vec<(Node<'t>, bool)>,
+    chains: &mut Ancestors<'t>,
 ) {
     if let_.is_token().is_some() {
         return;

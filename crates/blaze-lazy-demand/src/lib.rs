@@ -3259,12 +3259,15 @@ mod tests {
                             arena_alloc,
                         )
                         .map_err(|_| "outline serializes")?;
-                    encoded_views.push(bytes);
+                    encoded_views.push(blaze_format::AlignedIn::copy_from(&bytes, arena_alloc));
                 }
 
                 let mut inputs = scratch(102).ok_or("frame scratch")?;
                 for i in 0..102 {
-                    let view = FileItemsView::read(&encoded_views[i]).map_err(|_| "view reads")?;
+                    let view = match FileItemsView::read(&encoded_views[i]) {
+                        Ok(view) => view,
+                        Err(error) => panic!("file {i} view: {error:?}"),
+                    };
                     let sig_count = u32::try_from(view.len()).unwrap_or(u32::MAX);
                     let children: &[Name] = if i == 1 { child_names } else { &[] };
                     inputs.push(OutlinedModuleInput {

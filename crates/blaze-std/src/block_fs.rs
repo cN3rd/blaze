@@ -33,7 +33,7 @@ use core::fmt;
 
 use blaze_int::Int as _;
 
-use crate::digest::{BLAKE3_LEN, Blake3};
+use crate::digest::{AlignedBlake3, BLAKE3_LEN};
 use crate::storage::{
     BLOCK_SIZE, Block4K, BlockDriver, BlockVol, DEFAULT_VOLUME_BLOCKS, IoBatch, Lba, StorageError,
     read_u16_le, read_u32_le, read_u64_le, write_u16_le, write_u32_le, write_u64_le,
@@ -363,7 +363,7 @@ impl Inode {
 // ============================================================================
 
 fn compute_superblock_checksum(raw: &[u8; BLOCK_SIZE]) -> [u8; BLAKE3_LEN] {
-    let mut h = Blake3::new();
+    let mut h = AlignedBlake3::new();
     h.update(SB_HASH_DOMAIN);
     if let Some(head) = raw.get(0..80) {
         h.update(head);
@@ -469,7 +469,7 @@ fn verify_superblock(expected_slot: Lba, blk: &Block4K) -> Result<Superblock, Fs
 }
 
 fn compute_block_checksum(raw: &[u8; BLOCK_SIZE]) -> [u8; BLAKE3_LEN] {
-    let mut h = Blake3::new();
+    let mut h = AlignedBlake3::new();
     h.update(BLK_HASH_DOMAIN);
     if let Some(head) = raw.get(0..32) {
         h.update(head);
@@ -519,7 +519,7 @@ fn verify_block(
     let header_csum = raw.get(32..64).ok_or(FsError::Corrupt("block header checksum"))?;
     let trailer_csum =
         raw.get(BLOCK_TRAILER_OFFSET..BLOCK_SIZE).ok_or(FsError::Corrupt("block trailer"))?;
-    if header_csum != trailer_csum {
+    if header_csum.iter().zip(trailer_csum).any(|(head, tail)| head != tail) {
         return Err(FsError::Corrupt("torn block checksum mirror"));
     }
     let actual_csum = compute_block_checksum(raw);
@@ -2067,7 +2067,7 @@ impl<D: BlockDriver> BlockFs<D> {
         if pba == 0 {
             return Err(FsError::NotFound);
         }
-        let mut blk = Block4K::ZERO;
+        let mut blk = alloc::boxed::Box::new(Block4K::ZERO);
         self.read_block_checked_ro(Lba(pba), BlockKind::InodeLeaf, &mut blk)?;
         let payload = verify_block(Lba(pba), BlockKind::InodeLeaf, &blk)?;
         let leaf = decode_inode_leaf(payload)?;
@@ -3039,6 +3039,15 @@ mod tests {
 
     #[test]
     fn block_fs_sparse_holes_and_multi_megabyte_double_indirect_files() {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(run_block_fs_sparse_holes_and_multi_megabyte_double_indirect_files)
+            .expect("spawn sparse filesystem test")
+            .join()
+            .expect("sparse filesystem test panicked");
+    }
+
+    fn run_block_fs_sparse_holes_and_multi_megabyte_double_indirect_files() {
         // 1. Multi-megabyte sparse file on a tiny 64-block volume (proves holes allocate 0 blocks!).
         let sim = SimBlockVol::<64, 32>::new();
         let mut tiny_fs = BlockFs::format(sim).expect("format tiny volume");
@@ -3103,6 +3112,15 @@ mod tests {
 
     #[test]
     fn block_fs_detects_bitflip_and_recovers_from_torn_superblock() {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(run_block_fs_detects_bitflip_and_recovers_from_torn_superblock)
+            .expect("spawn torn superblock test")
+            .join()
+            .expect("torn superblock test panicked");
+    }
+
+    fn run_block_fs_detects_bitflip_and_recovers_from_torn_superblock() {
         let mut drv = CrashSimDriver::<64, 32>::new();
         drv.arm(CrashTrigger::None);
         let mut fs = BlockFs::format(drv).expect("format");
@@ -3145,6 +3163,17 @@ mod tests {
     /// and read-only mount recovery!
     #[test]
     fn block_fs_crash_and_torn_write_dst() {
+        // SimBlockVol stores both platter and volatile blocks inline. The crash oracle
+        // moves several independent snapshots through nested calls (> the harness's 2 MiB).
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(run_block_fs_crash_and_torn_write_dst)
+            .expect("spawn crash oracle")
+            .join()
+            .expect("crash oracle panicked");
+    }
+
+    fn run_block_fs_crash_and_torn_write_dst() {
         const NAMES: [&str; 6] = ["alpha", "beta", "gamma", "dir_a/x", "dir_a/y", "dir_b/z"];
 
         blaze_sim::check(Config::cases(64), |tape| {
@@ -3296,6 +3325,15 @@ mod tests {
     /// crash-recovery oracle under `blaze_sim::control`!
     #[test]
     fn block_fs_planted_bug_skip_pre_sb_sync_caught_by_oracle() {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(run_block_fs_planted_bug_skip_pre_sb_sync_caught_by_oracle)
+            .expect("spawn planted crash oracle")
+            .join()
+            .expect("planted crash oracle panicked");
+    }
+
+    fn run_block_fs_planted_bug_skip_pre_sb_sync_caught_by_oracle() {
         blaze_sim::control(
             Config::cases(128),
             BlockFsPlant::None,

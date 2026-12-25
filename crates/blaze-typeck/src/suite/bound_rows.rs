@@ -1308,6 +1308,9 @@ fn compound_clause_bounded_alias_is_rigid_and_does_not_shadow_blanket_impl() {
     let unit = fx.unit();
 
     let decode_tr = fx.tr("Decode", 1, clauses(&[]), &["Error"]);
+    let decode_err = fx.alias(decode_tr, "Error", &[p0]);
+    let decode_err_sized = fx.bound(sized, &[decode_err]);
+    fx.set_assoc_bounds(decode_tr, "Error", clauses(&[decode_err_sized]));
     let from_tr = fx.tr("From", 2, clauses(&[]), &[]);
     let impl_from_refl = fx.imp("impl<T> From<T> for T", 1, p0, Some((from_tr, &[p0])), &[], clauses(&[]));
 
@@ -1387,6 +1390,9 @@ fn non_param_projection_eq_does_not_wildcard_param_alias() {
 
     let dbg_tr = fx.tr("Dbg", 1, clauses(&[]), &[]);
     let gb_tr = fx.tr("GraphBase", 1, clauses(&[]), &["NodeId"]);
+    let node_id = fx.alias(gb_tr, "NodeId", &[p0]);
+    let node_id_sized = fx.bound(sized, &[node_id]);
+    fx.set_assoc_bounds(gb_tr, "NodeId", clauses(&[node_id_sized]));
     let err_k = fx.strukt("EdgeErr", 1, &[]);
     let err_p0 = fx.adt(err_k, &[p0]);
     let err_u8 = fx.adt(err_k, &[u8_]);
@@ -1418,7 +1424,8 @@ fn non_param_projection_eq_does_not_wildcard_param_alias() {
     // Positive: `EdgeErr<G::NodeId>: Dbg` selects `impl<N: Dbg> Dbg for EdgeErr<N>`.
     {
         let mut b = Bb::new();
-        let mk = b.path(&["mk_edge_err"]);
+        let caller_g = b.ty(crate::portable::PNode::Param(0));
+        let mk = b.path_args("mk_edge_err", &[caller_g]);
         let ev = b.call(mk, &[]);
         let nd = b.path(&["need_dbg"]);
         let call = b.call(nd, &[ev]);

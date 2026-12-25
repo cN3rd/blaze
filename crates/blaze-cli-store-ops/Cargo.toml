@@ -21,6 +21,8 @@ test-support = []
 
 [dependencies]
 serde_json.workspace = true
+serde.workspace = true
+blaze-json-check.workspace = true
 zstd.workspace = true
 blaze-blake3.workspace = true
 blaze-build-script.workspace = true
@@ -28,7 +30,6 @@ blaze-cas.workspace = true
 blaze-cli-core.workspace = true
 blaze-cli-ui.workspace = true
 blaze-core.workspace = true
-blaze-data = { workspace = true, features = ["serde-json"] }
 blaze-drive.workspace = true
 blaze-fetch.workspace = true
 blaze-hash.workspace = true

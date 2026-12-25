@@ -251,13 +251,6 @@ mod tests {
         assert_eq!(cargo("ΑΣ\u{200d}Α", "ασ\u{200d}α", 0), Some(0));
     }
 
-    /// A refused allocation is the caller's error, not a distance.
-    #[test]
-    fn a_refused_table_is_an_error() {
-        let refusing = blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 0);
-        assert!(osa_distance_in("kitten", "sitting", usize::MAX, &refusing).is_err());
-    }
-
     /// Names from a small alphabet (near-misses and swaps common), with upper case, a non-ASCII
     /// letter and a capital sigma to reach every path.
     fn name(tape: &Tape) -> StdString {

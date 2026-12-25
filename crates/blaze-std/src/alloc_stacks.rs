@@ -3130,16 +3130,10 @@ use core::alloc::{Allocator, Layout};
         assert!(vstack.reserve_cap() >= (1 << 20));
         assert_eq!(vstack.committed_bytes(), 0, "fresh OS reservation commits 0 pages");
 
-        // Growth commits pages in the virtual stack. Reset reclaims them together.
-        { 
-            let mut items = Vec::<u64>::new();
-            for i in 0u64..128 {
-                items.push(i * 3);
-            }
-            assert_eq!(items.len(), 128);
-            assert_eq!(items[127], 381);
-            drop(items);
-        }
+        // Allocate through the virtual stack, not the process-global Vec allocator.
+        let items = core::array::from_fn::<_, 128, _>(|i| i as u64 * 3);
+        let stored = vstack.alloc_slice_copy(&items).expect("commit OS pages");
+        assert_eq!(stored[127], 381);
         assert!(vstack.committed_bytes() > 0, "allocating commits OS pages on demand");
 
         vstack.reset();

@@ -8,7 +8,7 @@
 //!   [`CompileMode::ExperimentalAot`], `eager` exists only on [`CompileMode::Jit`], `mode` is
 //!   required on [`Request::Build`] (no implicit default), and `limit` exists only on ranked
 //!   [`WhyQuery`] variants while `target` exists only on [`WhyQuery::Target`].
-//! - **Strict decoding with dotted paths**: built on [`serde_json`] and [`blaze_data::Cursor`],
+//! - **Strict decoding with dotted paths**: built on [`serde_json`] and typed API field readers,
 //!   refusing unknown keys (with typo suggestions), missing required fields, duplicate keys, wrong
 //!   JSON types, out-of-range integers, and unknown variant tags with exact dotted paths (e.g.
 //!   `mode`, `mode.kind`, `query.limit`).
@@ -31,13 +31,16 @@
 
 extern crate alloc;
 
+use alloc::string::ToString;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_data::{Cursor, Fields, FromValue, Map, Shape, ShapeError, ToValue, Value};
+mod wire;
+pub use wire::{Kind, Shape, ShapeError};
+use wire::{Cursor, Fields, FromValue, Map, ToValue, Value, object};
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, LinearGuard, String, Vec, cap};
-use blaze_tab::{FromTabError, Limits as TabLimits, read_typed, write_typed};
+use blaze_tab::{Limits as TabLimits, read};
 
 mod build_spec;
 
@@ -822,14 +825,6 @@ impl<A: Allocator> fmt::Debug for ApiTabDecodeError<A> {
 
 impl<A: Allocator> core::error::Error for ApiTabDecodeError<A> {}
 
-impl<A: Allocator> From<FromTabError<A>> for ApiTabDecodeError<A> {
-    fn from(err: FromTabError<A>) -> Self {
-        match err {
-            FromTabError::Syntax(e) => Self::Syntax(e),
-            FromTabError::Shape(e) => Self::Schema(e),
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Strict FromValue / ToValue implementations
@@ -980,8 +975,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Target
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Target<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         match self {
             Self::Workspace => {
                 put(&mut map, "kind", "workspace", &alloc);
@@ -1011,7 +1006,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
                 }
             }
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1026,8 +1021,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Compil
 }
 
 impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CompileMode {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         match *self {
             Self::Jit { eager } => {
                 put(&mut map, "kind", "jit", &alloc);
@@ -1038,7 +1033,7 @@ impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CompileM
                 put(&mut map, "opt_all", &opt_all, &alloc);
             }
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1052,10 +1047,10 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Safety
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for SafetyPolicy<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "allow_all_unsafe", &self.allow_all_unsafe, &alloc);
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1072,12 +1067,12 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for DebugO
 }
 
 impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for DebugOpts {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "stats", &self.stats, &alloc);
         put(&mut map, "causal_parquet", &self.causal_parquet, &alloc);
         put(&mut map, "plain", &self.plain, &alloc);
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1100,8 +1095,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for WhyQue
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for WhyQuery<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         match self {
             Self::Summary { limit } => {
                 put(&mut map, "kind", "summary", &alloc);
@@ -1120,7 +1115,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
                 put(&mut map, "target", target, &alloc);
             }
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1161,8 +1156,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Reques
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Request<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "cmd", self.cmd_str(), &alloc);
         match self {
             Self::Check { target, safety, debug } | Self::Test { target, safety, debug } => {
@@ -1189,7 +1184,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
                 put(&mut map, "query", query, &alloc);
             }
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1206,7 +1201,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Diagno
 }
 
 impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for DiagnosticSeverity {
-    fn to_value(&self, alloc: B) -> Value<B> {
+    fn to_value(&self, alloc: B) -> Value {
         self.as_str().to_value(alloc)
     }
 }
@@ -1227,8 +1222,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Diagno
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Diagnostic<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "severity", &self.severity, &alloc);
         put(&mut map, "message", &self.message, &alloc);
         if let Some(code) = &self.code {
@@ -1243,7 +1238,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
         if let Some(column) = &self.column {
             put(&mut map, "column", column, &alloc);
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1262,8 +1257,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Comman
 }
 
 impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CommandStats {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "wall_ms", &self.wall_ms, &alloc);
         put(&mut map, "tasks_total", &self.tasks_total, &alloc);
         put(&mut map, "tasks_cached", &self.tasks_cached, &alloc);
@@ -1271,7 +1266,7 @@ impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CommandS
         if let Some(rss) = &self.peak_rss_bytes {
             put(&mut map, "peak_rss_bytes", rss, &alloc);
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1288,14 +1283,14 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Respon
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for ResponseError<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         put(&mut map, "code", &self.code, &alloc);
         put(&mut map, "message", &self.message, &alloc);
         if let Some(path) = &self.path {
             put(&mut map, "path", path, &alloc);
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1321,8 +1316,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Respon
 }
 
 impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Response<A> {
-    fn to_value(&self, alloc: B) -> Value<B> {
-        let mut map = Map::new_in(alloc.clone());
+    fn to_value(&self, alloc: B) -> Value {
+        let mut map = Map::new();
         match self {
             Self::Ok { exit_code, diagnostics, artifact, stdout, stderr, tab, stats } => {
                 put(&mut map, "status", "ok", &alloc);
@@ -1350,7 +1345,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
                 put(&mut map, "diagnostics", diagnostics, &alloc);
             }
         }
-        Value::Map(map)
+        object(map)
     }
 }
 
@@ -1376,11 +1371,9 @@ fn decode_json_with_limit<A: Allocator + Clone + core::alloc::AllocatorClone, T:
     if bytes.len() > most {
         return Err(ApiDecodeError::TooLarge { len: bytes.len(), most });
     }
-    serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(ApiDecodeError::Syntax)?;
+    serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes).map_err(ApiDecodeError::Syntax)?;
     let raw: serde_json::Value = serde_json::from_slice(bytes).map_err(ApiDecodeError::Syntax)?;
-    let value = blaze_data::serde_value::from_json_in(&raw, alloc.clone())
-        .map_err(|message| ApiDecodeError::Syntax(<serde_json::Error as serde::de::Error>::custom(message)))?;
-    Cursor::root(&value, alloc).get().map_err(ApiDecodeError::Schema)
+    Cursor::root(&raw, alloc).get().map_err(ApiDecodeError::Schema)
 }
 
 /// Strictly decode a canonical JSON [`Request`] of at most 1 MiB in `alloc`.
@@ -1397,6 +1390,9 @@ pub fn decode_request_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
 // API values contain neither bytes nor non-finite floats. If that changes, return
 // a diagnostic that cannot be mistaken for a valid request or response.
 fn encode_rpc_json<B: Allocator + Clone + core::alloc::AllocatorClone, T: ToValue<B>>(value: &T, alloc: B) -> String<B> {
+    if !value.representable() {
+        return String::from_str_in(r#""API JSON encoding failed: non-finite float""#, alloc);
+    }
     let data = value.to_value(alloc.clone());
     match serde_json::to_string(&data) {
         Ok(text) => String::from_str_in(&text, alloc),
@@ -1458,6 +1454,14 @@ pub fn decode_request_tab<'a>(
     decode_tab(tab, alloc)
 }
 
+/// Strictly decode an API response from compact `blaze-tab` text.
+pub fn decode_response_tab<'a>(
+    tab: &str,
+    alloc: Alloc<'a>,
+) -> Result<Response<Alloc<'a>>, ApiTabDecodeError<Alloc<'a>>> {
+    decode_tab(tab, alloc)
+}
+
 fn decode_tab<'a, T: FromValue<Alloc<'a>>>(
     tab: &str,
     alloc: Alloc<'a>,
@@ -1468,7 +1472,10 @@ fn decode_tab<'a, T: FromValue<Alloc<'a>>>(
         most_bytes: tab.len().min(MAX_REQUEST_BYTES),
         ..TabLimits::SHIPPED
     };
-    read_typed(tab.as_bytes(), limits, alloc).map_err(Into::into)
+    let data = read(tab.as_bytes(), limits, alloc).map_err(ApiTabDecodeError::Syntax)?;
+    let raw = serde_json::to_value(&data).map_err(|error|
+        ApiTabDecodeError::Schema(ShapeError::root_invalid(alloc, &error.to_string())))?;
+    Cursor::root(&raw, alloc).get().map_err(ApiTabDecodeError::Schema)
 }
 
 /// Encoding can fail either in the wire codec or when copying its output into capability storage.
@@ -1476,6 +1483,7 @@ fn decode_tab<'a, T: FromValue<Alloc<'a>>>(
 pub enum ApiEncodeError<E> {
     Write(E),
     Alloc(AllocFailure),
+    Unrepresentable(&'static str),
 }
 
 impl<E: fmt::Display> fmt::Display for ApiEncodeError<E> {
@@ -1483,6 +1491,7 @@ impl<E: fmt::Display> fmt::Display for ApiEncodeError<E> {
         match self {
             Self::Write(error) => write!(f, "cannot encode API value: {error}"),
             Self::Alloc(error) => write!(f, "cannot allocate encoded API text: {error}"),
+            Self::Unrepresentable(error) => write!(f, "cannot encode API value as TAB: {error}"),
         }
     }
 }
@@ -1501,13 +1510,22 @@ fn finish_encoding<E>(
 }
 
 fn encode_json<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> JsonEncoding {
+    if !value.representable() {
+        return Err(ApiEncodeError::Write(<serde_json::Error as serde::ser::Error>::custom(
+            "non-finite float is not JSON",
+        )));
+    }
     let data = value.to_value(alloc);
     let text = serde_json::to_string(&data).map_err(ApiEncodeError::Write)?;
     blaze_own::cap::try_to_owned(&text).map_err(ApiEncodeError::Alloc)
 }
 
 fn encode_tab<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> TabEncoding<'a> {
-    finish_encoding(write_typed(value, alloc))
+    if !value.representable() {
+        return Err(ApiEncodeError::Unrepresentable("non-finite float is not JSON"));
+    }
+    let json = value.to_value(alloc);
+    finish_encoding(blaze_tab::write_json(&json, alloc))
 }
 
 /// Encode `request` as deterministic LLM-first `blaze-tab` text in `alloc`.
@@ -1534,12 +1552,12 @@ pub(crate) fn opt_str_eq<A: Allocator, B: Allocator>(a: &Option<String<A>>, b: &
 }
 
 pub(crate) fn put<B: Allocator + Clone + core::alloc::AllocatorClone, T: ToValue<B> + ?Sized>(
-    map: &mut Map<B>,
+    map: &mut Map<alloc::string::String, Value>,
     key: &str,
     value: &T,
     alloc: &B,
 ) {
-    map.insert(String::from_str_in(key, alloc.clone()), value.to_value(alloc.clone()));
+    map.insert(key.into(), value.to_value(alloc.clone()));
 }
 
 pub(crate) fn take_bool_or_false<A: Allocator + Clone + core::alloc::AllocatorClone>(

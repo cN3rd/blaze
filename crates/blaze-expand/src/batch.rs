@@ -131,7 +131,7 @@ use super::{
         let source = "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)] struct Value(u8);";
         let mut derives = crate::some(crate::ok(ItemAttrs::new(crate::ok(lex(source, edition, alloc)))
             .derives(&mut |_, _| Ok::<_, core::convert::Infallible>(false))));
-        let rules = crate::ok(lex("{ ($name:ident) => { struct $name; }; }", edition, alloc));
+        let rules = crate::ok(lex("($name:ident) => { struct $name; };", edition, alloc));
         let rule_input = crate::ok(lex_inside("Made", edition, alloc));
         let builtin_input = crate::ok(lex_inside(r#""hello", " world""#, edition, alloc));
         let defs = [

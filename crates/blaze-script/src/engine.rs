@@ -25,9 +25,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde_json::{Map, Value};
 use crate::{
     input::{Fields, Input, InputError},
-    json::{self, Map, Value},
+    json,
     pyfmt::{repr, repr_str},
     pyjson::dumps,
     pystr,
@@ -204,7 +205,7 @@ impl Input for EngineSpec {
 impl EngineSpec {
     /// `dataclasses.asdict(spec)`.
     pub fn to_value(&self) -> Value {
-        crate::json!({"kind": self.kind, "blaze": self.blaze, "backend": self.backend, "dev_backend": self.dev_backend})
+        serde_json::json!({"kind": self.kind, "blaze": self.blaze, "backend": self.backend, "dev_backend": self.dev_backend})
     }
 }
 
@@ -288,7 +289,7 @@ fn proof_answer(step: &str, proof: &Path, cwd: &Path, given: &Value) -> Result<(
 /// (`blaze_v2_proof::tree`); the directories named in `skip` at the top are left out.
 pub fn tree_digest(root: &Path, skip: &[String], proof: &Path) -> Result<String, Fault> {
     let tree = absolute_argument(root)?;
-    let given = crate::json!({"tree": tree, "skip": skip});
+    let given = serde_json::json!({"tree": tree, "skip": skip});
     let step = format!("tree digest of {}", shown(root));
     let (status, said) = proof_answer(&step, proof, root, &given)?;
     if status != 0 {
@@ -309,7 +310,7 @@ pub fn first_difference_by(proof: &Path, a: &Path, b: &Path) -> Result<String, F
     let step = format!("where {} and {} first differ", shown(a), shown(b));
     let first = absolute_argument(a)?;
     let second = absolute_argument(b)?;
-    let given = crate::json!({"first": first, "second": second});
+    let given = serde_json::json!({"first": first, "second": second});
     let cwd = Path::new(&first).parent().ok_or_else(|| Fault::Failed(format!("{step}: missing parent directory")))?;
     let (status, said) = proof_answer(&step, proof, cwd, &given)?;
     let Some(difference) = said.get("differs_at") else {
@@ -415,7 +416,7 @@ pub fn platform_name() -> &'static str {
 #[derive(Debug, Default)]
 struct Records {
     /// Its label and its `blaze-work` line, or None where it printed none.
-    worked: BTreeMap<String, Vec<(String, Option<Map>)>>,
+    worked: BTreeMap<String, Vec<(String, Option<Map<String, Value>>)>>,
     /// Beside each of those, the `blaze-report` lines the command printed.
     reported: BTreeMap<String, Vec<Vec<String>>>,
     /// Every command through `build`, in order: its step and its seconds.
@@ -643,7 +644,7 @@ impl Engine {
         let key = shown(home);
         let from = mark.sizes.get("requests").copied().unwrap_or(0);
         let records = self.records();
-        let since: Vec<(String, Option<Map>)> =
+        let since: Vec<(String, Option<Map<String, Value>>)> =
             records.worked.get(&key).map(|all| all.iter().skip(from).cloned().collect()).unwrap_or_default();
         let reports: Vec<String> =
             records.reported.get(&key).map(|all| all.iter().skip(from).flatten().cloned().collect()).unwrap_or_default();
@@ -651,7 +652,7 @@ impl Engine {
         if since.is_empty() {
             return failed(format!("what the daemon of {key} did: no build, test or run since the mark"));
         }
-        let mut lines: Vec<(&str, &Map)> = Vec::new();
+        let mut lines: Vec<(&str, &Map<String, Value>)> = Vec::new();
         for (label, line) in &since {
             lines.push((label, required(label, line.as_ref())?));
         }
@@ -663,14 +664,14 @@ impl Engine {
             }
             Ok(sum)
         };
-        let mut links: Vec<(&str, &Map)> = Vec::new();
+        let mut links: Vec<(&str, &Map<String, Value>)> = Vec::new();
         for (label, line) in &lines {
             let items: &[Value] = match line.get("links") {
                 None => &[],
-                Some(value) => value.as_list().ok_or_else(|| Fault::Failed(format!("{label}: expected a list of links")))?,
+                Some(value) => value.as_array().ok_or_else(|| Fault::Failed(format!("{label}: expected a list of links")))?,
             };
             for it in items {
-                let Value::Map(it) = it else {
+                let Value::Object(it) = it else {
                     return failed(format!("{label}: expected a link object"));
                 };
                 if it.get("how").and_then(Value::as_str).is_none() || it.get("path").and_then(Value::as_str).is_none() {
@@ -679,11 +680,11 @@ impl Engine {
                 links.push((label, it));
             }
         }
-        let how = |it: &Map| it.get("how").and_then(Value::as_str).map(str::to_owned);
-        let path = |it: &Map| crate::pyfmt::py_str(it.get("path").unwrap_or(&Value::Null));
+        let how = |it: &Map<String, Value>| it.get("how").and_then(Value::as_str).map(str::to_owned);
+        let path = |it: &Map<String, Value>| crate::pyfmt::py_str(it.get("path").unwrap_or(&Value::Null));
         let link = if let Some((label, it)) = links.iter().find(|(_, it)| how(it).as_deref() == Some("full")) {
             let why: Vec<String> =
-                it.get("why").and_then(Value::as_list).into_iter().flatten().map(crate::pyfmt::py_str).collect();
+                it.get("why").and_then(Value::as_array).into_iter().flatten().map(crate::pyfmt::py_str).collect();
             format!("placed whole: {label}: {} ({})", path(it), why.join(", "))
         } else if let Some((label, it)) = links.iter().find(|(_, it)| how(it).as_deref() == Some("first")) {
             format!("first link: {label}: {}", path(it))
@@ -692,7 +693,7 @@ impl Engine {
         } else {
             "patched in place".to_owned()
         };
-        let mut said: Vec<String> = lines.iter().map(|(_, line)| dumps_sorted(&Value::Map((*line).clone()))).collect();
+        let mut said: Vec<String> = lines.iter().map(|(_, line)| dumps_sorted(&Value::Object((*line).clone()))).collect();
         said.extend(reports.iter().cloned());
         Ok(Work {
             compiled: Some(total("compiled")?),
@@ -713,7 +714,7 @@ impl Engine {
         let said = ran.said(3000);
         let answer = json_answer("the codegen inputs", ran)?;
         let mut out = BTreeMap::new();
-        let Value::Map(inputs) = &answer else {
+        let Value::Object(inputs) = &answer else {
             return failed(format!("`blaze codegen-inputs --format=json` printed no object of hex strings:\n{said}"));
         };
         for (k, v) in inputs.iter() {
@@ -741,13 +742,13 @@ impl Engine {
         let ran = self.command("the tables", "tables", &["--format=json".to_owned()], ws, env, 600.0)?;
         let said = ran.said(3000);
         let answer = json_answer("the tables", ran)?;
-        let Value::Map(answer) = &answer else {
+        let Value::Object(answer) = &answer else {
             return failed(format!("`blaze tables --format=json` printed no object:\n{said}"));
         };
         let mut out = BTreeMap::new();
         for (name, sizes) in answer.iter() {
             let label = format!("`blaze tables` table {name}");
-            let Value::Map(sizes) = sizes else {
+            let Value::Object(sizes) = sizes else {
                 return failed(format!("{label}: {} is not {{\"elements\": N, \"bytes\": N}}", repr(sizes)));
             };
             out.insert(name.to_owned(), Table { elements: work_count(&label, sizes, "elements")?, bytes: work_count(&label, sizes, "bytes")? });

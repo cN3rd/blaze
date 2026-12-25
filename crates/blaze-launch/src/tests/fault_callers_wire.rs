@@ -1,6 +1,6 @@
 //! The run wire's `Up::Fault` with the faulting thread's callers (run schema 3, wire/fault.rs
 //! `Callers`): none, one, eight (every one named) and the full 32 (eight named), each walk end,
-//! read back as written as deterministic CBOR (`blaze_data::cbor::check`, the oracle); every cut
+//! read back as written as deterministic CBOR (the local checker, the oracle); every cut
 //! refused; more spots than return addresses, 33 return addresses and an unknown end refused
 //! by name.
 

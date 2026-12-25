@@ -22,10 +22,11 @@
 //! ```
 
 use std::path::{Path, PathBuf};
+use serde_json::{Map, Value};
 
 use crate::{
     engine::{EngineSpec, Fault, root},
-    json::{self, Map, Put, Value},
+    json::{self, Put},
     pyfmt::float_repr,
     pyjson::dumps_indent,
     pypath::pure_path,
@@ -90,7 +91,8 @@ impl Number {
         match self {
             Number::Int(n) => json::of(n),
             Number::Float(f) if !f.is_finite() => Value::Null,
-            Number::Float(f) => Value::Float(*f),
+            Number::Float(f) if f.is_finite() => serde_json::Value::from(*f),
+            Number::Float(_) => crate::fail("report", "non-finite JSON number"),
             Number::Str(s) => json::text(s),
             Number::Bool(b) => Value::Bool(*b),
             Number::None => Value::Null,
@@ -151,7 +153,7 @@ impl Outcome {
     /// `dataclasses.asdict(outcome)`.
     pub fn to_value(&self) -> Value {
         let numbers = json::object(self.numbers.iter().map(|(k, v)| (k, v.to_value())));
-        crate::json!({"name": self.name, "verdict": self.verdict.name(), "detail": self.detail, "numbers": numbers})
+        serde_json::json!({"name": self.name, "verdict": self.verdict.name(), "detail": self.detail, "numbers": numbers})
     }
 
     /// The line `Report.add` prints: `PASS       name  k=v  first line of the detail`.
@@ -167,7 +169,7 @@ impl Outcome {
 /// never an empty string, a `null` or a number that reads as a value (rule 61: a measurement
 /// rests on the facts its report states).
 pub fn unreadable(cause: String) -> Value {
-    crate::json!({"unreadable": cause})
+    serde_json::json!({"unreadable": cause})
 }
 
 /// A fact read, or [`unreadable`] with why.
@@ -286,7 +288,7 @@ pub fn host() -> Value {
         Err(std::env::VarError::NotUnicode(_)) => unreadable("BLAZE_BENCH_MACHINE is not UTF-8".to_owned()),
     };
     out.put("name", name);
-    Value::Map(out)
+    Value::Object(out)
 }
 
 /// A run's result, built one outcome at a time.
@@ -297,7 +299,7 @@ pub struct Report {
     pub out: Option<PathBuf>,
     pub started: String,
     pub outcomes: Vec<Outcome>,
-    pub extra: Map,
+    pub extra: Map<String, Value>,
 }
 
 impl Report {
@@ -376,8 +378,8 @@ impl Report {
         result.put("ended", json::text(ended));
         result.put("outcomes", json::list(self.outcomes.iter().map(Outcome::to_value)));
         result.put("counts", json::object(self.counts().into_iter().map(|(v, n)| (v.name(), json::of(&n)))));
-        result.put("extra", Value::Map(self.extra.clone()));
-        Value::Map(result)
+        result.put("extra", Value::Object(self.extra.clone()));
+        Value::Object(result)
     }
 
     /// The closing line: `<script>: 1 error, 3 pass; result <out>`.
@@ -437,7 +439,7 @@ mod tests {
         rep.add("a", Verdict::Error, "d", vec![("x", Number::Float(2.0))]);
         rep.add("b", Verdict::Pass, "", vec![]);
         rep.extra.put("work", json::text("/w"));
-        let said = dumps_indent(&rep.result(Value::Map(json::map()), Err("no checkout".to_owned()), "2026-11-11T00:00:01Z"), 1);
+        let said = dumps_indent(&rep.result(Value::Object(json::map()), Err("no checkout".to_owned()), "2026-11-11T00:00:01Z"), 1);
         // json.dumps(result, indent=1) of report.py's dict, by Python 3.13, but for a commit
         // that could not be read: `{"unreadable": why}` (report.py wrote `null`).
         let want = "{\n \"script\": \"s.py\",\n \"engine\": {\n  \"kind\": \"v2\",\n  \"blaze\": \"b\",\n  \"backend\": \"cranelift\",\n  \"dev_backend\": \"default\"\n },\n \"host\": {},\n \"commit\": {\n  \"unreadable\": \"no checkout\"\n },\n \"started\": \"2026-11-11T00:00:00Z\",\n \"ended\": \"2026-11-11T00:00:01Z\",\n \"outcomes\": [\n  {\n   \"name\": \"a\",\n   \"verdict\": \"error\",\n   \"detail\": \"d\",\n   \"numbers\": {\n    \"x\": 2.0\n   }\n  },\n  {\n   \"name\": \"b\",\n   \"verdict\": \"pass\",\n   \"detail\": \"\",\n   \"numbers\": {}\n  }\n ],\n \"counts\": {\n  \"error\": 1,\n  \"pass\": 1\n },\n \"extra\": {\n  \"work\": \"/w\"\n }\n}";

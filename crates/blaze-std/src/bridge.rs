@@ -247,7 +247,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
     };
     use crate::{
         cap::{String as CapString, Vec as CapVec},
-        data::{Int, Map, Value},
+        tab::{Map, Value},
         digest, glob, iter, mem, tab,
         vec::Vec as OwnVec,
     };
@@ -411,7 +411,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
         );
         row.insert(
             blaze_own::String::from_str_in("count", alloc),
-            Value::Int(Int::from_u64(7)),
+            Value::Int(7u64.into()),
         );
         let mut rows = OwnVec::new_in(alloc);
         rows.push(Value::Map(row));

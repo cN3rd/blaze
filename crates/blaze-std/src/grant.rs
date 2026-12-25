@@ -34,7 +34,6 @@
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_data::{Int, Map, Value};
 use blaze_own::{SharedAlloc, String, Vec};
 use blaze_text::{Writes as _, text_in};
 
@@ -238,29 +237,29 @@ impl Manifest {
     /// The manifest as compact JSON, keys sorted:
     /// `{"params":[{"fills_itself":false,"kind":"dir","name":"data","write":false}],"version":1}`.
     pub fn write<A: Allocator + Clone>(&self, a: A) -> String<A> {
-        let mut params = Vec::with_capacity_in(self.params.len(), a.clone());
+        let mut params = alloc::vec::Vec::with_capacity(self.params.len());
         for param in self.params {
-            let mut map = Map::new_in(a.clone());
-            let key = |k: &str| String::from_str_in(k, a.clone());
-            map.insert(key("name"), Value::Text(key(param.name)));
-            map.insert(key("kind"), Value::Text(key(param.kind.name())));
-            map.insert(key("fills_itself"), Value::Bool(param.kind.fills_itself()));
+            let mut map = serde_json::Map::new();
+            map.insert("fills_itself".into(), param.kind.fills_itself().into());
+            map.insert("kind".into(), param.kind.name().into());
+            map.insert("name".into(), param.name.into());
             match param.kind {
                 Kind::Dir { write } => {
-                    map.insert(key("write"), Value::Bool(write));
+                    map.insert("write".into(), write.into());
                 }
                 Kind::Whole(capability) => {
-                    map.insert(key("capability"), Value::Text(key(capability)));
+                    map.insert("capability".into(), capability.into());
                 }
                 Kind::Args | Kind::Out | Kind::In | Kind::Clock | Kind::Mem | Kind::Spec | Kind::Heap | Kind::Net | Kind::Env => {}
             }
-            compose::write_shape(param, &mut map, a.clone());
-            params.push(Value::Map(map));
+            compose::write_shape(param, &mut map);
+            map.sort_keys();
+            params.push(serde_json::Value::Object(map));
         }
-        let mut root = Map::new_in(a.clone());
-        root.insert(String::from_str_in("version", a.clone()), Value::Int(Int::from_u64(crate::spec::VERSION)));
-        root.insert(String::from_str_in("params", a.clone()), Value::List(params));
-        match serde_json::to_string(&Value::Map(root)) {
+        let mut root = serde_json::Map::new();
+        root.insert("params".into(), serde_json::Value::Array(params));
+        root.insert("version".into(), crate::spec::VERSION.into());
+        match serde_json::to_string(&serde_json::Value::Object(root)) {
             Ok(text) => String::from_str_in(&text, a),
             Err(_) => unreachable!("a manifest's value is text, booleans, integers, lists and maps"),
         }

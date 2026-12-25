@@ -12,6 +12,7 @@ use std::path::Path;
 use blaze_core::sim::{Faults, Sim};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
+use blaze_keyed::store::{RowRefused, StoreError};
 use blaze_mem::Frame;
 
 use super::{
@@ -213,7 +214,14 @@ fn broken(core: Plant) -> (u32, u32) {
             must_ok(command(&first, 0..40), "the first command");
             let second = process(first.into_store().into_driver(), 2, core, &root);
             second.cut(Some(Cut::After(at)));
-            let reached = must_ok(super::lent::reached_or_cut(command(&second, 100..160)), "the second command refused by more than the cut");
+            let reached = match super::lent::reached_or_cut(command(&second, 100..160)) {
+                Ok(reached) => reached,
+                Err(super::lent::LentError::Store {
+                    why: StoreError::Row { why: RowRefused::Unaligned { .. }, .. },
+                    ..
+                }) if core == Plant::Unpadded => return (broken + 1, cuts + 1),
+                Err(other) => panic!("the second command refused by more than the cut: {other:?}"),
+            };
             let mut sim = second.into_store().into_driver();
             if power {
                 sim.crash();

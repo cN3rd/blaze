@@ -46,7 +46,7 @@ use crate::{
     Block, Flags, Func, Op, Ty, View,
     arith::{iconst_value, sext},
     cfg::{CfgAnalysis, LoopAnalysis},
-    func::{MemAttrsRec, ParamFactsRec, RefId, RefKind, SlotId},
+    func::{MemAttrsRec, ParamFactsRec, RefId, RefKind, SigId, SlotId},
     op::{CallKind, ConstKind, MemoryRole, PtrDerivation},
     verify,
 };
@@ -3901,6 +3901,77 @@ fn ptrs_provably_disjoint(
 /// Check all open writer-to-reader intervals in one sweep. Readers arrive in
 /// instruction order, before grouping by slot. A position of zero can never
 /// be strictly between a writer and its reader.
+fn protected_entry_bytes(view: &View<'_>, ptr: u32, len: u64, align: u8) -> bool {
+    if view.blocks() == 0 || view.op(to_idx(ptr)) != Op::Param {
+        return false;
+    }
+    let params = view.params(Block(0));
+    let Some(param_index) = to_idx(ptr).checked_sub(params.start).filter(|&i| i < params.len()) else {
+        return false;
+    };
+    view.sig(SigId(view.head.sig)).params.get(param_index)
+        .and_then(|p| view.facts(p))
+        .is_some_and(|facts| facts.deref >= len && facts.align >= align && facts.bits & ParamFactsRec::NOALIAS != 0)
+}
+
+fn nontrapping_proven_load(view: &View<'_>, inst: usize) -> bool {
+    if view.op(inst) != Op::Load || Flags(at_u8(view.flags, inst)).0 != 0 {
+        return false;
+    }
+    let ty = Ty(at_u16(view.tys, inst));
+    let all_bits_valid = ty.is_int()
+        || matches!(ty.form(), crate::ty::Form::Vector) && ty.elem().is_int() && ty.elem() != crate::Scalar::I1;
+    if !all_bits_valid {
+        return false;
+    }
+    let at = to_idx(at_u32(view.data, inst));
+    let ptr = at_u32(view.extra, at);
+    let off = signed_mem_offset(at_u32(view.extra, at.saturating_add(1)));
+    if off < 0 {
+        return false;
+    }
+    let Some(len) = access_bytes(ty, view.head.ptr_bits).and_then(|bytes| bytes.checked_add(off))
+        .and_then(|bytes| u64::try_from(bytes).ok()) else {
+        return false;
+    };
+    let align = match view.mem_attrs(inst) {
+        Some(attrs) if attrs.range == 0 => attrs.align,
+        None => 0,
+        Some(_) => return false,
+    };
+    protected_entry_bytes(view, ptr, len, align)
+}
+
+fn nontrapping_private_copy(view: &View<'_>, inst: usize, alias: Option<&AliasAnalysis<Alloc<'_>>>) -> bool {
+    if view.blocks() == 0 || !matches!(view.op(inst), Op::Memcpy | Op::Memmove) || Flags(at_u8(view.flags, inst)).0 != 0 {
+        return false;
+    }
+    let at = to_idx(at_u32(view.data, inst));
+    let dst = at_u32(view.extra, at);
+    let src = at_u32(view.extra, at.saturating_add(1));
+    let len_val = at_u32(view.extra, at.saturating_add(2));
+    let Some(len) = Fitting.const_u64(view, to_idx(len_val)).filter(|&len| len > 0) else {
+        return false;
+    };
+    let Some((dst_slot, dst_off)) = resolve_slot_copy_range(view, dst, len) else {
+        return false;
+    };
+    let (dst_align, src_align) = view.mem_attrs(inst).map_or((0, 0), |m| (m.align, m.src_align));
+    let Some(dst_rec) = view.slots.get(to_idx(dst_slot)) else { return false };
+    if !alias.is_some_and(|a| a.is_non_escaping(dst_slot)) || dst_off != 0
+        || dst_rec.align < dst_align
+        || crate::func::SlotKind::from_byte(dst_rec.kind) != Some(crate::func::SlotKind::Temp)
+    {
+        return false;
+    }
+    if let Some((src_slot, src_off)) = resolve_slot_copy_range(view, src, len) {
+        return src_slot != dst_slot && src_off == 0
+            && alias.is_some_and(|a| a.is_non_escaping(src_slot))
+            && view.slots.get(to_idx(src_slot)).is_some_and(|rec| rec.align >= src_align);
+    }
+    protected_entry_bytes(view, src, len, src_align)
+}
+
 fn reject_blocked_temp_copies(
     view: &View<'_>,
     block_of: &[u32],
@@ -3910,6 +3981,9 @@ fn reject_blocked_temp_copies(
     wave_alloc: Alloc<'_>,
 ) {
     let Some(last) = readers.last() else { return };
+    let has_protected_source = view.blocks() > 0 && view.params(Block(0))
+        .any(|p| protected_entry_bytes(view, to_u32(p), 1, 0));
+    let alias = has_protected_source.then(|| AliasAnalysis::analyze(view, wave_alloc));
     let mut lifetime = scratch_filled(writers.len(), 0u32, wave_alloc);
     let mut last_reset = 0u32;
     let mut barrier = 0u32;
@@ -3946,6 +4020,8 @@ fn reject_blocked_temp_copies(
         } else {
             let blocks = if op == Op::TargetIntrinsic {
                 !view.is_pure_target_intrinsic(inst)
+            } else if nontrapping_private_copy(view, inst, alias.as_ref()) || nontrapping_proven_load(view, inst) {
+                false
             } else {
                 op.may_read_memory() || op.may_clobber_memory() || op_may_trap_or_diverge(view, inst)
             };
@@ -5100,6 +5176,33 @@ mod tests {
         func::{BlockKind, Conv, ParamFactsRec, RefId, RefKind, SlotKind},
         tests::{must_ok_msg, must_some_msg},
     };
+
+    #[test]
+    fn interleaved_copy_motion_requires_full_protected_source_extent() {
+        for (deref, allowed) in [(0, false), (15, false), (16, true)] {
+            let alloc = blaze_own::testing::heap().alloc();
+            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let source = Param {
+                facts: Facts { deref, bits: ParamFactsRec::NOALIAS, ..Facts::default() },
+                ..Param::of(Ty::PTR)
+            };
+            let sig = b.sig(Conv::C, Variadic::No, &[source], &[]);
+            b.set_signature(sig);
+            let entry = b.create_block(BlockKind::Normal);
+            b.begin(entry);
+            let src = b.param(Ty::PTR);
+            let slot = b.slot(16, 4, SlotKind::Temp);
+            let dst = b.slot_addr(slot);
+            let size = b.iconst(Ty::I64, 16);
+            b.bulk(Op::Memcpy, Flags::NONE, dst, src, size, MemAttrs::aligned(0));
+            b.ret(&[]);
+            let func = must_ok_msg(b.finish_checked(), "valid copy proof fixture");
+            let view = func.view();
+            let copy = must_some_msg((0..view.len()).find(|&i| view.op(i) == Op::Memcpy), "copy instruction");
+            let alias = AliasAnalysis::analyze(&view, alloc);
+            assert_eq!(super::nontrapping_private_copy(&view, copy, Some(&alias)), allowed);
+        }
+    }
 
     struct OneCallee<'a> {
         view: View<'a>,

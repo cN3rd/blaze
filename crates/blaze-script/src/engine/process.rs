@@ -9,9 +9,9 @@ use std::{
 };
 
 use super::{Env, Fault, SCRUBBED, failed, toolchain};
+use serde_json::Value;
 use crate::{
     child::{GroupMode, kill_and_reap, wait_error},
-    json::Value,
     pyfmt::repr,
 };
 

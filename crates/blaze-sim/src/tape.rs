@@ -540,6 +540,10 @@ impl Tape {
     /// of one raw `SplitMix64` draw on a seeded one. A recorded tape holds its bound first and
     /// records the choice. The overrun panics after the lock is let go.
     fn draw(&self, label: &'static str, most: u64, canonical: impl FnOnce(u64) -> u64) -> u64 {
+        self.draw_with(label, most, |rng| canonical(rng.next_u64()))
+    }
+
+    fn draw_with(&self, label: &'static str, most: u64, canonical: impl FnOnce(&mut SplitMix64) -> u64) -> u64 {
         let recording = self.recording;
         #[cfg(test)]
         let plant = self.plant;
@@ -567,10 +571,10 @@ impl Tape {
                         let value = match replayed {
                             // Already canonical; lowered to fit a draw that changed its bound.
                             Some(copied) => copied.min(most),
-                            None => canonical(rng.next_u64()),
+                            None => canonical(rng),
                         };
                         #[cfg(not(feature = "edge-first"))]
-                        let value = canonical(rng.next_u64());
+                        let value = canonical(rng);
                         value
                     }
                 },
@@ -638,7 +642,7 @@ impl Tape {
 
     /// Below `n`, 0 when `n` is 0 (which still draws, as `SplitMix64::below` does); calm is 0.
     pub fn below(&self, n: u64, label: &'static str) -> u64 {
-        self.draw(label, n.saturating_sub(1), |r| if n == 0 { 0 } else { r % n })
+        self.draw_with(label, n.saturating_sub(1), |rng| rng.below(n))
     }
 
     /// `below` for an index into something `len` long; calm is 0.
@@ -662,7 +666,7 @@ impl Tape {
             }
             return false;
         }
-        self.draw(label, 1, |r| u64::from(r % n == 0)) != 0
+        self.draw_with(label, 1, |rng| u64::from(rng.one_in(n))) != 0
     }
 
     /// True with probability `p`: never at `p <= 0` and always at `p >= 1`, neither drawing;

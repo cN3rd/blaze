@@ -1,8 +1,6 @@
 //! `bstd::test::assert_eq!`, `assert_ne!`, [`expect_err`] and [`expect_ok`]: a test's
-//! comparisons and `Result` checks that print what they saw through blaze-text's reflection
-//! debug ([`Writes::debug`]), so the types a test compares need no `#[derive(Debug)]` and no
-//! `Debug` impl kept only for tests (core's `assert_eq!` and `Result::unwrap_err` ask
-//! `T: Debug` of every value they might print).
+//! comparisons and `Result` checks that print what they saw through
+//! [`core::fmt::Debug`]. Compared values need a `Debug` implementation.
 //!
 //! | was | is |
 //! |---|---|
@@ -15,8 +13,7 @@
 //!
 //! The message is one expression of any [`Show`] type, not a format string: a literal's
 //! `{}` and `{x}` are printed as they are. It is evaluated only when the assertion fails, as
-//! core's is. The panic text is core's, byte for byte for a type whose derived `Debug` would
-//! have printed the same (blaze-text's debug form is core's):
+//! core's is. The panic text uses the type's `Debug` implementation:
 //!
 //! ```text
 //! assertion `left == right` failed: <message>
@@ -96,27 +93,26 @@ fn unexpected(expected: Expected, value: Side<'_>) -> ! {
     core::panic!("{}", Shown(&text))
 }
 
-/// The error of `result`; on `Ok(v)` a panic at the caller printing `v` by reflection, so `T`
-/// needs no `Debug` (`Result::unwrap_err` asks `T: Debug`). A function, not a macro: it takes
+/// The error of `result`; on `Ok(v)` a panic at the caller printing `v` using `Debug`.
+/// A function, not a macro: it takes
 /// a value and gives one, and `#[track_caller]` already names the caller's line.
 ///
 /// `let e = expect_err(outline().with_steps(text, H));`
 #[track_caller]
 #[inline]
-pub fn expect_err<T, E>( result: Result<T, E>) -> E {
+pub fn expect_err<T: core::fmt::Debug, E>( result: Result<T, E>) -> E {
     match result {
         Ok(value) => unexpected(Expected::Err, &|o: &mut dyn Put| _ = o.debug(&value)),
         Err(error) => error,
     }
 }
 
-/// The value of `result`; on `Err(e)` a panic at the caller printing `e` by reflection, so `E`
-/// needs no `Debug` (`Result::unwrap` asks `E: Debug`).
+/// The value of `result`; on `Err(e)` a panic at the caller printing `e` using `Debug`.
 ///
 /// `let course = expect_ok(Course::parse(saved, H));`
 #[track_caller]
 #[inline]
-pub fn expect_ok<T, E>( result: Result<T, E>) -> T {
+pub fn expect_ok<T, E: core::fmt::Debug>( result: Result<T, E>) -> T {
     match result {
         Ok(value) => value,
         Err(error) => unexpected(Expected::Ok, &|o: &mut dyn Put| _ = o.debug(&error)),
@@ -128,14 +124,14 @@ pub fn expect_ok<T, E>( result: Result<T, E>) -> T {
 #[track_caller]
 #[inline]
 
-pub fn assert_err<T, E>( result: Result<T, E>) {
+pub fn assert_err<T: core::fmt::Debug, E>( result: Result<T, E>) {
     if let Ok(value) = result {
         unexpected(Expected::Err, &|o: &mut dyn Put| _ = o.debug(&value));
     }
 }
 
 /// `bstd::test::assert_eq!(left, right)` or `assert_eq!(left, right, message)`: `left == right`
-/// or a panic at the caller printing both by reflection debug, with no `Debug` bound. `message`
+/// or a panic at the caller printing both using `Debug`. `message`
 /// is one expression of a [`Show`] type (`"words"`, `show_with(|o| _ = o.str("lesson ").int(n))`),
 /// evaluated only on a failure; no format string. The module doc has the panic's layout.
 ///
@@ -178,7 +174,7 @@ macro_rules! __bstd_test_assert_eq {
 }
 
 /// `bstd::test::assert_ne!(left, right)` or `assert_ne!(left, right, message)`: `left != right`
-/// or a panic at the caller printing both by reflection debug; the forms of `assert_eq!`.
+/// or a panic at the caller printing both using `Debug`; the forms of `assert_eq!`.
 ///
 /// `assert_ne!(view.order, [0, 1, 2], "an order check is never shown solved");`
 ///
@@ -227,16 +223,15 @@ mod tests {
     use super::{expect_err, expect_ok};
     use crate::{__bstd_test_assert_eq as assert_eq, __bstd_test_assert_ne as assert_ne};
 
-    /// Compared and printed, with no `Debug`: only `PartialEq`. Adding `#[derive(Debug)]` is
-    /// what these tests make unneeded; core's `assert_eq!` on it does not compile.
-    #[derive(PartialEq)]
+    /// Compared and printed through its `Debug` implementation.
+    #[derive(Debug, PartialEq)]
     struct Opaque {
         id: u32,
         name: &'static str,
     }
 
-    /// An error with no `Debug` either, for the `Result` checks.
-    #[derive(PartialEq)]
+    /// An error printed when the `Result` check fails.
+    #[derive(Debug, PartialEq)]
     enum Refused {
         TooLong { words: usize },
     }
@@ -284,7 +279,7 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "assertion `left == right` failed\n  left: Opaque { id: 1, name: \"a\" }\n right: Opaque { id: 2, name: \"a\" }")]
-    fn unequal_values_print_both_sides_with_no_debug_impl() {
+    fn unequal_values_print_both_sides_with_debug_impl() {
         assert_eq!(a(), b());
     }
 

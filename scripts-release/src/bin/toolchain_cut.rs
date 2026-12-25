@@ -352,7 +352,7 @@ fn target_desc(tree: &Path, triple: &str, alloc: Alloc<'static>) -> (TargetDesc<
             return Vec::new();
         }
         let invalid = || -> ! { fail(&format!("{}: {triple} {key} must be a list of strings", path.display())) };
-        let entries = target.get(key).and_then(|v| v.as_list()).unwrap_or_else(|| invalid());
+        let entries = target.get(key).and_then(serde_json::Value::as_array).unwrap_or_else(|| invalid());
         entries.iter().map(|s| s.as_str().unwrap_or_else(|| invalid()).to_string()).collect()
     };
     let Some(panic) = target.get("panic").and_then(|p| p.as_str()) else { fail(&format!("{}: `{triple}` has no `panic`", path.display())) };
@@ -385,7 +385,7 @@ fn recorded_targets(tree: &Path) -> Vec<String> {
         let path = under(tree, rel);
         let text = required_text(&path);
         let data = blaze_script::json::parse(&text).unwrap_or_else(|e| fail(&format!("{}: {e}", path.display())));
-        let Some(targets) = data.get("targets").and_then(|t| t.as_map()) else {
+        let Some(targets) = data.get("targets").and_then(serde_json::Value::as_object) else {
             fail(&format!("{}: no `targets` object", path.display()))
         };
         out.extend(targets.iter().map(|(triple, _)| triple.to_owned()));
@@ -938,17 +938,17 @@ fn verify_vendor(dir: &str, pin: &Checksum<'_>, files: &[(String, Vec<u8>, Mode)
     }
     let text = std::str::from_utf8(bytes).unwrap_or_else(|e| fail(&format!("{inventory}: {e}")));
     let data = blaze_script::json::parse(text).unwrap_or_else(|e| fail(&format!("{inventory}: {e}")));
-    if data.get("package").and_then(blaze_script::Value::as_str) != Some(pin.as_str()) {
+    if data.get("package").and_then(serde_json::Value::as_str) != Some(pin.as_str()) {
         fail(&format!("{inventory}: package checksum differs from Cargo.lock"));
     }
-    let expected = data.get("files").and_then(|v| v.as_map()).unwrap_or_else(|| fail(&format!("{inventory}: missing files map")));
+    let expected = data.get("files").and_then(serde_json::Value::as_object).unwrap_or_else(|| fail(&format!("{inventory}: missing files map")));
     let prefix = format!("{dir}/");
     for (path, bytes, mode) in files {
         if path == &inventory {
             continue;
         }
         let name = path.strip_prefix(prefix.as_str()).unwrap_or_else(|| fail(&format!("{path}: outside {dir}")));
-        let hash = expected.get(name).and_then(blaze_script::Value::as_str).unwrap_or_else(|| fail(&format!("{path}: absent from {inventory}")));
+        let hash = expected.get(name).and_then(serde_json::Value::as_str).unwrap_or_else(|| fail(&format!("{path}: absent from {inventory}")));
         if *mode == Mode::Link {
             fail(&format!("{path}: symlink in {inventory}"));
         }
@@ -1103,19 +1103,19 @@ fn place(shelf: &Path, digest: &[u8; 32], bytes: &[u8]) -> bool {
 /// names its target; `pins/cfront.json` pins the helper's sha256 for that target, which the bytes
 /// must have. Written to a temporary name and renamed; a helper already there is compared.
 fn place_cfront(tree: &Path, shelf: &Path, prefix: &Path) -> String {
-    let json = |path: &Path| -> blaze_script::Value {
+    let json = |path: &Path| -> serde_json::Value {
         let text = required_text(path);
         blaze_script::json::parse(&text).unwrap_or_else(|e| fail(&format!("{}: {e}", path.display())))
     };
     let marker = under(prefix, "blaze-llvm.json");
     let built = json(&marker);
-    let Some(target) = built.get("target").and_then(blaze_script::Value::as_str) else {
+    let Some(target) = built.get("target").and_then(serde_json::Value::as_str) else {
         fail(&format!("{}: no `target`: not a blaze LLVM prefix", marker.display()))
     };
     let pin_path = under(tree, "pins/cfront.json");
     let pin = json(&pin_path);
-    let Some(member) = pin.get("member").and_then(blaze_script::Value::as_str) else { fail(&format!("{}: no `member`", pin_path.display())) };
-    let Some(want) = pin.get("targets").and_then(|it| it.get(target)).and_then(|it| it.get("sha256")).and_then(blaze_script::Value::as_str) else {
+    let Some(member) = pin.get("member").and_then(serde_json::Value::as_str) else { fail(&format!("{}: no `member`", pin_path.display())) };
+    let Some(want) = pin.get("targets").and_then(|it| it.get(target)).and_then(|it| it.get("sha256")).and_then(serde_json::Value::as_str) else {
         fail(&format!(
             "{} pins no helper for {target}: build the LLVM archive with the llvm workflow, then `llvm.py pin`",
             pin_path.display()

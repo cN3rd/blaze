@@ -57,7 +57,7 @@ pub struct BatteryReplacement {
     pub external_crate: &'static str,
     /// Audited first-party `bstd` module path (e.g. `"bstd::json"`).
     pub bstd_path: &'static str,
-    /// Underlying `#![no_std]` leaf crate when standalone (e.g. `"blaze_data"`, or `"bstd"` if in-crate).
+    /// Underlying `#![no_std]` leaf crate when standalone (e.g. `"blaze_tab"`, or `"bstd"` if in-crate).
     pub leaf_crate: &'static str,
     pub category: BatteryCategory,
     /// True when usable directly from an existing `std` crate (zero capability threading).
@@ -387,22 +387,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::hash::FixedState` (foldhash) for higher-quality fast deterministic hashing",
     },
     BatteryReplacement {
-        external_crate: "serde_yaml",
-        bstd_path: "bstd::yaml",
-        leaf_crate: "bstd",
-        category: BatteryCategory::Format,
-        std_drop_in: true,
-        note: "use `bstd::yaml` to replace deprecated `serde_yaml` with bounded, non-recursive YAML 1.2 Core Schema",
-    },
-    BatteryReplacement {
-        external_crate: "serde_yml",
-        bstd_path: "bstd::yaml",
-        leaf_crate: "bstd",
-        category: BatteryCategory::Format,
-        std_drop_in: true,
-        note: "use `bstd::yaml` for strict, bounded, non-recursive YAML 1.2 Core Schema parsing and emission",
-    },
-    BatteryReplacement {
         external_crate: "sha3",
         bstd_path: "bstd::digest",
         leaf_crate: "blaze_pqc",
@@ -722,22 +706,22 @@ mod tests {
         assert_eq!(BatteryCategory::Data.as_str(), "data");
         assert_eq!(BatteryCategory::Vcs.as_str(), "vcs");
 
-        let yaml = lookup_external_crate("serde_yaml").ok_or("serde_yaml missing")?;
-        assert_eq!(yaml.bstd_path, "bstd::yaml");
-        assert_eq!(yaml.leaf_crate, "bstd");
-        assert!(yaml.std_drop_in);
+        let xml = lookup_external_crate("roxmltree").ok_or("roxmltree missing")?;
+        assert_eq!(xml.bstd_path, "bstd::xml");
+        assert_eq!(xml.leaf_crate, "bstd");
+        assert!(xml.std_drop_in);
 
         let mut row = String::new();
-        assert_eq!(format_tab_row(yaml, &mut row), Ok(()));
+        assert_eq!(format_tab_row(xml, &mut row), Ok(()));
         let mut cols = row.split('\t');
-        for expected in ["serde_yaml", "bstd::yaml", "bstd", "format", "true"] {
+        for expected in ["roxmltree", "bstd::xml", "bstd", "format", "true"] {
             assert_eq!(cols.next(), Some(expected));
         }
-        assert!(cols.next().is_some_and(|note| note.contains("bstd::yaml")));
+        assert!(cols.next().is_some_and(|note| note.contains("bstd::xml")));
         assert_eq!(cols.next(), None);
 
         let mut via_display = String::new();
-        assert_eq!(write!(&mut via_display, "{}", yaml.tab_row()), Ok(()));
+        assert_eq!(write!(&mut via_display, "{}", xml.tab_row()), Ok(()));
         assert_eq!(via_display, row);
         Ok(())
     }

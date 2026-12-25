@@ -8,7 +8,8 @@
 //! - Token-budget truncation & lossless `blaze-tab` round-trip/formatting
 //! - Incremental BLAKE3 cache reuse & deterministic CBOR round-trip + schema version refusal
 
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use crate::cache_wire::{self, CacheValue};
 
 use crate::{
     AREA_KB_BUDGET_TOKENS, AREA_KB_MAX_ENTRIES, AreaOpts, CacheError, CrateSnapshot, CrateStatus, CtxIndex,
@@ -49,7 +50,7 @@ name = "blaze-ty"
 description = "Type system, refinement predicates, and terminal persistence types for blaze."
 
 [dependencies]
-blaze-data = { workspace = true }
+blaze-tab = { workspace = true }
 blaze-own = { workspace = true }
 "#,
             entry_path: Some("crates/blaze-ty/src/lib.rs"),
@@ -62,21 +63,19 @@ pub fn check_refinement_predicate() {}
             ),
         },
         CrateSnapshot {
-            dir: "crates/blaze-data",
+            dir: "crates/blaze-tab",
             cargo_toml: br#"
 [package]
-name = "blaze-data"
-description = "Format-neutral value and deterministic serialization across CBOR, JSON, TOML, and TAB."
+name = "blaze-tab"
+description = "Lossless TAB values and typed serde codecs."
 
 [dependencies]
 blaze-own = { workspace = true }
 "#,
-            entry_path: Some("crates/blaze-data/src/lib.rs"),
+            entry_path: Some("crates/blaze-tab/src/lib.rs"),
             entry_bytes: Some(
-                br#"//! One format-neutral value for serialization.
+                br#"//! A lossless TAB value for tabular formatting.
 pub enum Value { Null }
-pub trait ToValue {}
-pub trait FromValue {}
 "#,
             ),
         },
@@ -119,7 +118,7 @@ date: 2026-11-25
 ---
 # Refined Values
 
-Refinement predicates live in `crates/blaze-ty` and serialize cleanly with `crates/blaze-data`.
+Refinement predicates live in `crates/blaze-ty` and serialize cleanly with typed CBOR.
 
 ## Terminal Persistence
 
@@ -163,10 +162,10 @@ Superseded refinement serialization notes.
 
     let kb_facts = FileSnapshot {
         path: "agents/kb/facts.jsonl",
-        bytes: br#"{"id":"ty-serial-gotcha","kind":"gotcha","summary":"Forgetting deterministic key ordering in blaze-ty broke CBOR round-trip.","detail":"Use blaze_data::cbor's canonical check when persisting RefinedType.","crates":["blaze-ty"],"symbols":["RefinedType"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"abababababababababababababababababababababababababababababababab"},"verified_date":"2026-11-24"}
+        bytes: br#"{"id":"ty-serial-gotcha","kind":"gotcha","summary":"Forgetting deterministic key ordering in blaze-ty broke CBOR round-trip.","detail":"Verify canonical minicbor bytes when persisting RefinedType.","crates":["blaze-ty"],"symbols":["RefinedType"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"abababababababababababababababababababababababababababababababab"},"verified_date":"2026-11-24"}
 {"id":"ty-test-howto","kind":"howto","summary":"Run targeted blaze-ty refinement tests fast with blaze test -p blaze-ty.","detail":"Avoids cold rebuilds when checking PredicateKind.","crates":["blaze-ty"],"symbols":["PredicateKind"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"abababababababababababababababababababababababababababababababab"},"verified_date":"2026-11-25"}
 {"id":"ty-stale-gotcha","kind":"gotcha","summary":"Planted stale quantum-flux warning for blaze-ty that must stay hidden by default.","detail":"Stale anchor hash mismatch should suppress quantum-flux note unless --include-stale.","crates":["blaze-ty"],"symbols":["QuantumFluxStale"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},"verified_date":"2026-11-10"}
-{"id":"host-arm64-invariant","kind":"invariant","scope":"host","summary":"Apple Silicon host invariant: run all agent builds and tests on the Mac.","detail":"Host-scoped facts stay fresh without file path_hashes.","crates":["blaze-data"],"symbols":[],"paths":[],"path_hashes":{},"verified_date":"2026-11-26"}
+{"id":"host-arm64-invariant","kind":"invariant","scope":"host","summary":"Apple Silicon host invariant: run all agent builds and tests on the Mac.","detail":"Host-scoped facts stay fresh without file path_hashes.","crates":["blaze-tab"],"symbols":[],"paths":[],"path_hashes":{},"verified_date":"2026-11-26"}
 "#,
     };
 
@@ -208,31 +207,6 @@ Superseded refinement serialization notes.
 }
 
 #[test]
-fn nested_owners_release_on_replacement_early_exit_and_partial_decode() {
-    let counting = blaze_own::testing::Counting::new(heap());
-    let erased = blaze_own::Erased::new(&counting);
-    let alloc = erased.handle();
-    {
-        let mut tokens = tokenize("first second third fourth", alloc);
-        tokens.truncate(3);
-        let mut remaining = tokens.into_iter();
-        assert_eq!(some(remaining.next()).as_str(), "first");
-        drop(remaining);
-        let mut index = fixture_index(alloc);
-        ok(index.embeddings.insert("crate:blaze-ty", &[1.0, 2.0]));
-        ok(index.embeddings.insert("crate:blaze-ty", &[3.0, 4.0]));
-        let mut query = QueryOpts::new("refinement", 256);
-        query.dense = Some(&[1.0]);
-        assert!(matches!(search(&index, &query, alloc), Err(SearchError::Embed(_))));
-        let mut cache = index.to_value(alloc);
-        // Fail after the decoder has already built all crates, documents and notes.
-        *some(cache.get_mut("edges")) = blaze_data::Value::Null;
-        assert!(matches!(CtxIndex::from_value(&cache, alloc), Err(CacheError::Malformed(_))));
-    }
-    ok(counting.check());
-}
-
-#[test]
 fn tokenizer_splits_identifiers_camel_snake_kebab_and_paths() {
     let a = heap();
     let toks = tokenize("HTTPServer::parse_refinement_predicates crates/blaze-ty/src/lib.rs FooBar2Baz", a);
@@ -242,7 +216,7 @@ fn tokenizer_splits_identifiers_camel_snake_kebab_and_paths() {
     ];
     assert!(toks.as_slice().iter().map(Text::as_str).eq(expected));
 
-    let tris = with alloc = a { extract_trigrams(toks.as_slice()) };
+    let tris = extract_trigrams(toks.as_slice());
     let found = [b"ref", b"ser", b"bla"].map(|tri| tris.contains(tri));
     drop(tris);
     assert_eq!(found, [true; 3]);
@@ -366,7 +340,7 @@ fn dense_embedding_store_cosine_fusion_and_strict_errors() {
     ok(store.insert("doc:docs/plan/design/refined-values.md", &[0.0, 0.0, 1.0]));
     // Dimension mismatch on insert is refused.
     assert_eq!(
-        store.insert("crate:blaze-data", &[1.0, 2.0]),
+        store.insert("crate:blaze-tab", &[1.0, 2.0]),
         Err(EmbedError::DimensionMismatch { expected: 3, found: 2 })
     );
     // Exact cosine check.
@@ -519,8 +493,8 @@ Everything kept is a record keyed by BLAKE3.
     assert_eq!(index2.docs.len(), 2);
 
     // Schema version mismatch is refused with typed CacheError::SchemaVersionMismatch.
-    let bad_map = blaze_data::Value::record(a).field("schema_version", &999u64).build();
-    let bad_cbor = ok(blaze_data::cbor::to_vec_in(&bad_map, a));
+    let bad_map = cache_wire::object([("schema_version", CacheValue::UInt(999))]);
+    let bad_cbor = ok(cache_wire::encode(&bad_map));
     match CtxIndex::from_cbor(bad_cbor.as_slice(), a) {
         Err(CacheError::SchemaVersionMismatch { found: 999, expected: SCHEMA_VERSION }) => {}
         other => panic!("expected SchemaVersionMismatch, got {:?}", other.err()),
@@ -580,8 +554,8 @@ fn kb_fresh_auto_surfacing_priority_and_budget_in_area_and_query() {
     assert!(kb_hits().all(|h| h.status.as_str() == "fresh"));
     assert!(kb_hits().all(|h| h.ptr.as_str().contains(".jsonl#L")));
 
-    // Host-scoped invariant with empty `path_hashes` is fresh and surfaced in `area blaze-data`.
-    let data_area = ok(area_report(&index, "blaze-data", AreaOpts::default(), a));
+    // Host-scoped invariant with empty `path_hashes` is fresh and surfaced in `area blaze-tab`.
+    let data_area = ok(area_report(&index, "blaze-tab", AreaOpts::default(), a));
     assert!(data_area.kb.as_slice().iter().any(|n| {
         n.note_id.as_str() == "host-arm64-invariant" && n.kind.as_str() == "invariant" && n.state.as_str() == "fresh"
     }));
@@ -595,7 +569,7 @@ fn planted_stale_kb_fact_excluded_by_default_and_surfaced_with_include_stale() {
     // Verify anchor path scanner finds the anchored path from facts.jsonl.
     let sample_facts = br#"{"id":"x","path_hashes":{"crates/blaze-ty/src/lib.rs":"abababababababababababababababababababababababababababababababab"}}"#;
     let invalid = br#"{"path_hashes":{"../outside":"x","/root":"x","a/NUL":"x","a:b":"x"}}"#;
-    let scanned = collect_kb_anchor_paths(&[sample_facts, invalid], a);
+    let scanned = collect_kb_anchor_paths(&[sample_facts.as_slice(), invalid.as_slice()], a);
     assert_eq!(scanned.len(), 1);
     assert_eq!(scanned[0].as_str(), "crates/blaze-ty/src/lib.rs");
 
@@ -764,7 +738,7 @@ fn domain_classifier_and_pure_core_math_accuracy() {
     }
     assert_eq!(crate::classify_domain("blaze-c"), "backend");
     assert_eq!(crate::classify_domain("blaze-core"), "runtime-and-exec");
-    assert_eq!(crate::classify_domain("blaze-data"), "data-and-formats");
+    assert_eq!(crate::classify_domain("blaze-tab"), "data-and-formats");
     assert_eq!(crate::classify_domain("blaze-ctx"), "data-and-formats");
     assert_eq!(crate::classify_domain("blaze-columns"), "std-and-memory");
     assert_eq!(crate::classify_domain("blaze-build-script"), "storage-and-cache");
@@ -809,7 +783,7 @@ fn unicode_queries_and_close_dense_scores_survive_cache_round_trip() {
     }
     let parts = tokenize("數據庫", a);
     assert_eq!(parts[0].as_str(), "数据");
-    with alloc = a {
+    {
         let tris = extract_trigrams(parts.as_slice());
         let empty = tris.is_empty();
         drop(tris);
@@ -831,7 +805,7 @@ fn cache_refuses_misdirected_ids_and_invalid_heading_pointers() {
     let a = heap();
     for fault in 0..5 {
         let mut index = fixture_index(a);
-        with alloc = a {
+        {
             match fault {
                 0 => index.crates.as_mut_slice()[0].id = Text::from_str("crate:wrong"),
                 1 => index.docs.as_mut_slice()[0].id = Text::from_str("doc:wrong.md"),
@@ -921,7 +895,7 @@ pub fn match_value() {
         assert!(ok(search(&index, &QueryOpts::new(query, 1024), a)).hits.is_empty());
     }
     assert!(matches!(search(&index, &QueryOpts::new("", 1024), a), Err(SearchError::EmptyQuery)));
-    let tris = with alloc = a { extract_trigrams(&[]) };
+    let tris = extract_trigrams(&[]);
     let empty = tris.is_empty();
     drop(tris);
     assert!(empty);
@@ -959,7 +933,7 @@ where T: Copy {
 #[test]
 fn entry_outline_keeps_functions_after_the_old_export_limit() {
     let a = heap();
-    let src = with alloc = a {
+    let src = {
         let mut src = Text::new();
         for n in 0..64 {
             let line = Text::formatted(format_args!("pub fn step{n}() {{}}\n"));
@@ -977,7 +951,7 @@ fn entry_outline_keeps_functions_after_the_old_export_limit() {
 #[test]
 fn nested_comments_hide_declarations_and_inner_docs_until_the_outer_close() {
     let a = heap();
-    let mut src = with alloc = a {
+    let mut src = {
         let mut text = Text::new();
         for _ in 0..4096 {
             text.push_str("/*");
@@ -1027,7 +1001,7 @@ fn cache_rejects_truncated_trailing_and_hostile_cbor() {
     for end in 0..bytes.len() {
         assert!(bytes.as_slice().get(..end).is_some_and(|prefix| CtxIndex::from_cbor(prefix, a).is_err()));
     }
-    with alloc = a { bytes.push(0); }
+    bytes.push(0);
     assert!(CtxIndex::from_cbor(bytes.as_slice(), a).is_err());
     let hostile: &[&[u8]] = &[
         &[0xbb, 255, 255, 255, 255, 255, 255, 255, 255],
@@ -1036,18 +1010,15 @@ fn cache_rejects_truncated_trailing_and_hostile_cbor() {
         &[0xa2, 0x61, b'x', 0x00, 0x61, b'x', 0x00],
     ];
     for bytes in hostile {
-        assert!(matches!(CtxIndex::from_cbor(bytes, a), Err(CacheError::Cbor(_))));
+        assert!(CtxIndex::from_cbor(bytes, a).is_err(), "malformed CBOR must not become an index");
     }
-    for invalid_item in [0x00, 0xf5, 0xf6, 0x80] {
-        let mut root = CtxIndex::empty_in(a).to_value(a);
-        let Some(blaze_data::Value::List(crates)) = root.get_mut("crates") else {
+    for item in [CacheValue::UInt(0), CacheValue::Bool(true), CacheValue::Text(String::new()), CacheValue::List(vec![])] {
+        let mut root = ok(CtxIndex::empty_in(a).to_cache_value());
+        let Some(CacheValue::List(crates)) = root.get_mut("crates") else {
             panic!("fixture needs a crates list")
         };
-        let Ok(item) = blaze_data::cbor::read_in(&[invalid_item], blaze_data::cbor::Limits::SHIPPED, a) else {
-            panic!("fixture item must be valid CBOR")
-        };
         crates.push(item);
-        let bytes = ok(blaze_data::cbor::to_vec_in(&root, a));
+        let bytes = ok(cache_wire::encode(&root));
         assert!(matches!(CtxIndex::from_cbor(bytes.as_slice(), a),
             Err(CacheError::Malformed(reason)) if reason.as_str() == "invalid cache structure"));
     }
@@ -1062,7 +1033,7 @@ fn cache_rejects_unknown_edges_embeddings_and_zero_note_lines() {
     assert!(CtxIndex::from_cbor(ok(index.to_cbor()).as_slice(), a).is_err());
 
     let mut index = fixture_index(a);
-    with alloc = a {
+    {
         let Some(edge) = index.edges.as_mut_slice().first_mut() else { panic!("fixture needs edges") };
         edge.to = Text::from_str("doc:absent.md");
     }
@@ -1087,12 +1058,12 @@ fn cache_rejects_impossible_dimensions_and_nonfinite_vector_bytes() {
     assert_eq!(store.insert("  ", &[1.0, 2.0]), Err(EmbedError::MalformedCache));
     assert!(store.insert("doc:test", &[1.0]).is_ok());
     for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-        let mut value = store.to_value(a);
-        let Some(blaze_data::Value::Bytes(raw)) = value.get_mut("vectors").and_then(|v| v.get_mut("doc:test"))
+        let mut value = ok(store.to_cache_value());
+        let Some(CacheValue::Bytes(raw)) = value.get_mut("vectors").and_then(|v| v.get_mut("doc:test"))
             else { panic!("fixture needs vector bytes") };
         for (dst, byte) in raw.as_mut_slice().iter_mut().zip(bad.to_le_bytes()) {
             *dst = byte;
         }
-        assert!(matches!(EmbeddingStore::from_value(&value, a), Err(EmbedError::NonFiniteValue { index: 0 })));
+        assert!(matches!(EmbeddingStore::from_cache_value(&value, a), Err(EmbedError::NonFiniteValue { index: 0 })));
     }
 }

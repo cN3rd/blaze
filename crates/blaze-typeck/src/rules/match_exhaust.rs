@@ -2324,6 +2324,36 @@ use crate::tests::{present, success};
     };
     use std::vec::Vec;
 
+    #[test]
+    fn unit_variant_proves_inhabited_without_fetching_cold_sibling_payload() -> Result<(), crate::Stop> {
+        let mut fx = Fx::new();
+        let word = fx.u32();
+        let huge = fx.strukt("HugePayload", 0, &[("x", word)]);
+        let huge_ty = Fx::adt(&mut fx, huge, &[]);
+        let (option, _) = fx.enum_full(
+            "OptHuge", 0,
+            &[("None", crate::CtorKind::Unit, &[]), ("Some", crate::CtorKind::Tuple, &[("0", huge_ty)])],
+        );
+        let option_ty = Fx::adt(&mut fx, option, &[]);
+        fx.withhold(crate::world::Question::Adt(huge));
+        fx.finish();
+
+        let alloc = heap().alloc();
+        let mut body = Bb::new();
+        let root = body.bool();
+        let reads = crate::world::Reads::new_in(&fx, alloc);
+        let mut cx = InferCtx::new_in(alloc);
+        let mut machine = super::Machine::new_in(
+            body.view(ItemKey(42), root), reads, &mut cx, crate::machine::Plant::None, alloc,
+        )?;
+        let ty = machine.lower(fx.t.view(), option_ty, super::Lower::Assumed, super::Cause::Body)?;
+        assert!(!machine.is_uninhabited(ty, &mut super::Inhabitation::new(alloc))?);
+        let (reads, needs) = machine.reads.finish(alloc);
+        assert!(!reads.holds(&crate::world::Question::Adt(huge)));
+        assert!(!needs.questions.contains(&crate::world::Question::Adt(huge)));
+        Ok(())
+    }
+
     // Fx gives constants signatures, but no values. Supply exact bits for these paths.
     struct Constants {
         fx: Fx,

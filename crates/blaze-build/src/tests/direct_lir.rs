@@ -305,9 +305,10 @@ fn only_runtime_locals_and_calls_reach_air() {
     let saved = body.bind("saved");
     let init = body.call("snapshot", &[]);
     let read = body.local(saved);
+    let borrowed = body.e(Expr::Ref { mutbl: blaze_typeck::Mutbl::Not, operand: read });
     let closure = body.e(Expr::Closure {
         params: List::EMPTY, param_tys: List::EMPTY, ret: None,
-        body: read, is_async: false, is_move: false,
+        body: borrowed, is_async: false, is_move: false,
     });
     let ghost_expr = body.block(&[], Some(closure));
     let lemma = body.call("lemma", &[]);

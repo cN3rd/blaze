@@ -98,9 +98,7 @@ pub(crate) fn language_body<P: FrontEnd>(program: &P, adts: &dyn Adts, called: I
 }
 
 /// The body the language gives a call of `called` that impl selection answered `NoImpl` (of
-/// `trait_`) for: a Blaze-edition all-`pub` struct's automatic `Clone`/`PartialEq`/`Eq`/`Hash`/
-/// `Debug` method (an explicit impl wins, so it is asked only after selection, in fn `caller`'s
-/// world: clone_shim.rs `language_clone_adt`, `language_auto_struct_method_adt`).
+/// `trait_`) for: a builtin clone shim or a provided trait method.
 /// `Ok(None)`: the `NoImpl` stands.
 pub(crate) fn language_body_past_no_impl<P: FrontEnd>(
     program: &P,
@@ -112,7 +110,7 @@ pub(crate) fn language_body_past_no_impl<P: FrontEnd>(
     if crate::clone_shim::language_clone_adt(program, caller, called, trait_, ground)?.is_some() {
         return Ok(Some(LanguageBody::Built));
     }
-    if let Some((item, args)) = crate::clone_shim::language_auto_struct_method_adt(program, caller, called, trait_, ground)? {
+    if let Some((item, args)) = crate::clone_shim::language_default_method_adt(program, caller, called, trait_, ground)? {
         return Ok(Some(LanguageBody::Redirect(item, args)));
     }
     Ok(None)

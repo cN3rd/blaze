@@ -50,18 +50,17 @@
 //!
 //! A BODY's read of a checkout file as data that no `FileItems` task defines (a computed
 //! include, [`file_read`]) is the same `file:` read: the same cell, leaf kind and `Given` task,
-//! one a path whoever read it. It makes no record: its row keeps the answer it saw and its leaf
-//! row is kept by the request (engine_bodies.rs `BodiesStage::data_files`), so the next
-//! request's `Given` task defines the cell, equal to what the body saw unless the file moved
-//! (then the body is entered). A leaf stays while a row reads its cell ([`keep_rows`]).
+//! one a path whoever read it. Its body makes the same `Given` record a script would, and
+//! its leaf row is kept by the request (engine_bodies.rs `BodiesStage::data_files`). A leaf
+//! stays while a row reads its cell ([`keep_rows`]).
 
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecCompat;
 use blaze_build_script::git::{self, GitFiles};
 use blaze_build_script::guarded::GuardedString;
 use blaze_drive::key::Kind;
-use blaze_drive::{Key, Name};
-use blaze_engine::{Done, Made, Phase, Planned, SVec, Stage, Task, Tools};
+use blaze_drive::{Key, Name, Tool};
+use blaze_engine::{Done, Made, Phase, Planned, SVec, Stage, Task};
 use blaze_ids::ContentId;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, SharedAlloc};
@@ -426,13 +425,13 @@ pub(crate) fn given_done<'a>(task: &Task, answer: ContentId, alloc: SharedAlloc<
 
 /// The record a script makes of a read no task of today's plan defines (new this request): wave
 /// 0, keyed as the planned task of the next request will be, so that task stands by it.
-pub(crate) fn made<'a>(read: &CheckoutRead, by: Name, tools: &Tools, alloc: SharedAlloc<'a>) -> Made<'a> {
-    let name = read.name();
-    let source = read.source();
-    let key: Key = tools.key(name, &source);
+pub(crate) fn made<'a>(kind: ReadKind, path: &str, answer: ContentId, by: Name, tool: Tool, alloc: SharedAlloc<'a>) -> Made<'a> {
+    let name = cell_name(kind, path);
+    let source = source(kind, path, answer);
+    let key: Key = blaze_drive::key::task_key(tool, name, &source);
     let mut defines = SVec::new_in(alloc);
-    defines.push((WHOLE, read.answer));
-    let done = Done { name, key, out: read.answer, defines, reads: SVec::new_in(alloc), findings: 0, failed: false };
+    defines.push((WHOLE, answer));
+    let done = Done { name, key, out: answer, defines, reads: SVec::new_in(alloc), findings: 0, failed: false };
     Made { planned: Planned { name, phase: PHASE, source, file: name }, done, by }
 }
 

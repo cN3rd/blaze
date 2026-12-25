@@ -512,10 +512,6 @@ impl<'a> Provide<'a, FrameArena<'a>> for Arena {
 }
 
 #[cfg(all(test, not(blaze_stage0_rustc)))]
-#[path = "mem_cap_tests.rs"]
-mod tests;
-
-#[cfg(all(test, not(blaze_stage0_rustc)))]
 #[test]
 fn arena_fallible_copies_share_the_frame_limit() {
     let arena = Arena {

@@ -1108,6 +1108,45 @@ pub(crate) fn certify_lir_equivalence_with_proofs<'a>(
     opts: CertValidateOpts,
     alloc: Alloc<'a>,
 ) -> LirCertOutcome {
+    if !proofs.is_empty() {
+        match validate_pass_bv_lrat_with_proofs(
+            pass_name,
+            before,
+            after,
+            proofs,
+            BvOpts {
+                verify_fresh: opts.round_trip_export,
+                ..BvOpts::default_fast()
+            },
+            alloc,
+        ) {
+            BvTranslationVerdict::Certified(bv_cert) => {
+                let pcc_wire = { blaze_cert::pcc::serialize_envelope(&bv_cert.envelope, alloc) };
+                let digest = bv_cert.verified.envelope_blake3();
+                let [a, b, c, d, e, f, g, h, ..] = digest;
+                let raw_fp = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
+                let fp = cert_fingerprint(pass_name, pcc_wire.as_str(), raw_fp);
+                return LirCertOutcome::Certified(LirProofCert {
+                    pass_name: bv_cert.pass_name,
+                    export_text: pcc_wire,
+                    axioms: None,
+                    proof_steps: bv_cert.verified.checked_steps(),
+                    fuel_used: bv_cert.lrat_cert.conflicts.max(1),
+                    round_trip_verified: bv_cert.lrat_cert.fresh_verified,
+                    fingerprint: fp,
+                });
+            }
+            BvTranslationVerdict::Miscompiled(ce) => {
+                let reason = cert_text(alloc, format_args!(
+                    "pass `{pass_name}` refuted by exact bitvector solver: {:?}",
+                    ce.bv_values.as_slice(),
+                ));
+                return LirCertOutcome::Refuted { reason };
+            }
+            BvTranslationVerdict::BudgetExceeded { .. }
+            | BvTranslationVerdict::Refused { .. } => {}
+        }
+    }
     let mut before_cic = match lower_lir_to_cic("before", before, alloc) {
         Ok(f) => f,
         Err(err) => {
@@ -1147,43 +1186,6 @@ pub(crate) fn certify_lir_equivalence_with_proofs<'a>(
     }
 
     if !proofs.is_empty() {
-        match validate_pass_bv_lrat_with_proofs(
-            pass_name,
-            before,
-            after,
-            proofs,
-            BvOpts {
-                verify_fresh: opts.round_trip_export,
-                ..BvOpts::default_fast()
-            },
-            alloc,
-        ) {
-            BvTranslationVerdict::Certified(bv_cert) => {
-                let pcc_wire = { blaze_cert::pcc::serialize_envelope(&bv_cert.envelope, alloc) };
-                let digest = bv_cert.verified.envelope_blake3();
-                let [a, b, c, d, e, f, g, h, ..] = digest;
-                let raw_fp = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
-                let fp = cert_fingerprint(pass_name, pcc_wire.as_str(), raw_fp);
-                return LirCertOutcome::Certified(LirProofCert {
-                    pass_name: bv_cert.pass_name,
-                    export_text: pcc_wire,
-                    axioms: None,
-                    proof_steps: bv_cert.verified.checked_steps(),
-                    fuel_used: bv_cert.lrat_cert.conflicts.max(1),
-                    round_trip_verified: bv_cert.lrat_cert.fresh_verified,
-                    fingerprint: fp,
-                });
-            }
-            BvTranslationVerdict::Miscompiled(ce) => {
-                let reason = cert_text(alloc, format_args!(
-                    "pass `{pass_name}` refuted by exact bitvector solver: {:?}",
-                    ce.bv_values.as_slice(),
-                ));
-                return LirCertOutcome::Refuted { reason };
-            }
-            BvTranslationVerdict::BudgetExceeded { .. }
-            | BvTranslationVerdict::Refused { .. } => {}
-        }
         attach_param_proofs(&mut before_cic, proofs);
         attach_param_proofs(&mut after_cic, proofs);
     }

@@ -95,8 +95,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde_json::Value;
 use blaze_script::{
-    Put, TempDir, Value,
+    Put, TempDir,
     child::{self, Ended},
     exit, expect, fail,
     input::{self, Fields, Input, InputError},
@@ -1233,7 +1234,7 @@ impl CrateResult {
             obj.put("rev", json::text(&identity.rev));
             obj.put("execution_profile", json::text(&identity.execution_profile));
         }
-        Value::Map(obj)
+        Value::Object(obj)
     }
 
     fn from_json_line(line: &str) -> Result<CrateResult, String> {
@@ -1242,7 +1243,7 @@ impl CrateResult {
     }
 
     fn from_json_value(value: &Value) -> Result<CrateResult, String> {
-        let Value::Map(obj) = value else {
+        let Value::Object(obj) = value else {
             return Err("result row must be a JSON object".to_owned());
         };
         let req_str = |k: &str| -> Result<String, String> {
@@ -1703,18 +1704,18 @@ fn load_harness_crates(path: &Path, limit: Option<usize>) -> Result<Vec<CrateSpe
 fn parse_crates_json(text: &str, limit: Option<usize>) -> Result<Vec<CrateSpec>, String> {
     let val = json::parse(text).map_err(|e| format!("invalid crates JSON: {e}"))?;
     let list = match &val {
-        Value::List(items) => items.as_slice(),
-        Value::Map(map) => map
+        Value::Array(items) => items.as_slice(),
+        Value::Object(map) => map
             .get("crates")
-            .and_then(Value::as_list)
+            .and_then(Value::as_array)
             .ok_or_else(|| "JSON object must contain a `crates` array".to_owned())?,
-        Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Text(_) | Value::Bytes(_) =>
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) =>
             return Err("crates JSON must be an array or an object with `crates`".to_owned()),
     };
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     for (idx, item) in list.iter().enumerate() {
-        let Some(obj) = item.as_map() else {
+        let Some(obj) = item.as_object() else {
             return Err(format!("crates[{idx}] must be an object"));
         };
         if obj.get("yanked").and_then(Value::as_bool) == Some(true) {
@@ -1938,12 +1939,12 @@ fn write_top_cache(cache: &Path, specs: &[CrateSpec]) -> Result<(), String> {
                 let mut m = json::map();
                 m.put("name", json::text(&c.name));
                 m.put("version", json::text(&c.version));
-                Value::Map(m)
+                Value::Object(m)
             })
             .collect();
         let mut root_obj = json::map();
         root_obj.put("crates", json::list(items));
-        format!("{}\n", json::to_string_pretty(&Value::Map(root_obj)))
+        format!("{}\n", json::to_string_pretty(&Value::Object(root_obj)))
     } else {
         let mut text = String::with_capacity(specs.len().saturating_mul(24));
         for c in specs {
@@ -2923,9 +2924,12 @@ fn parse_sparse_index_ndjson(text: &str, expected: &str) -> Result<Vec<IndexVers
             continue;
         }
         let invalid = |field: &str| format!("sparse index {expected} line {}: invalid {field}", index + 1);
-        let obj = json::parse(trimmed)
-            .map_err(|e| invalid(&format!("JSON: {e}")))?
-            .into_map().ok_or_else(|| invalid("record"))?;
+        let obj = match json::parse(trimmed).map_err(|e| invalid(&format!("JSON: {e}")))? {
+            Value::Object(obj) => obj,
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+                return Err(invalid("record"));
+            }
+        };
         let name = obj.get("name").and_then(Value::as_str)
             .filter(|s| s.eq_ignore_ascii_case(expected)).ok_or_else(|| invalid("name"))?;
         let vers = obj.get("vers").and_then(Value::as_str)
@@ -2935,9 +2939,9 @@ fn parse_sparse_index_ndjson(text: &str, expected: &str) -> Result<Vec<IndexVers
         let yanked = obj.get("yanked").and_then(Value::as_bool).unwrap_or(false);
 
         let mut deps = Vec::new();
-        if let Some(dep_list) = obj.get("deps").and_then(Value::as_list) {
+        if let Some(dep_list) = obj.get("deps").and_then(Value::as_array) {
             for dep_val in dep_list {
-                let dm = dep_val.as_map().ok_or_else(|| invalid("dependency"))?;
+                let dm = dep_val.as_object().ok_or_else(|| invalid("dependency"))?;
                 let alias = dm.get("name").and_then(Value::as_str)
                     .ok_or_else(|| invalid("dependency name"))?;
                 let package = dm
@@ -2953,7 +2957,7 @@ fn parse_sparse_index_ndjson(text: &str, expected: &str) -> Result<Vec<IndexVers
                     dm.get("default_features").and_then(Value::as_bool).unwrap_or(true);
                 let kind = dm.get("kind").and_then(Value::as_str).unwrap_or("normal").to_owned();
                 let mut features = Vec::new();
-                if let Some(flist) = dm.get("features").and_then(Value::as_list) {
+                if let Some(flist) = dm.get("features").and_then(Value::as_array) {
                     for f in flist {
                         if let Some(fs) = f.as_str() {
                             features.push(fs.to_owned());
@@ -2975,9 +2979,9 @@ fn parse_sparse_index_ndjson(text: &str, expected: &str) -> Result<Vec<IndexVers
 
         let mut features: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for key in ["features", "features2"] {
-            if let Some(fmap) = obj.get(key).and_then(Value::as_map) {
+            if let Some(fmap) = obj.get(key).and_then(Value::as_object) {
                 for (fk, fv) in fmap.iter() {
-                    if let Some(flist) = fv.as_list() {
+                    if let Some(flist) = fv.as_array() {
                         let entry = features.entry(fk.to_owned()).or_default();
                         for item in flist {
                             if let Some(s) = item.as_str() {
@@ -5616,7 +5620,7 @@ fn render_json_report(
         ("jobs", json::of(&meta.jobs)),
         ("blaze_workers", json::of(&meta.blaze_workers)),
         ("timeout_secs", json::of(&meta.timeout_secs)),
-        ("counts", Value::Map(counts_json)),
+        ("counts", Value::Object(counts_json)),
         ("pass_rate_pct", json::of(&(f64::from(tenths) / 10.0))),
         ("pass_rate_tenths", json::of(&tenths)),
         (
@@ -5645,7 +5649,7 @@ fn render_json_report(
     } else {
         report.put("regressions", ratchet::RatchetReport::default().regressions_json());
     }
-    json::to_string_pretty(&Value::Map(report))
+    json::to_string_pretty(&Value::Object(report))
 }
 
 fn report_diff_json(diff: &ReportDiff) -> Value {
@@ -5680,7 +5684,7 @@ fn report_diff_json(diff: &ReportDiff) -> Value {
 }
 
 fn parse_report_kind(report: &Value) -> Result<Kind, String> {
-    let obj = report.as_map().ok_or_else(|| "JSON report must be an object".to_owned())?;
+    let obj = report.as_object().ok_or_else(|| "JSON report must be an object".to_owned())?;
     let kind = match obj.get("kind") {
         None => Kind::Check,
         Some(value) => value.as_str().and_then(Kind::parse)
@@ -5701,7 +5705,7 @@ fn parse_json_report_results(text: &str) -> Result<(Kind, Vec<CrateResult>), Str
 }
 
 fn parse_report_rows(report: &Value) -> Result<Vec<CrateResult>, String> {
-    let Value::Map(report) = report else {
+    let Value::Object(report) = report else {
         return Err("JSON report must be an object".to_owned());
     };
     if report.get("schema_version").and_then(Value::as_u64) != Some(1) {
@@ -5709,7 +5713,7 @@ fn parse_report_rows(report: &Value) -> Result<Vec<CrateResult>, String> {
     }
     let results = report
         .get("results")
-        .and_then(Value::as_list)
+        .and_then(Value::as_array)
         .ok_or_else(|| "JSON report must contain a results array".to_owned())?;
     let mut seen = BTreeSet::new();
     let mut rows = Vec::new();
@@ -7041,19 +7045,19 @@ fn run_report_selftest_cases() {
     let rendered = render_json_report(&current, &meta, &args, Some(&diff));
     let report = json::parse(&rendered)
         .unwrap_or_else(|e| fail(SCRIPT, &format!("report JSON did not parse: {e}")));
-    let Value::Map(ref report) = report else {
+    let Value::Object(ref report) = report else {
         fail(SCRIPT, "report JSON was not an object");
     };
     check(
         report
             .get("counts")
-            .and_then(Value::as_map)
+            .and_then(Value::as_object)
             .and_then(|counts| counts.get("ok"))
             .and_then(Value::as_u64)
             == Some(2)
             && report
                 .get("clusters")
-                .and_then(Value::as_list)
+                .and_then(Value::as_array)
                 .is_some_and(|clusters| clusters.len() == 1)
             && report.get("regressions") == Some(&diff.ratchet.regressions_json())
             && report.get("diff") == Some(&report_diff_json(&diff))

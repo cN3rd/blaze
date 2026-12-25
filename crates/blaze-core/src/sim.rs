@@ -1402,10 +1402,15 @@ impl Sim {
         self.fail_lists = Some((dir, times));
     }
 
-    /// From now on, a sync of any file under `dir` fails, until a crash: what it covers stays
+    /// From now on, a sync of any file under `dir` fails, until repair or a crash: what it covers stays
     /// unsynced. For a test of a store that breaks.
     pub fn fail_syncs(&mut self, dir: FileName) {
         self.fail_syncs = Some(dir);
+    }
+
+    /// Repair the failed device without rebooting; previously unsynced writes remain unsynced.
+    pub fn repair_syncs(&mut self) {
+        self.fail_syncs = None;
     }
 
     /// From now on, appends, whole-file writes and writes at an offset of files under `dir`
@@ -3193,9 +3198,7 @@ impl Sim {
                 self.flushed();
                 // The file being renamed is out of the table here, and the flush is of
                 // the whole drive: what its own barriers cover went too.
-                if !self.planted(host::Plant::RenameFlushesOthers) {
-                    sim.flushed();
-                }
+                sim.flushed();
                 self.make_parents(&to, host::Maker::Effect);
                 *file_mut(&mut self.files, &to) = sim;
                 // Both directories synced after it (`fs.rs`'s `rename`, the ring's chain):
@@ -5866,6 +5869,22 @@ mod tests {
         assert!(matches!(&seen[&Tag(3)], Done::Failed(_)));
         assert!(matches!(&seen[&Tag(4)], Done::Failed(_)));
         assert!(sim.dial(&at).is_err());
+    }
+
+    /// Repair re-enables syncing the failed directory without disturbing another device.
+    #[test]
+    fn repairing_a_failed_sync_keeps_the_device_scoped_and_retryable() {
+        let file = name("store/record");
+        let other = name("other/record");
+        let mut sim = Sim::new(72, Faults::default());
+        sim.change(&file, b"data");
+        sim.change(&other, b"other");
+        sim.fail_syncs(name("store"));
+        let failed = ran(&mut sim, vec![Effect::Sync { file: file.clone(), tag: Tag(1) }]);
+        assert!(matches!(&failed[&Tag(1)], Done::Failed(_)));
+        assert_eq!(ran(&mut sim, vec![Effect::Sync { file: other, tag: Tag(2) }])[&Tag(2)], Done::Synced);
+        sim.repair_syncs();
+        assert_eq!(ran(&mut sim, vec![Effect::Sync { file, tag: Tag(3) }])[&Tag(3)], Done::Synced);
     }
 
     /// The invariant: a sync, a barrier and a write-back of a file sealed read-only succeed

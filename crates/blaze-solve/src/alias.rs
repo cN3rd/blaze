@@ -1128,7 +1128,8 @@ fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, i: 
         return Err(malformed());
     }
     let TyKind::ExProj(_, eargs, et) = cx.kind(cx.arg(l, i)) else { return Ok(Step::No) };
-    let Some((_, _, _, gargs)) = alias_parts(cx, alias) else { return Err(malformed()) };
+    let (written_args, written_term) = (eargs, et);
+    let Some((_, _, item, gargs)) = alias_parts(cx, alias) else { return Err(malformed()) };
     // The projection arguments and value share one existential binder.
     let width = crate::builtin::operand_width(cx, eargs, Some(et))?;
     let (eargs, et) = if width == 0 {
@@ -1166,6 +1167,35 @@ fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, i: 
         let (x, y) = (cx.arg(gargs, j - start + 1), cx.arg(eargs, j));
         if !cx.eq(x, y)? {
             return Ok(Step::No);
+        }
+    }
+    // A conflicting bound that fails this candidate's term cannot be discarded
+    // during response merging: it still makes the object projection ambiguous.
+    for j in 0..l.len {
+        if j == i {
+            continue;
+        }
+        let TyKind::ExProj(other_item, other_args, other_term) = cx.kind(cx.arg(l, j)) else { continue };
+        if other_item != item {
+            continue;
+        }
+        let Some(other_start) = crate::builtin::object_args_start(&*cx.tys, gargs, other_args, 0) else {
+            continue;
+        };
+        let mut pairs = CapVec::new();
+        for at in other_start..other_args.len {
+            pairs.push((cx.arg(gargs, at - other_start + 1), cx.arg(other_args, at)));
+        }
+        if !crate::builtin::may_unify(cx, pairs.as_slice())? {
+            continue;
+        }
+        let equivalent = written_args.len == other_args.len
+            && (0..written_args.len).all(|at| {
+                cx.resolve(cx.arg(written_args, at)) == cx.resolve(cx.arg(other_args, at))
+            })
+            && cx.resolve(written_term) == cx.resolve(other_term);
+        if !equivalent {
+            return Ok(Step::Done(Certainty::Ambiguous));
         }
     }
     let ignore = crate::builtin::planted(crate::builtin::Planted::ObjectProjIgnoresBinding);

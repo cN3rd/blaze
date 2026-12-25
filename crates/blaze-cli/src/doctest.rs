@@ -1765,7 +1765,7 @@ fn execute_single_doctest(
 
 fn reused_pass(report: &str) -> bool {
     report.lines().rev().filter(|line| line.starts_with('{')).any(|line| {
-        if line.len() > 256 << 20 || serde_json::from_str::<blaze_data::serde_value::UniqueObjectKeys>(line).is_err() {
+        if line.len() > 256 << 20 || serde_json::from_str::<blaze_json_check::UniqueObjectKeys>(line).is_err() {
             return false;
         }
         let Ok(fields) = serde_json::from_str::<serde_json::Value>(line) else {

@@ -642,11 +642,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Tests whether `goal` holds with certainty in the current probe env without leaving any
     /// state behind.
     pub(super) fn goal_holds_certain(&mut self, goal: Goal) -> Result<bool, Stop> {
-        self.probe(|m| {
-            m.ty.register(crate::ty::Obligation { goal, cause: Cause::Body })?;
-            m.ty.select_all(&mut m.reads)?;
-            Ok(m.ty.next_error().is_none())
-        })
+        Ok(self.ty.probe_answer(goal, &|_| false, &mut self.reads)?.0 == blaze_solve::Answer::Yes)
     }
 
     /// Tests whether `expected` and `found` are equal in the current trait-derived probe env.

@@ -14,6 +14,7 @@
 //! index entries, and bounded 8 B magic peeks for `ReservedTag::Drive` classification).
 
 use core::fmt::Write as _;
+use serde::Serialize;
 
 use blaze_build_script::guarded::GuardedVec;
 use blaze_cas::plain::{self, Entry, PlaceName, ENTRY, FOOTER, HEADER};
@@ -27,7 +28,7 @@ use blaze_report::palette::{Depth, Ground, Token, sgr};
 use blaze_tool_rt::cli_util::EnvReadError;
 use blaze_tool_rt::home::HomeRoot;
 use bstd::Cx;
-use bstd::data::{Int, Map, Value};
+use bstd::tab::{Map, Value};
 use bstd::env::Env;
 use bstd::fs::{Dir, Entries, EntryKind, Fs, FsKind, ReadOnly};
 use bstd::int::Cast;
@@ -944,13 +945,13 @@ fn rows_to_data_value<'a>(rows: &[UsageRow<'_>], alloc: Alloc<'a>) -> Value<Allo
         let mut map = Map::with_capacity_in(7, alloc);
         let _ = map.insert(String::from_str_in("path", alloc), Value::Text(String::from_str_in(r.path.as_str(), alloc)));
         let _ = map.insert(String::from_str_in("kind", alloc), Value::Text(String::from_str_in(r.kind.as_str(), alloc)));
-        let _ = map.insert(String::from_str_in("bytes", alloc), Value::Int(Int::from_u64(r.bytes)));
+        let _ = map.insert(String::from_str_in("bytes", alloc), Value::Int(r.bytes.into()));
         let _ = map.insert(String::from_str_in("human", alloc), Value::Text(String::from_str_in(r.human.as_str(), alloc)));
-        let _ = map.insert(String::from_str_in("pct", alloc), Value::Int(Int::from_u64(r.pct)));
-        let _ = map.insert(String::from_str_in("records", alloc), Value::Int(Int::from_u64(r.records)));
+        let _ = map.insert(String::from_str_in("pct", alloc), Value::Int(r.pct.into()));
+        let _ = map.insert(String::from_str_in("records", alloc), Value::Int(r.records.into()));
         let _ = map.insert(
             String::from_str_in("reclaimable_bytes", alloc),
-            Value::Int(Int::from_u64(r.reclaimable_bytes)),
+            Value::Int(r.reclaimable_bytes.into()),
         );
         list.push(Value::Map(map));
     }
@@ -976,51 +977,51 @@ pub fn render_json<'a>(
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, UsageError> {
     let rows = flatten_rows(tree, alloc);
-    let mut root_map = Map::with_capacity_in(10, alloc);
-    let _ = root_map.insert(
-        String::from_str_in("root", alloc),
-        Value::Text(String::from_str_in(tree.root.path.as_str(), alloc)),
-    );
-    let _ = root_map.insert(
-        String::from_str_in("total_bytes", alloc),
-        Value::Int(Int::from_u64(tree.root.bytes)),
-    );
-    let _ = root_map.insert(
-        String::from_str_in("total_human", alloc),
-        Value::Text(fmt_dust_size_in(tree.root.bytes, alloc)),
-    );
-    let _ = root_map.insert(
-        String::from_str_in("reclaimable_bytes", alloc),
-        Value::Int(Int::from_u64(tree.root.reclaimable_bytes)),
-    );
-    let _ = root_map.insert(
-        String::from_str_in("active_store_format", alloc),
-        match &tree.active_store_format {
-            Some(fmt) => Value::Text(String::from_str_in(fmt.as_str(), alloc)),
-            None => Value::Null,
-        },
-    );
-    let _ = root_map.insert(
-        String::from_str_in("active_segments", alloc),
-        Value::Int(Int::from_u64(tree.active_segments)),
-    );
-    let _ = root_map.insert(
-        String::from_str_in("retired_segments", alloc),
-        Value::Int(Int::from_u64(tree.retired_segments)),
-    );
-    let _ = root_map.insert(
-        String::from_str_in("by", alloc),
-        Value::Text(String::from_str_in(opts.by.as_str(), alloc)),
-    );
-    let _ = root_map.insert(
-        String::from_str_in("depth", alloc),
-        Value::Int(Int::from_u64(Cast::<usize, u64>::widen(opts.depth))),
-    );
-    let _ = root_map.insert(
-        String::from_str_in("rows", alloc),
-        rows_to_data_value(rows.as_slice(), alloc),
-    );
-    serde_json::to_string(&Value::Map(root_map)).map(|json| String::from_str_in(&json, alloc))
+    #[derive(Serialize)]
+    struct Row<'a> {
+        bytes: u64,
+        human: &'a str,
+        kind: &'a str,
+        path: &'a str,
+        pct: u64,
+        reclaimable_bytes: u64,
+        records: u64,
+    }
+    #[derive(Serialize)]
+    struct Report<'a> {
+        active_segments: u64,
+        active_store_format: Option<&'a str>,
+        by: &'a str,
+        depth: u64,
+        reclaimable_bytes: u64,
+        retired_segments: u64,
+        root: &'a str,
+        rows: std::vec::Vec<Row<'a>>,
+        total_bytes: u64,
+        total_human: &'a str,
+    }
+    let human = fmt_dust_size_in(tree.root.bytes, alloc);
+    let document = Report {
+        active_segments: tree.active_segments,
+        active_store_format: tree.active_store_format.as_ref().map(|fmt| fmt.as_str()),
+        by: opts.by.as_str(),
+        depth: Cast::<usize, u64>::widen(opts.depth),
+        reclaimable_bytes: tree.root.reclaimable_bytes,
+        retired_segments: tree.retired_segments,
+        root: tree.root.path.as_str(),
+        rows: rows.iter().map(|r| Row {
+            bytes: r.bytes,
+            human: r.human.as_str(),
+            kind: r.kind.as_str(),
+            path: r.path.as_str(),
+            pct: r.pct,
+            reclaimable_bytes: r.reclaimable_bytes,
+            records: r.records,
+        }).collect(),
+        total_bytes: tree.root.bytes,
+        total_human: human.as_str(),
+    };
+    serde_json::to_string(&document).map(|json| String::from_str_in(&json, alloc))
         .map_err(|_| UsageError::Text { what: "blaze store: could not encode JSON output" })
 }
 

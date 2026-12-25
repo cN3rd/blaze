@@ -12670,7 +12670,7 @@ mod tests {
         // Multi-loop function with a value defined before an outer loop and used inside an inner
         // loop across an external call — exercises the O(B) depth prefix sum, O(N + H log H)
         // backedge liveness segment tree, and O(1) amortized call-crossing cursors.
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(128, alloc);
+        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);

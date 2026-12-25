@@ -83,16 +83,14 @@ machine, and data structure is written **once**:
 
 ### Verified battery coverage matrix
 
-Every row below is built in `crates/blaze-std` (`crates/blaze-std/Cargo.toml`,
-`crates/blaze-std/src/lib.rs`) on `#![no_std]` with zero third-party runtime dependencies (feature
-gates noted where heavy optional stacks apply):
+Rows below use either a `bstd` battery or the upstream format crate directly; `bstd`
+does not maintain a second JSON/TOML/CBOR value model:
 
 | Domain | Third-party crates.io crates replaced | Audited `bstd::*` path | Leaf crate / home |
 | --- | --- | --- | --- |
-| **Formats & data** | `serde_json`, `jsonptr` | `serde_json`, `bstd::data`, `bstd::pointer` | crates.io, `blaze-data` |
+| **Formats & data** | `serde_json`, `jsonptr` | `serde_json::Value` and its `pointer` method; typed serde for fixed schemas | crates.io |
 | | `toml`, `toml_edit` | `toml`, `toml_edit` | crates.io |
-| | `minicbor` | `blaze_data::cbor` for canonical value boundaries; `minicbor` for typed wire fields | crates.io, `blaze-data` |
-| | `serde_yaml` | `bstd::yaml` | `crates/blaze-std/src/yaml.rs` |
+| | `minicbor` | `minicbor` for typed wire fields; canonical validation at persisted protocol boundaries | crates.io, `bstd::cbor_wire`, `blaze-ctx::cache_wire` |
 | | `csv` | `bstd::csv` | `crates/blaze-std/src/csv.rs` |
 | | `quick-xml`, `roxmltree` | `bstd::xml` | `crates/blaze-std/src/xml.rs` |
 | | `dotenvy` | `bstd::dotenv` | `crates/blaze-std/src/dotenv.rs` |

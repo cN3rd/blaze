@@ -844,7 +844,6 @@ struct Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> {
     ref_slots: IndexSlots<A>,
     proj_slots: IndexSlots<A>,
     callees: Vec<CalleeTarget, A>,
-    in_defer: bool,
     using_caps: UsingCapList,
     own_alloc_ordinal: Option<(usize, Mutbl)>,
     next_alloc_region: u32,
@@ -990,7 +989,6 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             ref_slots: IndexSlots::new_in(backing),
             proj_slots: IndexSlots::new_in(backing),
             callees: Vec::new_in(backing),
-            in_defer: false,
             using_caps: UsingCapList::EMPTY,
             own_alloc_ordinal: None,
             next_alloc_region: 0,
@@ -2325,7 +2323,32 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
     }
 
     fn assign(&mut self, dest: PlaceId, value: Value, span: Span) -> Result<(), BuildError> {
+        if let Value::Use(Operand::Move(source)) = value {
+            self.validate_move_place(source)?;
+        }
         self.emit(StmtKind::Assign { dest, value }, span)
+    }
+
+    fn validate_move_place(&mut self, place: PlaceId) -> Result<(), BuildError> {
+        let mut current = place;
+        while let Some(parent) = self.place_row(current)?.parent {
+            let row = self.place_row(current)?;
+            if row.projection == Some(Proj::Deref) {
+                return Err(BuildError::UnsupportedSig {
+                    what: "a move out of a place behind a reference (E0507)",
+                });
+            }
+            if matches!(row.projection, Some(Proj::Field(_) | Proj::Fields(_))) {
+                let parent_ty = self.ground_row(self.place_row(parent)?.ty)?;
+                if self.adts.drop_impl(parent_ty, self.subst.ground)?.is_some() {
+                    return Err(BuildError::UnsupportedSig {
+                        what: "a move out of a type that implements `Drop` (E0509)",
+                    });
+                }
+            }
+            current = parent;
+        }
+        Ok(())
     }
 
     fn constant(&mut self, ty: AirTy, kind: ConstKind) -> Result<Operand, BuildError>
@@ -2371,10 +2394,9 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
 
     fn run_defers(&mut self, defer_mark: usize, span: Span, alloc: Alloc<'a>) -> Result<(), BuildError>
     {
-        if self.in_defer || defer_mark == self.work.0.defers.len() {
+        if defer_mark == self.work.0.defers.len() {
             return Ok(());
         }
-        self.in_defer = true;
         for i in (defer_mark..self.work.0.defers.len()).rev() {
             let cleanup = *self.work.0.defers.get(i).ok_or(malformed("an AIR defer entry"))?;
             let local_mark = self.work.0.live.len();
@@ -2387,7 +2409,6 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             self.drop_entries(local_mark, span)?;
             self.work.0.live.truncate(local_mark);
         }
-        self.in_defer = false;
         Ok(())
     }
 

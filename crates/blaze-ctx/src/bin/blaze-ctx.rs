@@ -27,7 +27,7 @@ use bstd::{
     clock::Clock,
     entry::Error,
     fs::{Content, Dir, Durable, EntryKind, FsError, Meta, ReadWrite, WalkError, WalkLimits},
-    mem::{Bytes, Frame, Heap, Mem},
+    mem::{Bytes, Frame, Mem},
     out::{Out, OutError},
     path::{Path, PathError, RelPath},
 };
@@ -60,14 +60,11 @@ fn main(
     out: Out,
     err: Out,
     clock: Clock,
-    heap: Heap,
     mem: Mem,
     root: Dir<ReadWrite>,
 ) -> Result<(), Error> {
     let run = Run { cx, out: &out, err: &err, clock: &clock, mem: &mem, root: &root };
-    with alloc = heap.alloc() {
-        run.command(&args)?;
-    }
+    run.command(&args)?;
     Ok(())
 }
 
@@ -167,7 +164,7 @@ impl core::error::Error for CtxError<'_> {}
 
 /// The flags every subcommand shares, and its positional arguments.
 struct Flags<'r> {
-    positional: Scratch<'static, &'r str>,
+    positional: Scratch<&'r str>,
     format: OutputFormat,
     budget: usize,
     expand_hops: bool,
@@ -187,13 +184,13 @@ struct OwnedFile<'f> {
 }
 
 struct OwnedRepo<'f> {
-    excluded: Scratch<'static, Text<'static>>,
-    crates: Scratch<'static, OwnedCrate<'f>>,
-    docs: Scratch<'static, OwnedFile<'f>>,
+    excluded: Scratch<Text<'static>>,
+    crates: Scratch<OwnedCrate<'f>>,
+    docs: Scratch<OwnedFile<'f>>,
     kb_facts: Option<OwnedFile<'f>>,
     kb_dead_ends: Option<OwnedFile<'f>>,
     kb_baselines: Option<OwnedFile<'f>>,
-    anchor_sha256: Scratch<'static, (Text<'static>, [u8; 32])>,
+    anchor_sha256: Scratch<(Text<'static>, [u8; 32])>,
 }
 
 impl Run<'_> {
@@ -202,7 +199,7 @@ impl Run<'_> {
         if args.get(1) == Some("ctx") { 2 } else { 1 }
     }
 
-    fn command<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> using alloc: Alloc<'static> {
+    fn command<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> {
         let Some(cmd) = args.get(Self::command_index(args)) else {
             return self.print_usage();
         };
@@ -236,10 +233,9 @@ impl Run<'_> {
 
     /// The flags and positional arguments after the subcommand.
     fn parse_flags<'r>(&self, args: &'r Args, allow_budget: bool, allow_stale: bool) -> Result<Flags<'r>, CtxError<'r>>
-        using alloc: Alloc<'static>
     {
         let mut flags = Flags {
-            positional: Scratch::new(),
+            positional: Scratch::new(Alloc::global()),
             format: OutputFormat::Tab,
             budget: DEFAULT_BUDGET_TOKENS,
             expand_hops: true,
@@ -304,7 +300,8 @@ impl Run<'_> {
     // Subcommands
     // -----------------------------------------------------------------------------------------
 
-    fn cmd_index<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> using alloc: Alloc<'static> {
+    fn cmd_index<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> {
+        let alloc = Alloc::global();
         let flags = self.parse_flags(args, false, false)?;
         if let Some(&first) = flags.positional.first() {
             return Err(CtxError::ExtraArgument { command: "index", first });
@@ -340,11 +337,11 @@ impl Run<'_> {
         };
 
         let owned = self.collect_repo_files(frame)?;
-        let mut excluded_refs: Scratch<'static, &str> = Scratch::new();
+        let mut excluded_refs: Scratch<&str> = Scratch::new(Alloc::global());
         for e in owned.excluded.iter() {
             excluded_refs.push(e.as_str());
         }
-        let mut crate_snaps: Scratch<'static, CrateSnapshot<'_>> = Scratch::new();
+        let mut crate_snaps: Scratch<CrateSnapshot<'_>> = Scratch::new(Alloc::global());
         for c in owned.crates.iter() {
             crate_snaps.push(CrateSnapshot {
                 dir: c.dir.as_str(),
@@ -366,7 +363,7 @@ impl Run<'_> {
             .kb_baselines
             .as_ref()
             .map(|f| FileSnapshot { path: f.path.as_str(), bytes: f.bytes.as_slice() });
-        let mut anchor_refs: Scratch<'static, (&str, [u8; 32])> = Scratch::new();
+        let mut anchor_refs: Scratch<(&str, [u8; 32])> = Scratch::new(Alloc::global());
         for (path, digest) in owned.anchor_sha256.iter() {
             anchor_refs.push((path.as_str(), *digest));
         }
@@ -403,17 +400,17 @@ impl Run<'_> {
         self.write_stdout(rendered.as_str())
     }
 
-    fn file_snaps<'s>(&self, files: &'s [OwnedFile<'_>]) -> Scratch<'static, FileSnapshot<'s>>
-        using alloc: Alloc<'static>
+    fn file_snaps<'s>(&self, files: &'s [OwnedFile<'_>]) -> Scratch<FileSnapshot<'s>>
     {
-        let mut snaps = Scratch::new();
+        let mut snaps = Scratch::new(Alloc::global());
         for f in files {
             snaps.push(FileSnapshot { path: f.path.as_str(), bytes: f.bytes.as_slice() });
         }
         snaps
     }
 
-    fn load_index(&self, frame: &Frame) -> Result<CtxIndex<'static>, CtxError<'static>> using alloc: Alloc<'static> {
+    fn load_index(&self, frame: &Frame) -> Result<CtxIndex<'static>, CtxError<'static>> {
+        let alloc = Alloc::global();
         let cache_path = Path::from_rel(INDEX_PATH);
         if self.root.stat(self.cx, &cache_path).map_err(CtxError::Fs)?.is_none() {
             return Err(CtxError::NoIndex { path: INDEX_REL_PATH });
@@ -422,7 +419,8 @@ impl Run<'_> {
         CtxIndex::from_cbor(bytes.as_slice(), alloc).map_err(|error| CtxError::Cache { path: INDEX_REL_PATH, error })
     }
 
-    fn cmd_query<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> using alloc: Alloc<'static> {
+    fn cmd_query<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> {
+        let alloc = Alloc::global();
         let flags = self.parse_flags(args, true, true)?;
         if flags.positional.is_empty() {
             return Err(CtxError::MissingArgument {
@@ -448,7 +446,8 @@ impl Run<'_> {
         self.write_stdout(rendered.as_str())
     }
 
-    fn cmd_outline<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> using alloc: Alloc<'static> {
+    fn cmd_outline<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> {
+        let alloc = Alloc::global();
         let flags = self.parse_flags(args, false, false)?;
         let Some(&doc_path) = flags.positional.first() else {
             return Err(CtxError::MissingArgument {
@@ -468,7 +467,8 @@ impl Run<'_> {
         self.write_stdout(rendered.as_str())
     }
 
-    fn cmd_area<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> using alloc: Alloc<'static> {
+    fn cmd_area<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> {
+        let alloc = Alloc::global();
         let flags = self.parse_flags(args, false, true)?;
         let Some(&target) = flags.positional.first() else {
             return Err(CtxError::MissingArgument {
@@ -488,7 +488,8 @@ impl Run<'_> {
         self.write_stdout(rendered.as_str())
     }
 
-    fn cmd_map<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> using alloc: Alloc<'static> {
+    fn cmd_map<'r>(&self, args: &'r Args) -> Result<(), CtxError<'r>> {
+        let alloc = Alloc::global();
         let flags = self.parse_flags(args, false, false)?;
         if let Some(&first) = flags.positional.first() {
             return Err(CtxError::ExtraArgument { command: "map", first });
@@ -543,8 +544,8 @@ impl Run<'_> {
     }
 
     fn collect_repo_files<'f>(&self, frame: &'f Frame) -> Result<OwnedRepo<'f>, CtxError<'static>>
-        using alloc: Alloc<'static>
     {
+        let alloc = Alloc::global();
         let excluded = self.read_workspace_excludes(frame)?;
         let crates = self.collect_crates(frame)?;
         // Skip the generated doc index `docs/README.md` (not a primary design doc; avoids noisy
@@ -559,7 +560,7 @@ impl Run<'_> {
         // Scan anchored paths from `path_hashes` in `facts.jsonl` and `dead_ends.jsonl`, hashing
         // each unique existing file with SHA-256 for anchor freshness verification.
         let anchor_paths = {
-            let mut kb_slices: Scratch<'static, &[u8]> = Scratch::with_capacity(2);
+            let mut kb_slices: Scratch<&[u8]> = Scratch::with_capacity(2, Alloc::global());
             if let Some(f) = &kb_facts {
                 kb_slices.push(f.bytes.as_slice());
             }
@@ -568,7 +569,7 @@ impl Run<'_> {
             }
             collect_kb_anchor_paths(kb_slices.as_slice(), alloc)
         };
-        let mut anchor_sha256: Scratch<'static, (Text<'static>, [u8; 32])> = Scratch::new();
+        let mut anchor_sha256: Scratch<(Text<'static>, [u8; 32])> = Scratch::new(Alloc::global());
         for raw_path in anchor_paths {
             let rel = Path::new(raw_path.as_str()).map_err(CtxError::AnchorPath)?;
             if self.is_file(&rel)? {
@@ -582,10 +583,9 @@ impl Run<'_> {
     }
 
     /// `[workspace].exclude` of the root `Cargo.toml`; nothing when the root has no manifest.
-    fn read_workspace_excludes(&self, frame: &Frame) -> Result<Scratch<'static, Text<'static>>, CtxError<'static>>
-        using alloc: Alloc<'static>
+    fn read_workspace_excludes(&self, frame: &Frame) -> Result<Scratch<Text<'static>>, CtxError<'static>>
     {
-        let mut excluded = Scratch::new();
+        let mut excluded = Scratch::new(Alloc::global());
         let root_toml = Path::from_rel(CARGO_TOML);
         if self.root.stat(self.cx, &root_toml).map_err(CtxError::Fs)?.is_none() {
             return Ok(excluded);
@@ -598,7 +598,7 @@ impl Run<'_> {
                 if let Some(exc) = ws.get("exclude") {
                     for item in exc.as_array().into_iter().flat_map(|items| items.iter()) {
                         if let Some(s) = item.as_str() {
-                            with alloc = alloc { excluded.push(Text::from_str(s)); }
+                            excluded.push(Text::from_str(s));
                         }
                     }
                 }
@@ -609,10 +609,9 @@ impl Run<'_> {
 
     /// Each folder directly under `crates/` with a `Cargo.toml`, in name order (symbolic links
     /// are not followed), with its `src/lib.rs` or else `src/main.rs`.
-    fn collect_crates<'f>(&self, frame: &'f Frame) -> Result<Scratch<'static, OwnedCrate<'f>>, CtxError<'static>>
-        using alloc: Alloc<'static>
+    fn collect_crates<'f>(&self, frame: &'f Frame) -> Result<Scratch<OwnedCrate<'f>>, CtxError<'static>>
     {
-        let mut out = Scratch::new();
+        let mut out = Scratch::new(Alloc::global());
         let Some(entries) = self.root.entries(self.cx, &Path::from_rel(CRATES_DIR)).map_err(CtxError::Fs)? else {
             return Ok(out);
         };
@@ -653,8 +652,8 @@ impl Run<'_> {
         ext: &str,
         skip_dirs: &[&str],
         skip_files: &[&str],
-    ) -> Result<Scratch<'static, OwnedFile<'f>>, CtxError<'static>> using alloc: Alloc<'static> {
-        let mut paths: Scratch<'static, Path> = Scratch::new();
+    ) -> Result<Scratch<OwnedFile<'f>>, CtxError<'static>> {
+        let mut paths: Scratch<Path> = Scratch::new(Alloc::global());
         self.root
             .walk(self.cx, Some(start), WALK, self.cx.frame(), |entries, enter| {
                 for i in 0..entries.len() {
@@ -666,7 +665,7 @@ impl Run<'_> {
                         {
                             let path = entries.path(i)?;
                             if !skip_files.contains(&path.as_str()) {
-                                with alloc = alloc { paths.push(path); }
+                                paths.push(path);
                             }
                         }
                         EntryKind::Dir | EntryKind::File | EntryKind::Link | EntryKind::Other
@@ -678,7 +677,7 @@ impl Run<'_> {
             .map_err(CtxError::Walk)?;
         paths.as_mut_slice().sort_unstable();
 
-        let mut files = Scratch::new();
+        let mut files = Scratch::new(Alloc::global());
         for path in paths {
             files.push(self.read_source(frame, path)?);
         }

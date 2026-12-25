@@ -21,7 +21,6 @@ blaze-codemod	1
 blaze-columns	33
 blaze-consteval	47
 blaze-core	108
-blaze-data	82
 blaze-deflate	5
 blaze-drive	11
 blaze-emit	36

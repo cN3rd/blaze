@@ -14,14 +14,13 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-# The one value JSON and TOML are read into and written from; `std`: `ToValue` of std's
-# `String`, `Vec` and `PathBuf`, which the scripts hold (`json!`).
-blaze-data = { workspace = true, features = ["std", "serde-json"] }
 toml.workspace = true
 toml_edit.workspace = true
 # JSON (`json.rs`): strict parsing and deterministic insertion-order writing.
 serde.workspace = true
+serde-value.workspace = true
 serde_json.workspace = true
+blaze-json-check.workspace = true
 # A JSON string's and array's owners (`json::Text`, `json::List`).
 blaze-own.workspace = true
 # The user's home directory (`blaze_core::home`), the one answer to it.

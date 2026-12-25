@@ -315,12 +315,12 @@ mod tests {
     fn unmounted_working_directory_still_requires_a_canonical_spelling() {
         let roots = Roots::new(&[Root { name: "out", kind: RootKind::Output }]).unwrap();
         for cwd in [&b"relative"[..], b"/.", b"//", b"/a/", b"/a/../b", b"/a\0", b"/\xff", b"/", b"/unmounted"] {
-            let mounts = Mounts::new(&[], Some(cwd), &roots).unwrap();
-            let result = Grants::build_script(BuildScriptOpts { key: CallKey([0; 32]), roots, mounts, env: &[], .. });
             if cwd == b"/" || cwd == b"/unmounted" {
-                assert_eq!(result.unwrap().mounts.cwd(), Some(cwd));
+                let mounts = Mounts::new(&[], Some(cwd), &roots).unwrap();
+                let grant = Grants::build_script(BuildScriptOpts { key: CallKey([0; 32]), roots, mounts, env: &[], .. }).unwrap();
+                assert_eq!(grant.mounts.cwd(), Some(cwd));
             } else {
-                assert_eq!(result, Err(GrantsError::InvalidCwd));
+                assert_eq!(Mounts::new(&[], Some(cwd), &roots), Err(blaze_roots::MountsError::Spelling { at: 0 }));
             }
         }
     }

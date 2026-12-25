@@ -403,9 +403,10 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"blaze");
     assert_eq!(b64.as_str(), "YmxhemU=");
 
-    let val = super::parsed_json(b"{\"ok\":true}", alloc);
-    let cbor_bytes = blaze_data::cbor::to_vec_in(&val, alloc).expect("CBOR value");
-    assert!(!cbor_bytes.is_empty());
+    let mut cbor_bytes = std::vec::Vec::new();
+    minicbor::Encoder::new(&mut cbor_bytes).map(1).expect("CBOR map")
+        .str("ok").expect("CBOR key").bool(true).expect("CBOR value");
+    assert_eq!(cbor_bytes, b"\xa1\x62ok\xf5");
 
     let toml_name_ok = toml::from_str::<toml::Table>("name = \"blaze\"\n")
         .is_ok_and(|doc| doc.get("name").and_then(toml::Value::as_str) == Some("blaze"));
@@ -427,7 +428,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     let tar_buf = writer.into_inner().expect("take tar bytes");
     assert!(!tar_buf.is_empty());
 
-    // Batch 2 batteries: diff v2, glob, regex, time, crypto, table, markdown, yaml, dotenv, ws, sse, tab
+    // Batch 2 batteries: diff v2, glob, regex, time, crypto, table, markdown, dotenv, ws, sse, tab
     let merged = crate::diff::merge3(
         "a\nb\nc\n",
         "A\nb\nc\n",
@@ -485,8 +486,6 @@ fn batteries_are_exposed_and_work_in_a_frame() {
         .expect("md");
     assert!(html.as_str().contains("<h1>Hi</h1>"));
 
-    let y = crate::yaml::read_in("ok: true\n", crate::yaml::YamlLimits::USUAL, alloc).expect("yaml");
-    assert!(matches!(y, crate::data::Value::Map(_)));
 
     let envs = crate::dotenv::parse_in("FOO=bar\n", crate::dotenv::DotenvLimits::USUAL, alloc)
         .expect("dotenv");
@@ -498,7 +497,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
 
     let tab_heap = blaze_own::testing::heap();
     let tab_doc = crate::tab::read(b"[[a b]; [1 2]]", crate::tab::Limits::SHIPPED, tab_heap.alloc()).expect("tab");
-    assert!(matches!(tab_doc, crate::data::Value::List(_)));
+    assert!(tab_doc.as_list().is_some());
 
     // Batch 3 batteries: unicode, int, sort, jwt, cookie, cron, zip, query, template, cli, html
     assert_eq!(unicode_width::UnicodeWidthChar::width('日'), Some(2));
@@ -508,7 +507,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     nums.sort_unstable();
     assert_eq!(nums, [1, 2, 3]);
 
-    let claims = super::parsed_json(b"{\"sub\":\"u1\"}", alloc);
+    let claims = serde_json::json!({"sub":"u1"});
     let tok = crate::jwt::sign_hs256_in(&claims, Some("k1"), b"secret", alloc).expect("sign");
     let verified = crate::jwt::verify_hs256_in(
         tok.as_str(),
@@ -563,11 +562,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
         crate::router::RouteOutcome::Matched { handler: &"user", .. }
     ));
 
-    #[cfg(not(blaze_stage0_rustc))]
-    {
-        let sub_val = crate::pointer::get(&claims, "/sub").expect("ptr");
-        assert!(matches!(sub_val, Some(crate::data::Value::Text(s)) if s.as_str() == "u1"));
-    }
+    assert_eq!(claims.pointer("/sub").and_then(serde_json::Value::as_str), Some("u1"));
 
     let net = crate::cidr::Ipv4Net::parse("10.0.0.0/8").expect("cidr");
     assert!(net.contains_ip(core::net::Ipv4Addr::new(10, 1, 2, 3)));
@@ -609,7 +604,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
 
 #[test]
 fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<(), SoaPushError<Point>> {
-    use crate::cap::{DropWith, LinearGuard, String, Table, Vec};
+    use crate::cap::{String, Table, Vec};
     use crate::rows::{Buckets, Lists};
     use crate::soa::{BitCol, SmallTagCol, Soa, TupleSoa, with_shared_len};
 
@@ -637,12 +632,12 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
         let p0 = match plain_soa.try_push(Point { x: 10, y: 20 }, alloc) {
             Ok(id) => id,
             Err(err) => {
-                drop(plain_soa);
+                plain_soa.free(alloc);
                 return Err(err);
             }
         };
         assert_eq!(plain_soa.get_row_copy(p0).map(|p| (p.x, p.y)), Some((10, 20)));
-        drop(plain_soa);
+        plain_soa.free(alloc);
 
         let mut table = Table::<Point>::new();
         let r0 = table.push(Point { x: 7, y: 9 });

@@ -2995,6 +2995,25 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
         self.air_needs_drop(ty)
     }
 
+    fn inert_drop_call(&mut self, callee: CalleeId) -> Result<bool, StageBError> {
+        let Some(CalleeTarget::Direct(instance)) = self.callees.get(callee.index()).copied() else {
+            return Ok(false);
+        };
+        if self.adts.lang_fn("drop_in_place") != Some(instance.item) {
+            return Ok(false);
+        }
+        let ty = match self.layout_cx.ground.view().list(instance.args) {
+            Ok(&[ty]) => ty,
+            Ok(_) | Err(_) => return Err(StageBError::Unsupported {
+                statement: 0, operation: "drop_in_place generic arguments",
+            }),
+        };
+        self.ground_needs_drop(ty).map(|needs| !needs).map_err(|error| {
+            self.failure = Some(error);
+            StageBError::Unsupported { statement: 0, operation: "drop_in_place needs_drop" }
+        })
+    }
+
     fn witness_for(&mut self, callee: CalleeId, _: &PortableTys) -> WitnessPlan {
         match self.callees.get(callee.index()).copied() {
             Some(CalleeTarget::Direct(instance)) => {

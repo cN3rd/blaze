@@ -9,7 +9,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use blaze_script::{Map, Put, Value, json};
+use blaze_script::{Put, json};
+use serde_json::{Map, Value};
 
 use super::{
     Kind, MAX_COPY_DEPTH, Status,
@@ -366,11 +367,11 @@ impl FailKind {
                 obj.put("elapsed_ms", json::of(elapsed_ms));
             }
         }
-        Value::Map(obj)
+        Value::Object(obj)
     }
 
     pub(crate) fn from_json_value(val: &Value) -> Result<FailKind, String> {
-        let obj = val.as_map().ok_or_else(|| "fail_kind must be a JSON object".to_owned())?;
+        let obj = val.as_object().ok_or_else(|| "fail_kind must be a JSON object".to_owned())?;
         let kind = req_str(obj, "kind")?;
         match kind.as_str() {
             "none" => Ok(FailKind::None),
@@ -1190,7 +1191,7 @@ pub(crate) struct StageEvidence {
 }
 
 impl StageEvidence {
-    pub(crate) fn write(self, obj: &mut Map) {
+    pub(crate) fn write(self, obj: &mut Map<String, Value>) {
         obj.put("pass_layer", json::text(self.pass_layer.as_str()));
         obj.put(
             "first_fail_layer",
@@ -1204,7 +1205,7 @@ impl StageEvidence {
         obj.put("test_passed", json::of(&self.test_passed));
     }
 
-    pub(crate) fn read(obj: &Map) -> Result<Self, String> {
+    pub(crate) fn read(obj: &Map<String, Value>) -> Result<Self, String> {
         let pass_raw = req_str(obj, "pass_layer")?;
         let pass_layer = PassLayer::parse(&pass_raw)
             .ok_or_else(|| format!("unknown pass_layer {pass_raw:?}"))?;
@@ -1290,7 +1291,7 @@ impl LedgerEntry {
         obj.put("slowest_phase", json::of(&self.slowest_phase));
         obj.put("first_error", json::text(&self.first_error));
         obj.put("signature", json::text(&self.signature));
-        Value::Map(obj)
+        Value::Object(obj)
     }
 
     pub(crate) fn to_json_line(&self) -> String {
@@ -1303,7 +1304,7 @@ impl LedgerEntry {
     }
 
     pub(crate) fn from_json_value(val: &Value) -> Result<Self, String> {
-        let obj = val.as_map().ok_or_else(|| "ledger row must be a JSON object".to_owned())?;
+        let obj = val.as_object().ok_or_else(|| "ledger row must be a JSON object".to_owned())?;
         let StageEvidence {
             pass_layer, first_fail_layer, check_passed, build_passed, test_passed,
         } = StageEvidence::read(obj)?;
@@ -1379,14 +1380,14 @@ impl LedgerEntry {
     }
 }
 
-fn req_str(obj: &Map, key: &str) -> Result<String, String> {
+fn req_str(obj: &Map<String, Value>, key: &str) -> Result<String, String> {
     obj.get(key)
         .and_then(Value::as_str)
         .map(str::to_owned)
         .ok_or_else(|| format!("missing or non-string field `{key}`"))
 }
 
-fn opt_str(obj: &Map, key: &str) -> Result<Option<String>, String> {
+fn opt_str(obj: &Map<String, Value>, key: &str) -> Result<Option<String>, String> {
     match obj.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -1396,13 +1397,13 @@ fn opt_str(obj: &Map, key: &str) -> Result<Option<String>, String> {
     }
 }
 
-fn req_u64(obj: &Map, key: &str) -> Result<u64, String> {
+fn req_u64(obj: &Map<String, Value>, key: &str) -> Result<u64, String> {
     obj.get(key)
         .and_then(Value::as_u64)
         .ok_or_else(|| format!("missing or non-u64 field `{key}`"))
 }
 
-fn req_bool(obj: &Map, key: &str) -> Result<bool, String> {
+fn req_bool(obj: &Map<String, Value>, key: &str) -> Result<bool, String> {
     obj.get(key)
         .and_then(Value::as_bool)
         .ok_or_else(|| format!("missing or non-bool field `{key}`"))

@@ -6,7 +6,7 @@
 
 use parser::Edition;
 
-use crate::{Extensions, Parse, SourceFile, SyntaxError, SyntaxKind, TextRange, TextSize};
+use crate::{CheckedRange, Extensions, Parse, SourceFile, SyntaxError, SyntaxKind, TextRange, TextSize};
 
 /// Every form: a record type in an alias, a field, a tuple field, a parameter (with and
 /// without defaults), a return type, a `let`, a generic argument, a fn pointer and a nested
@@ -232,7 +232,7 @@ fn an_edit_that_makes_a_block_a_record_is_the_whole_parse() -> Result<(), core::
     // And back: the `,` deleted.
     let Some(offset) = after.find(", }") else { panic!("missing record comma") };
     let comma = TextSize::try_from(offset)?;
-    let Some(delete) = TextRange::checked_at(comma, TextSize::of(',')?) else {
+    let Some(delete) = TextRange::checked_at(comma, TextSize::try_from(','.len_utf8())?) else {
         panic!("comma range exceeds TextSize")
     };
     let back = on(after).reparse_onto(delete, before, Edition::CURRENT);

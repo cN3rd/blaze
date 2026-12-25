@@ -250,10 +250,12 @@ fn run(plan: &Plan, plant: Plant) -> Result<(), String> {
                 let bytes = next(len);
                 let start = usize::try_from(offset).expect("small test offset");
                 let end = start + bytes.len();
-                if content.len() < end {
-                    content.resize(end, 0);
+                if !bytes.is_empty() {
+                    if content.len() < end {
+                        content.resize(end, 0);
+                    }
+                    content[start..end].copy_from_slice(&bytes);
                 }
-                content[start..end].copy_from_slice(&bytes);
                 let patches = [Patch { at: offset, bytes: &bytes }];
                 let published =
                     dir.publish_synced(&cx, &path(PATHS[at]), Content::patch_of(&base, &patches)).map_err(harness)?;

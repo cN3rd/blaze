@@ -24,6 +24,7 @@ blaze-std = { path = "../blaze-std", default-features = false }
 edition.workspace = true
 
 [dev-dependencies]
+blaze-format.workspace = true
 blaze-ids.workspace = true
 blaze-zir.workspace = true
 

@@ -554,7 +554,11 @@ impl VerifiedRadixNode {
         if actual != expected_hash {
             return Err(TimeTravelError::CorruptBlock { pba, expected_hash, actual_hash: actual });
         }
-        let raw = block.as_bytes();
+        Ok(Self { entries: Self::decode_radix_entries(block.as_bytes()) })
+    }
+
+    #[inline(never)]
+    fn decode_radix_entries(raw: &[u8]) -> [RadixEntry; RADIX_FANOUT] {
         let mut entries = [RadixEntry::EMPTY; RADIX_FANOUT];
         for (i, slot) in entries.iter_mut().enumerate() {
             let off = i * RADIX_ENTRY_BYTES;
@@ -565,7 +569,7 @@ impl VerifiedRadixNode {
                 blake3_64: read_u64_le(raw, off + 24).unwrap_or(0),
             };
         }
-        Ok(Self { entries })
+        entries
     }
 
     fn encode_into(entries: &[RadixEntry; RADIX_FANOUT], level: u8, pba: u64, dst: &mut Block4K) -> u64 {
@@ -4213,25 +4217,24 @@ fn read_logical_from_root<D: BlockDriver>(
     let i2 = ((raw_lba >> RADIX_BITS) & RADIX_MASK).saturate::<usize>();
     let i1 = (raw_lba & RADIX_MASK).saturate::<usize>();
 
-    let mut blk = Block4K::ZERO;
-    driver.read_block(Lba(root_pba), &mut blk)?;
-    let l3 = VerifiedRadixNode::decode_verified(3, root_pba, root_hash, &blk)?;
+    driver.read_block(Lba(root_pba), dst)?;
+    let l3 = VerifiedRadixNode::decode_verified(3, root_pba, root_hash, dst)?;
     let e3 = l3.entries.get(i3).copied().unwrap_or(RadixEntry::EMPTY);
     if e3.physical_pba == 0 {
         *dst = Block4K::ZERO;
         return Ok(());
     }
 
-    driver.read_block(Lba(e3.physical_pba), &mut blk)?;
-    let l2 = VerifiedRadixNode::decode_verified(2, e3.physical_pba, e3.blake3_64, &blk)?;
+    driver.read_block(Lba(e3.physical_pba), dst)?;
+    let l2 = VerifiedRadixNode::decode_verified(2, e3.physical_pba, e3.blake3_64, dst)?;
     let e2 = l2.entries.get(i2).copied().unwrap_or(RadixEntry::EMPTY);
     if e2.physical_pba == 0 {
         *dst = Block4K::ZERO;
         return Ok(());
     }
 
-    driver.read_block(Lba(e2.physical_pba), &mut blk)?;
-    let l1 = VerifiedRadixNode::decode_verified(1, e2.physical_pba, e2.blake3_64, &blk)?;
+    driver.read_block(Lba(e2.physical_pba), dst)?;
+    let l1 = VerifiedRadixNode::decode_verified(1, e2.physical_pba, e2.blake3_64, dst)?;
     let e1 = l1.entries.get(i1).copied().unwrap_or(RadixEntry::EMPTY);
     if e1.physical_pba == 0 {
         *dst = Block4K::ZERO;
@@ -4686,7 +4689,7 @@ fn sync_driver<D: BlockDriver>(driver: &mut D) -> Result<(), TimeTravelError> {
 // ============================================================================
 
 fn compute_superblock_checksum(slot_pba: u64, raw: &[u8; BLOCK_SIZE]) -> [u8; BLAKE3_LEN] {
-    let mut h = Blake3::new();
+    let mut h = crate::digest::AlignedBlake3::new();
     h.update(DOMAIN_SUPERBLOCK);
     h.update(&slot_pba.to_le_bytes());
     h.update(raw.get(0..SB_CHECKSUM_OFFSET).unwrap_or(&[]));
@@ -4695,7 +4698,7 @@ fn compute_superblock_checksum(slot_pba: u64, raw: &[u8; BLOCK_SIZE]) -> [u8; BL
 }
 
 fn compute_radix_node_hash(level: u8, pba: u64, blk: &Block4K) -> u64 {
-    let mut h = Blake3::new();
+    let mut h = crate::digest::AlignedBlake3::new();
     h.update(DOMAIN_RADIX_NODE);
     h.update(&[level]);
     h.update(&pba.to_le_bytes());
@@ -4705,7 +4708,7 @@ fn compute_radix_node_hash(level: u8, pba: u64, blk: &Block4K) -> u64 {
 }
 
 fn compute_data_block_hash(logical_lba: u64, pba: u64, born_txg: u64, blk: &Block4K) -> u64 {
-    let mut h = Blake3::new();
+    let mut h = crate::digest::AlignedBlake3::new();
     h.update(DOMAIN_DATA_BLOCK);
     h.update(&logical_lba.to_le_bytes());
     h.update(&pba.to_le_bytes());
@@ -4716,7 +4719,7 @@ fn compute_data_block_hash(logical_lba: u64, pba: u64, born_txg: u64, blk: &Bloc
 }
 
 fn compute_delta_data_hash(logical_lba: u64, born_txg: u64, blk: &Block4K) -> u64 {
-    let mut h = Blake3::new();
+    let mut h = crate::digest::AlignedBlake3::new();
     h.update(DOMAIN_DELTA_STREAM);
     h.update(&logical_lba.to_le_bytes());
     h.update(&born_txg.to_le_bytes());
@@ -4726,7 +4729,7 @@ fn compute_delta_data_hash(logical_lba: u64, born_txg: u64, blk: &Block4K) -> u6
 }
 
 fn compute_bitmap_dir_hash(pba: u64, blk: &Block4K) -> u64 {
-    let mut h = Blake3::new();
+    let mut h = crate::digest::AlignedBlake3::new();
     h.update(DOMAIN_BITMAP_DIR);
     h.update(&pba.to_le_bytes());
     h.update(blk.as_bytes());
@@ -4735,7 +4738,7 @@ fn compute_bitmap_dir_hash(pba: u64, blk: &Block4K) -> u64 {
 }
 
 fn compute_bitmap_leaf_hash(shard: usize, pba: u64, blk: &Block4K) -> u64 {
-    let mut h = Blake3::new();
+    let mut h = crate::digest::AlignedBlake3::new();
     h.update(DOMAIN_BITMAP_LEAF);
     h.update(&shard.widen_to::<u64>().to_le_bytes());
     h.update(&pba.to_le_bytes());
@@ -4745,7 +4748,7 @@ fn compute_bitmap_leaf_hash(shard: usize, pba: u64, blk: &Block4K) -> u64 {
 }
 
 fn compute_snap_table_hash(pba: u64, blk: &Block4K) -> u64 {
-    let mut h = Blake3::new();
+    let mut h = crate::digest::AlignedBlake3::new();
     h.update(DOMAIN_SNAP_TABLE);
     h.update(&pba.to_le_bytes());
     h.update(blk.as_bytes());
@@ -4754,7 +4757,7 @@ fn compute_snap_table_hash(pba: u64, blk: &Block4K) -> u64 {
 }
 
 fn compute_dead_list_hash(pba: u64, blk: &Block4K) -> u64 {
-    let mut h = Blake3::new();
+    let mut h = crate::digest::AlignedBlake3::new();
     h.update(DOMAIN_DEAD_LIST);
     h.update(&pba.to_le_bytes());
     h.update(blk.as_bytes());
@@ -5282,7 +5285,7 @@ mod tests {
         if level == 0 {
             return Ok(());
         }
-        let mut blk = Block4K::ZERO;
+        let mut blk = alloc::boxed::Box::new(Block4K::ZERO);
         driver
             .read_block(Lba(pba), &mut blk)
             .map_err(|_| Broken::Oracle(TimeTravelBroken::CrashRecoveryCorrupt))?;
@@ -5579,22 +5582,35 @@ mod tests {
         /// replication, live state and all surviving snapshots remain bit-for-bit intact, WORM
         /// locks are never violated, and the persistent free-block bitmap matches exact reachability.
         simulation fn time_travel_dst_survives_crashes_rogue_wipe_gfs_and_delta() {
-            check(
-                Config::cases(128).must_reach_points(<TimeTravelPoint as Point>::IDS),
-                |tape: &Tape| run_time_travel_dst(tape, TimeTravelPlant::None),
-            );
+            std::thread::Builder::new().stack_size(16 * 1024 * 1024).spawn(|| {
+                check(
+                    Config::cases(128).must_reach_points(<TimeTravelPoint as Point>::IDS),
+                    |tape: &Tape| run_time_travel_dst(tape, TimeTravelPlant::None),
+                );
+            }).expect("spawn time-travel oracle").join().expect("time-travel oracle panicked");
         }
     }
 
     blaze_sim::kind_test! {
         /// The oracle catches BOTH planted bugs (`SkipPreSuperblockSync` and `ReclaimReferencedBlock`).
         simulation fn the_oracle_catches_all_time_travel_plants() {
-            controls(Config::cases(128), run_time_travel_dst);
+            std::thread::Builder::new().stack_size(16 * 1024 * 1024).spawn(|| {
+                controls(Config::cases(128), run_time_travel_dst);
+            }).expect("spawn planted time-travel oracle").join().expect("planted time-travel oracle panicked");
         }
     }
 
     #[test]
     fn cow_kv_runs_unmodified_on_time_travel_volume_and_time_travels() {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(run_cow_kv_runs_unmodified_on_time_travel_volume_and_time_travels)
+            .expect("spawn CoW time-travel test")
+            .join()
+            .expect("CoW time-travel test panicked");
+    }
+
+    fn run_cow_kv_runs_unmodified_on_time_travel_volume_and_time_travels() {
         // Prove `TimeTravelVolume<D>` implements `BlockDriver` directly by stacking `CowKv` on top!
         let backing = SimBlockVol::<128, 32>::new();
         let mut ttv = TimeTravelVolume::format(backing, 32).expect("format time-travel volume");
@@ -5770,6 +5786,15 @@ mod tests {
 
     #[test]
     fn gfs_retention_tiers_and_worm_host_admin_separation() {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(run_gfs_retention_tiers_and_worm_host_admin_separation)
+            .expect("spawn GFS retention test")
+            .join()
+            .expect("GFS retention test panicked");
+    }
+
+    fn run_gfs_retention_tiers_and_worm_host_admin_separation() {
         let sim = SimBlockVol::<128, 32>::new();
         let mut vol = TimeTravelVolume::format(sim, 8).expect("format");
         let grant = HostAdminGrant::grant_for_host();

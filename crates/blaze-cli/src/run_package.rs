@@ -822,7 +822,7 @@ const MAX_ENCLOSING_MANIFESTS: usize = 256;
 /// Plan to widen a command's checkout anchor `up` levels above `fs.root()` when the workspace
 /// or package reaches sibling `path = "../..."` dependencies (or repo-internal `#[path = "../..."]`
 /// module files) outside the start folder.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WidenedAnchor<'f> {
     /// How many directory levels above `fs.root()` the widened anchor sits (`>= 1`).
     pub(crate) up: u8,

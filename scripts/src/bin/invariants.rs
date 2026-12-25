@@ -84,8 +84,9 @@ use std::{
     path::Path,
 };
 
+use serde_json::Value;
 use blaze_script::{
-    Value, fail,
+    fail,
     input::{self, Fields, Input, InputError},
     json,
     pystr::{lstrip, splitlines, strip},
@@ -509,7 +510,7 @@ fn theorems(root: &Path) -> (BTreeSet<String>, Vec<Claim>) {
     let Some(text) = read_text(&root.join(FILE)) else { fail(SCRIPT, &format!("{FILE} is not readable")) };
     // Strict: a key given twice in the file is refused.
     let value = json::parse(&text).unwrap_or_else(|e| fail(SCRIPT, &format!("{FILE} is not JSON: {e}")));
-    let Some(listed) = value.get("theorems").and_then(Value::as_list) else {
+    let Some(listed) = value.get("theorems").and_then(Value::as_array) else {
         fail(SCRIPT, &format!("{FILE} has no `theorems` list"))
     };
     let mut names = BTreeSet::new();
@@ -696,7 +697,7 @@ fn claims_json(found: &Found) -> String {
     // Strings, a list of strings and an integer: no float, so the bytes are the two-space pretty
     // form they always were.
     let all = json::list(found.claims.iter().map(|c| {
-        blaze_script::json!({
+        serde_json::json!({
             "id": c.id(), "crate": c.krate, "item": c.item, "held": c.held, "level": c.level,
             "claim": c.text, "evidence": c.evidence, "path": c.path, "line": c.line,
         })
@@ -1053,7 +1054,7 @@ fn selftest(p: &Patterns) {
         Err(e) => expect(e.contains("certain"), &e),
     }
     claims_selftest(p);
-    let refused = input::of::<Args>(&blaze_script::json!({"command": "check", "bases": "x"}), "").err().map(|it| it.0);
+    let refused = input::of::<Args>(&serde_json::json!({"command": "check", "bases": "x"}), "").err().map(|it| it.0);
     expect(
         refused.as_deref().is_some_and(|it| it.starts_with("no field bases (the fields are ")),
         &format!("an unknown field is refused by name: {refused:?}"),

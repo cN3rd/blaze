@@ -41,8 +41,8 @@ bzip2.workspace = true
 # A git commit: protocol v2's request and answer, the pack read and its tree walked.
 # Source corrections (`correct`, D58): the table read strictly, crate versions matched, files
 # lexed by the tree's lexer.
-blaze-data = { workspace = true, features = ["serde-json"] }
 serde_json.workspace = true
+blaze-json-check.workspace = true
 serde.workspace = true
 semver.workspace = true
 blaze-lex.workspace = true

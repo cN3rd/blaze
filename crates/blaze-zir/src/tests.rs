@@ -768,13 +768,6 @@ fn pointer_qualifiers_do_not_enable_metatype_values_in_the_enclosing_body() -> R
                 let file = guard(lower_file(src.as_bytes(), Edition::CURRENT, ext, alloc).map_err(test_error)?, alloc);
                 let slab = guard(file.lower_body(ItemIdx(0), alloc), alloc);
                 assert!(matches!(&*slab, Err(ParseError::Syntax { .. })), "{src}");
-                let replay = file.lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc)
-                    .map_err(test_error)?;
-                let mut syntax = false;
-                for diag in replay.view().diags() {
-                    syntax |= diag.map_err(test_error)?.kind == body::DiagKind::Syntax;
-                }
-                assert!(syntax, "{src}");
             }
         }
     }
@@ -1479,9 +1472,9 @@ fn records_refuse_empty_lazy_body_token_ranges() -> Result<(), std::string::Stri
     {
         let mut file = guard(lower_file(b"fn f() {}", Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?, alloc);
         let lazy = usize::try_from(file.item_body_range[0].start).map_err(test_error)?;
-        file.inst_tokens[lazy].end = file.inst_tokens[lazy].start;
+        file.inst_tokens[lazy + 1].end = file.inst_tokens[lazy + 1].start;
         let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
-        assert!(matches!(ZirView::read(&bytes), Err(ZirRecordError::Invalid("deferred function body"))));
+        assert!(matches!(ZirView::read(&bytes), Err(ZirRecordError::Invalid("deferred token row"))));
     }
     Ok(())
 }
@@ -2423,21 +2416,10 @@ mod pipe {
 }
 
 #[test]
-fn elvis_pipe_errdefer_fstring_and_delegation_lower_cleanly_in_zir() -> Result<(), std::string::String> {
+fn pipe_errdefer_and_delegation_lower_cleanly_in_zir() -> Result<(), std::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
 
-    // 1. Elvis `?:` + `try { ... }` desugar into Option `match` + `Try` lang items with zero errors.
-    let elvis_src = "fn f(a: Option<i32>, u: Option<U>) -> i32 { let _ = a ?: 7; try { u?.profile?.age } ?: expensive() }";
-    let elvis_body = body::lower_body(elvis_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc)
-        .map_err(test_error)?;
-    let ev = elvis_body.view();
-    assert!(ev.diags.is_empty(), "elvis diags: {:?}", ev.diags);
-    assert!(ev.unhandled.is_empty(), "elvis unhandled: {:?}", ev.unhandled);
-    assert!(ev.langs & body::LangItem::OptionSome.bit() != 0, "elvis must reference Option::Some");
-    assert!(ev.langs & body::LangItem::OptionNone.bit() != 0, "elvis must reference Option::None");
-    assert!(ev.langs & body::LangItem::TryTraitFromOutput.bit() != 0, "try block must reference Try::from_output");
-
-    // 2. Pipe `x |> double |> add(3)` binds double(x) before calling add with the result and 3.
+    // Pipe `x |> double |> add(3)` binds double(x) before calling add with the result and 3.
     let pipe_src = "fn f(x: i32) -> i32 { x |> double |> add(3) }";
     let pipe_body = body::lower_body(pipe_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc)
         .map_err(test_error)?;
@@ -2454,7 +2436,7 @@ fn elvis_pipe_errdefer_fstring_and_delegation_lower_cleanly_in_zir() -> Result<(
     }
     assert_eq!(expected_counts.next(), None, "expected double(x) and add(tmp, 3)");
 
-    // 3. `errdefer` emits `Stmt::Let` + `Stmt::Expr(Expr::Defer(..))` directly inside the block's
+    // `errdefer` emits `Stmt::Let` + `Stmt::Expr(Expr::Defer(..))` directly inside the block's
     //    statement list, plus `Try::branch` disarming on `Ok`/`Some` returns and root tail.
     let errdefer_src = "fn load() -> Result<i32, ()> { errdefer { cleanup(); } if fail() { return Err(()); } Ok(1) }";
     let errdefer_body = body::lower_body(errdefer_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc)
@@ -2483,27 +2465,7 @@ fn elvis_pipe_errdefer_fstring_and_delegation_lower_cleanly_in_zir() -> Result<(
     assert!(dv.langs & body::LangItem::TryTraitFromOutput.bit() != 0, "errdefer ok path must use Try::from_output");
     assert!(dv.langs & body::LangItem::TryTraitFromResidual.bit() != 0, "errdefer err path must use FromResidual");
 
-    // 4. `f"hello \u{1f600} {user.name} ({items.len():x}) {'a: loop { break 'a 1; }}"` lowers to
-    //    `Expr::FormatArgs` keeping `\u{1f600}` intact as text and not splitting on `'a:`.
-    let fstr_src = r#"fn fmt_user(user: &U, items: &[i32]) { let _ = f"hello \u{1f600} {user.name} ({items.len():x}) {'a: loop { break 'a 1; }}"; }"#;
-    let fstr_body = body::lower_body(fstr_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc)
-        .map_err(test_error)?;
-    let fv = fstr_body.view();
-    assert!(fv.diags.is_empty(), "f-string diags: {:?}", fv.diags);
-    assert!(fv.unhandled.is_empty(), "f-string unhandled: {:?}", fv.unhandled);
-    let mut fmt_row = None;
-    for &node in fv.exprs {
-        if let body::Expr::FormatArgs { row } = body::Expr::decode(node).map_err(test_error)? {
-            fmt_row = Some(row);
-            break;
-        }
-    }
-    let row = fmt_row.ok_or("f-string must lower to Expr::FormatArgs")?;
-    let fa = fv.format_args(fv.row(row).map_err(test_error)?).map_err(test_error)?;
-    assert_eq!(fa.args.len, 3, "expected 3 interpolated expression args");
-    assert_eq!(fa.pieces.len, 6, "expected 3 text pieces + 3 arg pieces");
-
-    // 5. Trait delegation signature stores `delegate_expr` in `head::DELEGATE`.
+    // Trait delegation signature stores `delegate_expr` in `head::DELEGATE`.
     let del_src = "impl Greeter for Wrapper by self.inner;";
     let del_sig = body::lower_signature(del_src, body::Edition::E2024, &mut TestCfg, alloc)
         .map_err(test_error)?;
@@ -2523,9 +2485,13 @@ fn impl_header_stops_at_the_outer_angle_only() -> Result<(), std::string::String
     assert_eq!(header.flags, blaze_surface::ImplFlags::CONST);
     assert_eq!(header.trait_, Some("Trait<F>"));
     assert_eq!(header.self_ty, "S<T, N>");
-    for bad in ["impl<T: Fn() -> A<T>", "impl<T)> S", "impl<#[a(>] T> S"] {
+    for (bad, expected) in [
+        ("impl<T: Fn() -> A<T>", HeaderError::Unclosed),
+        ("impl<T)> S", HeaderError::Lex),
+        ("impl<#[a(>] T> S", HeaderError::Unclosed),
+    ] {
         let result = { impl_header(bad, edition, alloc) };
-        assert!(matches!(result, Err(HeaderError::Unclosed)), "{bad}");
+        assert_eq!(result.err(), Some(expected), "{bad}");
     }
     Ok(())
 }

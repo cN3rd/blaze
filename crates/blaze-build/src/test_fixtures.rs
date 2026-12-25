@@ -15,6 +15,7 @@ use crate::{
 pub(crate) struct Fixture<T = ()> {
     pub(crate) data: T,
     pub(crate) target_layout: crate::layout::TargetLayout,
+    pub(crate) symbolic_air: bool,
     pub(crate) adt: fn(&Self, ItemKey) -> Option<Adt<'_>>,
     pub(crate) repr: fn(&Self, ItemKey) -> Result<ReprAttrs, Missing>,
     pub(crate) discriminant: fn(&Self, ItemKey, u32) -> Result<Option<i128>, Missing>,
@@ -86,6 +87,7 @@ impl<T> Fixture<T> {
         Self {
             data,
             target_layout: crate::layout::TargetLayout::new(crate::layout::PtrBytes::B8),
+            symbolic_air: false,
             adt: |_, _| None,
             repr: |_, _| Ok(ReprAttrs::RUST),
             discriminant: |_, _, _| Ok(None),
@@ -216,6 +218,10 @@ impl<T> LayoutFacts for Fixture<T> {
 }
 
 impl<T> Adts for Fixture<T> {
+    fn symbolic_air(&self) -> bool {
+        self.symbolic_air
+    }
+
     fn fixture_pattern_boolean(&self) -> Option<ExprId> {
         self.pattern_boolean
     }

@@ -113,8 +113,13 @@ fn lay_in<A: Allocator + Clone>(facts: &dyn LayoutFacts, g: &mut G, ls: &mut Lay
 
 /// `base is start..=end`, the bounds as bits of the base.
 fn pat(g: &mut G, base: PTy, start: u128, end: u128) -> PTy {
-    let s = g.n(PNode::ConstValue { ty: base, bits: start });
-    let e = g.n(PNode::ConstValue { ty: base, bits: end });
+    let bound_ty = if matches!(g.t.view().node(base), Ok(PNode::Ptr(..) | PNode::Ref(..) | PNode::OutRef(_))) {
+        g.n(PNode::Uint(UintTy::Usize))
+    } else {
+        base
+    };
+    let s = g.n(PNode::ConstValue { ty: bound_ty, bits: start });
+    let e = g.n(PNode::ConstValue { ty: bound_ty, bits: end });
     let l = match g.t.intern_list(&[s, e]) {
         Ok(l) => l,
         Err(err) => panic!("the pattern's bounds intern: {err:?}"),

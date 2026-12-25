@@ -4258,7 +4258,12 @@ fn analyze_witness_free_impl_and_adts<'a>(
         Some(BodyFormMatch::TransmutePtr(p_idx))
     } else if let Some(p_idx) = match_vec_len_assume_body(facts, inner, param_pats, param_names.as_slice(), sig) {
         Some(BodyFormMatch::VecLenAssume { param_idx: p_idx })
-    } else if is_pure_field_proj_expr(inner, param_pats, param_names.as_slice())
+    } else if is_pure_field_proj_expr(
+        inner,
+        param_pats,
+        param_names.as_slice(),
+        usage.iter().all(|u| u.level() == CanonLevel::LayoutOnly),
+    )
         || is_pure_ctor_expr(inner, param_pats, param_names.as_slice())
         || is_pure_enum_match_expr(inner, param_pats)
         || is_pure_primitive_field_cmp(inner, param_pats, input_adts.as_slice(), sig, facts)
@@ -4522,6 +4527,7 @@ fn is_pure_field_proj_expr(
     inner: &[(&str, parser::SyntaxKind)],
     param_pats: &[WitnessParamPat<'_>],
     param_names: &[Option<&str>],
+    layout_only: bool,
 ) -> bool {
     if inner.is_empty() {
         return false;
@@ -4555,11 +4561,9 @@ fn is_pure_field_proj_expr(
         pos += 2;
         field_steps += 1;
     }
-    // Single-hop field projection only (`field_steps == 1`): multi-hop chains like
-    // `&self.lock.data` (e.g. `ReentrantLockGuard<'_, T>::deref`) can auto-deref through an
-    // `&Inner<T>` field whose `AdtParamUse` is `ByValue` into `Inner<T>`'s field offset, which
-    // requires `layout_of(T)` and fails loudly (`Refusal::NoSize`) under `OpaqueThin`.
-    if field_steps != 1 {
+    // A multi-hop chain may auto-deref into a field whose offset needs `layout_of(T)`.
+    // Only a layout-preserving witness can admit that projection, never OpaqueThin.
+    if field_steps == 0 || (field_steps > 1 && !layout_only) {
         return false;
     }
     // Optional safe cast suffix (`as *const T`, `as *mut T`, `as _`, `as usize`, etc.).
@@ -4748,7 +4752,7 @@ fn is_pure_ctor_expr(
             return true;
         }
         // Pure field projection (`self.0`, `self.len`, `ptr as *const T`)
-        if is_pure_field_proj_expr(expr, param_pats, param_names) {
+        if is_pure_field_proj_expr(expr, param_pats, param_names, false) {
             return true;
         }
         // `<param> as *(const|mut) (T | _)`
@@ -7967,7 +7971,7 @@ mod tests {
         assert_eq!(summary.get(RAW_VEC), Some((&[AdtParamUse::OpaquePtr][..], true)));
         assert_eq!(summary.get(VEC), Some((&[AdtParamUse::OpaquePtr][..], true)));
         assert_eq!(summary.get(OPTION), Some((&[AdtParamUse::ByValue][..], false)));
-        assert_eq!(summary.get(WITH_ASSOC), Some((&[AdtParamUse::Concrete][..], false)));
+        assert_eq!(summary.get(WITH_ASSOC), Some((&[AdtParamUse::Concrete][..], true)));
     }
 
     #[test]
@@ -10533,7 +10537,8 @@ mod tests {
         assert_eq!(
             usage[0].level(),
             CanonLevel::LayoutOnly,
-            "ReentrantLockGuard::deref MUST be LayoutOnly (sized proxy preserving align_of::<T>()), NEVER OpaquePtr (PNode::Foreign)",
+            "ReentrantLockGuard::deref MUST be LayoutOnly (sized proxy preserving align_of::<T>()), NEVER OpaquePtr (PNode::Foreign); flags={:#x}",
+            usage[0].bits(),
         );
     }
 }

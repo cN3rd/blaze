@@ -1,8 +1,6 @@
 //! Composed grants (compose.rs) through the launcher's test entry ([`launch_in`]) on the
 //! simulation: each form granted and not granted, and each form's manifest JSON. `main`'s
 //! status says what it was handed (`Status(n)`, n chosen per case), so nothing is kept aside.
-//! Compile-time refusals are fixture pairs under crates/blaze-std/refusals/ (`grant_maybe_maybe`,
-//! `grant_one_of_same_kind`, `grant_one_of_read_then_write`, `grant_many_fills_itself`).
 
 use super::{Chosen2, Connect, Listen, Many, Maybe, OneOf};
 use crate::{

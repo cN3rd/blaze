@@ -161,9 +161,6 @@ pub struct HomeCodeStore<'m, D: Driver> {
     /// commit so concurrent background GC cannot leave a `lent_pointers` target missing before
     /// `ensure_persisted` runs.
     pending_puts: GuardedVec<CasKey>,
-    /// Test-only switch for the DST planted-bug control (`SkipLentEntries`).
-    #[cfg(test)]
-    use_lent_entries: bool,
     /// Test-only switch for the DST planted-bug control (`SkipLirPinning`): skips pinning
     /// `BLZLIR02` payloads in `put_lir_payload` / `has_and_reach_code`, reproducing the
     /// mid-walk concurrent-GC `MissingBuiltLir` bug.
@@ -246,8 +243,6 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
             lent_entries,
             lent_pointers,
             pending_puts: GuardedVec::new_in(alloc),
-            #[cfg(test)]
-            use_lent_entries: true,
             #[cfg(any(test, feature = "test-support"))]
             pin_lir_payloads: true,
         }
@@ -317,13 +312,6 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
         }
         self.commit_and_pin(key)?;
         Ok(true)
-    }
-
-    /// Test-only control (rule 23): disables `lent_entries` lookup so the DST oracle proves
-    /// mid-walk manifest adoption after concurrent GC causes `MissingEntry` without it.
-    #[cfg(test)]
-    fn disable_lent_entries_for_test(&mut self) {
-        self.use_lent_entries = false;
     }
 
     /// Test-only control (rule 23): disables pinning `BLZLIR02` payloads in `put_lir_payload` and
@@ -540,14 +528,8 @@ fn refused(key: CodeKey, error: LentError) -> StoreError {
 
 impl<D: Driver> CodeStore for HomeCodeStore<'_, D> {
     fn get(&self, key: CodeKey) -> Result<Option<&[u8]>, StoreError> {
-        #[cfg(test)]
-        let use_cache = self.use_lent_entries;
-        #[cfg(not(test))]
-        let use_cache = true;
-        if use_cache {
-            if let Some(pin) = self.lent_entries.borrow().get(&key.0.0) {
-                return Ok(Some(pin.bytes));
-            }
+        if let Some(pin) = self.lent_entries.borrow().get(&key.0.0) {
+            return Ok(Some(pin.bytes));
         }
         match self.lent.get(&CasKey(key.0)) {
             Ok(None) => Ok(None),
@@ -596,11 +578,7 @@ impl<D: Driver> CodeStore for HomeCodeStore<'_, D> {
     /// program root that expired, store/roots.rs) is the cache's miss: the instance is built again, put, and `key` pointed anew; that is the
     /// path every miss takes, not another route.
     fn pointed(&self, key: CodeKey) -> Result<Option<CodeKey>, StoreError> {
-        #[cfg(test)]
-        let use_cache = self.use_lent_entries;
-        #[cfg(not(test))]
-        let use_cache = true;
-        if use_cache && self.lent_entries.borrow().contains_key(&key.0.0) {
+        if self.lent_entries.borrow().contains_key(&key.0.0) {
             return Ok(None);
         }
         match self.lent.pointed(ReservedTag::Code.tag(),&CasKey(key.0)) {

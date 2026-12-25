@@ -204,7 +204,7 @@ fn a_holder_that_maps_all_in_the_grace_outlives_the_unlink_and_a_lazy_one_is_ref
         let (sim, ids) = written(16, &[1..4, 10..20, 30..36], &root);
         let mut r = reader(sim, 1, 1, Plant::None, &root);
         if map_first {
-            r.driver().advance(core::time::Duration::from_secs(60));
+            r.driver().advance(core::time::Duration::from_secs(30));
             must_ok(r.map_all_for_maintenance(), "map all inside the grace period");
         }
         r.driver().advance(core::time::Duration::from_nanos(GRACE_NS + 1));

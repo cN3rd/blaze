@@ -1,9 +1,13 @@
-use blaze_own::cap::VecInCompat;
 use super::*;
 use crate::{json, json::Put};
 
-fn obj(value: Value) -> Map {
-    value.into_map().expect("an object")
+fn obj(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(map) => map,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            panic!("expected object")
+        }
+    }
 }
 
 #[test]
@@ -36,18 +40,18 @@ fn work_lines_are_read_and_checked() {
         {\"reason\": \"blaze-report\", \"rule\": \"why:edit\"}\n{\"reason\": \"blaze-report\", \"rule\": \"lint\"}\n";
     assert_eq!(worked_lines(out).len(), 1);
     assert_eq!(report_lines(out), vec!["{\"reason\": \"blaze-report\", \"rule\": \"why:edit\"}".to_owned()]);
-    let good = obj(json!({"reran": 1, "green": 0, "compiled": 2, "found": 3, "critical_path_us": 9, "link": "placed"}));
+    let good = obj(serde_json::json!({"reran": 1, "green": 0, "compiled": 2, "found": 3, "critical_path_us": 9, "link": "placed"}));
     assert!(required("b", Some(&good)).is_ok());
     let said = required("b", None).unwrap_err();
     assert!(said.said().starts_with("b: no `blaze-work` line"));
     let mut bad = good.clone();
-    bad.put("reran", json!(true));
+    bad.put("reran", serde_json::json!(true));
     assert_eq!(
         work_count("b", &bad, "reran").unwrap_err().said(),
         "b: `blaze-work` has reran True, not a count: {'reran': True, 'green': 0, 'compiled': 2, 'found': 3, 'critical_path_us': 9, 'link': 'placed'}"
     );
     let mut odd = good;
-    odd.put("link", json!("full"));
+    odd.put("link", serde_json::json!("full"));
     assert!(required("b", Some(&odd)).unwrap_err().said().contains("has link 'full', not \"patched\" or \"placed\""));
 }
 
@@ -117,6 +121,6 @@ fn python_strings_are_cut_by_characters() {
     assert_eq!(last_chars("héllo", 3), "llo");
     assert_eq!(last_chars("hé", 3), "hé");
     assert_eq!(first_chars("héllo", 2), "hé");
-    assert_eq!(dumps_sorted(&json!({"b": 1, "a": {"d": 2, "c": [1]}})), r#"{"a": {"c": [1], "d": 2}, "b": 1}"#);
+    assert_eq!(dumps_sorted(&serde_json::json!({"b": 1, "a": {"d": 2, "c": [1]}})), r#"{"a": {"c": [1], "d": 2}, "b": 1}"#);
     assert_eq!(layout(Path::new("/h")).store, PathBuf::from("/h").join(blaze_paths::home::names::STORE));
 }

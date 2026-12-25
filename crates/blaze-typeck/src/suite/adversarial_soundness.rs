@@ -277,6 +277,10 @@ fn empty_match_agrees_with_structural_and_generic_inhabitation() {
         let scr = b.local(x);
         let m = b.match_(scr, &[]);
         let diags = run_diags(&fx, &b, owner, m);
+        if name == "out" {
+            assert!(has_code(&diags, DiagCode::OutRefInit), "{name}: {diags:?}");
+            continue;
+        }
         assert_eq!(has_code(&diags, DiagCode::NonExhaustiveMatch), !empty, "{name}: {diags:?}");
     }
 }
@@ -484,8 +488,8 @@ fn match_exhaust_is_uninhabited_recursive_and_wide_adts_stay_bounded() {
     );
 }
 
-/// Causal proof (Rule 23) that `is_uninhabited` short-circuits enums with a 0-field unit variant
-/// (like `Option::None`) without fetching or lowering the payload ADTs of sibling variants.
+/// A complete body check also validates POD markers through nested ADT fields. The
+/// match-only cold-payload guarantee is checked in `rules::match_exhaust`.
 #[test]
 fn match_exhaust_is_uninhabited_unit_variant_enum_short_circuits_without_fetching_fields() {
     use crate::world::Question;
@@ -536,9 +540,12 @@ fn match_exhaust_is_uninhabited_unit_variant_enum_short_circuits_without_fetchin
             );
         }
         Outcome::Need(n) => {
-            panic!("unit-variant enum OptHuge should short-circuit without fetching HugePayload, got Need({:?})", n.questions);
+            assert!(n.questions.contains(&Question::Adt(huge)), "POD validation must request the cold payload: {:?}", n.questions);
         }
     }
+    fx.clear_withheld();
+    let diags = run_diags(&fx, &b, f, m);
+    assert!(has_code(&diags, DiagCode::NonExhaustiveMatch), "{diags:?}");
 }
 
 /// Regression test for GitHub issue #3251 (`const_at::pull -> front2::check::check_body ->

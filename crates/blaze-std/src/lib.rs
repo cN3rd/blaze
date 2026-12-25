@@ -363,9 +363,6 @@ pub mod pattern_domain;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod native;
 pub mod pending;
-/// RFC 6901 JSON Pointer, RFC 7396 JSON Merge Patch, and bounded JSONPath queries over `blaze_data::Value`.
-#[cfg(not(blaze_stage0_rustc))]
-pub use blaze_data::pointer;
 /// Power: the battery, and keeping the machine awake.
 pub mod power;
 /// Other processes: `Procs`, from `Host`, narrowed to one.
@@ -454,8 +451,6 @@ pub mod window;
 pub mod ws;
 /// Bounded, iterative, XXE-proof XML 1.0 pull parser and canonical writer.
 pub mod xml;
-/// Strict, bounded, non-recursive YAML 1.2 Core Schema parser and emitter over `blaze_data::Value`.
-pub mod yaml;
 /// Bounded, traversal-safe Store/Deflate ZIP archive reader and writer over [`compress`] and [`digest::Crc32`].
 pub mod zip;
 /// Pure `#![no_std]` RFC 8878 Zstandard compression and decompression (`XXH64` checksums).
@@ -768,52 +763,27 @@ pub mod phf {
     };
 }
 
-/// Format-neutral structured data shared across JSON, [`toml`], and [`cbor`].
-pub mod data {
-    #[cfg(not(blaze_stage0_rustc))]
-    pub use blaze_data::pointer;
-    pub use blaze_data::{
-        At, Build, Cursor, DataPlant, Decoded, Extra, FieldDesc, Fields, FromValue, FromValueLossy,
-        Int, IsolatedList, ItemOutcome, Kind, LossyFields, LossyPlant, Map, Order, ReflectType, Shape,
-        ShapeError, Step, Taken, ToValue, TypeReflect, TypeTag, Value, Visit, Walk, decode_list_isolated,
-        decode_lossy, decode_strict, decode_versioned_str, merge_unknown_into, merge_unknown_into_planted,
-        reflect, write_step,
-    };
-}
-
 mod cbor_wire;
 
 
-/// LLM-first tabular structured data format (TAB) over [`data::Value`] (`blaze-tab`).
+/// LLM-first tabular structured data format (`blaze-tab`).
 pub mod tab {
     pub use blaze_tab::*;
 
     #[cfg(test)]
     mod tests {
-        use crate::data::{Int, Map, Value};
         use crate::tab::{Limits, read, write_pretty};
         use crate::test::expect_ok;
-        use blaze_own::{String, Vec};
 
         #[test]
         fn sparse_table_round_trip_via_bstd_tab() {
             let alloc = blaze_own::testing::heap().alloc();
 
-            let mut row1 = Map::new_in(alloc);
-            row1.insert(String::from_str_in("kind", alloc), Value::Text(String::from_str_in("error", alloc)));
-            row1.insert(String::from_str_in("file", alloc), Value::Text(String::from_str_in("src/main.rs", alloc)));
-            row1.insert(String::from_str_in("line", alloc), Value::Int(Int::from_u64(12)));
-
-            let mut row2 = Map::new_in(alloc);
-            row2.insert(String::from_str_in("kind", alloc), Value::Text(String::from_str_in("warning", alloc)));
-            row2.insert(String::from_str_in("file", alloc), Value::Text(String::from_str_in("Cargo.toml", alloc)));
-            row2.insert(String::from_str_in("line", alloc), Value::Int(Int::from_u64(8)));
-            row2.insert(String::from_str_in("fix", alloc), Value::Text(String::from_str_in("remove dep", alloc)));
-
-            let mut rows = Vec::new_in(alloc);
-            rows.push(Value::Map(row1));
-            rows.push(Value::Map(row2));
-            let doc = Value::List(rows);
+            let doc = expect_ok(read(
+                br#"[[kind file line fix]; [error src/main.rs 12 _] [warning Cargo.toml 8 "remove dep"]]"#,
+                Limits::SHIPPED,
+                alloc,
+            ));
 
             let rendered = expect_ok(write_pretty(&doc, alloc));
             let text = rendered.as_str();

@@ -3,8 +3,7 @@
 //!
 //! - [`input`]: a script's one typed input (AGENTS.md rule scripts-take-typed-input), with the
 //!   refusals `tools/typed-input` gave, word for word.
-//! - [`json`]: JSON read and written by serde_json over blaze-data's value, and the [`json!`]
-//!   macro.
+//! - [`json`]: strict JSON read and written with serde_json.
 //! - [`pyjson`]: JSON written as Python's `json.dumps` writes it, so a generated file comes out
 //!   byte for byte as the Python script wrote it.
 //! - [`run`], [`git`], [`run_shown`], [`run_within`]: a program run, its output captured or
@@ -28,8 +27,7 @@
 //!   the walk of crates/, the list and the base.
 //! - [`finding`]: the record a ratchet's `findings` command prints.
 //!
-//! When a release carries bstd and reflection, a script's `Input::parse` is derived
-//! (`bstd::data`) and these become bstd's (`blaze::std_use` moves the callers).
+//! Script inputs are explicit typed structs read at the JSON boundary.
 
 // `#[expect(blaze::..)]` names a blaze lint; inert under rustc.
 #![feature(register_tool)]
@@ -56,7 +54,7 @@ use std::{
     time::Duration,
 };
 
-pub use json::{Map, Put, Value};
+pub use json::Put;
 
 /// Ends the script as Python's `sys.exit(f"{script}: {message}")` does: the line on standard
 /// error, exit status 1.

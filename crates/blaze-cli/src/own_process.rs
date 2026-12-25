@@ -10044,14 +10044,22 @@ use core::num::NonZeroUsize;
         let wrong = CasKey(ContentId([0xde; 32]));
         lent.put(&wrong, Namespace::LOCAL, tag, blaze_own::pod::bytes_of_slice(&rows)).must("miskeyed index");
         lent.point(tag, &keys.0, &wrong).must("bind miskeyed index");
-        match bstd::test::expect_err(slot_index(&lent, name)) {
+        let error = match slot_index(&lent, name) {
+            Err(error) => error,
+            Ok(_) => panic!("miskeyed slot index accepted"),
+        };
+        match error {
             OwnError::WarmPlan("warm symbol index digest mismatch") => {}
             other => panic!("unexpected failure: {other:?}"),
         }
         let malformed = CasKey(ContentId::of(SLOT_INDEX_RECORD_DOMAIN, &[0]));
         lent.put(&malformed, Namespace::LOCAL, tag, &[0]).must("malformed index");
         lent.point(tag, &keys.0, &malformed).must("bind malformed index");
-        match bstd::test::expect_err(slot_index(&lent, name)) {
+        let error = match slot_index(&lent, name) {
+            Err(error) => error,
+            Ok(_) => panic!("malformed slot index accepted"),
+        };
+        match error {
             OwnError::WarmPlan("invalid warm symbol index length") => {}
             other => panic!("unexpected failure: {other:?}"),
         }

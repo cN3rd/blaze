@@ -4978,6 +4978,7 @@ pub(crate) struct Handles<'h, 'e, 'n, 'o> {
     /// The `BodyCheck` kind's tool (engine_store.rs `tools`): in each member listing row's key
     /// (engine_member_rows.rs `row_key`), as it is in every body task's.
     pub(crate) tool: blaze_drive::Tool,
+    pub(crate) given_tool: blaze_drive::Tool,
     /// When the check is scoped to a subset of workspace units (`blaze test <member>` / `blaze run`
     /// / `blaze export`), the transitive closure of active crate indices in the `CrateList`.
     pub(crate) scoped: Option<&'h crate::engine_check::ScopedUnits>,
@@ -6612,6 +6613,7 @@ pub(crate) struct Prepared<'s, 'f, 'r> {
     names_keys: Option<crate::engine_names::NamesKeys<'s>>,
     procs: Option<&'static crate::proc_runner::ProcRunner<'static>>,
     heap: &'static blaze_own::Heap,
+    given_tool: blaze_drive::Tool,
     keep_scratch: bool,
     has_unread_outlines: bool,
     unread_digests: Option<blaze_own::Arc<std::vec::Vec<(blaze_own::String<SharedAlloc<'static>>, ContentId), SharedAlloc<'static>>, SharedAlloc<'static>>>,
@@ -6776,6 +6778,7 @@ pub(crate) struct BodyRunner<'v, 'f, 'r> {
     heads: &'v crate::engine_heads::Subjects,
     subject_digests: crate::engine_heads::SubjectDigests<'v>,
     heap: &'static blaze_own::Heap,
+    given_tool: blaze_drive::Tool,
     stage: StageReads<'v>,
     seeds: Option<&'v crate::engine_seeds::RequestTable<'v>>,
     board: &'v crate::engine_status::Board<'v>,
@@ -6885,6 +6888,7 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
             heads: &found.heads,
             subject_digests: crate::engine_heads::SubjectDigests::new(&found.heads, self.heap.shared()),
             heap: self.heap,
+            given_tool: self.given_tool,
             stage,
             seeds: self.seeds,
             board: self.board,
@@ -7628,6 +7632,7 @@ impl<'f> BodiesStage<'f> {
                 names_keys,
                 procs,
                 heap,
+                given_tool: handles.given_tool,
                 keep_scratch: planted_keep_scratch(),
                 has_unread_outlines: stage.unread.as_ref().map_or(false, |unread| !unread.is_empty()),
                 unread_digests: stage.unread_digests.as_ref().map(blaze_own::Share::share),
@@ -7892,6 +7897,7 @@ impl<'f> BodiesStage<'f> {
             names_keys,
             procs,
             heap,
+            given_tool: handles.given_tool,
             keep_scratch: planted_keep_scratch(),
             has_unread_outlines: self.unread.as_ref().map_or(false, |unread| !unread.is_empty()),
             unread_digests: self.unread_digests.as_ref().map(blaze_own::Share::share),
@@ -11760,6 +11766,7 @@ where
         // Keep the include log until publication: a frame can fill after the last include
         // and before the row's reads have been copied out.
         let data_at = opened.sources.0.data.borrow().len();
+        let data_files_at = run_out.data_files.len();
         // The reads of this body's calls that left its package inside the workspace (D111), told
         // to the texts while it is checked (job_texts.rs `left_package`): its warnings.
         let left_at = opened.sources.0.left.borrow().len();
@@ -12793,6 +12800,13 @@ where
         let ns = clock.now().since(began).map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
         let bytes = frame.used().saturating_sub(at_start).widen_to::<u64>();
         ran.push(Ran { name, label: one.label, ns, bytes, origin: Some((one.place.chain, one.edition)), note: None, found: FindingRange::default(), file: one.task.planned.file, stretch });
+        for (path, answer) in run_out.data_files.iter().skip(data_files_at) {
+            let kind = crate::engine_script_reads::ReadKind::File;
+            let given = crate::engine_script_reads::cell_name(kind, path.as_str());
+            if shared.reads.cell(&CellId { of: given, cell: WHOLE }) == ABSENT {
+                out.made.push(crate::engine_script_reads::made(kind, path.as_str(), *answer, name, shared.given_tool, alloc));
+            }
+        }
         out.push(result.done, result.stands);
         drop(result.found);
         drop(result.locals);

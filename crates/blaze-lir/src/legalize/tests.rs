@@ -39,9 +39,9 @@ fn previous_legalization_version_is_rejected() {
     let mut current = prefix();
     super::hash_version(&mut current);
     let mut previous = prefix();
-    previous.part(&1u32.to_le_bytes());
+    previous.part(&super::VERSION.saturating_sub(1).to_le_bytes());
     let mut expected = prefix();
-    expected.part(&2u32.to_le_bytes());
+    expected.part(&super::VERSION.to_le_bytes());
     let key = current.finish();
     assert_eq!(key, expected.finish());
     assert_ne!(key, previous.finish());

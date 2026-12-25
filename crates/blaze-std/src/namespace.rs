@@ -1665,6 +1665,17 @@ mod tests {
 
     #[test]
     fn world_fork_with_time_travel_checkpoint_anchor_preserves_historical_snapshot() {
+        // The simulated volume and time-travel snapshots hold multiple 4 KiB block
+        // arrays inline, exceeding the test harness's default thread stack.
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(run_world_fork_with_time_travel_checkpoint_anchor_preserves_historical_snapshot)
+            .expect("spawn historical snapshot test")
+            .join()
+            .expect("historical snapshot test panicked");
+    }
+
+    fn run_world_fork_with_time_travel_checkpoint_anchor_preserves_historical_snapshot() {
         let backing = SimBlockVol::<160, 32>::new();
         let ttv = TimeTravelVolume::format(backing, 32).expect("format TimeTravelVolume");
         let mut fs = BlockFs::format(ttv).expect("format BlockFs");

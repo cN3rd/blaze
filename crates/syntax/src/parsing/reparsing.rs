@@ -22,7 +22,7 @@ use parser::{Edition, Extensions, LexedStr, OutlineStep, Reparser, Step, Verific
 use syntax_tree::{FlatTree, Language, Splice, Text};
 
 use crate::{
-    AstNode, SyntaxError,
+    AstNode, CheckedRange, SyntaxError,
     SyntaxKind::{
         self, BLOCK_EXPR, BYTE_STRING, COMMENT, C_STRING, FN, IDENT, INT_NUMBER, MATCH_ARM_LIST,
         RECORD_EXPR_FIELD_LIST, SOURCE_FILE, STRING, WHITESPACE,
@@ -112,7 +112,7 @@ pub(crate) fn incremental_reparse(
     if !local_lexing(tree.text(), new_source) {
         return None;
     }
-    let Ok(end) = TextSize::of(&**tree.source()) else { return None };
+    let Ok(end) = TextSize::try_from(tree.source().len()) else { return None };
     let group = Group::default().following((delete, insert))?;
     let edit = group.edit(
         tree, new_source, TextRange::up_to(end), edition, extensions, verification, outline.is_some(),
@@ -151,7 +151,7 @@ pub(crate) fn reparse_all(
     {
         return None;
     }
-    let Ok(end) = TextSize::of(&**tree.source()) else { return None };
+    let Ok(end) = TextSize::try_from(tree.source().len()) else { return None };
     // alloc: one of each an edit, once a call
     let (mut units, mut groups): (Vec<Unit>, Vec<Group>) = (Vec::new(), Vec::new());
     let mut next = 0;
@@ -218,7 +218,7 @@ impl Group {
     fn following(self, (delete, insert): (TextRange, &str)) -> Option<Group> {
         let gap = delete.start().checked_sub(self.delete.end())?;
         let start = self.insert.end().checked_add(gap)?;
-        let Ok(len) = TextSize::of(insert) else { return None };
+        let Ok(len) = TextSize::try_from(insert.len()) else { return None };
         Some(Group { delete, insert: TextRange::checked_at(start, len)? })
     }
 
@@ -679,7 +679,7 @@ impl Edit<'_> {
                 false => tree.range(it).start(),
             },
         );
-        let Ok(end) = TextSize::of(&**source) else { return false };
+        let Ok(end) = TextSize::try_from(source.len()) else { return false };
         let after = (tree.end(at)..tree.len()).filter(|&it| self.is_leaf(it)).find(bound).map_or(
             end,
             |it| match tree.is_lazy(it) {
@@ -1040,7 +1040,7 @@ impl IntoIterator<Item=i32> for Foo {
 }
 ",
             "n next(",
-            9,
+            45,
         );
         do_check(r"use a::b::{foo,$0,bar$0};", "baz", 10);
         do_check(

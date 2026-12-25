@@ -902,6 +902,14 @@ pub(super) struct WalkEdgeRecorder<'a> {
     closed_unders: crate::guarded::Guarded<'a, Set<[u8; 32]>>,
 }
 
+impl core::fmt::Debug for WalkEdgeRecorder<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("WalkEdgeRecorder")
+            .field("prev_closed_only", &self.prev_closed_only)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a> WalkEdgeRecorder<'a> {
     #[expect(clippy::too_many_arguments, reason = "loads prior BLZCEG01 edge cache scoped by exact cert or closed crates digest")]
     pub(super) fn load_in<D: blaze_core::Driver>(

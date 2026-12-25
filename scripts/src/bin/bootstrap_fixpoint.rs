@@ -45,7 +45,7 @@ const SHIM_REFUSAL: &str = "started outside blaze's native runner";
 const SHIM_TIMEOUT: Duration = Duration::from_secs(10);
 
 mod tag_store {
-    use super::{VerifiedBuild, Fields, File, Hex, Input, InputError, Path, PathBuf, SystemTime,
+    use super::{VerifiedBuild, Fields, File, Input, InputError, Path, PathBuf, SystemTime,
         Hasher, Read, Write, atomic, file_chunks, fs, hc13_digest, input, io, json, path_result};
     use blaze_paths::{BLAZE_BIN, FACT_SHIM_BIN, LAUNCHER_BIN, env_vars, home};
 
@@ -183,7 +183,7 @@ mod tag_store {
     }
 
     impl TaggedBootstrapBin {
-        pub(super) fn json(&self) -> json::Value {
+        pub(super) fn json(&self) -> serde_json::Value {
             let provenance = match &self.provenance {
                 BootstrapProvenance::FromScratch => json::object([("kind", json::text("from_scratch"))]),
                 BootstrapProvenance::FromPrior { parent_digest } => json::object([
@@ -1882,7 +1882,7 @@ struct Built {
 }
 
 impl Built {
-    fn record(&self, hash: &[u8; 32], bytes: u64) -> json::Value {
+    fn record(&self, hash: &[u8; 32], bytes: u64) -> serde_json::Value {
         json::object([
             ("blake3", json::text(&const_hex::display(hash).to_string())),
             ("bytes", json::of(&bytes)),
@@ -1892,12 +1892,12 @@ impl Built {
         ])
     }
 
-    fn digest_record(&self) -> Result<json::Value, String> {
+    fn digest_record(&self) -> Result<serde_json::Value, String> {
         let (digest, size) = hc13_digest(&self.path)?;
         Ok(self.record(&digest, size))
     }
 
-    fn gated_record(&self, cold: bool, alloc: Alloc<'_>) -> Result<([u8; 32], json::Value), String> {
+    fn gated_record(&self, cold: bool, alloc: Alloc<'_>) -> Result<([u8; 32], serde_json::Value), String> {
         let artifact = read_artifact(&self.path)?;
         gate_binary(&self.path, &artifact.bytes, cold, alloc)?;
         let bytes = u64::try_from(artifact.bytes.len()).map_err(|e| format!("artifact size: {e}"))?;
@@ -1961,7 +1961,7 @@ const RECEIPT_SCHEMA: &str = "blaze-hc13-promotion-receipt/v1";
 struct Promotion {
     tree: String,
     dirty: bool,
-    stages: json::Value,
+    stages: serde_json::Value,
     fixpoint_equal: bool,
     smoke_passed: bool,
     stage2: perf::Perf,
@@ -1970,7 +1970,7 @@ struct Promotion {
     full_chain_built: bool,
     profile_captured: bool,
     pgo_profile_blake3: Option<String>,
-    regressions: Vec<json::Value>,
+    regressions: Vec<serde_json::Value>,
 }
 
 impl Promotion {
@@ -1984,7 +1984,7 @@ impl Promotion {
             && self.regression_passed(ask) && (self.full_chain_built || ask.allow_external_stages)
     }
 
-    fn receipt(&self, ask: &Hc13) -> Result<json::Value, String> {
+    fn receipt(&self, ask: &Hc13) -> Result<serde_json::Value, String> {
         let baseline_stratum = match &self.baseline {
             BaselineStatus::Missing { .. } => self.stage2.stratum(),
             BaselineStatus::Compared { stratum, .. } | BaselineStatus::Regressed { stratum, .. } => stratum.clone(),
@@ -2221,7 +2221,7 @@ fn run_bootstrap(request: &BootstrapAsk, alloc: Alloc<'_>) -> Result<(), String>
         }
     };
     let published = match skipped {
-        Some(_) => json::Value::Null,
+        Some(_) => serde_json::Value::Null,
         None => tag_store::publish(&store, &build, &version, target, provenance, true)?.json(),
     };
     let binary_digest = const_hex::display(&build.hash).to_string();
@@ -2261,7 +2261,7 @@ fn run_hc13(ask: &Hc13, alloc: Alloc<'_>) -> Result<VerifiedBuild, String> {
     let pipeline = prepare_pipeline(ask, &tree, &work, &out)?;
     let parent = out.parent().ok_or("receipt_out needs a parent")?;
     let (zero, one) = pipeline.bootstrap()?;
-    let stage0 = zero.as_ref().map(Built::digest_record).transpose()?.unwrap_or(json::Value::Null);
+    let stage0 = zero.as_ref().map(Built::digest_record).transpose()?.unwrap_or(serde_json::Value::Null);
     let stage1 = one.digest_record()?;
     let (two, perf2) = pipeline.build(2, &one.path)?;
     let stage2 = two.digest_record()?;
@@ -2348,7 +2348,7 @@ fn receipt_selftest() -> Result<(), String> {
     let sample = || perf::analyze("phases graph 1000000", 10.0, Some(2.0), Some(3.0), Some(4.0), Some(20.0), 2.0);
     let mut report = Promotion {
         tree: "a".repeat(40), dirty: false,
-        stages: json::object([("stage0", json::Value::Null), ("stage3", built.record(&[0xab; 32], 42))]),
+        stages: json::object([("stage0", serde_json::Value::Null), ("stage3", built.record(&[0xab; 32], 42))]),
         fixpoint_equal: true, smoke_passed: true, stage2: sample()?, stage3: sample()?,
         baseline: BaselineStatus::Missing { reason: "no ledger".into() }, regressions: Vec::new(),
         full_chain_built: true, profile_captured: true, pgo_profile_blake3: None,
@@ -2380,7 +2380,7 @@ fn receipt_selftest() -> Result<(), String> {
         let object = json::parse(&json::to_string(&report.receipt(&ask)?)).map_err(|e| e.to_string())?;
         let stage = object.get("stages").and_then(|v| v.get("stage3")).ok_or("missing stage3")?;
         if object.get("schema").and_then(|v| v.as_str()) != Some(RECEIPT_SCHEMA)
-            || !matches!(object.get("pgo_profile"), Some(json::Value::Null))
+            || !matches!(object.get("pgo_profile"), Some(serde_json::Value::Null))
             || object.get("pgo_profile_supplied").and_then(|v| v.as_bool()) != Some(false)
             || stage.get("blake3").and_then(|v| v.as_str()) != Some("ab".repeat(32).as_str())
             || stage.get("bytes").and_then(|v| v.as_u64()) != Some(42)
@@ -3503,7 +3503,8 @@ mod tests {
 
 /// Cold profile analysis stays independent of the build runner and filesystem.
 mod perf {
-    use blaze_script::json::{self, Value};
+    use blaze_script::json;
+    use serde_json::Value;
     use std::collections::BTreeMap;
 
     pub(super) fn u64_to_f64(value: u64) -> f64 {
@@ -4006,7 +4007,7 @@ mod perf {
         let top = p.phases.iter().take(5).map(|v| v.name.as_str()).collect::<Vec<_>>();
         if top != ["phase:shared", "build:shared", "run:shared", "lto:shared", "link:shared"]
             || p.phases.first().is_none_or(|v| v.share_pct != 62.0)
-            || p.json().get("top_phases").and_then(Value::as_list).map(|rows| rows.len()) != Some(5)
+            || p.json().get("top_phases").and_then(Value::as_array).map(|rows| rows.len()) != Some(5)
             || p.entered_total != 10 || p.wasted_entries != 6 || p.wasted_ratio_pct != 60.0
             || p.bodies_max_single_ms != 13.5 || p.bodies_lpt_tail_ratio != 0.51
             || p.rss_mb != Some(1536.0) || p.serial_fraction.is_none_or(|s| (s - 13.0 / 21.0).abs() > 1e-12)

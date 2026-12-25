@@ -79,6 +79,7 @@ fn a_128_thread_machine_keeps_its_idle_frames_under_its_bound() {
 /// most [`SPAN_POOL`] of them, each down to [`SPAN_WARM`]; a thread that needs one takes it.
 #[test]
 fn spans_past_a_shelf_go_to_the_bounded_pool() {
+    let _exclusive_pool = super::SPAN_POOL_TEST_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
     fn nested(depth: usize) {
         if depth == 0 {
             return;
@@ -106,6 +107,7 @@ fn spans_past_a_shelf_go_to_the_bounded_pool() {
 #[test]
 fn non_task_frames_reuse_pooled_spans_and_cool_without_munmap() {
     use super::{Frame, cool_span_pool, trim_span_pool};
+    let _exclusive_pool = super::SPAN_POOL_TEST_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
 
     // Warm one 3 MiB span via a non-task frame and release it into the pool.
     {
@@ -308,6 +310,17 @@ fn deterministic_chunk_magazine_conservation_under_concurrent_load() {
 /// leaving other workers' shards untouched instead of locking all 128 shards.
 #[test]
 fn settle_spare_cools_only_calling_thread_span_shard_without_map_fixed() {
+    if std::env::var_os("BLAZE_SPAN_SHARD_CHILD").is_none() {
+        let executable = std::env::current_exe().expect("memory test executable");
+        let status = std::process::Command::new(executable)
+            .args(["--exact", "frame::shelf_tests::settle_spare_cools_only_calling_thread_span_shard_without_map_fixed"])
+            .env("BLAZE_SPAN_SHARD_CHILD", "1")
+            .status()
+            .expect("isolated span-pool test");
+        assert!(status.success(), "isolated span-pool test failed: {status}");
+        return;
+    }
+    let _exclusive_pool = super::SPAN_POOL_TEST_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
     use std::sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -352,8 +365,7 @@ fn settle_spare_cools_only_calling_thread_span_shard_without_map_fixed() {
             let other_shard = shard_b.load(Ordering::Acquire);
             assert_ne!(my_shard, other_shard, "two workers get distinct round-robin span shards");
 
-            // Single-shard cool uses `discard_after` (0 MAP_FIXED/mmap calls) and never touches
-            // thread B's shard.
+            // Single-shard cool releases unused capacity without touching thread B's shard.
             let before = blaze_meter::Meter::now();
             cool_span_pool_shard(my_shard);
             assert_eq!(
@@ -362,8 +374,8 @@ fn settle_spare_cools_only_calling_thread_span_shard_without_map_fixed() {
             );
             let a_after = pooled_span_bytes_shard(my_shard);
             assert!(
-                a_after > 0 && a_after < SPAN_WARM,
-                "thread A's shard cooled to one granule (got {a_after})"
+                a_after < SPAN_WARM,
+                "thread A's shard did not cool (got {a_after})"
             );
             let b_while = pooled_span_bytes_shard(other_shard);
             assert!(

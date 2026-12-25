@@ -17,9 +17,8 @@
 //! values are not dropped, so a landing block of that call never drops it.
 //!
 //! The test world's `G` (`struct G { x: i32 }` with a `Drop` impl) is the `S: Drop` of the
-//! piece's text. Every value here is statically live or dead at each call (no drop flag), so a
-//! landing block is one straight block of drops ending in `resume`; one that branches is
-//! refused by name below rather than read.
+//! piece's text. The current LIR can guard drops with flags and invoke a destructor
+//! from cleanup; enumerate those paths and require its secondary unwind to terminate.
 //!
 //! Replaces tests/operand_cleanup.rs, whose second test was wrong for correct LIR: it counted
 //! one `invoke`, but `a` is live across `take2(..)`, so by the rule above `take2` itself must
@@ -49,10 +48,14 @@ struct Landing {
     callee: ItemKey,
     /// The landing block.
     pad: Block,
-    /// The slots the landing block's drops take, in the order it calls them.
-    drops: Vec<u32, Global>,
-    /// Row for row with `drops`: each drop's slot, offset and type.
-    parts: Vec<PartDrop, Global>,
+    /// Possible drop sequences from this landing to `resume`, including flag branches.
+    paths: Vec<Vec<PartDrop, Global>, Global>,
+}
+
+fn path_matching(landing: &Landing, valid: impl Fn(&[PartDrop]) -> bool) -> &[PartDrop] {
+    landing.paths.iter().find(|path| valid(path.as_slice()))
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| panic!("no matching cleanup path among {:?}", landing.paths))
 }
 
 /// The built function as its edges show it.
@@ -158,9 +161,79 @@ struct PartDrop {
     ty: List,
 }
 
-/// Reads every call and invoke of `built`, then each invoke's landing block: it must be a
-/// `cleanup` block that only drops (plain calls of drop glue) and ends in `resume`, and every
-/// `cleanup` block must be the landing block of exactly one invoke.
+/// Walk each cleanup path in the verified CFG. A second panic while dropping terminates.
+/// The drop-analysis tests own flag-value proofs; here every structural branch is
+/// checked and the source-order oracle selects the path for initialized fields.
+fn cleanup_paths(
+    built: &Built<Global>, view: &View<'_>, pad: Block, text: &str,
+    from_cleanup: &mut [bool],
+) -> Vec<Vec<PartDrop, Global>, Global> {
+    let mut pending = Vec::new_in(Global);
+    pending.push((pad, Vec::<PartDrop, Global>::new_in(Global), Vec::<Block, Global>::new_in(Global)));
+    let mut paths = Vec::new_in(Global);
+    while let Some((block, mut parts, mut visited)) = pending.pop() {
+        assert!(paths.len() + pending.len() < 1024, "cleanup path enumeration exceeded 1024 states:\n{text}");
+        assert!(!visited.contains(&block), "cleanup cycle at {block}:\n{text}");
+        visited.push(block);
+        let Some(reachable) = from_cleanup.get_mut(block.index()) else { panic!("invalid cleanup block {block}:\n{text}") };
+        *reachable = true;
+        let range = view.block(block);
+        assert!(range.end > range.start, "empty cleanup block {block}:\n{text}");
+        for at in range.clone() {
+            if matches!(view.op(at), Op::Call | Op::Invoke) {
+                let mut o = view.operands(at);
+                let Instance { item, args } = instance(built, view, o.reference(), text);
+                let _sig = o.sig();
+                assert_eq!(item, DROP_IN_PLACE, "cleanup {block} calls {item:?}, not drop glue:\n{text}");
+                if view.op(at) == Op::Invoke {
+                    let _normal = o.block();
+                    let secondary = o.block();
+                    assert_eq!(view.block_kind(secondary), BlockKind::Terminate,
+                        "a second panic while dropping must terminate:\n{text}");
+                }
+                let (slot, off) = place_of(view, o.values().get(0), text);
+                parts.push(PartDrop { slot, off, ty: args });
+            }
+        }
+        let term = range.end - 1;
+        match view.op(term) {
+            Op::Resume => {
+                for (i, part) in parts.iter().enumerate() {
+                    assert!(parts[..i].iter().all(|before| (before.slot, before.off) != (part.slot, part.off)),
+                        "cleanup drops the same place twice: {parts:?}\n{text}");
+                }
+                paths.push(parts);
+            }
+            Op::Jump => pending.push((view.operands(term).target().block, parts, visited)),
+            Op::Invoke => {
+                let mut o = view.operands(term);
+                let _reference = o.reference();
+                let _sig = o.sig();
+                pending.push((o.block(), parts, visited));
+            }
+            Op::Switch => {
+                let mut o = view.operands(term);
+                let flag = o.value();
+                assert_eq!(view.op(flag.index()), Op::Load, "cleanup branches only on drop flags:\n{text}");
+                let address = view.operands(flag.index()).value();
+                assert_eq!(view.op(address.index()), Op::SlotAddr, "cleanup flag is not read from a slot:\n{text}");
+                let slot = view.operands(address.index()).slot();
+                assert_eq!(view.slots[slot.index()].size, 1, "cleanup branches on a non-byte flag:\n{text}");
+                let default = o.target().block;
+                let cases: Vec<_, Global> = o.cases(flag).collect();
+                assert_eq!(cases.len(), 1, "cleanup flag has one zero arm:\n{text}");
+                assert_eq!(cases[0].0, &[0], "cleanup flag skips a drop only when zero:\n{text}");
+                pending.push((default, parts.clone(), visited.clone()));
+                pending.push((cases[0].1.block, parts, visited));
+            }
+            op => panic!("cleanup {block} ends with {op:?}, not jump, switch, invoke or resume:\n{text}"),
+        }
+    }
+    assert!(!paths.is_empty(), "no cleanup path resumes from {pad}:\n{text}");
+    paths
+}
+
+/// Read calls and invoked landing blocks; ignore source-emitted but unreachable pads.
 fn edges(built: &Built<Global>) -> Edges {
     let view = built.func.view();
     let text = blaze_lir::print(view);
@@ -174,31 +247,25 @@ fn edges(built: &Built<Global>) -> Edges {
         for at in view.block(block) {
             let op = view.op(at);
             if op == Op::Invoke {
-                assert!(!kind.is_landing(), "an invoke in landing block {block} (a drop there is a plain call: walk/unwind.rs):\n{text}");
                 let mut o = view.operands(at);
                 let item = callee(built, &view, o.reference(), &text);
                 let _sig = o.sig();
                 let _normal = o.block();
                 let pad = o.block();
-                if item == DROP_IN_PLACE {
-                    let p = o.values().get(0);
-                    normal_drops.push(slot_of(&view, p, &text));
-                } else {
+                if item != DROP_IN_PLACE {
                     callees.push(item);
                 }
-                landings.push(Landing { callee: item, pad, drops: Vec::new_in(Global), parts: Vec::new_in(Global) });
+                if view.block_kind(pad) == BlockKind::Cleanup {
+                    landings.push(Landing { callee: item, pad, paths: Vec::new_in(Global) });
+                } else {
+                    assert_eq!(view.block_kind(pad), BlockKind::Terminate, "invalid invoke unwind target:\n{text}");
+                    assert_eq!(item, DROP_IN_PLACE, "only double-panic drop edges terminate:\n{text}");
+                }
             } else if op == Op::Call {
                 let mut o = view.operands(at);
                 let item = callee(built, &view, o.reference(), &text);
                 let _sig = o.sig();
-                if item == DROP_IN_PLACE {
-                    let p = o.values().get(0);
-                    let slot = slot_of(&view, p, &text);
-                    // A landing block's (or shared cold suffix pad's) drops are read below, from its invoke.
-                    if !kind.is_landing() && kind != BlockKind::Cold {
-                        normal_drops.push(slot);
-                    }
-                } else {
+                if item != DROP_IN_PLACE {
                     assert!(!kind.is_landing() && kind != BlockKind::Cold, "landing/cold block {block} calls {item:?}, not drop glue:\n{text}");
                     callees.push(item);
                 }
@@ -207,50 +274,29 @@ fn edges(built: &Built<Global>) -> Edges {
             }
         }
     }
+    let mut from_cleanup = Vec::new_in(Global);
+    from_cleanup.resize(view.blocks(), false);
     for l in landings.iter_mut() {
-        assert_eq!(view.block_kind(l.pad), BlockKind::Cleanup, "the invoke of {:?} lands in {}, not a cleanup block:\n{text}", l.callee, l.pad);
-        let mut cur = l.pad;
-        let mut hops = 0usize;
-        loop {
-            assert!(hops <= view.blocks(), "cleanup chain from {} cycled:\n{text}", l.pad);
-            hops += 1;
-            let range = view.block(cur);
-            assert!(range.end > range.start, "cleanup block {cur} in chain from {} is empty:\n{text}", l.pad);
-            for at in range.clone() {
-                if view.op(at) == Op::Call {
-                    let mut o = view.operands(at);
-                    let Instance { item, args } = instance(built, &view, o.reference(), &text);
-                    let _sig = o.sig();
-                    assert_eq!(item, DROP_IN_PLACE, "cleanup {cur} (from {}) calls {item:?}, not drop glue:\n{text}", l.pad);
-                    let p = o.values().get(0);
-                    let (slot, off) = place_of(&view, p, &text);
-                    l.drops.push(slot);
-                    l.parts.push(PartDrop { slot, off, ty: args });
-                }
-            }
-            let term = view.op(range.end - 1);
-            if term == Op::Resume {
-                break;
-            }
-            if term != Op::Jump {
-                panic!("cleanup {cur} (from {}) does not end in `resume` or unconditional `jump` to shared `cold` pad:\n{text}", l.pad);
-            }
-            let next = view.operands(range.end - 1).target().block;
-            assert_eq!(
-                view.block_kind(next),
-                BlockKind::Cold,
-                "cleanup {cur} (from {}) jumps to {next}, which is not a shared `cold` suffix pad:\n{text}",
-                l.pad
-            );
-            cur = next;
-        }
+        l.paths = cleanup_paths(built, &view, l.pad, &text, &mut from_cleanup);
     }
     for n in 0..view.blocks() {
-        let Ok(index) = u32::try_from(n) else { panic!("fixture index") };
-        let block = Block(index);
-        if view.block_kind(block) == BlockKind::Cleanup {
-            let from = landings.iter().filter(|l| l.pad == block).count();
-            assert_eq!(from, 1, "cleanup {block} is the landing block of {from} invokes, not one:\n{text}");
+        let block = Block(u32::try_from(n).unwrap_or_else(|_| panic!("invalid block index")));
+        if from_cleanup[n] {
+            continue;
+        }
+        for at in view.block(block) {
+            if matches!(view.op(at), Op::Call | Op::Invoke) {
+                let mut o = view.operands(at);
+                let item = callee(built, &view, o.reference(), &text);
+                let _sig = o.sig();
+                if item == DROP_IN_PLACE {
+                    if view.op(at) == Op::Invoke {
+                        let _normal = o.block();
+                        let _unwind = o.block();
+                    }
+                    normal_drops.push(slot_of(&view, o.values().get(0), &text));
+                }
+            }
         }
     }
     Edges { landings, normal_drops, callees, text }
@@ -302,14 +348,14 @@ fn operand_cleanup_a_waiting_owned_operand_is_dropped_on_unwind() {
     assert_eq!(e.calls(TAKE), 1, "one call of take:\n{text}");
     let f = e.of(F);
     assert_eq!(f.len(), 1, "f() lands: the G waits, owned, while it runs:\n{text}");
-    assert_eq!(f[0].drops.len(), 1, "f's cleanup drops the waiting G and nothing else: {:?}\n{text}", f[0].drops);
+    let drops = path_matching(f[0], |path| path.len() == 1);
     for l in e.of(TAKE) {
-        assert!(l.drops.is_empty(), "take's cleanup drops {:?}, but the G moved into take is the callee's:\n{text}", l.drops);
+        assert!(l.paths.iter().any(Vec::is_empty), "take's cleanup must allow the moved argument to remain the callee's:\n{text}");
     }
     assert!(e.normal_drops.is_empty(), "the normal path drops {:?}, but the G moved into take:\n{text}", e.normal_drops);
     let abort = one_waiting_operand(crate::Panic::Abort);
     assert!(!lands(&abort), "no unwind edge under abort:\n{}", blaze_lir::print(abort.func.view()));
-    println!("operand_cleanup: f() lands dropping {:?}, take's landings drop nothing, no drop on the normal path; none under abort", f[0].drops);
+    println!("operand_cleanup: f() lands dropping {:?}, take's landings drop nothing, no drop on the normal path; none under abort", drops);
 }
 
 /// `fn main() { let a = G { x: 0 }; take2(G { x: 1 }, G { x: 2 }, f()); }` under `Unwind`,
@@ -350,15 +396,14 @@ fn operand_cleanup_drops_waiting_operands_top_first_then_locals() {
     let sa = e.normal_drops[0];
     let f = e.of(F);
     assert_eq!(f.len(), 1, "f() lands: two G operands and `a` are live while it runs:\n{text}");
-    let d = &f[0].drops;
-    assert_eq!(d.len(), 3, "f's cleanup drops both operands and `a`: {d:?}\n{text}");
-    assert_eq!(d[2], sa, "f's cleanup drops `a` last, after the operands: {d:?}\n{text}");
-    assert!(d[0] != sa && d[1] != sa && d[0] != d[1], "f's cleanup drops two operand slots besides `a`: {d:?}\n{text}");
-    assert!(d[0] > d[1], "the second operand (the later slot) drops before the first: {d:?}\n{text}");
+    let d = path_matching(f[0], |path| path.len() == 3 && path[2].slot == sa);
+    assert!(d[0].slot != sa && d[1].slot != sa && d[0].slot != d[1].slot,
+        "f's cleanup drops two operand slots besides `a`: {d:?}\n{text}");
+    assert!(d[0].slot > d[1].slot, "the second operand (the later slot) drops before the first: {d:?}\n{text}");
     let t = e.of(TAKE2);
     assert_eq!(t.len(), 1, "take2(..) lands: `a` is live while it runs:\n{text}");
-    assert_eq!(t[0].drops.as_slice(), &[sa], "take2's cleanup drops `a` alone (its operands moved into it):\n{text}");
-    println!("operand_cleanup: f() drops {d:?}, take2 drops {:?}", t[0].drops);
+    let td = path_matching(t[0], |path| path.len() == 1 && path[0].slot == sa);
+    println!("operand_cleanup: f() drops {d:?}, take2 drops {td:?}");
 }
 
 /// `fn main(v: &mut G) { poke(v, f()); }` under `Unwind`, `poke: fn(&mut G, i32)` (the
@@ -392,7 +437,7 @@ fn operand_cleanup_a_waiting_borrow_is_not_dropped() {
     assert_eq!(e.calls(F), 1, "one call of f:\n{text}");
     assert_eq!(e.calls(POKE), 1, "one call of poke:\n{text}");
     for l in &e.landings {
-        assert!(l.drops.is_empty(), "the cleanup of {:?} drops {:?}, but only a borrow waits:\n{text}", l.callee, l.drops);
+        assert!(l.paths.iter().all(Vec::is_empty), "the cleanup of {:?} drops a borrowed value:\n{text}", l.callee);
     }
     assert!(e.normal_drops.is_empty(), "nothing of this frame needs drop, yet {:?} drop:\n{text}", e.normal_drops);
     println!("operand_cleanup: a waiting borrow joins no cleanup");
@@ -511,7 +556,7 @@ fn half_built(form: LitForm, panic: crate::Panic) -> Result<(Built<Global>, Port
 /// `let x = S { g: G{1}, k: K{2}, n: f() };`, and its tuple and enum-ctor forms, under
 /// `Unwind`. While `f()` runs, `x`'s place holds `g` and `k` but not `n`: `f()` MUST be an
 /// invoke whose cleanup drops exactly the two stored parts, `K` (stored last) first, then `G`,
-/// each at its own offset in the one literal's place, and nothing else (never the whole `S`,
+/// from their separate Stage B operand snapshots, and nothing else (never the whole `S`,
 /// whose `n` is unwritten). The normal path drops `x` once. Under `Abort` each builds with no
 /// unwind edge. A walk that refuses (the state before the fix), drops the whole literal, drops
 /// the parts first-stored first, or misses one fails. Prints "operand_cleanup: a half-built
@@ -527,11 +572,10 @@ fn operand_cleanup_a_half_built_literal_drops_its_stored_parts_last_first() {
         assert_eq!(e.calls(F), 1, "{form:?}: one call of f:\n{text}");
         let f = e.of(F);
         assert_eq!(f.len(), 1, "{form:?}: f() lands: G and K are stored in the literal while it runs:\n{text}");
-        let p = &f[0].parts;
+        let p = path_matching(f[0], |path| path.len() == 2 && path[0].ty == kt && path[1].ty == gt);
         assert_eq!(p.len(), 2, "{form:?}: f's cleanup drops the two stored parts and nothing else: {p:?}\n{text}");
         assert_eq!((p[0].ty, p[1].ty), (kt, gt), "{form:?}: K (stored last) drops first, then G: {p:?}\n{text}");
-        assert_eq!(p[0].slot, p[1].slot, "{form:?}: both parts are of the one literal's place: {p:?}\n{text}");
-        assert_ne!(p[0].off, p[1].off, "{form:?}: each part at its own offset: {p:?}\n{text}");
+        assert_ne!(p[0].slot, p[1].slot, "{form:?}: Stage B keeps each waiting operand in its own slot: {p:?}\n{text}");
         assert_eq!(e.normal_drops.len(), 1, "{form:?}: the normal path drops `x` once: {:?}\n{text}", e.normal_drops);
         let (abort, _, _, _) = half_built(form, crate::Panic::Abort).unwrap_or_else(|e| panic!("{form:?}: under abort the build failed: {e}"));
         assert!(!lands(&abort), "{form:?}: no unwind edge under abort:\n{}", blaze_lir::print(abort.func.view()));
@@ -542,11 +586,11 @@ fn operand_cleanup_a_half_built_literal_drops_its_stored_parts_last_first() {
 
 /// `fn main() { let a = G{8}; let t = (G{1}, (K{2}, f()), f()); }` under `Unwind`: literals
 /// nest, and a finished one is one value. At the first `f()` two literals wait: the outer with
-/// `G{1}` stored, the inner (its own place) with `K{2}`; its cleanup drops the inner's `K`, then
+/// `G{1}` stored, the inner (its own snapshot) with `K{2}`; its cleanup drops the inner's `K`, then
 /// the outer's `G`, then the local `a` (the operands' scope is inside the block's). At the
 /// second `f()` the inner tuple is made and stored into the outer: the cleanup drops it as one
-/// `(K, i32)` (its own type: neither `G` nor `K`) at the outer's place, then the outer's `G`
-/// (at the same place and offset as before), then `a`. A walk that keeps the inner literal's
+/// `(K, i32)` (its own type: neither `G` nor `K`) from a separate snapshot, then the outer's `G`
+/// (at the same snapshot and offset as before), then `a`. A walk that keeps the inner literal's
 /// parts after it is made (dropping its `K` twice), loses the outer's `G` under the inner, or
 /// drops the outer whole fails. Prints "operand_cleanup: nested literals: first f() drops [..],
 /// second f() drops [..]".
@@ -574,22 +618,25 @@ fn operand_cleanup_nested_literals_drop_each_part_once_inner_first() {
     let sa = e.normal_drops[1];
     let f = e.of(F);
     assert_eq!(f.len(), 2, "both f() calls land:\n{text}");
-    let (p1, p2) = (&f[0].parts, &f[1].parts);
+    let p1 = path_matching(f[0], |path| path.len() == 3
+        && (path[0].ty, path[1].ty, path[2].ty) == (kt, gt, gt) && path[2].slot == sa);
+    let p2 = path_matching(f[1], |path| path.len() == 3
+        && path[0].ty != gt && path[0].ty != kt && path[1].ty == gt && path[2].slot == sa);
     assert_eq!(p1.len(), 3, "the first f()'s cleanup drops the inner K, the outer G and `a`: {p1:?}\n{text}");
     assert_eq!((p1[0].ty, p1[1].ty, p1[2].ty), (kt, gt, gt), "the first f(): K, then G, then `a`: {p1:?}\n{text}");
     assert_ne!(p1[0].slot, p1[1].slot, "the inner literal has a place of its own: {p1:?}\n{text}");
     assert_eq!(p1[2].slot, sa, "the first f()'s cleanup drops `a` last: {p1:?}\n{text}");
     assert_eq!(p2.len(), 3, "the second f()'s cleanup drops the made inner tuple, the G and `a`: {p2:?}\n{text}");
     assert!(p2[0].ty != gt && p2[0].ty != kt, "the made inner tuple drops as one `(K, i32)`, not a part of it: {p2:?}\n{text}");
-    assert_eq!(p2[0].slot, p2[1].slot, "the inner tuple is stored in the outer's place: {p2:?}\n{text}");
+    assert_ne!(p2[0].slot, p2[1].slot, "the completed inner tuple and outer G have separate snapshot slots: {p2:?}\n{text}");
     assert_eq!((p2[1].ty, p2[1].slot, p2[1].off), (gt, p1[1].slot, p1[1].off), "the outer's G, as at the first f(): {p2:?}\n{text}");
     assert_eq!(p2[2].slot, sa, "the second f()'s cleanup drops `a` last: {p2:?}\n{text}");
     println!("operand_cleanup: nested literals: first f() drops {}, second f() drops {}", places(p1), places(p2));
 }
 
 /// `fn main() { let s0 = S { g: G{7}, k: K{8}, n: 0 }; let s = S { g: G{1}, k: K{2}, n: f(), ..s0 }; }`
-/// under `Unwind` (walk/moves/struct_update.rs; every field written, so the base gives none and
-/// `s0` keeps no field flags, and its drop is one straight call). While `f()` runs the new
+/// under `Unwind` (walk/moves/struct_update.rs; every field written, so the base gives none).
+/// While `f()` runs the new
 /// value holds `g` and `k`, and `s0` is whole: the cleanup drops the new value's `K`, then its
 /// `G`, then `s0` as one `S`. A walk that refuses, drops the new value whole or leaves a part
 /// fails. Prints "operand_cleanup: struct update: f() drops [..]".
@@ -617,10 +664,11 @@ fn operand_cleanup_a_half_built_struct_update_drops_its_written_parts() {
     let text = &e.text;
     let f = e.of(F);
     assert_eq!(f.len(), 1, "f() lands: the new value's parts and `s0` are live while it runs:\n{text}");
-    let p = &f[0].parts;
+    let p = path_matching(f[0], |path| path.len() == 3
+        && (path[0].ty, path[1].ty, path[2].ty) == (kt, gt, st));
     assert_eq!(p.len(), 3, "f's cleanup drops the written K and G, and `s0`: {p:?}\n{text}");
     assert_eq!((p[0].ty, p[1].ty, p[2].ty), (kt, gt, st), "the new value's K, its G, then `s0` whole: {p:?}\n{text}");
-    assert_eq!(p[0].slot, p[1].slot, "both parts of the new value's place: {p:?}\n{text}");
+    assert_ne!(p[0].slot, p[1].slot, "each waiting operand has its own snapshot slot: {p:?}\n{text}");
     assert_ne!(p[1].slot, p[2].slot, "the new value has a place of its own: {p:?}\n{text}");
     println!("operand_cleanup: struct update: f() drops {}", places(p));
 }

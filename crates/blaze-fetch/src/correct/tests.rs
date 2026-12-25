@@ -265,6 +265,9 @@ fn unknown_fields_are_refused() {
     let text = TABLE.replace("\"issue\": \"\"", "\"issue\": \"\", \"extra\": 1");
     let error = Table::read(&text, Cpu::SCALAR, blaze_own::testing::heap().alloc()).err().expect("refused");
     assert!(std::format!("{error}").contains("extra"), "{error}");
+    let duplicate = TABLE.replace("\"issue\": \"\"", "\"issue\": \"\", \"issue\": \"again\"");
+    let error = Table::read(&duplicate, Cpu::SCALAR, blaze_own::testing::heap().alloc()).err().expect("refused");
+    assert!(std::format!("{error}").contains("duplicate field"), "{error}");
     let unbalanced = TABLE.replace("\"replace\": \"any()\"", "\"replace\": \"any(\"");
     let error = Table::read(&unbalanced, Cpu::SCALAR, blaze_own::testing::heap().alloc()).err().expect("refused");
     assert!(std::format!("{error}").contains("`replace`"), "{error}");

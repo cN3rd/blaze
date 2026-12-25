@@ -1539,25 +1539,37 @@ mod tests {
             // Spawn a grandchild BEFORE fork that traps SIGTERM so ONLY SIGKILL kills it!
             let trapped_sh = Command {
                 program: PathBuf::from("/bin/sh"),
-                args: vec![OsString::from("-c"), OsString::from("trap '' TERM; while true; do sleep 1; done")],
+                args: vec![OsString::from("-c"), OsString::from("trap '' TERM; printf R; while true; do sleep 1; done")],
                 env: vec![(OsString::from("PATH"), OsString::from("/bin:/usr/bin"))],
                 dir: PathBuf::from("/"),
                 stdin: Vec::new(),
                 sandbox: Sandbox::Off,
                 memory: None,
             };
-            let grandchild = ok(start_run(
+            let started = ok(start_run(
                 &trapped_sh,
                 &RunLink {
                     inherit: &[],
                     own_group: true,
-                    streams: Streams { stdin: Input::Null, stdout: Output::Null, stderr: Output::Null },
+                    streams: Streams { stdin: Input::Null, stdout: Output::Pipe, stderr: Output::Null },
                     arg0: None,
                     parent_death: ParentDeath::DropOnly,
                     confine: None,
                 },
-            ))
-            .child;
+            ));
+            let grandchild = started.child;
+            let grandchild_ready = some(started.stdout);
+            let mut ready_poll = [PollFd::new(Fd::new(grandchild_ready.as_raw_fd()), PollEvents::IN)];
+            assert!(ok(retry_intr(|| blaze_sys::posix::io::poll(
+                &mut ready_poll,
+                Some(blaze_sys::Timespec::from_duration(Duration::from_secs(2))),
+            ))) > 0, "grandchild did not install its SIGTERM trap");
+            let mut ready_byte = [0u8; 1];
+            assert_eq!(ok(retry_intr(|| blaze_sys::posix::io::read(
+                Fd::new(grandchild_ready.as_raw_fd()), &mut ready_byte,
+            ))), 1);
+            assert_eq!(ready_byte, [b'R']);
+            drop(grandchild_ready);
             let grandchild_pgid = ok(i32::try_from(grandchild.pid()));
 
             // Warm up every helper the forked child and its 2nd-SIGINT handler call so zero

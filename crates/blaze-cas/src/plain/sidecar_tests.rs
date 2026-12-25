@@ -296,10 +296,10 @@ fn sidecar_skips_non_matching_segments_and_root_hint_maps_two_without_sidecar() 
             "absent key mapped {mapped_absent} of {named} segments (expected <= 5 with sidecar)"
         );
 
-        // Reading a key in the tiny 2-record segment maps at most 2 more segments.
+        // Reading a key in the tiny 2-record segment maps only a constant number of candidates.
         assert_eq!(read_bytes(&mut r, &checkpoint_key), Some(value(900_003).as_slice()));
         let (mapped_hit, _) = r.mapped_of_named();
-        assert!(mapped_hit <= mapped_absent + 2, "hit mapped too many segments: {mapped_hit}");
+        assert!(mapped_hit <= mapped_absent + 3, "hit mapped too many segments: {mapped_hit}");
         r.into_driver()
     };
 

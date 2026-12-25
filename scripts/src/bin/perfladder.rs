@@ -114,9 +114,10 @@ use std::{
     sync::{Arc, Condvar, Mutex, PoisonError, mpsc},
 };
 
+use serde_json::Value;
 use blaze_script::{
     TempDir,
-    json::{self, Value},
+    json,
     read_text_lossy, repo_root_from, which,
 };
 
@@ -1177,7 +1178,7 @@ fn json_dispatch(raw: &str) -> Result<bool, String> {
 
 fn json_arguments(raw: &str) -> Result<Vec<String>, String> {
     let value = json::parse(raw).map_err(|err| format!("invalid JSON input: {err}"))?;
-    if value.get("command").and_then(Value::as_list).is_some() {
+    if value.get("command").and_then(Value::as_array).is_some() {
         return Err("JSON field `command` does not accept an array".to_owned());
     }
     let cmd = value
@@ -1188,14 +1189,14 @@ fn json_arguments(raw: &str) -> Result<Vec<String>, String> {
         return Err("JSON command must be a subcommand name".to_owned());
     }
     let mut synthesized: Vec<String> = vec![cmd.to_owned()];
-    if let Some(map) = value.as_map() {
+    if let Some(map) = value.as_object() {
         for (key, v) in map.iter() {
             if key == "command" {
                 continue;
             }
             let flag = format!("--{}", key.replace('_', "-"));
-            if let Some(list) = v.as_list() {
-                if !matches!(key, "sizes" | "cores") {
+            if let Some(list) = v.as_array() {
+                if !matches!(key.as_str(), "sizes" | "cores") {
                     return Err(format!("JSON field `{key}` does not accept an array"));
                 }
                 let values = list

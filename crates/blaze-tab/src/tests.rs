@@ -1,17 +1,17 @@
 //! Comprehensive tests for `blaze-tab`: lossless round-trip across all `Value` variants,
 //! homogeneous and sparse union-schema tables (`_` vs `null` fidelity), comments and optional
-//! commas, typed `FromValue`/`ToValue` API, adversarial error and depth tests, and a 50-item
+//! commas, typed serde API, adversarial error and depth tests, and a 50-item
 //! CI diagnostic byte-size comparison against compact JSON (`serde_json`).
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_data::{Cursor, FromValue, Int, Map, ShapeError, ToValue, Value};
 use blaze_own::{Alloc, DropWith, Int as _, String, cap};
 
 use crate::{
-    Duplicates, Expected, FromTabError, KeyOrder, Limits, ReadError, Style, TableMode, What, WriteError, WriteOptions,
-    WriteWhat, line_col, read, read_typed, write, write_pretty, write_typed, write_typed_pretty, write_with,
+    Duplicates, Expected, FromTabError, KeyOrder, Limits, Map, ReadError, Style, TableMode, TypedWriteError,
+    Value, What, WriteError, WriteOptions, WriteWhat, line_col, read, read_typed, write, write_pretty,
+    write_typed, write_typed_pretty, write_with,
 };
 
 fn heap() -> Alloc<'static> {
@@ -19,6 +19,68 @@ fn heap() -> Alloc<'static> {
 }
 
 type V = Value<Alloc<'static>>;
+
+trait FixtureValue {
+    fn fixture(&self, alloc: Alloc<'static>) -> V;
+}
+impl FixtureValue for str {
+    fn fixture(&self, alloc: Alloc<'static>) -> V { V::Text(String::from_str_in(self, alloc)) }
+}
+impl FixtureValue for bool {
+    fn fixture(&self, _alloc: Alloc<'static>) -> V { V::Bool(*self) }
+}
+impl FixtureValue for i32 {
+    fn fixture(&self, _alloc: Alloc<'static>) -> V { V::Int((*self).into()) }
+}
+impl FixtureValue for u32 {
+    fn fixture(&self, _alloc: Alloc<'static>) -> V { V::Int((*self).into()) }
+}
+impl FixtureValue for i64 {
+    fn fixture(&self, _alloc: Alloc<'static>) -> V { V::Int((*self).into()) }
+}
+impl FixtureValue for f64 {
+    fn fixture(&self, _alloc: Alloc<'static>) -> V { V::Float(*self) }
+}
+impl<T: FixtureValue + ?Sized> FixtureValue for &T {
+    fn fixture(&self, alloc: Alloc<'static>) -> V { (*self).fixture(alloc) }
+}
+
+struct FixtureRecord { map: Map<Alloc<'static>>, alloc: Alloc<'static> }
+impl FixtureRecord {
+    fn field<T: FixtureValue + ?Sized>(self, key: &str, value: &T) -> Self {
+        let owned = value.fixture(self.alloc);
+        self.entry(key, owned)
+    }
+    fn entry(mut self, key: &str, value: V) -> Self {
+        drop(self.map.insert(String::from_str_in(key, self.alloc), value));
+        self
+    }
+    fn build(self) -> V { V::Map(self.map) }
+}
+struct FixtureArray { values: blaze_own::Vec<V, Alloc<'static>>, alloc: Alloc<'static> }
+impl FixtureArray {
+    fn item<T: FixtureValue + ?Sized>(mut self, value: &T) -> Self {
+        self.values.push(value.fixture(self.alloc));
+        self
+    }
+    fn value(mut self, value: V) -> Self { self.values.push(value); self }
+    fn build(self) -> V { V::List(self.values) }
+}
+impl Value<Alloc<'static>> {
+    fn empty_array(alloc: Alloc<'static>) -> Self { Self::List(blaze_own::Vec::new_in(alloc)) }
+    fn empty_object(alloc: Alloc<'static>) -> Self { Self::Map(Map::new_in(alloc)) }
+    fn array(alloc: Alloc<'static>) -> FixtureArray {
+        FixtureArray { values: blaze_own::Vec::new_in(alloc), alloc }
+    }
+    fn array_from(values: impl IntoIterator<Item = Self>, alloc: Alloc<'static>) -> Self {
+        let mut list = blaze_own::Vec::new_in(alloc);
+        for value in values { list.push(value); }
+        Self::List(list)
+    }
+    fn record(alloc: Alloc<'static>) -> FixtureRecord {
+        FixtureRecord { map: Map::new_in(alloc), alloc }
+    }
+}
 
 #[track_caller]
 fn ok<T, E: core::fmt::Debug>(result: Result<T, E>) -> T {
@@ -72,11 +134,11 @@ fn lossless_round_trip_all_value_variants() {
     root.insert(String::from_str_in("null_val", a), V::Null);
     root.insert(String::from_str_in("bool_t", a), V::Bool(true));
     root.insert(String::from_str_in("bool_f", a), V::Bool(false));
-    root.insert(String::from_str_in("int_zero", a), V::Int(Int::from_u64(0)));
-    root.insert(String::from_str_in("int_min", a), V::Int(Int::from_i64(i64::MIN)));
-    root.insert(String::from_str_in("int_max_i64", a), V::Int(Int::from_i64(i64::MAX)));
-    root.insert(String::from_str_in("int_max_u64", a), V::Int(Int::from_u64(u64::MAX)));
-    root.insert(String::from_str_in("int_exact_53", a), V::Int(Int::from_u64(9_007_199_254_740_993)));
+    root.insert(String::from_str_in("int_zero", a), V::Int((0).into()));
+    root.insert(String::from_str_in("int_min", a), V::Int((i64::MIN).into()));
+    root.insert(String::from_str_in("int_max_i64", a), V::Int((i64::MAX).into()));
+    root.insert(String::from_str_in("int_max_u64", a), V::Int((u64::MAX).into()));
+    root.insert(String::from_str_in("int_exact_53", a), V::Int(9_007_199_254_740_993u64.into()));
     root.insert(String::from_str_in("float_pos_zero", a), V::Float(0.0));
     root.insert(String::from_str_in("float_neg_zero", a), V::Float(-0.0));
     root.insert(String::from_str_in("float_nan", a), V::Float(f64::NAN));
@@ -100,7 +162,7 @@ fn lossless_round_trip_all_value_variants() {
     root.insert(String::from_str_in("text_hex_lookalike", a), V::Text(String::from_str_in("0x[deadbeef]", a)));
     root.insert(String::from_str_in("text_date_like", a), V::Text(String::from_str_in("2026-11-23", a)));
     root.insert(String::from_str_in("text_escapes", a), V::Text(String::from_str_in("\"\\\n\r\t\0\u{8}\u{c}\u{1b}é😀", a)));
-    root.insert(String::from_str_in("key:with:colon", a), V::Int(Int::from_u64(7)));
+    root.insert(String::from_str_in("key:with:colon", a), V::Int((7).into()));
     root.insert(String::from_str_in("null", a), V::Text(String::from_str_in("key_named_null", a)));
     root.insert(String::from_str_in("_", a), V::Text(String::from_str_in("key_named_underscore", a)));
     root.insert(String::from_str_in("empty_list", a), V::empty_array(a));
@@ -361,122 +423,99 @@ fn comments_and_optional_commas_everywhere() {
     );
 }
 
-struct Diagnostic<A: Allocator> {
-    kind: String<A>,
-    file: String<A>,
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Diagnostic {
+    kind: std::string::String,
+    file: std::string::String,
     line: u32,
     col: u32,
-    message: String<A>,
-    code: Option<String<A>>,
-    suggestion: Option<String<A>>,
-}
-
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Diagnostic<A> {
-    fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
-        c.fields(|f| {
-            Ok(Self {
-                kind: f.take("kind")?,
-                file: f.take("file")?,
-                line: f.take("line")?,
-                col: f.take("col")?,
-                message: f.take("message")?,
-                code: f.take_opt("code")?,
-                suggestion: f.take_opt("suggestion")?,
-            })
-        })
-    }
-}
-
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Diagnostic<A> {
-    fn to_value(&self, alloc: A) -> Value<A> {
-        Value::record(alloc)
-            .field("kind", &self.kind)
-            .field("file", &self.file)
-            .field("line", &self.line)
-            .field("col", &self.col)
-            .field("message", &self.message)
-            .opt_field("code", &self.code)
-            .opt_field("suggestion", &self.suggestion)
-            .build()
-    }
-}
-
-struct Diagnostics<'a>([Diagnostic<Alloc<'a>>; 2]);
-
-impl<'a> FromValue<Alloc<'a>> for Diagnostics<'a> {
-    fn from_value(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<Self, ShapeError<Alloc<'a>>> {
-        if c.list()?.len() != 2 {
-            return Err(c.invalid("Diagnostics", &"expected two diagnostics"));
-        }
-        Ok(Self([c.index(0)?.get()?, c.index(1)?.get()?]))
-    }
+    message: std::string::String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    code: Option<std::string::String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    suggestion: Option<std::string::String>,
 }
 
 #[test]
 fn typed_api_round_trip_and_strict_errors() {
     let a = heap();
-    { let alloc = a;
-        let mut list = cap::Vec::new();
-        list.push(Diagnostic {
-            kind: String::from_str_in("error", a),
-            file: String::from_str_in("src/lib.rs", a),
+    {
+        let list = [
+            Diagnostic {
+            kind: "error".into(),
+            file: "src/lib.rs".into(),
             line: 42,
             col: 9,
-            message: String::from_str_in("mismatched types", a),
-            code: Some(String::from_str_in("E0308", a)),
+            message: "mismatched types".into(),
+            code: Some("E0308".into()),
             suggestion: None,
-        });
-        list.push(Diagnostic {
-            kind: String::from_str_in("warning", a),
-            file: String::from_str_in("src/read.rs", a),
+        },
+            Diagnostic {
+            kind: "warning".into(),
+            file: "src/read.rs".into(),
             line: 108,
             col: 5,
-            message: String::from_str_in("unused variable", a),
+            message: "unused variable".into(),
             code: None,
-            suggestion: Some(String::from_str_in("prefix with `_`", a)),
-        });
+            suggestion: Some("prefix with `_`".into()),
+        }];
 
         let compact = ok(write_typed(list.as_slice(), a));
-        let pretty = ok(write_typed_pretty(list.as_slice(), alloc));
+        let pretty = ok(write_typed_pretty(list.as_slice(), a));
         assert!(compact.as_str().starts_with("[["));
         assert!(pretty.as_str().contains('\n'));
         drop(pretty);
         let shallow = WriteOptions { most_depth: 1, ..WriteOptions::COMPACT };
-        match crate::write_typed_with(list.as_slice(), shallow, alloc) {
-            Err(err) => assert_eq!(err.what, WriteWhat::TooDeep { most: 1 }),
+        match crate::write_typed_with(list.as_slice(), shallow, a) {
+            Err(TypedWriteError::Tab(err)) => assert_eq!(err.what, WriteWhat::TooDeep { most: 1 }),
+            Err(TypedWriteError::Serde(err)) => panic!("unexpected serde failure: {err}"),
+            Err(TypedWriteError::NonFinite(err)) => panic!("unexpected non-finite number: {err}"),
             Ok(text) => {
                 drop(text);
                 panic!("typed writer exceeded the depth limit");
             }
         }
 
-        drop(list);
-        let Diagnostics([error, warning]) = ok(read_typed(compact.as_bytes(), Limits::SHIPPED, a));
-        assert_eq!(error.code.as_ref().map(String::as_str), Some("E0308"));
+        let decoded: std::vec::Vec<Diagnostic> = ok(read_typed(compact.as_bytes(), Limits::SHIPPED, a));
+        let [error, warning] = decoded.as_slice() else { panic!("expected two diagnostics") };
+        assert_eq!(error.code.as_deref(), Some("E0308"));
         assert!(error.suggestion.is_none());
         assert!(warning.code.is_none());
-        assert_eq!(warning.suggestion.as_ref().map(String::as_str), Some("prefix with `_`"));
+        assert_eq!(warning.suggestion.as_deref(), Some("prefix with `_`"));
     };
 
-    // Unknown field is strictly refused with ShapeError.
-    let bad_field = read_typed::<Diagnostic<Alloc<'static>>>(
+    let bad_field = read_typed::<Diagnostic>(
         b"{kind: error file: a.rs line: 1 col: 1 message: hi extra: 9}",
         Limits::SHIPPED,
         a,
     );
-    assert!(matches!(bad_field, Err(FromTabError::Shape(_))));
+    assert!(matches!(bad_field, Err(FromTabError::Shape { .. })));
 
-    // Wrong kind is strictly refused with ShapeError.
-    let bad_kind = read_typed::<Diagnostic<Alloc<'static>>>(
+    let bad_kind = read_typed::<Diagnostic>(
         b"{kind: error file: a.rs line: not_a_num col: 1 message: hi}",
         Limits::SHIPPED,
         a,
     );
-    assert!(matches!(bad_kind, Err(FromTabError::Shape(_))));
+    assert!(matches!(bad_kind, Err(FromTabError::Shape { .. })));
 
     // Syntax error maps to FromTabError::Syntax.
-    let bad_syntax = read_typed::<Diagnostic<Alloc<'static>>>(b"{kind:", Limits::SHIPPED, a);
+    let bad_syntax = read_typed::<Diagnostic>(b"{kind:", Limits::SHIPPED, a);
     assert!(matches!(bad_syntax, Err(FromTabError::Syntax(_))));
+
+    #[derive(serde::Serialize)]
+    struct Reading { score: f64 }
+    assert!(matches!(
+        write_typed(&[Reading { score: f64::NAN }], a),
+        Err(TypedWriteError::NonFinite(_)),
+    ));
+    assert!(matches!(
+        read_typed::<serde_json::Value>(b"{score:nan}", Limits::SHIPPED, a),
+        Err(FromTabError::Shape { .. }),
+    ));
+    let too_large: serde_json::Value = ok(serde_json::from_str("18446744073709551616"));
+    assert!(crate::write_json(&too_large, a)
+        .err().is_some_and(|error| error.what == WriteWhat::UnrepresentableJson));
 }
 
 #[test]
@@ -676,8 +715,8 @@ fn benchmark_50_ci_diagnostics_at_least_40_percent_smaller_than_compact_json() {
         row.insert(String::from_str_in("package", a), V::Text(String::from_str_in(packages[i % packages.len()], a)));
         row.insert(String::from_str_in("file", a), V::Text(String::from_str_in(files[i % files.len()], a)));
         let index = i.widen_to::<u64>();
-        row.insert(String::from_str_in("line", a), V::Int(Int::from_u64(10 + index * 7)));
-        row.insert(String::from_str_in("col", a), V::Int(Int::from_u64(1 + (index * 3) % 80)));
+        row.insert(String::from_str_in("line", a), V::Int((10 + index * 7).into()));
+        row.insert(String::from_str_in("col", a), V::Int((1 + (index * 3) % 80).into()));
         row.insert(String::from_str_in("rule", a), V::Text(String::from_str_in(rules[i % rules.len()], a)));
         row.insert(String::from_str_in("message", a), V::Text(String::from_str_in(messages[i % messages.len()], a)));
         if i % 2 == 0 {
@@ -749,7 +788,7 @@ fn edge_cases_empty_table_quoted_headers_and_smallest_limits() {
     assert_eq!(parse(ins.as_str()), sparse);
 
     // `-0` parses as Int(0); `-0.0` parses as Float(-0.0) with sign bit preserved.
-    assert_eq!(parse("-0"), V::Int(Int::from_u64(0)));
+    assert_eq!(parse("-0"), V::Int(0u64.into()));
     assert_eq!(parse("-0.0").as_f64().map(f64::to_bits), Some((-0.0f64).to_bits()));
 
     // Special floats inside tables round-trip losslessly.

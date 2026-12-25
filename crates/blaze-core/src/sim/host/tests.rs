@@ -591,7 +591,6 @@ fn each_planted_bug_is_caught() {
             }
             Plant::RemovesFull => dirs(seed, Some(plant)).is_err(),
             Plant::BarriersNotKept
-            | Plant::RenameFlushesOthers
             | Plant::PutBackWithBarriers
             | Plant::SyncCoversLess
             | Plant::FileSyncKeepsName => {

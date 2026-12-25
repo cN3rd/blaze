@@ -10,26 +10,27 @@ Raw `grep` and whole-file reads over a repository of ~190 workspace crates, hund
 and the `agents/kb/` notes miss the design docs linked to a crate, confuse `record` and
 `superseded` docs with `current` ones, and spend context tokens on irrelevant bodies.
 
-`blaze-ctx` (`crates/blaze-ctx`) is a deterministic, zero-third-party, sans-IO context engine that:
+`blaze-ctx` (`crates/blaze-ctx`) is a deterministic, sans-IO context engine that:
 
 1. Keeps a **3-level summary tree** over crates, docs, and `agents/` notes.
 2. Runs **hybrid retrieval** (field-weighted BM25 + character 3-gram overlap + optional dense `EmbeddingStore` cosine similarity + 1-hop typed graph expansion).
-3. Packs the best results within a **token budget** (`--budget <tokens>`), printed as **`blaze-tab`** tables (`crates/blaze-tab`) or JSON (`crates/blaze-json`) over `blaze-data::Value`.
-4. Caches parsed nodes in deterministic RFC 8949 CBOR (`.blaze/ctx-index.cbor`, via `crates/blaze-cbor`) keyed by per-file BLAKE3 content hashes (`crates/blaze-blake3`).
+3. Packs the best results within a **token budget** (`--budget <tokens>`), printed as **`blaze-tab`** tables (`crates/blaze-tab`) over format-local values or JSON via serde.
+4. Caches parsed nodes in deterministic RFC 8949 CBOR (`.blaze/ctx-index.cbor`, via the `cache_wire` minicbor codec) keyed by per-file BLAKE3 content hashes (`crates/blaze-blake3`).
 
 ## 2. Architecture
 
 ### Sans-IO Core & Thin Driver (Rule 14, Rule 75)
 
-The library (`crates/blaze-ctx/src/lib.rs`) is `#![no_std]`, `#![blaze::sans_io]`, `#![forbid(unsafe_code)]`, with zero third-party dependencies and explicit allocators (`blaze_own::Alloc`) on every collection and API entry point:
+The library (`crates/blaze-ctx/src/lib.rs`) compiles as standard Rust with `#![forbid(unsafe_code)]`. It separates indexing and retrieval from the filesystem driver, uses the global heap for temporary collections, and still checks cache inputs before decoding them.
 
 | Module | Responsibility |
 |---|---|
-| `tree` | 3-level data model (`DomainSummary`, `CrateNode`, `DocNode`, `AgentNoteNode`, `SlicePtr`), incremental BLAKE3 snapshot ingestion (`build_incremental`), TOML/Rust/Markdown/JSON extractors, deterministic CBOR serialization. |
-| `graph` | Typed directed + reverse-indexed concept graph (`DesignedBy`, `ImplementedIn`, `DependsOn`, `AnnoyancesFor`, `ReferencesDoc`) and 1-hop scored neighbor expansion with provenance. |
+| `tree` | 3-level data model (`DomainSummary`, `CrateNode`, `DocNode`, `AgentNoteNode`, `SlicePtr`), incremental BLAKE3 snapshot ingestion (`build_incremental`), TOML/Rust/Markdown/JSON extractors. |
+| `cache_wire` | Canonical minicbor encoding and bounded, checked decoding of persisted index snapshots. |
+| `graph` | Typed directed + reverse-indexed concept graph (`DesignedBy`, `ImplementedIn`, `DependsOn`, `AppliesTo`, `ReferencesDoc`) and 1-hop scored neighbor expansion with provenance. |
 | `embed` | Optional fixed-dimension dense `EmbeddingStore` with strict dimension validation and deterministic cosine similarity (never a silent fallback). |
 | `search` | Identifier-aware tokenizer (`snake_case`, `CamelCase`, `kebab-case`, `::`), pure-`core` deterministic `ln`/`sqrt`, field-weighted BM25 + char 3-gram overlap + optional dense fusion, heading-level slice pinpointing, and token-budgeted greedy packer. |
-| `format` | `blaze-data::Value` builders for `blaze-tab` (sparse/homogeneous union-schema tables) and `blaze-json` output. |
+| `format` | TAB-local value builders for sparse/homogeneous tables and serde JSON output. |
 | `bin/blaze-ctx` | Thin CLI driver (`index`, `query`, `outline`, `area`, `map`) performing filesystem traversal, reading/writing `.blaze/ctx-index.cbor`, and printing formatted output. |
 
 ### 3-Level Hierarchical Summary Tree
@@ -43,10 +44,10 @@ The library (`crates/blaze-ctx/src/lib.rs`) is `#![no_std]`, `#![blaze::sans_io]
 
 ### Hybrid Retrieval & Explicit Semantics (Rule 3, Rule 25)
 
-1. **Tokenization**: Splits ASCII identifiers on `_`, `-`, `/`, `.`, `::`, punctuation, digit boundaries, and `CamelCase` transitions (`HTTPServer` -> `http`, `server`). Lowercases deterministically.
+1. **Tokenization**: Splits identifiers on `_`, `-`, `/`, `.`, `::`, punctuation, and `CamelCase` transitions (`HTTPServer` -> `http`, `server`). Uses `unicode-normalization` to fold combining marks and `hanconv` to simplify Han runs before emitting overlapping bigrams (`數據庫` -> `数据`, `据库`).
 2. **BM25 + Character 3-Grams**: Field-weighted BM25 (`k1 = 1.2`, `b = 0.75`; title/name/exports `3.0x`, summary/area/tags `2.0x`, body/detail/deps `1.0x`) combined with character 3-gram Dice overlap over titles, headings, and summaries so morphological variants (`refinement`/`refined`, `persistence`/`persisted`, `serialization`/`serialize`) match without a stemmer.
 3. **Pluggable Dense Embeddings**: `QueryOpts::dense: Option<&[f32]>` fuses exact cosine similarity from `EmbeddingStore` when provided. Passing a dense vector when the store is empty returns `SearchError::NoEmbeddingsLoaded`; passing the wrong dimension returns `EmbedError::DimensionMismatch`. Never silently degrades.
-4. **1-Hop Graph Expansion**: Top lexical/hybrid seeds expand 1 hop across `designed_by`, `implemented_in`, `depends_on`, `annoyances_for`, and `references_doc` edges, attaching `via` provenance (e.g. `designed_by(crate:blaze-ty)`).
+4. **1-Hop Graph Expansion**: Top lexical/hybrid seeds expand 1 hop across `designed_by`, `implemented_in`, `depends_on`, `applies_to`, and `references_doc` edges, attaching `via` provenance (e.g. `designed_by(crate:blaze-ty)`).
 5. **Status Transparency & Freshness**: Every output row carries its status badge (`live`, `parked`, `experimental`, `current`, `plan`, `record`, `superseded`, `open`). Superseded docs receive a mild ranking discount (`0.55x`) unless matched directly by path or id, while never being hidden.
 6. **Token-Budgeted Packing**: Estimates rendered tokens deterministically and packs direct hits, graph neighbors, and matching `#Lstart-Lend` heading slices up to `budget_tokens`, reporting `used_tokens`, `budget_tokens`, `total_candidates`, and `omitted`.
 

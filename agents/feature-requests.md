@@ -26,6 +26,7 @@ Format for new entries:
 
 ### 2026-11-26 — Reflection-driven `decode_strict` vs `decode_lossy` in `blaze-data`
 
+- **Status**: Historical proposal for the deleted value-model crate; new schema work belongs in typed serde codecs, not a replacement format-neutral `Value`.
 - **Area**: `crates/blaze-data`, `crates/blaze-std` (`bstd::data`, `bstd::comptime`)
 - **Kind**: `bstd` + `strictness/lint`
 - **Friction / Bug**: `FromValue`/`ToValue` are hand-written today, and callers who need forward-compatible/lenient decoding lack a structured report of what was ignored or defaulted, risking silent data loss when opting out of strict mode (`fields_allowing_extra`).
@@ -269,7 +270,7 @@ Format for new entries:
 - **Area**: `crates/blaze-own/src/{frame_box.rs, frame_flat.rs, frame_sorted.rs, brand.rs}`, `crates/blaze-hash/src/frame_map.rs`, `crates/blaze-text/src/put.rs`
 - **Kind**: `tooling` + `strictness/lint`
 - **Friction / Bug**: nine commits of new unsafe and generic code (min_specialization impls, `CoerceUnsized`, `#[may_dangle]`, inline-const no-drop asserts, `default_field_values` at use sites) were written without one `blaze check`, so a wrong bound or a feature missing at a use site shows only at the coordinator's build. An options struct with `..` defaults compiles in its crate and fails in a caller's crate without the feature (found by reading, `TestArenaOpts { .. }` in blaze-text).
-- **Request**: (1) a per-file, seconds-long `blaze check --file <path>` a write-only lane may run (no build, no codegen), so signatures and bounds are checked as they are written. (2) A lint on a public `#[derive(Default)]`-with-defaults options struct naming the feature callers need, or bstd enabling `default_field_values` tree-wide. (3) Arena forms still missing: `FrameVec<'a, u8>` as a `blaze_format::cursor::Put` sink (in blaze-format), `ToValue` for the frame types (blaze-data), `Frame: Headed` (blaze-mem).
+- **Request**: (1) a per-file, seconds-long `blaze check --file <path>` a write-only lane may run (no build, no codegen), so signatures and bounds are checked as they are written. (2) A lint on a public `#[derive(Default)]`-with-defaults options struct naming the feature callers need, or bstd enabling `default_field_values` tree-wide. (3) Arena forms still missing: `FrameVec<'a, u8>` as a `blaze_format::cursor::Put` sink (in blaze-format), typed serde serialization for frame types, `Frame: Headed` (blaze-mem).
 
 ### 2026-11-27 — unmanaged rewriter: rule targets are checked against the API by hand
 

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use parser::{Edition, Extensions, Message, TreeSink, VerificationEnabled};
 use syntax_tree::{FlatTree, FlatTreeSink, Language, Text, TextRange, TextSize};
 
-use crate::{SyntaxError, SyntaxKind, Tree, syntax_node::RustLanguage};
+use crate::{CheckedRange, SyntaxError, SyntaxKind, Tree, syntax_node::RustLanguage};
 
 pub(crate) use crate::parsing::reparsing::{
     braced, edit_between, incremental_reparse, incremental_reparse_onto, reparse_all,

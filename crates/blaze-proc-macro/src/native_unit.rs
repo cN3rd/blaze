@@ -2276,7 +2276,8 @@ pub(crate) mod tests {
     #[test]
     fn the_sdk_version_is_read_from_its_settings() {
         assert_eq!(sdk_version(r#"{"CanonicalName":"macosx27.2","Version":"27.2"}"#), Some("27.2"));
-        assert_eq!(sdk_version("{\n  \"Version\" : \"15.0\",\n}"), Some("15.0"));
+        assert_eq!(sdk_version("{\n  \"Version\" : \"15.0\"\n}"), Some("15.0"));
+        assert_eq!(sdk_version("{\n  \"Version\" : \"15.0\",\n}"), None);
         assert_eq!(sdk_version(r#"{"CanonicalName":"macosx"}"#), None);
     }
 

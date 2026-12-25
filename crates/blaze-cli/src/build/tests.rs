@@ -125,7 +125,7 @@ fn must_some<T>(value: Option<T>, context: &str) -> T {
 }
 
 #[track_caller]
-fn usage_message<T>(result: Result<T, CliError>) -> &'static str {
+fn usage_message<T: fmt::Debug>(result: Result<T, CliError>) -> &'static str {
     let error = bstd::test::expect_err(result);
     match error {
         CliError::Usage(message) => message,

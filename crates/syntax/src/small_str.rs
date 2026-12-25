@@ -1,27 +1,22 @@
 //! [`SmolStr`]: an immutable string that is cheap to clone, in place of the smol_str crate. A
 //! text of up to [`INLINE`] bytes is stored in the value itself, a `&'static str` is borrowed,
-//! and a longer text is one shared blaze-own `Arc<str>` in blaze-mem's kept heap under
-//! [`Tag::Parse`] ([`HELD`]), not the global heap: it is a parsed tree's name, kept as long as
+//! and a longer text is one shared `Arc<str>` on the global heap, kept as long as
 //! whoever holds it, so its bytes count to the parse. The tree uses it for the names attribute
 //! helpers return (`simple_name`, `as_one_segment`), which are short.
 
 use core::{borrow::Borrow, fmt, hash, ops::Deref};
 
-use blaze_mem::{Kept, Tag};
-use blaze_own::Arc;
+use std::sync::Arc;
 
 /// The most bytes stored inline.
 pub(crate) const INLINE: usize = 23;
 const _: () = assert!(INLINE < (1usize << u8::BITS));
 
-/// Where a text longer than [`INLINE`] is held: a parse's kept value (blaze-mem `Kept`).
-const HELD: Kept = Kept(Tag::Parse);
-
 #[derive(Clone)]
 enum Repr {
     Inline { len: u8, bytes: [u8; INLINE] },
     Static(&'static str),
-    Heap(Arc<str, Kept>),
+    Heap(Arc<str>),
 }
 
 /// An immutable string; see the module's text.
@@ -37,7 +32,7 @@ impl SmolStr {
             bytes[..text.len()].copy_from_slice(text.as_bytes());
             SmolStr(Repr::Inline { len, bytes })
         } else {
-            SmolStr(Repr::Heap(Arc::from_str_in(text, HELD)))
+            SmolStr(Repr::Heap(Arc::from(text)))
         }
     }
 

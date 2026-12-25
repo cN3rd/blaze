@@ -527,14 +527,14 @@ fn a_lock_wait_takes_a_context_and_ends_at_its_deadline() {
         let waited = lock.lock(&short).map(|_| ());
         release.store(true, Ordering::SeqCst);
         match waited {
-            Err(Stopped::Deadline { span, .. }) => assert_eq!(span, "a test's lock"),
+            Err(Stopped::Deadline { span, .. }) => assert_eq!(span, "lock"),
             other => panic!("a lock held past the deadline gave {other:?}"),
         }
     });
     // Free again: the same context takes it.
     assert!(lock.lock(&cx).is_ok());
     let said = io.trace(|trace| {
-        trace.records().iter().any(|record| record.span == "a test's lock" && matches!(record.kind, RecordKind::Opened { .. }))
+        trace.records().iter().any(|record| record.span == "lock" && matches!(record.kind, RecordKind::Opened { .. }))
     });
     assert!(said, "the lock's wait opened a span named for it");
 }

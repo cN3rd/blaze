@@ -312,7 +312,7 @@ fn collect_bstd_dirs(root: &Path) -> Vec<String> {
                 let mut push_deps = |table: &toml::Table| {
                     for (k, v) in table.iter() {
                         if let Some(m) = v.as_table() {
-                            if m.get("optional").and_then(toml::Value::as_bool) == Some(true) && !enabled.contains(k) {
+                            if m.get("optional").and_then(toml::Value::as_bool) == Some(true) && !enabled.contains(k.as_str()) {
                                 continue;
                             }
                             let dep_name = m.get("package").and_then(toml::Value::as_str).unwrap_or(k);

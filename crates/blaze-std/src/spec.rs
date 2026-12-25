@@ -33,12 +33,16 @@ use alloc::string::ToString;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_data::{Cursor, Int, Map, ShapeError, Value};
+use serde_json::{Map, Value};
 use blaze_ids::ContentId;
 use blaze_own::{String, Vec};
 use blaze_text::{Put, Show, Shown, Writes as _};
 
 use crate::{env::VarName, net::HostPort, path::Path};
+
+pub mod shape;
+use shape::Cursor;
+pub use shape::ShapeError;
 
 /// The spec's format version: the `version` field of every spec.
 pub const VERSION: u64 = 1;
@@ -403,7 +407,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RunSpec<A> {
                 col: 0,
             });
         }
-        serde_json::from_slice::<blaze_data::serde_value::UniqueObjectKeys>(bytes).map_err(|error| {
+        serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes).map_err(|error| {
             let (line, col) = (error.line(), error.column());
             let message = error.to_string();
             if let Some(quoted) = message.strip_prefix("a key the object already has: ")
@@ -432,11 +436,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RunSpec<A> {
                 col: 0,
             });
         }
-        let value = blaze_data::serde_value::from_json_in(&parsed, alloc.clone())
-            .map_err(|message| SpecError::Json {
-                error: <serde_json::Error as serde::de::Error>::custom(message), line: 0, col: 0,
-            })?;
-        let root = Cursor::root(&value, alloc.clone());
+        let root = Cursor::root(&parsed, alloc.clone());
         root.fields(|f| {
             let version: u64 = f.take("version")?;
             if version != VERSION {
@@ -469,7 +469,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RunSpec<A> {
 
     /// The spec as compact JSON, keys sorted: one value, one text.
     pub fn write(&self, alloc: A) -> String<A> {
-        let value = self.to_value(alloc.clone());
+        let value = self.to_value();
         match serde_json::to_string(&value) {
             Ok(text) => String::from_str_in(&text, alloc),
             // The value holds no bytes and no float, the only things JSON cannot say.
@@ -482,121 +482,126 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RunSpec<A> {
         ContentId::of(DIGEST_DOMAIN, self.write(alloc).as_bytes())
     }
 
-    fn to_value(&self, a: A) -> Value<A> {
-        let mut root = Map::new_in(a.clone());
-        put(&mut root, "version", Value::Int(Int::from_u64(VERSION)), &a);
-        let mut args = Vec::with_capacity_in(self.args.len(), a.clone());
+    fn to_value(&self) -> Value {
+        let mut root = Map::new();
+        put(&mut root, "version", VERSION.into());
+        let mut args = alloc::vec::Vec::with_capacity(self.args.len());
         for arg in self.args.iter() {
-            args.push(text(arg.as_str(), &a));
+            args.push(text(arg.as_str()));
         }
-        put(&mut root, "args", Value::List(args), &a);
-        let mut env = Map::new_in(a.clone());
+        put(&mut root, "args", Value::Array(args));
+        let mut env = Map::new();
         for (name, value) in self.env.iter() {
-            put_owned(&mut env, name.as_str(), text(value.as_str(), &a), &a);
+            put_owned(&mut env, name.as_str(), text(value.as_str()));
         }
-        put(&mut root, "env", Value::Map(env), &a);
-        put(&mut root, "dir", text(self.dir.as_str(), &a), &a);
-        let mut grants = Map::new_in(a.clone());
+        put(&mut root, "env", object(env));
+        put(&mut root, "dir", text(self.dir.as_str()));
+        let mut grants = Map::new();
         for granted in self.grants.iter() {
-            put_owned(&mut grants, granted.name.as_str(), granted_value(granted, &a), &a);
+            put_owned(&mut grants, granted.name.as_str(), granted_value(granted));
         }
-        put(&mut root, "grants", Value::Map(grants), &a);
-        put(&mut root, "provider", text(self.provider.name(), &a), &a);
-        put(&mut root, "layers", layers_value(self.layers, &a), &a);
-        put(&mut root, "seed", Value::Int(Int::from_u64(self.seed)), &a);
-        let mut limits = Map::new_in(a.clone());
-        put(&mut limits, "memory", opt_int(self.limits.memory), &a);
-        put(&mut limits, "time_ms", opt_int(self.limits.time_ms), &a);
-        put(&mut root, "limits", Value::Map(limits), &a);
-        let mut streams = Map::new_in(a.clone());
-        put(&mut streams, "stdin", stream_value(&self.streams.stdin, &a), &a);
-        put(&mut streams, "stdout", stream_value(&self.streams.stdout, &a), &a);
-        put(&mut streams, "stderr", stream_value(&self.streams.stderr, &a), &a);
-        put(&mut root, "streams", Value::Map(streams), &a);
-        Value::Map(root)
+        put(&mut root, "grants", object(grants));
+        put(&mut root, "provider", text(self.provider.name()));
+        put(&mut root, "layers", layers_value(self.layers));
+        put(&mut root, "seed", self.seed.into());
+        let mut limits = Map::new();
+        put(&mut limits, "memory", opt_int(self.limits.memory));
+        put(&mut limits, "time_ms", opt_int(self.limits.time_ms));
+        put(&mut root, "limits", object(limits));
+        let mut streams = Map::new();
+        put(&mut streams, "stdin", stream_value(&self.streams.stdin));
+        put(&mut streams, "stdout", stream_value(&self.streams.stdout));
+        put(&mut streams, "stderr", stream_value(&self.streams.stderr));
+        put(&mut root, "streams", object(streams));
+        object(root)
     }
 }
 
-fn text<A: Allocator + Clone>(raw: &str, a: &A) -> Value<A> {
-    Value::Text(String::from_str_in(raw, a.clone()))
+fn text(raw: &str) -> Value {
+    Value::String(raw.into())
 }
 
-fn opt_int<A: Allocator>(n: Option<u64>) -> Value<A> {
+fn opt_int(n: Option<u64>) -> Value {
     match n {
-        Some(n) => Value::Int(Int::from_u64(n)),
+        Some(n) => n.into(),
         None => Value::Null,
     }
 }
 
-fn put<A: Allocator + Clone>(map: &mut Map<A>, key: &'static str, value: Value<A>, a: &A) {
-    put_owned(map, key, value, a);
+fn put(map: &mut Map<alloc::string::String, Value>, key: &'static str, value: Value) {
+    put_owned(map, key, value);
 }
 
-fn put_owned<A: Allocator + Clone>(map: &mut Map<A>, key: &str, value: Value<A>, a: &A) {
-    map.insert(String::from_str_in(key, a.clone()), value);
+fn put_owned(map: &mut Map<alloc::string::String, Value>, key: &str, value: Value) {
+    map.insert(key.into(), value);
 }
 
-fn layers_value<A: Allocator + Clone>(layers: Layers, a: &A) -> Value<A> {
-    let mut list = Vec::new_in(a.clone());
+fn object(mut fields: Map<alloc::string::String, Value>) -> Value {
+    fields.sort_keys();
+    Value::Object(fields)
+}
+
+fn layers_value(layers: Layers) -> Value {
+    let mut list = alloc::vec::Vec::new();
     for layer in layers.each() {
-        list.push(text(layer.name(), a));
+        list.push(text(layer.name()));
     }
-    Value::List(list)
+    Value::Array(list)
 }
 
-fn stream_value<A: Allocator + Clone>(stream: &Stream<A>, a: &A) -> Value<A> {
+fn stream_value<A: Allocator + Clone>(stream: &Stream<A>) -> Value {
     match stream {
-        Stream::Inherit => text("inherit", a),
-        Stream::Null => text("null", a),
+        Stream::Inherit => text("inherit"),
+        Stream::Null => text("null"),
         Stream::File(path) => {
-            let mut map = Map::new_in(a.clone());
-            put(&mut map, "file", text(path.as_str(), a), a);
-            Value::Map(map)
+            let mut map = Map::new();
+            put(&mut map, "file", text(path.as_str()));
+            object(map)
         }
     }
 }
 
-fn granted_value<A: Allocator + Clone>(granted: &Granted<A>, a: &A) -> Value<A> {
-    let mut map = Map::new_in(a.clone());
+fn granted_value<A: Allocator + Clone>(granted: &Granted<A>) -> Value {
+    let mut map = Map::new();
     let scope = match &granted.scope {
         Scope::Dir { path, write } => {
-            let mut dir = Map::new_in(a.clone());
-            put(&mut dir, "path", text(path.as_str(), a), a);
-            put(&mut dir, "write", Value::Bool(*write), a);
-            Value::Map(dir)
+            let mut dir = Map::new();
+            put(&mut dir, "path", text(path.as_str()));
+            put(&mut dir, "write", Value::Bool(*write));
+            object(dir)
         }
         Scope::Net { at, listen } => {
-            let mut net = Map::new_in(a.clone());
-            put(&mut net, "at", text(at.as_str(), a), a);
-            put(&mut net, "listen", Value::Bool(*listen), a);
-            Value::Map(net)
+            let mut net = Map::new();
+            put(&mut net, "at", text(at.as_str()));
+            put(&mut net, "listen", Value::Bool(*listen));
+            object(net)
         }
         Scope::Env { names } => {
-            let mut list = Vec::with_capacity_in(names.len(), a.clone());
+            let mut list = alloc::vec::Vec::with_capacity(names.len());
             for name in names.iter() {
-                list.push(text(name.as_str(), a));
+                list.push(text(name.as_str()));
             }
-            Value::List(list)
+            Value::Array(list)
         }
-        Scope::Whole { capability, device: None } => text(capability.as_str(), a),
+        Scope::Whole { capability, device: None } => text(capability.as_str()),
         Scope::Whole { capability, device: Some(device) } => {
-            let mut one = Map::new_in(a.clone());
-            put(&mut one, "capability", text(capability.as_str(), a), a);
-            put(&mut one, "device", text(device.as_str(), a), a);
-            Value::Map(one)
+            let mut one = Map::new();
+            put(&mut one, "capability", text(capability.as_str()));
+            put(&mut one, "device", text(device.as_str()));
+            object(one)
         }
     };
-    put(&mut map, granted.scope.kind_name(), scope, a);
+    put(&mut map, granted.scope.kind_name(), scope);
     if let Some(provider) = granted.provider {
-        put(&mut map, "provider", text(provider.name(), a), a);
+        put(&mut map, "provider", text(provider.name()));
     }
     if let Some(layers) = granted.layers {
-        put(&mut map, "layers", layers_value(layers, a), a);
+        put(&mut map, "layers", layers_value(layers));
     }
-    Value::Map(map)
+    object(map)
 }
 
-fn read_env<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>, alloc: A) -> Result<Vec<(String<A>, String<A>), A>, SpecError<A>> {
+fn read_env<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, A>, alloc: A) -> Result<Vec<(String<A>, String<A>), A>, SpecError<A>> {
     let mut env = Vec::new_in(alloc.clone());
     at.entries(|name, value| {
         if let Err(why) = VarName::new(name) {
@@ -609,11 +614,11 @@ fn read_env<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, 
     Ok(env)
 }
 
-fn read_provider<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>) -> Result<Provider, ShapeError<A>> {
+fn read_provider<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, A>) -> Result<Provider, ShapeError<A>> {
     at.one_of(&Provider::NAMES).map(Provider::of)
 }
 
-fn read_layers<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>) -> Result<Layers, ShapeError<A>> {
+fn read_layers<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, A>) -> Result<Layers, ShapeError<A>> {
     let mut layers = Layers::NONE;
     at.each(|item| {
         let layer = Layer::ALL[item.one_of(&Layer::NAMES)?];
@@ -626,9 +631,9 @@ fn read_layers<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'
     Ok(layers)
 }
 
-fn read_stream<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>) -> Result<Stream<A>, ShapeError<A>> {
+fn read_stream<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, A>) -> Result<Stream<A>, ShapeError<A>> {
     match at.value() {
-        Value::Map(_) => at.fields(|f| {
+        Value::Object(_) => at.fields(|f| {
             let file = f.cursor("file")?;
             let path: String<A> = file.get()?;
             match Path::new(path.as_str()) {
@@ -636,7 +641,7 @@ fn read_stream<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'
                 Err(why) => Err(file.invalid("path", &why)),
             }
         }),
-        Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Text(_) | Value::Bytes(_) | Value::List(_) => match at.one_of(&["inherit", "null"])? {
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => match at.one_of(&["inherit", "null"])? {
             0 => Ok(Stream::Inherit),
             _ => Ok(Stream::Null),
         },
@@ -646,7 +651,7 @@ fn read_stream<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'
 /// The scope keys a grant object may hold, one of them.
 const SCOPES: [&str; 4] = ["dir", "net", "env", "whole"];
 
-fn read_grants<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>, alloc: A) -> Result<Vec<Granted<A>, A>, SpecError<A>> {
+fn read_grants<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, A>, alloc: A) -> Result<Vec<Granted<A>, A>, SpecError<A>> {
     let mut grants: Vec<Granted<A>, A> = Vec::new_in(alloc.clone());
     at.entries(|name, value| {
         let name = match GrantName::new(name, alloc.clone()) {
@@ -684,7 +689,7 @@ fn read_grants<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'
     Ok(grants)
 }
 
-fn read_scope<A: Allocator + Clone + core::alloc::AllocatorClone>(key: &str, at: &Cursor<'_, '_, A>, alloc: A) -> Result<Scope<A>, ShapeError<A>> {
+fn read_scope<A: Allocator + Clone + core::alloc::AllocatorClone>(key: &str, at: &Cursor<'_, A>, alloc: A) -> Result<Scope<A>, ShapeError<A>> {
     match key {
         "dir" => at.fields(|f| {
             let path_at = f.cursor("path")?;
@@ -720,7 +725,7 @@ fn read_scope<A: Allocator + Clone + core::alloc::AllocatorClone>(key: &str, at:
             names.sort_by(|a, b| a.as_str().cmp(b.as_str()));
             Ok(Scope::Env { names })
         }
-        _ if matches!(at.value(), Value::Map(_)) => at.fields(|f| {
+        "whole" if matches!(at.value(), Value::Object(_)) => at.fields(|f| {
             let capability_at = f.cursor("capability")?;
             let capability: String<A> = capability_at.get()?;
             if !crate::grant::narrows_to_device(capability.as_str()) {
@@ -733,13 +738,14 @@ fn read_scope<A: Allocator + Clone + core::alloc::AllocatorClone>(key: &str, at:
             }
             Ok(Scope::Whole { capability, device: Some(device) })
         }),
-        _ => {
+        "whole" => {
             let capability: String<A> = at.get()?;
             match crate::grant::is_whole_capability(capability.as_str()) {
                 true => Ok(Scope::Whole { capability, device: None }),
                 false => Err(at.invalid("capability", &"not one of bstd's capabilities (`Offers::NAMES`, `grant::BY_MACHINE`)")),
             }
         }
+        _ => Err(at.invalid("scope", &"one of `dir`, `net`, `env`, `whole`")),
     }
 }
 

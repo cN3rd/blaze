@@ -1441,7 +1441,6 @@ mod union_tests {
     enum Legacy {
         Infer,
         RefuseSignature,
-        RequireAnnotations,
     }
 
     const RESULT_SIGNATURES: &[(&str, Legacy)] = &[
@@ -1456,8 +1455,8 @@ mod union_tests {
     }
 
     #[test]
-    fn legacy_public_renamed_result_requires_annotations() -> Result<(), &'static str> {
-        check_result_holes(&[("pub fn f() -> R<i32, _> {}", Legacy::RequireAnnotations)])
+    fn legacy_public_renamed_result_requires_a_complete_signature() -> Result<(), &'static str> {
+        check_result_holes(&[("pub fn f() -> R<i32, _> {}", Legacy::RefuseSignature)])
     }
 
     fn check_result_holes(
@@ -1500,25 +1499,18 @@ mod union_tests {
             ).map_err(|_| "signature lowering")?;
             let view = signature.view();
             if matches!(legacy, Legacy::RefuseSignature) {
-                assert!(matches!(body.check_with_zir_signature(&view, &fx, &hints, alloc),
-                    Err(crate::zir::ZirTypeckError::Typeck(crate::zir::Refused::Form { .. }))));
-                let mut ctx = crate::InferCtx::new_in(alloc);
-                let (outcome, report) = crate::check_with_extras(
-                    &body, &fx, &mut ctx, &hints, crate::CheckExtras::default(), alloc,
-                ).map_err(|_| "legacy check")?;
-                let _report = crate::zir::Guarded::new(report, alloc);
-                let Outcome::Done(legacy) = outcome else { return Err("missing legacy facts") };
-                assert!(legacy.diags.iter().any(|d| d.code == crate::diag::DiagCode::AnnotationsNeeded));
-                assert!(legacy.inferred_output.is_none());
+                match body.check_with_zir_signature(&view, &fx, &hints, alloc) {
+                    Err(crate::zir::ZirTypeckError::Typeck(crate::zir::Refused::Form { .. })) => {}
+                    Err(crate::zir::ZirTypeckError::Typeck(crate::zir::Refused::Check(
+                        crate::CheckError::DiagWithoutPlace { code: crate::diag::DiagCode::AnnotationsNeeded, .. }
+                    ))) => {}
+                    Err(error) => panic!("unexpected signature refusal: {error:?}"),
+                    Ok(_) => panic!("public result hole accepted"),
+                }
                 continue;
             }
             let Outcome::Done(checked) = body.check_with_zir_signature(&view, &fx, &hints, alloc)
                 .map_err(|_| "signature check")? else { return Err("missing facts") };
-            if matches!(legacy, Legacy::RequireAnnotations) {
-                assert!(checked.diags.iter().any(|d| d.code == crate::diag::DiagCode::AnnotationsNeeded));
-                assert!(checked.inferred_output.is_none());
-                continue;
-            }
             assert!(checked.diags.is_empty(), "{:?}", checked.diags);
             let types = checked.types.view();
             let output = checked.inferred_output.ok_or("missing inferred output")?;

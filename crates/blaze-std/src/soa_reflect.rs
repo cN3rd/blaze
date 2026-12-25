@@ -443,7 +443,7 @@ mod tests {
     use blaze_own::cap::SoaSlab;
     use blaze_own::soa::bit_words_for;
     use blaze_own::testing::{Counting, TestHeap};
-    use blaze_own::{DropWith as _, Erased, Inline, LinearGuard};
+    use blaze_own::{Erased, Inline};
 
     use super::{
         Soa, SoaBitField, SoaColumnStorage, SoaField, SoaFieldMeta, SoaLayout, SoaPushError,
@@ -585,7 +585,7 @@ mod tests {
         xs.fill(7.0);
         ys.fill(8.0);
         assert_eq!(rows.get_copy(64), Some(Particle { x: 7.0, y: 8.0, active: false }));
-        drop(rows);
+        rows.free(handle);
         counting.assert_empty();
         Ok(())
     }
@@ -633,7 +633,7 @@ mod tests {
             let got = rows.pop().ok_or("pop packed row")?;
             assert_eq!((got.flag, got.word, got.byte), fields);
         }
-        drop(rows);
+        rows.free(handle);
         counting.assert_empty();
         Ok(())
     }
@@ -768,7 +768,7 @@ mod tests {
         assert_eq!(rows.get_row_copy(id), Some(next));
         assert_eq!(rows.try_bit_col("a").ok_or("a")?.words(), &[0]);
         assert_eq!(rows.try_bit_col("b").ok_or("b")?.words(), &[1]);
-        drop(rows);
+        rows.free(handle);
         counting.assert_empty();
         Ok(())
     }
@@ -807,7 +807,7 @@ mod tests {
         assert_eq!(rows.slab_bytes(), 0);
         rows.truncate(3);
         assert_eq!(ZST_DROPS.load(Relaxed), 127);
-        drop(rows);
+        rows.free(handle);
         assert_eq!(ZST_DROPS.load(Relaxed), 130);
         assert_eq!(counting.allocations(), 0);
         counting.assert_empty();
@@ -864,7 +864,7 @@ mod tests {
         assert_eq!(DROPPED.load(Relaxed), 0xff);
         let result = { let alloc = handle; rows.try_push(Tracked { id: 8 }, alloc) };
         assert!(result.is_ok());
-        drop(rows);
+        rows.free(handle);
         assert_eq!(DROPPED.load(Relaxed), 0x1ff);
         counting.assert_empty();
 
@@ -875,7 +875,7 @@ mod tests {
             let result = { let alloc = bump.handle(); rows.try_push(Tracked { id }, alloc) };
             assert!(result.is_ok());
         }
-        drop(rows);
+        rows.drop_in_bump();
         assert_eq!(DROPPED.load(Relaxed), 0x7ff);
         assert!(inline.used() > 0);
 
@@ -887,7 +887,7 @@ mod tests {
                 assert!(result.is_ok());
             }
             let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-                drop(rows);
+                rows.free(handle);
             }));
             assert!(result.is_err());
             assert_eq!(DROPPED.load(Relaxed), 0x3fff);
@@ -916,7 +916,7 @@ mod tests {
         assert_eq!(value, rejected);
         assert_eq!((rows.len(), rows.capacity()), (64, 64));
         assert!(rows.ids().all(|id| rows.get_row_copy(id) == Some(first)));
-        drop(rows);
+        rows.free(handle);
         counting.assert_empty();
         Ok(())
     }
