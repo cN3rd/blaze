@@ -1748,7 +1748,7 @@ pub(crate) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     let last = haystack.len().checked_sub(needle.len())?;
     let mut pos = 0usize;
     while pos <= last {
-        let off = blaze_memchr::memchr(first, haystack.get(pos..=last)?)?;
+        let off = memchr::memchr(first, haystack.get(pos..=last)?)?;
         let at = pos + off;
         if haystack.get(at..)?.starts_with(needle) {
             return Some(at);

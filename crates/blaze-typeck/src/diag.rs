@@ -307,8 +307,6 @@ pub enum DiagCode {
     /// Rule-74 `#[blaze::verified_by(verifier_fn)]` proof-token violation (`rules/verified_by.rs`):
     /// constructing a verified proof struct outside its sole authorized `verifier_fn`.
     VerifiedByViolation,
-    /// The value path resolves to the standard library's `mem::forget` in a Blaze edition.
-    BlazeEditionForget,
     /// An inferred enum variant (`.Variant`) has no known expected type (unconstrained).
     InferredVariantNeedsType,
     /// An inferred enum variant (`.Variant`) is checked against a known non-enum type.
@@ -345,8 +343,6 @@ pub enum DiagCode {
     ConstRequiresViolated,
     /// The callee has intrinsic effects or requires host capabilities.
     ConstCallImpure,
-    /// Async functions, async blocks and await expressions in an explicit-effect edition.
-    BlazeEditionAsyncDenied,
 }
 
 impl DiagCode {
@@ -361,7 +357,6 @@ impl DiagCode {
                 | DiagCode::InferredErrorSetCycle
                 | DiagCode::MethodSignatureMismatch
                 | DiagCode::StricterImplRequirement
-                | DiagCode::BlazeEditionAsyncDenied
         )
     }
 
@@ -455,7 +450,6 @@ impl DiagCode {
             DiagCode::ConstBlockRuntimeLocal => "const-block-runtime-local",
             DiagCode::ConstRequiresViolated => "const-requires-violated",
             DiagCode::ConstCallImpure => "const-call-impure",
-            DiagCode::BlazeEditionAsyncDenied => "blaze-edition-async-denied",
             DiagCode::UniformityNarrowing => "E0308",
             DiagCode::SoaSplitBorrowConflict => "E0499",
             DiagCode::ViewFieldOutside => "E0609",
@@ -469,7 +463,6 @@ impl DiagCode {
             DiagCode::MachineVerificationFailed
             | DiagCode::ContractViolated
             | DiagCode::VerifiedByViolation => "E0000",
-            DiagCode::BlazeEditionForget => "blaze-edition-forget",
             DiagCode::InferredVariantNeedsType => "E0282",
             DiagCode::InferredVariantNotEnum => "E0308",
             DiagCode::InferredVariantUnknown => "E0599",

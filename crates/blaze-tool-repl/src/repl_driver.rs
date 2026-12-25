@@ -844,7 +844,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
 
         let reply_text = match &staged.snippet {
             Snippet::Meta(MetaCommand::Help) => CompactString::from_str(
-                "REPL meta-commands: :help, :reset, :items, :bindings, :edition <blaze-2026.11|2024>, :quit",
+                "REPL meta-commands: :help, :reset, :items, :bindings, :edition <2024|2024>, :quit",
                 alloc,
             ),
             Snippet::Meta(MetaCommand::Reset) => {

@@ -400,12 +400,11 @@ pub(crate) type CallReport = Option<Covariant<'static, tc::CheckExtrasReport>>;
 /// A body-mode ZIR view no longer carries the return-type syntax.
 pub(super) fn check_result_signature(
     signature: &blaze_zir::ZirBodyView<'_>,
-    edition: Option<edition::BlazeEdition>,
 ) -> Result<(), super::types::Why> {
     use blaze_zir::body::{FnResultError, Vis};
     match signature.fn_result_error()? {
         FnResultError::Inferred { err, .. } => {
-            if signature.vis() == Vis::Pub && !edition.is_some_and(edition::BlazeEdition::allows_pub_signature_inference) {
+            if signature.vis() == Vis::Pub {
                 return Err(super::types::Why::Unsupported(
                     "public Result error inference in this edition",
                     signature.site(signature.type_range(err)?)?,
@@ -682,12 +681,7 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
                     }
                 }
             }
-            Question::Attrs(d) => {
-                if r.store.adts.get(&d).is_some_and(|a| a.kind == tc::AdtKind::Struct) {
-                    let _ = r.store.is_auto_copy_pub(r.names, r.keys, d);
-                }
-            }
-            Question::TraitsInScope(_) | Question::Path(..) | Question::LangPath(_)
+            Question::Attrs(_) | Question::TraitsInScope(_) | Question::Path(..) | Question::LangPath(_)
             | Question::Const(_) | Question::Opaque(_) | Question::AssocParent(_)
             | Question::ConstHolds(..) | Question::Closure(..) | Question::Coroutine(..)
             | Question::MemberVisible(..) | Question::MemberUnstable(..)
@@ -777,7 +771,7 @@ pub(crate) fn check_rounds_probe<'n, S: NamesSource<'n>>(
     r.store.inline_for_probe = true;
     let out = check_rounds_as(r, body, scope, None, None, super::stalled_goals::Stalls::Gap, None);
     r.store.inline_for_probe = prev;
-    out.map(|(done, _, _, _)| done)
+    out.map(|(done, _)| done)
 }
 
 /// Strict type-checking pass for definition-time checking of `ForFields`-bounded generic
@@ -792,46 +786,15 @@ pub(crate) fn check_rounds_strict<'n, S: NamesSource<'n>>(
     r.store.inline_for_probe = false;
     let out = check_rounds_as(r, body, scope, None, None, super::stalled_goals::Stalls::Gap, None);
     r.store.inline_for_probe = prev;
-    out.map(|(done, _, _, _)| done)
-}
-
-pub(super) type SemanticFindings<'a> =
-    Covariant<'a, blaze_own::cap::Vec<tc::semantic_lints::SemanticLintFinding>>;
-
-/// The fresh check records the world's additional answers below. Cached
-/// checks recompute findings on this same world with the saved type facts.
-pub(super) fn semantic_lints<'a>(
-    view: &BodyView<'_>, done: &tc::Checked<'_>, world: &impl tc::World, alloc: blaze_own::Alloc<'a>,
-) -> Result<SemanticFindings<'a>, tc::Stop> {
-    let findings = if view.blaze_edition.is_some() && done.diags.is_empty() {
-        // Replay already has projected IDs. Project both fresh columns together
-        // so a ghost tuple containing &T cannot change capability diagnostics.
-        let projected = { tc::project_exec(view, done, alloc) };
-        let projected = projected?;
-        let (body, checked) = match &projected {
-            Some(exec) => (exec.body(), exec.checked()),
-            None => (*view, done),
-        };
-        tc::semantic_lints::check_body_semantic_lints(&body, checked, world, &[], alloc)?
-    } else {
-        blaze_own::cap::Vec::new()
-    };
-    Ok(Covariant::new(findings, alloc))
+    out.map(|(done, _)| done)
 }
 
 enum RoundStep {
-    Done(tc::Checked<'static>, CallReport, SemanticFindings<'static>),
+    Done(tc::Checked<'static>, CallReport),
     DoneDiags(tc::Checked<'static>),
     DoneGaps(tc::Checked<'static>),
     Need { needs: Needs<'static>, fills: Vec<Fill, Global> },
     CheckErr(tc::CheckError),
-}
-
-pub(super) fn configure_body<'n, S: NamesSource<'n>>(
-    r: &Records<'_, 'n, S>, module: LibKey, view: &mut BodyView<'_>,
-) {
-    let edition = r.names.crate_of(module).and_then(|krate| r.names.blaze_edition(krate));
-    blaze_driver::edition::UnitDriverConfig::new(edition).configure(view);
 }
 
 fn run_one_round<'r, 'n, S: NamesSource<'n>>(
@@ -861,7 +824,6 @@ fn run_one_round<'r, 'n, S: NamesSource<'n>>(
     }
     .map_err(|error| CheckFail::Check { owner, error })?;
     let mut view: BodyView<'_> = body.typeck.view(tys);
-    configure_body(r, scope.module, &mut view);
     if let Some(p) = patched {
         view.type_lists = &p.type_lists;
     }
@@ -894,46 +856,6 @@ fn run_one_round<'r, 'n, S: NamesSource<'n>>(
             return Ok(RoundStep::CheckErr(error));
         }
     };
-    let mut findings = Covariant::new(blaze_own::cap::Vec::new(), alloc);
-    let mut lint_reads = None;
-    if let Outcome::Done(done) = &out && !allow_diags && view.blaze_edition.is_some() && done.diags.is_empty() {
-        // start_body reads both owner records through the canonical typeck
-        // recorder. The standalone lint API has private Reads construction
-        // and finish, so intercept only the additional questions it asks.
-        for q in [Question::FnSig(owner), Question::Predicates(owner)] {
-            if !done.reads.holds(&q) {
-                drop(world);
-                round_cx.restore_to(&mut r.store.stretch_facts);
-                return Ok(RoundStep::CheckErr(tc::CheckError::Malformed(tc::Malformed::NoRecord(q))));
-            }
-        }
-        let previous = world.store.lint_reads.replace(Some(super::world_items::LintReads::new(alloc)));
-        let result = semantic_lints(&view, done, &world, alloc);
-        let reads = world.store.lint_reads.replace(previous);
-        match result {
-            Ok(rows) => {
-                let Some(reads) = reads else {
-                    drop(world);
-                    round_cx.restore_to(&mut r.store.stretch_facts);
-                    return Ok(RoundStep::CheckErr(tc::CheckError::Malformed(tc::Malformed::HoleInAnswer)));
-                };
-                lint_reads = Some(reads);
-                findings = rows;
-            }
-            Err(tc::Stop::Need(question)) => {
-                let mut needs = Needs::new_in(alloc);
-                needs.questions.push(question);
-                needs.missing.push(question);
-                needs.first = Some(question);
-                out = Outcome::Need(needs);
-            }
-            Err(tc::Stop::Error(error)) => {
-                drop(world);
-                round_cx.restore_to(&mut r.store.stretch_facts);
-                return Ok(RoundStep::CheckErr(error));
-            }
-        }
-    }
     if let Some((tally, _)) = count.as_mut() {
         round_cx.add_solver_counts(&mut tally.solve);
     }
@@ -972,20 +894,6 @@ fn run_one_round<'r, 'n, S: NamesSource<'n>>(
                     return Err(err);
                 }
             }
-            // Reused and directly recorded ADTs already have canonical answers.
-            if let Some(reads) = lint_reads {
-                let reads = match reads.finish(r.store, &done.reads, round_alloc) {
-                    Ok(rows) => rows,
-                    Err(error) => {
-                        round_cx.restore_to(&mut r.store.stretch_facts);
-                        return Ok(RoundStep::CheckErr(error));
-                    }
-                };
-                if let Err(error) = merge_read_rows(&mut done.reads, reads, alloc, |_, _| Ok(())) {
-                    round_cx.restore_to(&mut r.store.stretch_facts);
-                    return Err(error);
-                }
-            }
             if !round_gaps && r.store.inferred_outputs.is_empty() && r.store.provisional_impls.is_empty() {
                 round_cx.mark_commit();
             }
@@ -1010,7 +918,7 @@ fn run_one_round<'r, 'n, S: NamesSource<'n>>(
                 r.store.goal_hits.clear();
                 r.store.goal_hits.extend_from_slice_in(round_cx.goal_hits());
                 round_cx.restore_to(&mut r.store.stretch_facts);
-                return Ok(RoundStep::Done(done, report, findings));
+                return Ok(RoundStep::Done(done, report));
             }
             round_cx.restore_to(&mut r.store.stretch_facts);
             Ok(RoundStep::DoneGaps(done))
@@ -1033,7 +941,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     mut asked: Option<&mut super::reads::Asked<'_>>,
     stalls: super::stalled_goals::Stalls,
     mut root_keys: Option<&mut Vec<u64, Global>>,
-) -> Result<(tc::Checked<'static>, CallReport, SemanticFindings<'static>, OwnedVec<'static, super::reads::Read>), CheckFail> {
+) -> Result<(tc::Checked<'static>, CallReport), CheckFail> {
     let allow_diags = r.store.inline_for_probe;
     let owner = body.typeck.owner;
     // The store's per-body work allocator: the checked body lives for this body check.
@@ -1049,7 +957,6 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     // check for legacy async bodies without labels. Positional defaults go
     // through the common signature binder in both entry points.
     let defer = stalls == super::stalled_goals::Stalls::Decide && specs.is_empty()
-        && r.names.crate_of(scope.module).and_then(|k| r.names.blaze_edition(k)).is_none()
         && (body.typeck.coroutine.is_some() || body.typeck.exprs.iter().any(|expr| {
             matches!(expr, tc::Expr::AsyncBlock { .. } | tc::Expr::Closure { is_async: true, .. })
         }));
@@ -1152,18 +1059,6 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
             watch.rounds += 1;
             watch.elapsed += watch.clock.now().saturating_sub(from);
         }
-        // Declaration facts belong to this round, including checks with no
-        // optional question recorder. Discard partial facts on retry.
-        let mut read_sites = OwnedVec::new_in(alloc);
-        let step = match step {
-            RoundStep::Done(mut done, report, findings) => {
-                match check_default_declarations(r, body, &mut done, &mut read_sites, alloc)? {
-                    Some((needs, fills)) => RoundStep::Need { needs, fills },
-                    None => RoundStep::Done(done, report, findings),
-                }
-            }
-            other => other,
-        };
         let (needs, mut fills) = match step {
             RoundStep::CheckErr(error) => {
                 handle_check_error(r, body, owner, error, &mut leaks, asked.as_deref_mut(), alloc)?;
@@ -1177,13 +1072,12 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
                 }
                 .map_err(|error| CheckFail::Check { owner, error })?;
                 let mut view: BodyView<'_> = body.typeck.view(tys);
-                configure_body(r, scope.module, &mut view);
                 if let Some(p) = &patched {
                     view.type_lists = &p.type_lists;
                 }
                 return Err(collect_done_diags(r, body, scope, &view, owner, done, asked.as_deref_mut(), alloc));
             }
-            RoundStep::Done(done, report, findings) => return Ok((done, report, findings, read_sites)),
+            RoundStep::Done(done, report) => return Ok((done, report)),
             RoundStep::DoneGaps(done) => {
                 // A finished check with unresolved BodyConst argument gaps whose callee and
                 // declared const parameter type are now known: evaluate and re-check.
@@ -1301,88 +1195,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
 /// A declaration with no executable body (for example a required trait
 /// method) still owns its defaults. Check those reached by this body and by
 /// its defaults, once per declaration, without recursing into callee bodies.
-fn check_default_declarations<'n, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>, body: &Body<'_>, done: &mut tc::Checked<'static>,
-    read_sites: &mut OwnedVec<'static, super::reads::Read>, alloc: blaze_own::Alloc<'static>,
-) -> Result<Option<(Needs<'static>, Vec<Fill, Global>)>, CheckFail> {
-    let owner = body.owner;
-    let mut pending = OwnedVec::new_in(alloc);
-    let mut seen = Covariant::new(blaze_hash::cap::Set::new(), alloc);
-    let mut enqueue = |store: &Store<'_>, pending: &mut OwnedVec<'static, ItemKey>, item: ItemKey| {
-        if let Some(head) = store.fns.get(&item) {
-            if (item == owner || !head.has_body) && head.param_defaults.iter().any(|flag| *flag) {
-                if seen.insert(item, alloc) {
-                    pending.push_in(item);
-                }
-            }
-        }
-    };
-    enqueue(r.store, &mut pending, owner);
-    for &q in done.reads.questions() {
-        if let Question::FnSig(item) = q {
-            enqueue(r.store, &mut pending, item);
-        }
-    }
-    if pending.is_empty() {
-        return Ok(None);
-    }
-    let mut reads = OwnedVec::new_in(alloc);
-    let mut checked = 0u32;
-    while let Some(item) = pending.pop() {
-        if checked >= MOST_PROGRESS_ROUNDS {
-            return Err(CheckFail::Check { owner, error: tc::CheckError::Limit(tc::Limit::Table) });
-        }
-        checked += 1;
-        let first = reads.len();
-        let result = if item == owner {
-            let subst = body.param_subst.as_ref().map(|(_, args)| args.as_slice());
-            super::body::check_defaults(r, item, &body.lowered.view(), subst, read_sites, &mut reads)
-        } else {
-            let Some(head) = r.store.fns.get(&item) else {
-                return Err(CheckFail::Check { owner, error: tc::CheckError::Unported("missing parameter default signature") });
-            };
-            let context = if matches!(head.self_, SelfTy::Trait(_)) {
-                blaze_zir::body::ItemContext::Trait
-            } else {
-                blaze_zir::body::ItemContext::TopLevel
-            };
-            let (lib, text) = (head.lib, head.text);
-            super::heads::with_lowered_in_context(r.names, lib, text, context, |signature| {
-                super::body::check_defaults(r, item, signature, None, read_sites, &mut reads)
-            }).map_err(|error| CheckFail::Head { owner: item, error })?
-        };
-        let missing = match result {
-            Err(CheckFail::Head { owner: by, error: HeadError::Item(lib, why) }) => {
-                let fill = match *why {
-                    super::types::Why::Need(key) => Fill::Store(r.store.need(key)),
-                    super::types::Why::NeedConst(key, _) => Fill::ConstValue(key),
-                    cause => return Err(CheckFail::Head { owner: by, error: HeadError::item(lib, cause) }),
-                };
-                let mut fills = Vec::new_in(Global);
-                fills.push(fill);
-                Some((Needs::new_in(alloc), fills))
-            }
-            other => other?,
-        };
-        if let Some((needs, mut fills)) = missing {
-            if r.order == BuildOrder::Reversed {
-                fills.reverse();
-            }
-            return Ok(Some((needs, fills)));
-        }
-        for &(q, _) in reads.iter().skip(first) {
-            if let Question::FnSig(callee) = q {
-                enqueue(r.store, &mut pending, callee);
-            }
-        }
-    }
-    super::reads::canonicalize(read_sites).map_err(|error| CheckFail::Head {
-        owner,
-        error: HeadError::item(body.item, super::types::Why::Program(format!("{error}").into(), blaze_surface::Range::new(0, 0))),
-    })?;
-    merge_read_rows(&mut done.reads, reads, alloc, |_, _| Ok(()))?;
-    Ok(None)
-}
+
 
 #[cold]
 #[inline(never)]
@@ -2994,7 +2807,7 @@ pub fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,scope: &
             | tc::PNode::Closure { .. }
             | tc::PNode::FnDef(..)
             | tc::PNode::FnPtr(..) => true,
-            tc::PNode::Adt(adt, _) => r.store.auto_pub_flags(r.names, r.keys, adt).has(super::heads::AutoPubFlags::COPY_CLONE),
+            tc::PNode::Adt(..) => false,
             tc::PNode::Bool | tc::PNode::Char | tc::PNode::Int(..) | tc::PNode::Uint(..)
             | tc::PNode::Float(..) | tc::PNode::Str | tc::PNode::Never | tc::PNode::Ref(..)
             | tc::PNode::OutRef(..) | tc::PNode::Ptr(..) | tc::PNode::Array(..) | tc::PNode::Slice(..)

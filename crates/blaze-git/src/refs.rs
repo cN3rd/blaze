@@ -4,7 +4,7 @@
 #![blaze::sans_io]
 
 use blaze_git_fetch::Oid;
-use blaze_memchr::{memchr, memchr_iter};
+use memchr::{memchr, memchr_iter};
 use blaze_own::{Alloc, cap::String};
 
 use crate::{

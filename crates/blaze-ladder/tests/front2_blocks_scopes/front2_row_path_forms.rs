@@ -47,7 +47,7 @@ fn main() {
 }
 ";
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 const AN_ENUM: &str = "pub enum E { One, Two(i32) }
 fn main() { let _ = E::Two(2); }
 ";

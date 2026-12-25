@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn finds_each_shape_and_keeps_quiet_without_a_digest() {
         let signature = "fn key(h: Hasher, f: fn([u8; 4])) using { alloc: Alloc<'_> } { h.update(n.as_bytes()); }";
-        assert_eq!(found(R, signature, FILE.in_blaze_edition()), [("raw-bytes", ".update(n.as_bytes())")]);
+        assert_eq!(found(R, signature, FILE), [("raw-bytes", ".update(n.as_bytes())")]);
         assert!(kinds(R, "fn crc(f: fn([u8; 4])) using { alloc: Alloc<'_> } { h.update(n.as_bytes()); }").is_empty());
         let raw = "fn key(x: u64) -> ContentId { let mut h = Hasher::new(\"d\"); h.update(&x.to_le_bytes()); h.finish() }";
         assert_eq!(found(R, raw, FILE), [("raw-bytes", ".update(&x.to_le_bytes())")]);

@@ -20,7 +20,7 @@ fn opt(o: Option<&u32>) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let five = 5;
     let nine = 9;
     let r: &Option<u32> = &Some(3);
@@ -48,5 +48,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

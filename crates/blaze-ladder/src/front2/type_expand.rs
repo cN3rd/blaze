@@ -117,7 +117,7 @@ pub(super) fn expand_type_text<'n, 'a, 't, S: NamesSource<'n>>(
     };
     let extensions = super::body_host::item_extensions(names, krate, owner);
     let mut cfg = CrateCfg::of(names, krate, atoms).for_parser();
-    let lowered = with_expander(&scoped, NoHost(names.blaze_edition(krate)), alloc, |expand| {
+    let lowered = with_expander(&scoped, NoHost, alloc, |expand| {
         let lowered = match marked {
             Some(item) => blaze_zir::body::lower_type_text_expanding_marked_with_extensions(
                 item, edition, extensions, &mut cfg, expand, alloc,

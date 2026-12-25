@@ -45,10 +45,9 @@ pub(crate) fn item<T: Copy>(slice: &[T], index: usize) -> Result<T, PolyError> {
 
 /// Push into a `CompactVec` returning `AllocFailure` on refusal.
 #[inline]
-pub(crate) fn push_cap<T: Copy>(v: &mut CompactVec<T>, x: T) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
+pub(crate) fn push_cap<T: Copy>(v: &mut CompactVec<T>, x: T, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
-    match v.try_push(x) {
+    match v.try_push(x, alloc) {
         Ok(()) => Ok(()),
         Err(refused) => Err(refused.why),
     }
@@ -350,11 +349,11 @@ fn ear_clip_2d(
         id: u32,
         blockers: Option<usize>,
     }
-    with alloc = alloc {
-        let mut active: CompactVec<Ear> = CompactVec::try_with_capacity(ring_ids.len())?;
+    {
+        let mut active: CompactVec<Ear> = CompactVec::try_with_capacity(ring_ids.len(), alloc)?;
         let result = (|| -> Result<(), PolyError> {
             for (&p, &id) in pts2.iter().zip(ring_ids) {
-                push_cap(&mut active, Ear { p, id, blockers: None })?;
+                push_cap(&mut active, Ear { p, id, blockers: None }, alloc)?;
             }
             let mut removed: Option<Ear> = None;
             for _ in 0..ring_ids.len() - 3 {
@@ -410,7 +409,7 @@ fn ear_clip_2d(
                     }
                 }
                 let (cut, prev, triangle) = best.ok_or(PolyError::DegenerateFace)?;
-                push_cap(out, triangle)?;
+                push_cap(out, triangle, alloc)?;
                 for pos in [prev, (cut + 1) % m] {
                     active.as_mut_slice().get_mut(pos).ok_or(PolyError::DegenerateFace)?.blockers = None;
                 }
@@ -424,10 +423,10 @@ fn ear_clip_2d(
             if !area.is_finite() || area <= 0.0 {
                 return Err(PolyError::DegenerateFace);
             }
-            push_cap(out, [a.id, b.id, c.id])?;
+            push_cap(out, [a.id, b.id, c.id], alloc)?;
             Ok(())
         })();
-        active.free();
+        active.free(alloc);
         result
     }
 }
@@ -515,18 +514,18 @@ pub(crate) fn triangulate_polygon_with_holes(
             return Err(PolyError::NonFiniteCoordinate);
         }
     }
-    with alloc = alloc {
-        let mut combined = CompactVec::try_with_capacity(ring_len)?;
+    {
+        let mut combined = CompactVec::try_with_capacity(ring_len, alloc)?;
         let mut next = CompactVec::new();
         let mut hole_order = CompactVec::new();
         let mut ring_pts2 = CompactVec::new();
         let mut ring_global = CompactVec::new();
         let result = (|| -> Result<(), PolyError> {
-            combined.try_extend_from_slice(outer_local)?;
+            combined.try_extend_from_slice(outer_local, alloc)?;
             if !holes_local.is_empty() {
-                next.try_reserve_exact(ring_len)?;
+                next.try_reserve_exact(ring_len, alloc)?;
             }
-            hole_order.try_reserve_exact(holes_local.len())?;
+            hole_order.try_reserve_exact(holes_local.len(), alloc)?;
             for (hi, &hole) in holes_local.iter().enumerate() {
                 let mut max_pos = 0usize;
                 let [mut bx, mut by] = item(all_pts2, *hole.first().ok_or(PolyError::DegenerateFace)?)?;
@@ -538,7 +537,7 @@ pub(crate) fn triangulate_polygon_with_holes(
                         by = y;
                     }
                 }
-                push_cap(&mut hole_order, (hi, max_pos, bx, by))?;
+                push_cap(&mut hole_order, (hi, max_pos, bx, by), alloc)?;
             }
             hole_order.as_mut_slice().sort_unstable_by(|&(a, _, ax, ay), &(b, _, bx, by)| {
                 bx.total_cmp(&ax).then_with(|| by.total_cmp(&ay)).then_with(|| a.cmp(&b))
@@ -550,25 +549,25 @@ pub(crate) fn triangulate_polygon_with_holes(
                 let ring = combined.as_slice();
                 // Repeat both endpoints when returning from the hole to the outer ring.
                 next.clear();
-                next.try_extend_from_slice(ring.get(..=bridge).ok_or(PolyError::DegenerateFace)?)?;
-                next.try_extend_from_slice(hole.get(start..).ok_or(PolyError::DegenerateFace)?)?;
-                next.try_extend_from_slice(hole.get(..=start).ok_or(PolyError::DegenerateFace)?)?;
-                next.try_extend_from_slice(ring.get(bridge..).ok_or(PolyError::DegenerateFace)?)?;
+                next.try_extend_from_slice(ring.get(..=bridge).ok_or(PolyError::DegenerateFace)?, alloc)?;
+                next.try_extend_from_slice(hole.get(start..).ok_or(PolyError::DegenerateFace)?, alloc)?;
+                next.try_extend_from_slice(hole.get(..=start).ok_or(PolyError::DegenerateFace)?, alloc)?;
+                next.try_extend_from_slice(ring.get(bridge..).ok_or(PolyError::DegenerateFace)?, alloc)?;
                 blaze_own::swap_linear(&mut combined, &mut next);
             }
-            ring_pts2.try_reserve_exact(ring_len)?;
-            ring_global.try_reserve_exact(ring_len)?;
+            ring_pts2.try_reserve_exact(ring_len, alloc)?;
+            ring_global.try_reserve_exact(ring_len, alloc)?;
             for &loc in combined.as_slice() {
-                push_cap(&mut ring_pts2, item(all_pts2, loc)?)?;
-                push_cap(&mut ring_global, item(local_to_global, loc)?)?;
+                push_cap(&mut ring_pts2, item(all_pts2, loc)?, alloc)?;
+                push_cap(&mut ring_global, item(local_to_global, loc)?, alloc)?;
             }
             ear_clip_2d(ring_pts2.as_slice(), ring_global.as_slice(), out, alloc)
         })();
-        ring_pts2.free();
-        ring_global.free();
-        hole_order.free();
-        next.free();
-        combined.free();
+        ring_pts2.free(alloc);
+        ring_global.free(alloc);
+        hole_order.free(alloc);
+        next.free(alloc);
+        combined.free(alloc);
         result
     }
 }
@@ -592,23 +591,21 @@ pub(crate) fn triangulate_face_3d(
     }
     let normal = polygon_normal(verts, face).ok_or(PolyError::DegenerateFace)?;
     if let &[a, b, c] = face {
-        with alloc = alloc {
-            push_cap(out, [a, b, c])?;
-        }
+        push_cap(out, [a, b, c], alloc)?;
         return Ok(());
     }
     let origin = item(verts, idx(*face.first().ok_or(PolyError::DegenerateFace)?))?;
     let (u, v) = plane_basis(normal);
-    with alloc = alloc {
-        let mut pts2: CompactVec<[f64; 2]> = CompactVec::try_with_capacity(n)?;
+    {
+        let mut pts2: CompactVec<[f64; 2]> = CompactVec::try_with_capacity(n, alloc)?;
         let result = (|| -> Result<(), PolyError> {
             for &id in face {
                 let rel = sub(item(verts, idx(id))?, origin);
-                push_cap(&mut pts2, [dot(rel, u), dot(rel, v)])?;
+                push_cap(&mut pts2, [dot(rel, u), dot(rel, v)], alloc)?;
             }
             ear_clip_2d(pts2.as_slice(), face, out, alloc)
         })();
-        pts2.free();
+        pts2.free(alloc);
         result
     }
 }

@@ -17,8 +17,7 @@ publish = false
 name = "rustc_lexer"
 
 [dependencies]
-# blaze's byte search under memchr's name, so `src`, copied unchanged, names it as `memchr::`.
-memchr = { package = "blaze-memchr", path = "../blaze-memchr" }
+memchr.workspace = true
 # XID_Start, XID_Continue and Emoji, where upstream reads unicode-ident and unicode-properties
 # (cargo takes no package under two names, so `src` cannot stay unchanged here): the lines of
 # src/lib.rs that name `blaze_unicode` are blaze's, to keep at the next re-vendor.

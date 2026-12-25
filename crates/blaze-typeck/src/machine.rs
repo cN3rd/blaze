@@ -477,13 +477,10 @@ pub(crate) struct MachineSnapshot<S> {
     const_try_discharges: usize,
     pending_union_try: Option<(ExprId, PendingTry)>,
     try_adjusts: usize,
-    call_sites: usize,
-    indirect_calls: usize,
     unresolved_operators: usize,
     bindings: usize,
     defs: usize,
     const_args: usize,
-    symbolic_lengths: usize,
     fields: usize,
     captures: usize,
     capture_place_rows: usize,
@@ -769,8 +766,6 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub soa_if_scopes: Vec<crate::rules::soa_bounds::ScopeMark, Alloc<'a>>,
     /// Stack of `SoaLenEnv` scope marks pushed for `for i in col.indices()` loops (`expr_loop`).
     pub soa_loop_scopes: Vec<crate::rules::soa_bounds::ScopeMark, Alloc<'a>>,
-    /// Borrowck-safe flow-sensitive smartcast narrowing environment (`rules/smartcast.rs`).
-    pub smartcast_env: crate::rules::smartcast::NarrowEnv<'a, 'static>,
     pub frames: Vec<Frame, Alloc<'a>>,
     pub max_frames: usize,
     /// Foreign records whose output, witness, or signature is being instantiated.
@@ -798,16 +793,12 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub try_adjusts: Vec<(ExprId, AdjustKind, Ty), Alloc<'a>>,
     pub callees: Vec<(ExprId, ItemKey, TyList), Alloc<'a>>,
     /// Explicit call arguments and instantiated formals retained through selection.
-    pub call_sites: Vec<crate::named_args::CallSite, Alloc<'a>>,
-    pub indirect_calls: Vec<crate::effect_row::IndirectCall, Alloc<'a>>,
     /// Provisional overloads awaiting numeric fallback before effect checking.
     pub unresolved_operators: Vec<(ExprId, TyList), Alloc<'a>>,
     pub(super) bindings: crate::zir::Guarded<'a, crate::CallBindings>,
     pub target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
     pub arg_specs: &'b [crate::CallArgSpec],
     pub named_fixes: crate::zir::Guarded<'a, blaze_own::cap::Vec<crate::NamedArgFix>>,
-    pub arith_policy: crate::CheckedArithPolicy,
-    pub arith_report: crate::zir::Guarded<'a, crate::CheckedArithReport>,
     /// Last row per expression, or `usize::MAX` for no row. Allocated on first call.
     callee_head: Vec<usize, Alloc<'a>>,
     callee_links: Vec<CalleeLink, Alloc<'a>>,
@@ -818,10 +809,6 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// expression or pattern: written back as `Checked::const_args` and `Checked::pat_const_args`
     /// (rules/lit_path.rs `record_const_args`).
     pub const_args: Vec<(At, TyList), Alloc<'a>>,
-    /// PNode represents values and parameters, but has no symbolic sum. Keep
-    /// each composite local to this body with its first use for diagnostics.
-    /// An open sum still needs substitution before portable writeback.
-    symbolic_lengths: crate::zir::Guarded<'a, blaze_hash::cap::OrderMap<blaze_ty::LinearConstExpr<'a>, (Ty, ExprId)>>,
     pub fields: Vec<(ExprId, u32, u32), Alloc<'a>>,
     pub captures: Vec<(ExprId, PatId, CaptureKind), Alloc<'a>>,
     /// Scratch shared by closure coercion probes and final capture analysis.
@@ -1072,10 +1059,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         }
         let mut expr_modes: Vec<FnMode, Alloc<'a>> = Vec::new_in(alloc);
         let mut expr_closures = Vec::new_in(alloc);
-        if body.blaze_edition.is_some_and(edition::BlazeEdition::is_blaze_safe_by_default) {
-            expr_closures = Vec::try_with_capacity_in(n_exprs, alloc).map_err(crate::error::table_alloc)?;
-            expr_closures.resize(n_exprs, None);
-        }
         let mut ghost_bindings: Vec<bool, Alloc<'a>> = Vec::new_in(alloc);
         if body.fn_mode != FnMode::Exec || body.needs_erasure() {
             expr_modes.resize(n_exprs, body.fn_mode);
@@ -1107,7 +1090,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             soa_block_borrow_marks: Vec::new_in(alloc),
             soa_if_scopes: Vec::new_in(alloc),
             soa_loop_scopes: Vec::new_in(alloc),
-            smartcast_env: crate::rules::smartcast::NarrowEnv::new_in(alloc),
             frames: Vec::new_in(alloc),
             lowering_records: Vec::new_in(alloc),
             record_steps_left: MAX_TYPE_STEPS,
@@ -1123,20 +1105,15 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             pending_args: None,
             try_adjusts: Vec::new_in(alloc),
             callees: Vec::new_in(alloc),
-            call_sites: Vec::new_in(alloc),
-            indirect_calls: Vec::new_in(alloc),
             unresolved_operators: Vec::new_in(alloc),
             bindings: crate::zir::Guarded::new(crate::CallBindings::new(), alloc),
             target_ptr_bits: None,
             arg_specs: &[],
             named_fixes: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
-            arith_policy: crate::CheckedArithPolicy::RecordAndWitness,
-            arith_report: crate::zir::Guarded::new(crate::CheckedArithReport::new(), alloc),
             callee_head: Vec::new_in(alloc),
             callee_links: Vec::new_in(alloc),
             defs: Vec::new_in(alloc),
             const_args: Vec::new_in(alloc),
-            symbolic_lengths: crate::zir::Guarded::new(blaze_hash::cap::OrderMap::new(), alloc),
             fields: Vec::new_in(alloc),
             captures: Vec::new_in(alloc),
             capture_bound: None,
@@ -1331,25 +1308,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         // Past the walk no node is being checked: a relation made now (fallback) names its
         // own place through `unify_at`, or has none.
         self.place = Cause::Body;
-        // An inference binding does not prove an identity between distinct
-        // polynomials. Report the conflicting count at its source.
-        if !self.symbolic_lengths.is_empty() {
-            let mut seen = crate::zir::Guarded::new(blaze_hash::cap::Set::new(), self.alloc);
-            let mut conflict = None;
-            for &(length, count) in self.symbolic_lengths.values() {
-                let resolved = self.ty.shallow_resolve(length);
-                let fresh = matches!(self.ty.view(resolved), TyView::ConstInfer(_))
-                    && { let alloc = self.alloc; seen.value_mut().try_insert(resolved, alloc) }
-                        .map_err(|r| crate::error::table_alloc(r.why))?;
-                if !fresh {
-                    conflict = Some((count, resolved));
-                    break;
-                }
-            }
-            if let Some((count, resolved)) = conflict {
-                self.diag(DiagCode::Mismatch, At::Expr(count), About::found(resolved));
-            }
-        }
         if self.own_params != 0 && (!self.closures.is_empty() || !self.futures.is_empty()) {
             self.own_consts = self.reads.const_params(self.body.owner)?.params;
         }
@@ -1587,9 +1545,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     fn forbidden_control(&mut self, f: Frame, e: ExprId, expr: crate::body::Expr) -> Result<(), Stop> {
         use crate::body::Expr;
         if f.state == 0 {
-            if matches!(expr, Expr::Await(_)) {
-                self.deny_edition_async(At::Expr(e));
-            }
             self.diag(DiagCode::ModeControl, At::Expr(e), About::Rule {
                 rule: "mode.control", says: "verification code cannot suspend or escape its checking mode",
             });
@@ -1843,9 +1798,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         {
             return Ok(self.coerce(Some(e), ty, merged, false)?.then_some(merged));
         }
-        if let Some(joined) = self.integer_lub(merged, ty) {
-            return Ok(Some(joined));
-        }
         if let Some(joined) = self.uniformity_lub(site, e, merged, ty)? {
             return Ok(Some(joined));
         }
@@ -1952,112 +1904,18 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         Ok(v)
     }
 
-    /// TypeCtx handles are opaque. Use canonical primitive identities when
-    /// available, keeping arbitrary arena-specific types on the equality path.
-    pub(crate) fn comptime_value_matches(&mut self, declared: Ty, found: Ty, bits: u128) -> bool {
-        use crate::rules::comptime_types::ComptimeParam;
-        use blaze_ty::{ComptimeArg, ComptimeValue};
-        let edition = self.body.package_edition();
-        if !edition.unifies_const_comptime_params() {
-            return false;
-        }
-        let mut primitive = |t| {
-            let view = self.view(t);
-            if matches!(view, TyView::Bool) {
-                Some(blaze_ty::Ty::BOOL)
-            } else if matches!(view, TyView::Char) {
-                Some(blaze_ty::Ty::CHAR)
-            } else if matches!(view, TyView::Int(_) | TyView::Uint(_)) {
-                self.idx_int_ty_of(t).map(|i| i.to_ty())
-            } else {
-                None
-            }
-        };
-        let Some(expected) = primitive(declared) else { return false };
-        let Some(ty) = primitive(found) else { return false };
-        let value = ComptimeArg::Value(ComptimeValue { ty, bits });
-        ComptimeParam::Comptime(expected).check(edition, value).is_some()
-    }
-
     /// The `usize` value `n` (an array length) as a const term.
     pub(crate) fn len_value(&mut self, n: u64) -> Result<Ty, Stop> {
         let ty = self.common.usize_;
         self.mk(TyView::ConstValue { ty, bits: u128::from(n) })
     }
 
-    /// Lower an evaluated length directly. For a hole, recover the checked
-    /// count expression if present, leaving an actual `_` fresh.
+    /// Lower an evaluated length directly; an unresolved `_` gets a fresh const variable.
     pub(crate) fn lower_len(&mut self, len: PTy, at: At) -> Result<Ty, Stop> {
-        if !matches!(self.body.types.node(len)?, PNode::Infer) {
-            return self.lower_body_ty(len, at);
-        }
-        let count = if let At::Expr(e) = at {
-            if let crate::Expr::Repeat { count, .. } = self.body.expr(e)? { count } else { None }
-        } else {
-            None
-        };
-        let Some(count) = count else { return self.ty.fresh(VarKind::Const).map_err(Stop::from) };
-        let normalize = |root| crate::comptime_types::normalize_array_len_expr(
-            &self.body, root,
-            |id| {
-                let Def::TyParam(index) = self.expr_def(id)? else { return None };
-                Some(index)
-            },
-            self.alloc,
-        );
-        let fits = |offset| crate::pattern_domain::target_layouts(self.target_ptr_bits).iter().all(|layout| {
-            layout.domain_fits_uint(offset, offset, blaze_ty::UintTy::Usize)
-        });
-        let mut root = count;
-        let mut fuel = self.body.exprs.len();
-        while let crate::Expr::Paren(inner) = self.body.expr(root)? {
-            fuel = fuel.checked_sub(1).ok_or(CheckError::Limit(Limit::Table))?;
-            root = inner;
-        }
-        // Keep each operand's arithmetic checks. Only cancel at a subtraction
-        // whose result is nonnegative for every usize parameter assignment.
-        let sum = if let crate::Expr::Binary { op: crate::BinOp::Sub, lhs, rhs } = self.body.expr(root)? {
-            let (Some(left), Some(right)) = (normalize(lhs)?, normalize(rhs)?) else {
-                return self.ty.fresh(VarKind::Const).map_err(Stop::from);
-            };
-            if !fits(left.offset()) || !fits(right.offset()) {
-                self.diag(DiagCode::UnprovedIntArithOverflow, At::Expr(count), About::expected(self.common.usize_));
-                return self.ty.fresh(VarKind::Const).map_err(Stop::from);
-            }
-            left.sub(&right).map_err(|err| match err {
-                blaze_ty::LinearConstError::Alloc(why) => crate::error::table_alloc(why),
-                blaze_ty::LinearConstError::Overflow => CheckError::Limit(Limit::Table),
-            })?
-        } else if let Some(sum) = normalize(root)? {
-            sum
-        } else {
-            return self.ty.fresh(VarKind::Const).map_err(Stop::from);
-        };
-        if !sum.terms().is_empty() && (sum.offset() < 0 || sum.terms().iter().any(|term| term.coeff < 0)) {
-            // A bound on the parameters could make this subtraction valid.
-            // The positive-sum representation cannot establish that bound.
+        if matches!(self.body.types.node(len)?, PNode::Infer) {
             return self.ty.fresh(VarKind::Const).map_err(Stop::from);
         }
-        if !fits(sum.offset()) {
-            self.diag(DiagCode::UnprovedIntArithOverflow, At::Expr(count), About::expected(self.common.usize_));
-            return self.ty.fresh(VarKind::Const).map_err(Stop::from);
-        }
-        if sum.terms().is_empty() {
-            let n = u64::try_from(sum.offset()).map_err(|_| CheckError::Limit(Limit::Table))?;
-            return self.len_value(n);
-        }
-        if let [term] = sum.terms() {
-            if term.coeff == 1 && sum.offset() == 0 {
-                return self.mk(TyView::ConstParam(term.param));
-            }
-        }
-        if let Some(&(var, _)) = self.symbolic_lengths.get(&sum) {
-            return Ok(var);
-        }
-        let var = self.ty.fresh(VarKind::Const)?;
-        let _previous = { let alloc = self.alloc; self.symbolic_lengths.value_mut().try_insert(sum, (var, count), alloc) }
-            .map_err(|r| crate::error::table_alloc(r.why))?;
-        Ok(var)
+        self.lower_body_ty(len, at)
     }
 
     /// The value of const term `t` once resolved, when it is a value that fits a `u64`.
@@ -3195,26 +3053,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         Ok(t)
     }
 
-    pub(crate) fn retain_binding(
-        &mut self, call: ExprId, #[blaze::consumes] plan: crate::ArgBindingPlan,
-    ) -> Result<(), Stop> {
-        use blaze_own::DropWith;
-        let alloc = self.alloc;
-        if self.bindings.0.contains_key(&call) {
-            plan.drop_with(alloc);
-            return Err(CheckError::Malformed(Malformed::Expr(call)).into());
-        }
-        let old = { self.bindings.value_mut().0.try_insert(call, plan, alloc) }
-            .map_err(|r| {
-                r.value.1.drop_with(alloc);
-                crate::error::table_alloc(r.why)
-            })?;
-        if let Some(previous) = old {
-            previous.drop_with(alloc);
-        }
-        Ok(())
-    }
-
     pub(crate) fn source_to_param(&self, call: ExprId, source: usize) -> usize {
         self.bindings.source_to_param(call, source)
     }
@@ -3243,13 +3081,10 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             const_try_discharges: self.const_try_discharges.len(),
             pending_union_try: self.pending_union_try,
             try_adjusts: self.try_adjusts.len(),
-            call_sites: self.call_sites.len(),
-            indirect_calls: self.indirect_calls.len(),
             unresolved_operators: self.unresolved_operators.len(),
             bindings: self.bindings.0.len(),
             defs: self.defs.len(),
             const_args: self.const_args.len(),
-            symbolic_lengths: self.symbolic_lengths.len(),
             fields: self.fields.len(),
             captures: self.captures.len(),
             capture_place_rows: self.capture_place_rows.len(),
@@ -3292,8 +3127,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         self.const_try_discharges.truncate(s.const_try_discharges);
         self.pending_union_try = s.pending_union_try;
         self.try_adjusts.truncate(s.try_adjusts);
-        self.call_sites.truncate(s.call_sites);
-        self.indirect_calls.truncate(s.indirect_calls);
         self.unresolved_operators.truncate(s.unresolved_operators);
         self.bindings.value_mut().rollback(s.bindings, self.alloc);
         if self.matrix_scratch.as_ref().is_some_and(|cache| cache.indexed_past([s.defs, s.const_args, s.union_pats])) {
@@ -3301,9 +3134,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         }
         self.defs.truncate(s.defs);
         self.const_args.truncate(s.const_args);
-        while self.symbolic_lengths.len() > s.symbolic_lengths {
-            let _removed = self.symbolic_lengths.value_mut().pop();
-        }
         self.fields.truncate(s.fields);
         self.captures.truncate(s.captures);
         self.capture_place_rows.truncate(s.capture_place_rows);
@@ -3603,11 +3433,11 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let mut replaced = None;
         for i in 0..len {
             let arg = self.ty.list_get(args, i);
-            let TyView::ConstValue { ty: found, bits } = self.view(arg) else { continue };
+            let TyView::ConstValue { ty: found, .. } = self.view(arg) else { continue };
             let Some(declared) = consts.type_of(i) else { continue };
-            let subst = if self.body.package_edition().unifies_const_comptime_params() { args } else { empty };
+            let subst = { empty };
             let d = self.lower(consts.types, declared, Lower::Args(subst), cause)?;
-            if !self.comptime_value_matches(d, found, bits) && !self.demand_eq(use_site, d, found)? {
+            if !self.demand_eq(use_site, d, found)? {
                 let fresh = self.ty.fresh(VarKind::Const)?;
                 let list = match &mut replaced {
                     Some(list) => list,
@@ -4357,53 +4187,6 @@ fn substitution_collapses_identical_tuple_union_members() -> Result<(), Stop> {
     ] {
         assert_eq!(m.lower(types, PTy(4), mode, Cause::Body)?, expected);
     }
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn repeat_lengths_fold_and_share_only_composites() -> Result<(), Stop> {
-    use crate::fixture::{Bb, Fx};
-    use crate::BinOp;
-
-    let alloc = blaze_own::testing::heap().alloc();
-    let world = Fx::new();
-    let mut b = Bb::new();
-    let n = b.path(&["N"]);
-    let m = b.path(&["M"]);
-    let zero = b.int_valued(None, 0);
-    let one = b.int_valued(None, 1);
-    let two = b.int_valued(None, 2);
-    let three = b.int_valued(None, 3);
-    let five = b.bin(BinOp::Add, two, three);
-    let plus_zero = b.bin(BinOp::Add, n, zero);
-    let plus_one = b.bin(BinOp::Add, n, one);
-    let cancel = b.bin(BinOp::Sub, plus_one, n);
-    let nm = b.bin(BinOp::Add, n, m);
-    let mn = b.bin(BinOp::Add, m, n);
-    let elem = b.bool();
-    let hole = b.ty(PNode::Infer);
-    let [constant, parameter, difference, left, right, other] = [five, plus_zero, cancel, nm, mn, plus_one]
-        .map(|count| At::Expr(b.repeat_counted(elem, hole, count)));
-    let mut body = b.view(ItemKey(42), nm);
-    body.blaze_edition = Some(edition::BlazeEdition::LATEST);
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut machine = Machine::new_in(body, reads, &mut cx, Plant::None, alloc)?;
-    machine.defs.push((At::Expr(n), Def::TyParam(0)));
-    machine.defs.push((At::Expr(m), Def::TyParam(1)));
-    for (site, bits) in [(constant, 5), (difference, 1)] {
-        let length = machine.lower_len(hole, site)?;
-        assert_eq!(machine.view(length), TyView::ConstValue { ty: machine.common.usize_, bits });
-    }
-    let param = machine.lower_len(hole, parameter)?;
-    assert_eq!(machine.view(param), TyView::ConstParam(0));
-    assert!(machine.symbolic_lengths.is_empty());
-    let sum = machine.lower_len(hole, left)?;
-    assert!(matches!(machine.view(sum), TyView::ConstInfer(_)));
-    assert_eq!(sum, machine.lower_len(hole, right)?);
-    assert_ne!(sum, machine.lower_len(hole, other)?);
-    assert_eq!(machine.symbolic_lengths.len(), 2);
     Ok(())
 }
 

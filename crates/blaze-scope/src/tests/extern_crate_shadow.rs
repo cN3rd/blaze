@@ -11,7 +11,7 @@ use super::entry::{Texts, resolved};
 use crate::names::Written;
 use crate::resolve::CrateInput;
 
-const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
 
 fn crate_with_key(
     name: &'static str,

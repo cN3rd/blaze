@@ -25,7 +25,7 @@ fn mk(id: u32, log: &Cell<u32>) -> D<'_> {
     D(id, log)
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let log = Cell::new(0);
     let (after_stmt, n, after_let) = {
         let n = mk(1, &log).0 + mk(2, &log).0;
@@ -42,5 +42,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

@@ -21,7 +21,7 @@ fn block(flag: bool) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let mut i = 0;
     let doubled = loop {
         i += 1;
@@ -59,5 +59,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

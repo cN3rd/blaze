@@ -388,7 +388,7 @@ fn core_from_prim_in_the_walks_program() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let new = NewFront { package: "entry", edition: "blaze-2026.11", shelf: Some(&shelf), overflow: OverflowChecks::On };
+    let new = NewFront { package: "entry", edition: "2024", shelf: Some(&shelf), overflow: OverflowChecks::On };
     let panic = blaze_build::Panic::Unwind;
     let tc = blaze_ladder::library_set::toolchain_for(&sources, "src/main.rs", new, panic, a).unwrap_or_else(|e| panic!("the walk's toolchain: {e}"));
     let texts = ProgramTexts::new(&sources, "src/main.rs", new, &tc, panic).unwrap_or_else(|e| panic!("the walk's texts: {e}"));

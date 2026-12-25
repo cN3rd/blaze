@@ -33,7 +33,7 @@ fn unit(u: Unit) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if code(Blue) != 3 {
         1
     } else if code(Green) != 2 {
@@ -45,5 +45,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

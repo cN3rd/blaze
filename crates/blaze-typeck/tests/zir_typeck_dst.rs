@@ -296,7 +296,6 @@ fn compare(expected: BodyView<'_>, actual: BodyView<'_>, domain: Domain, source:
     compare_column("owner", expected.owner, actual.owner)?;
     compare_column("fn_mode", expected.fn_mode, actual.fn_mode)?;
     compare_column("edition", expected.edition, actual.edition)?;
-    compare_column("blaze_edition", expected.blaze_edition, actual.blaze_edition)?;
     compare_column("root", expected.root, actual.root)?;
     compare_column("source_exprs", expected.source_exprs, actual.source_exprs)?;
     compare_column("source_pats", expected.source_pats, actual.source_pats)?;

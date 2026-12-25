@@ -1424,15 +1424,6 @@ pub(crate) enum EffectCheckOutcome<'a> {
     Error(EffectCheckError),
 }
 
-/// Both the pre-lowering gate and the solver must treat omission as `/ {}` in Blaze.
-pub(super) fn effective_declared(declared: ItemRow, blaze_edition: Option<edition::BlazeEdition>) -> ItemRow {
-    let forces_explicit_effects = blaze_driver::edition::effect_edition(blaze_edition).is_pure_by_default();
-    match declared {
-        ItemRow::Unmarked if forces_explicit_effects => ItemRow::Declared(Declared::Exact(EffectSet::PURE)),
-        ItemRow::Unmarked | ItemRow::Declared(_) | ItemRow::Malformed(_) | ItemRow::Trusted { .. } => declared,
-    }
-}
-
 /// Checks the owner's effective row and calls to effect-bounded generic functions.
 /// Unmarked legacy bodies without bounded callees skip scanning and solving.
 /// Keeps settled summaries across needs so deep call graphs are scanned once.
@@ -1441,7 +1432,6 @@ pub(crate) fn check_body_effects_with_solver<'a, 'b, P, B>(
     root: EffectInst,
     callees: &[ItemKey],
     owner_summary: FnEffectSummary<'b>,
-    blaze_edition: Option<edition::BlazeEdition>,
     provider: &'b P,
     bodies: &mut B,
     alloc: Alloc<'a>,
@@ -1450,7 +1440,7 @@ where
     P: EffectProvider,
     B: EffectBodies,
 {
-    let declaration = match effective_declared(owner_summary.declared, blaze_edition) {
+    let declaration = match owner_summary.declared {
         ItemRow::Malformed(err) => return EffectCheckOutcome::Malformed(err),
         ItemRow::Declared(declared) => Some(declared),
         ItemRow::Trusted { bound, trusted } if !bound.union(trusted).contains(EffectSet::HOST_ALL) => {
@@ -1869,7 +1859,6 @@ mod unmarked_tests {
         PortableTys, Range, Span, Statement, StmtKind,
     };
     use blaze_typeck::{ItemKey, PTys};
-    use edition::BlazeEdition;
 
     const OWNER: ItemKey = ItemKey(1);
     const SITE: Span = Span { lo: 7, hi: 11 };
@@ -1989,7 +1978,7 @@ mod unmarked_tests {
         }
     }
 
-    fn check_unmarked(kind: StmtKind, edition: Option<BlazeEdition>) -> (EffectCheckOutcome<'static>, bool) {
+    fn check_unmarked(kind: StmtKind) -> (EffectCheckOutcome<'static>, bool) {
         let alloc = Alloc::global();
         {
             let mut types = PortableTys::new();
@@ -2016,7 +2005,7 @@ mod unmarked_tests {
             let mut solver = Covariant::new(Solver::new(), alloc);
             let summary = FnEffectSummary::unmarked(&[], PTys::EMPTY);
             let outcome = check_body_effects_with_solver(
-                &mut solver, EffectInst::item(OWNER), &[], summary, edition, &NoCallees, &mut bodies,
+                &mut solver, EffectInst::item(OWNER), &[], summary, &NoCallees, &mut bodies,
                 alloc,
             );
             (outcome, bodies.requested)
@@ -2024,36 +2013,8 @@ mod unmarked_tests {
     }
 
     #[test]
-    fn unmarked_impure_body_rejected_under_blaze_2026_11_with_witness_chain() {
-        for edition in [BlazeEdition::Blaze2026_11, BlazeEdition::Blaze2027] {
-            let (outcome, requested) = check_unmarked(StmtKind::Terminate, Some(edition));
-            assert!(requested);
-            let EffectCheckOutcome::Violations(findings) = outcome else {
-                panic!("expected implicit purity violation for {edition:?}, got {outcome:?}");
-            };
-            assert_eq!(findings.len(), 1);
-            let finding = crate::must_some(findings.first(), "panic finding");
-            assert_eq!(finding.word, EffectSet::PANIC);
-            assert_eq!(finding.span, SITE);
-            assert!(finding.message.contains("/ {}"));
-            let chain = crate::must_some(finding.chain.as_ref(), "panic witness chain");
-            let step = crate::must_some(chain.first(), "primitive panic witness");
-            assert_eq!(step.body, EffectInst::item(OWNER));
-            assert_eq!(step.witness.at, SITE);
-            assert_eq!(step.witness.cause, Cause::Op(Op::Abort));
-        }
-    }
-
-    #[test]
-    fn unmarked_pure_body_passes_under_blaze_2026_11() {
-        let (outcome, requested) = check_unmarked(StmtKind::Return, Some(BlazeEdition::Blaze2026_11));
-        assert!(requested);
-        assert!(matches!(outcome, EffectCheckOutcome::Clean));
-    }
-
-    #[test]
     fn unmarked_impure_body_keeps_legacy_fast_path_under_rust_edition() {
-        let (outcome, requested) = check_unmarked(StmtKind::Terminate, None);
+        let (outcome, requested) = check_unmarked(StmtKind::Terminate);
         assert!(!requested);
         assert!(matches!(outcome, EffectCheckOutcome::Clean));
     }

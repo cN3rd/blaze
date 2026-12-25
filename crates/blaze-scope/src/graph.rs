@@ -42,10 +42,6 @@ use crate::guarded::{GuardedVec, guard};
 /// The most crates one graph holds.
 pub const MAX_GRAPH_CRATES: usize = 1 << 14;
 
-pub(crate) fn is_blaze_prelude(name: &str) -> bool {
-    edition::BlazeEdition::ALL.iter().any(|edition| edition.forces_cap_prelude() && name == edition.prelude())
-}
-
 /// A crate's index in its graph.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct CrateId(pub u32);
@@ -94,20 +90,17 @@ pub struct Sysroot {
     /// Rust's `proc_macro`: nameable by `extern crate proc_macro;` on any crate, and in the
     /// extern prelude of proc-macro crates.
     pub proc_macro: Option<CrateId>,
-    /// bstd: `std` under a blaze edition.
-    pub bstd: Option<CrateId>,
 }
 
 impl Sysroot {
-    /// Declarative library macros include bstd's implicit main and its
-    /// launcher helpers. This confers no unqualified macro bindings.
-    pub(crate) fn macro_libraries(self) -> [Option<CrateId>; 4] {
-        [self.core, self.alloc, self.std, self.bstd]
+    /// Libraries that can supply declarative macros without an explicit dependency.
+    pub(crate) fn macro_libraries(self) -> [Option<CrateId>; 3] {
+        [self.core, self.alloc, self.std]
     }
 
-    /// `core`, `alloc`, `std`, `proc_macro`, bstd, in that order.
-    pub fn all(self) -> [Option<CrateId>; 5] {
-        [self.core, self.alloc, self.std, self.proc_macro, self.bstd]
+    /// `core`, `alloc`, `std`, `proc_macro`, in that order.
+    pub fn all(self) -> [Option<CrateId>; 4] {
+        [self.core, self.alloc, self.std, self.proc_macro]
     }
 
     /// As blaze-unit-graph's sysroot, so its rule ([`Implicit::externs`]) answers in this
@@ -120,7 +113,6 @@ impl Sysroot {
             alloc: unit(self.alloc),
             std: unit(self.std),
             proc_macro: unit(self.proc_macro),
-            bstd: unit(self.bstd),
         }
     }
 
@@ -424,16 +416,13 @@ impl<'a, N: Name> CrateGraph<'a, N> {
         let sys = self.sysroot;
         let units = sys.units();
         let implicit = c.implicit;
-        let blaze = implicit.std.blaze_edition().filter(|edition| edition.forces_cap_prelude());
         // A sysroot crate is nameable from the crates resolved after it (`sysroot_before`).
         let built_from = self.built_from.get(id.index()).copied()?;
         let not_self = |k: Option<CrateId>| {
             k.filter(|k| sys.all().iter().enumerate().all(|(bit, s)| *s != Some(*k) || sysroot_before(built_from, bit)))
         };
         let mut prelude: GuardedVec<'a, GraphDep<N>> = GuardedVec::new_in(self.alloc);
-        // Reserve the name even if bstd is missing, so a dependency called
-        // `std` cannot supply a Rust prelude to a Blaze crate.
-        prelude.extend(c.deps.iter().copied().filter(|d| blaze.is_none() || d.name != word("std")));
+        prelude.extend(c.deps.iter().copied());
         let add = |list: &mut GuardedVec<'a, GraphDep<N>>, name: N, krate: Option<CrateId>| {
             if let Some(krate) = krate {
                 if !list.iter().any(|d| d.name == name) {
@@ -446,7 +435,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
         let mut dropped: GuardedVec<'a, DroppedExtern> = GuardedVec::new_in(self.alloc);
         if !attrs.no_core {
             for (name, unit) in implicit.externs(&units) {
-                if name == "std" && attrs.no_std && blaze.is_none() {
+                if name == "std" && attrs.no_std {
                     continue;
                 }
                 let krate = Sysroot::crate_of(unit);
@@ -468,9 +457,6 @@ impl<'a, N: Name> CrateGraph<'a, N> {
         deps.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         let (macro_use, std_prelude) = if attrs.no_core {
             (None, None)
-        } else if let Some(blaze) = blaze {
-            let path = not_self(sys.bstd).map(|krate| PreludePath { krate, path: [word("prelude"), word(blaze.prelude())] });
-            (None, path)
         } else {
             // The injected `#[macro_use] extern crate std;` (`core` under `#![no_std]`) names
             // its crate as every `extern crate` does, by the extern prelude's entry of that name.
@@ -572,11 +558,6 @@ mod tests {
         blaze_unit_graph::implicit(edition::PackageEdition::of_manifest("2024").expect("an edition"), &blaze_unit_graph::UnitKind::Lib)
     }
 
-    /// A blaze-edition library's.
-    fn blaze() -> Implicit {
-        blaze_unit_graph::implicit(edition::PackageEdition::of_manifest("blaze-2026.11").expect("the edition"), &blaze_unit_graph::UnitKind::Lib)
-    }
-
     fn krate(name: &'static str, deps: &[(&'static str, u32)], implicit: Implicit) -> GraphCrate<'static, &'static str> {
         let mut d = GuardedVec::new_in(a());
         for (n, k) in deps {
@@ -652,7 +633,7 @@ mod tests {
     /// `extern crate` (not in the extern prelude of a non-proc-macro crate).
     #[test]
     fn externs_follow_rusts_injection() {
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None, bstd: None };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None };
         let g = graph(
             [
                 krate("core", &[], rust()),
@@ -689,7 +670,6 @@ mod tests {
             alloc: Some(CrateId(1)),
             std: Some(CrateId(2)),
             proc_macro: Some(CrateId(3)),
-            bstd: None,
         };
         let g = graph(
             [
@@ -734,7 +714,7 @@ mod tests {
     /// sysroot's.
     #[test]
     fn the_injected_crate_is_the_extern_preludes() {
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None, bstd: None };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None };
         let g = graph(
             [
                 krate("core", &[], rust()),
@@ -765,7 +745,7 @@ mod tests {
     /// name it, nor bstd; no implicit edge makes a cycle.
     #[test]
     fn graph_orders_the_sysroot_before_its_users() {
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None, bstd: Some(CrateId(4)) };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None };
         let g = graph(
             [
                 krate("core", &[], rust()),
@@ -774,65 +754,21 @@ mod tests {
                 krate("libc", &[], rust()),
                 krate("bstd", &[("blaze_core", 5)], rust()),
                 krate("blaze_core", &[], rust()),
-                krate("hello", &[], blaze()),
+                krate("hello", &[], rust()),
             ],
             sys,
         )
         .expect("the implicit edges make no cycle");
-        let order = [0, 1, 3, 2, 5, 4, 6].map(CrateId);
-        assert!(g.waves().eq(order.chunks(1)));
+        // bstd is an ordinary crate now: `hello` does not wait for it, so it shares a wave with
+        // `blaze_core`, and bstd comes last.
+        let order: [&[CrateId]; 6] = [&[CrateId(0)], &[CrateId(1)], &[CrateId(3)], &[CrateId(2)], &[CrateId(5), CrateId(6)], &[CrateId(4)]];
+        assert!(g.waves().eq(order));
         let libc = fixture_externs(&g, CrateId(3), RootAttrs { no_std: true, ..RootAttrs::default() });
         assert_eq!(names(&libc.deps).as_slice(), [("alloc", 1), ("core", 0)]);
         let blaze_core = fixture_externs(&g, CrateId(5), RootAttrs::default());
         assert_eq!(names(&blaze_core.prelude).as_slice(), [("core", 0), ("std", 2)]);
         let hello = fixture_externs(&g, CrateId(6), RootAttrs::default());
-        assert_eq!(names(&hello.prelude).as_slice(), [("core", 0), ("std", 4)]);
-    }
-
-    /// Under a blaze edition `std` names bstd and the prelude is bstd's edition module;
-    /// Rust's `std` and `proc_macro` have no name even when present in the graph's sysroot.
-    #[test]
-    fn externs_under_a_blaze_edition_name_bstd() {
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: Some(CrateId(4)), bstd: Some(CrateId(3)) };
-        let g = graph(
-            [
-                krate("core", &[], rust()),
-                krate("alloc", &[], rust()),
-                krate("std", &[], rust()),
-                krate("bstd", &[], rust()),
-                krate("proc_macro", &[("core", 0), ("std", 2)], rust()),
-                krate("hello", &[("std", 2)], blaze()),
-            ],
-            sys,
-        )
-        .unwrap_or_else(|error| panic!("graph: {error:?}"));
-        let e = fixture_externs(&g, CrateId(5), RootAttrs::default());
-        assert_eq!(names(&e.prelude).as_slice(), [("core", 0), ("std", 3)]);
-        assert!(e.deps.iter().all(|d| d.krate != CrateId(2)), "Rust's std is nameable: {:?}", names(&e.deps));
-        assert!(e.deps.iter().all(|d| d.krate != CrateId(4) && d.name != "proc_macro"), "Rust's proc_macro is nameable on a blaze-edition crate: {:?}", names(&e.deps));
-        assert_eq!(e.macro_use, None);
-        assert_eq!(e.std_prelude, Some(PreludePath { krate: CrateId(3), path: ["prelude", "blaze_2026_11"] }));
-        assert!(e.dropped.is_empty(), "{:?}", e.dropped);
-        let bare = fixture_externs(&g, CrateId(5), RootAttrs { no_std: true, ..RootAttrs::default() });
-        assert_eq!(bare.std_prelude, e.std_prelude);
-        assert_eq!(bare.macro_use, None);
-        assert_eq!(bare.prelude.as_slice(), e.prelude.as_slice());
-    }
-
-    #[test]
-    fn absent_bstd_never_selects_rust_std_or_core() {
-        let sys = Sysroot { core: Some(CrateId(0)), std: Some(CrateId(1)), ..Sysroot::default() };
-        let g = graph(
-            [krate("core", &[], rust()), krate("std", &[], rust()), krate("app", &[("std", 1)], blaze())],
-            sys,
-        ).unwrap_or_else(|error| panic!("graph: {error:?}"));
-        for no_std in [false, true] {
-            let e = fixture_externs(&g, CrateId(2), RootAttrs { no_std, ..RootAttrs::default() });
-            assert_eq!(names(&e.prelude).as_slice(), [("core", 0)]);
-            assert_eq!(e.std_prelude, None);
-            assert_eq!(e.macro_use, None);
-            assert_eq!(e.dropped.as_slice(), [DroppedExtern { name: "std", why: ExternGone::NotInGraph }]);
-        }
+        assert_eq!(names(&hello.prelude).as_slice(), [("core", 0), ("std", 2)]);
     }
 
     /// The Rust Reference, "Extern prelude": a crate without `#![no_std]` has `std` in its
@@ -842,7 +778,7 @@ mod tests {
     /// nothing; a crate std is built from cannot name std, and says so.
     #[test]
     fn a_dropped_implicit_crate_is_named() {
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: None, proc_macro: None, bstd: Some(CrateId(2)) };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: None, proc_macro: None };
         let g = graph(
             [
                 krate("core", &[], rust()),
@@ -858,7 +794,7 @@ mod tests {
         assert_eq!(&mem.dropped[..], &[DroppedExtern { name: "std", why: ExternGone::NotInGraph }]);
         let bare = fixture_externs(&g, CrateId(3), RootAttrs { no_std: true, ..RootAttrs::default() });
         assert!(bare.dropped.is_empty(), "{:?}", bare.dropped);
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None, bstd: None };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None };
         let g = graph(
             [krate("core", &[], rust()), krate("alloc", &[("core", 0)], rust()), krate("std", &[("libc", 3)], rust()), krate("libc", &[], rust())],
             sys,

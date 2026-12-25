@@ -74,13 +74,13 @@ pub fn pack_trigram_bloom_256(bytes: &[u8]) -> [UVec4; 2] {
 
 /// Packs a NUL-separated stream of byte segments (e.g. path + title + content chunks) into one
 /// 256-bit Bloom signature without creating spurious cross-boundary trigrams, using SIMD
-/// `blaze_memchr` to locate NUL boundaries.
+/// `memchr` to locate NUL boundaries.
 pub fn pack_trigram_bloom_256_nul_separated(bytes: &[u8]) -> [UVec4; 2] {
     let mut words = [0u32; 8];
     let mut start = 0usize;
     // memchr_iter yields strictly increasing indices into this same slice.
     // Thus start <= nul_pos < bytes.len(), including adjacent separators.
-    for nul_pos in blaze_memchr::memchr_iter(0, bytes) {
+    for nul_pos in memchr::memchr_iter(0, bytes) {
         if let Some(segment) = bytes.get(start..nul_pos) {
             pack_trigram_words_into(segment, &mut words);
         }

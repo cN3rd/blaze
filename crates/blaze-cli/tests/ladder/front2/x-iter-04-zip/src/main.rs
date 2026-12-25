@@ -9,7 +9,7 @@
 //!    101 * 8 = 700 + 808 = 1508.
 //! A wrong builder that pairs each element with itself exits 1 (14).
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let (a, b) = ([1u32, 2, 3], [4u32, 5, 6]);
     let dot: u32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
     let long = [1u32, 2, 3, 4];
@@ -32,5 +32,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

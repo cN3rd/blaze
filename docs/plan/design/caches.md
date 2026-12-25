@@ -124,7 +124,6 @@ a file under `crates/` that names SipHash, `DefaultHasher`, `RandomState`, `FxHa
 | `crates/blaze-ids/` | BLAKE3, 256 bits (`ContentId`) or its first 128 (`Fingerprint`) | identity | the rule |
 | `crates/blaze-hash/` | foldhash under one fixed seed; SipHash-1-3 under a drawn key for keys an attacker picks; the key's own first word for keys that are hashes | probe | in memory only; the map compares the key |
 | `crates/blaze-std/src/lib.rs` | the above, re-exported | names | |
-| `crates/blaze-bstd-convert/src/catalog.rs` | `FxHasher` | names | rewrite catalog naming `rustc_hash::FxHasher` for migration to `bstd::hash::FixedHasher` |
 | `crates/blaze-borrow/src/relate.rs` | FNV-1a, 64 bits | identity | Region-erased self and trait fingerprints in the in-memory supertrait elaboration visited key. A collision can skip a distinct instantiation because the visited set compares only the key. |
 | `crates/blaze-cas/src/re_pgm.rs` | FNV-1a, 64 bits | integrity | Validates the persisted learned index header and payload. |
 | `crates/blaze-cert/src/cic_solver.rs` | FNV-1a, 64 bits | probe | in-memory proof certificate summary fingerprint over theorem name and `.export` bytes |

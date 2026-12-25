@@ -150,7 +150,7 @@ fn a_run_the_sandbox_stopped_is_refused_by_the_path_it_named() {
     std::println!("{note}");
 }
 
-const PROC: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+const PROC: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
 
 /// Rule: each call the solve stored refused has a row, read back by its key equal to the
 /// solve's own join ([`refused_row`]), with the macro's path as written, its shape, its file and
@@ -183,7 +183,7 @@ fn every_refused_call_leaves_a_row_that_reads_back() {
     let by = |path: &str| *rows.iter().find(|r| r.path == path).unwrap_or_else(|| panic!("`{path}` has a row; rows: {shown:#?}"));
 
     let make = by("make");
-    assert_eq!((make.shape, make.implicit, make.file), (CallShape::FnLike, false, "/user/lib.rs"));
+    assert_eq!((make.shape, make.file), (CallShape::FnLike, "/user/lib.rs"));
     assert!(matches!(make.why, CallRefusal::Failed(_)), "{:?}", make.why);
     assert!(make.why.to_string().contains("no rule of the macro's 1 matched"), "{}", make.why);
 

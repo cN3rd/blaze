@@ -1,6 +1,6 @@
 use super::{
     CompletedMarker, Marker, Parser, Sink, TokenSet, abi, depth_limit_error, error_block,
-    expressions, generic_params, items, lifetime, name, name_ref, opt_ret_type, params, paths, uniq,
+    expressions, generic_params, items, lifetime, name, name_ref, opt_ret_type, params, paths,
 };
 use crate::SyntaxKind::{
     self, AMP, ARRAY_TYPE, BANG, BUILTIN_KW, BYTE, CHAR, COLON, COMMA, COMPTIME_KW, CONST_ARG, CONST_KW,
@@ -517,10 +517,7 @@ fn ref_type<S: Sink>(p: &mut Parser<'_, S>) {
         lifetime(p);
     }
     if !p.eat(MUT_KW) {
-        if uniq::at_type(p) {
-            // `&uniq T`, `&'a uniq T` (`#![blaze::uniq]`): the `mut` of `&mut T`, spelled `uniq`.
-            p.bump_remap(MUT_KW);
-        } else if at_out_type(p) {
+        if at_out_type(p) {
             // `&out T`, `&'a out T`, `&out [T]`: write-only definite-init output reference.
             p.bump_remap(OUT_KW);
         }

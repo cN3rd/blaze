@@ -734,12 +734,12 @@ pub(crate) fn why(
     serve(cx, args, fs, env, net, host, clock, rng, out, err, phases, heap, Some(mode), blaze_toolchain::PINNED, None)
 }
 
-const WARM_TOOLCHAIN_USAGE: &str = "blaze warm-toolchain [--target <triple>] [--workers N] [--power auto|eco|max] [--origin <url|folder>] [--origin-key <hex>] [--fresh] [--offline] [--stats]: warm core/alloc/std/proc_macro (target and wasm32-wasip1 macro side, edition 2024), bstd (edition blaze-2026.11), and the pinned clang toolchain shelf into the shared home store";
+const WARM_TOOLCHAIN_USAGE: &str = "blaze warm-toolchain [--target <triple>] [--workers N] [--power auto|eco|max] [--origin <url|folder>] [--origin-key <hex>] [--fresh] [--offline] [--stats]: warm core/alloc/std/proc_macro (target and wasm32-wasip1 macro side, edition 2024), bstd (edition 2024), and the pinned clang toolchain shelf into the shared home store";
 
 const WARM_WORKSPACE_TOML: &[u8] = b"[workspace]\nmembers = [\"std_probe\", \"bstd_probe\", \"pm_probe\"]\nresolver = \"2\"\n";
 const WARM_STD_TOML: &[u8] = b"[package]\nname = \"std_probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 const WARM_STD_LIB: &[u8] = b"pub fn warm_std() -> usize {\n    std::vec::Vec::<u8>::new().len()\n}\n";
-const WARM_BSTD_TOML: &[u8] = b"[package]\nname = \"bstd_probe\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n";
+const WARM_BSTD_TOML: &[u8] = b"[package]\nname = \"bstd_probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 const WARM_BSTD_LIB: &[u8] = b"pub fn warm_bstd() -> usize {\n    0\n}\n";
 const WARM_PM_TOML: &[u8] = b"[package]\nname = \"pm_probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n";
 const WARM_PM_LIB: &[u8] = b"extern crate proc_macro;\n\n#[proc_macro]\npub fn warm_pm(input: proc_macro::TokenStream) -> proc_macro::TokenStream {\n    input\n}\n";
@@ -4813,10 +4813,7 @@ fn try_bin_selection_from_stored<'f>(
         } else {
             frame.alloc_str(blaze_own::text::format(frame, core::format_args!("{dir}/Cargo.toml")).as_str())
         };
-        let edition_str: &'f str = match unit.edition.blaze {
-            Some(blaze) => blaze.manifest(),
-            None => frame.alloc_str(blaze_own::text::format(frame, core::format_args!("{}", unit.edition.syntax)).as_str()),
-        };
+        let edition_str: &'f str = frame.alloc_str(blaze_own::text::format(frame, core::format_args!("{}", unit.edition.syntax)).as_str());
         return Ok(Some(crate::run_package::Program {
             package: frame.alloc_str(pkg),
             bin: frame.alloc_str(bin),
@@ -8238,9 +8235,7 @@ fn checking<'f, 's: 'f>(
     let resplit_sidecars = &setup.resplit_sidecars;
     let mut lints = made_boxed(heap, || crate::engine_lints::LintsStage::new((!skip_lints).then_some(linting.rules), tools.0[blaze_drive::Kind::Lint.index()].0));
     for (file, source, bytes) in setup.lint_texts.drain(..) {
-        if !skip_lints || outlined.binary_search_by_key(&file, |one| one.name).ok().map_or(false, |at| {
-            work::FileEdition::from_byte(outlined[at].edition).map_or(false, |edition| edition.blaze.is_some())
-        }) {
+        if !skip_lints {
             lints.keep_text(file, source, bytes);
         }
     }
@@ -18122,7 +18117,7 @@ fn record_from_clean_outline<'h>(
                 text,
                 path,
                 file.subject(),
-                crate::lints::marks_for_file(edition, text),
+                crate::lints::marks_for_file(text),
                 rules,
                 erased.handle(),
                 &mut parts,
@@ -18236,10 +18231,10 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
         return None;
     }
     let erased = blaze_own::Erased::new(scratch);
-    let extensions = edition.extensions(text);
+    let extensions = edition::Extensions::NONE;
     let file_sig = crate::signature::SignatureFile::new(path.as_bytes());
     let file_subject = file_sig.subject();
-    let marks = crate::lints::marks_for_file(edition, text);
+    let marks = crate::lints::marks_for_file(text);
     let mut changes = GuardedVec::new_in(scratch.arena().alloc());
     let mut delta = 0i64;
     for edit in edits {
@@ -18252,7 +18247,7 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
         delta += i64::from(edit.len) - i64::from(edit.end - old_start);
         if new_changed_text.contains("include")
             || (base != 0 && new_changed_text.starts_with("#!"))
-            || (base == 0 && edition.extensions(old_changed_text) != extensions)
+            || (base == 0 && edition::Extensions::NONE != extensions)
         {
             return None;
         }
@@ -18500,23 +18495,6 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
     Some((made, splice.writes))
 }
 
-#[test]
-fn blaze_resplit_reuses_neighbor_and_matches_full_outline() {
-    let path = "test.bl";
-    check_blaze_resplit(path, work::FileEdition::from(blaze_surface::Edition::E2024).for_path(path), None);
-}
-
-#[test]
-fn blaze_resplit_matches_cold_package_edition_lint_keys() {
-    // No file attribute or extension reveals the package edition.
-    let edition = work::FileEdition {
-        syntax: blaze_surface::Edition::E2024,
-        blaze: Some(edition::BlazeEdition::LATEST),
-    };
-    let rules = blaze_lint::RuleSet::only(&[blaze_lint::Rule::BlazeEditionAsCast]);
-    check_blaze_resplit("src/module.rs", edition, Some(rules));
-}
-
 #[cfg(test)]
 fn check_blaze_resplit(path: &str, edition: work::FileEdition, lints: Option<blaze_lint::RuleSet>) {
     let scratch = Frame::new(bstd::mem::Tag::Query).expect("outline test frame");
@@ -18529,7 +18507,7 @@ fn tail() {}";
     let after = before.replace("{ 1 }", "{ 123 }");
     let source = |text: &str| blaze_ids::ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes());
     let parse = |text: &str| blaze_zir::file_items::outline_with_extensions(
-        text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), erased.handle(),
+        text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, erased.handle(),
     );
     let whole = parse(before);
     assert!(whole.errors().is_empty());
@@ -18546,7 +18524,7 @@ fn tail() {}";
             let mut cold = Vec::new_in(&scratch);
             crate::lints::parts_in(
                 &outline, text, path, crate::signature::SignatureFile::new(path.as_bytes()).subject(),
-                crate::lints::marks_for_file(edition, text), rules, erased.handle(), &mut cold,
+                crate::lints::marks_for_file(text), rules, erased.handle(), &mut cold,
             ).expect("cold lint keys");
             cold.sort_unstable_by_key(|part| part.name);
             assert!(cold.len() > 2);
@@ -18651,7 +18629,7 @@ fn outline_source_regions<'h>(
     let chunks = usize::try_from(workers.get()).unwrap_or(usize::MAX);
     let (whole, ranges) = { let alloc = erased.handle();
         blaze_zir::file_items::outline_parallel_with_ranges(
-            text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), chunks, &par,
+            text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, chunks, &par,
             alloc,
         )
     };
@@ -18707,8 +18685,7 @@ fn outline_one_extra<'h>(
         let outline_source = want.outline_source(source, flags);
         return Ok((Outlined { name: want.name, path, source, outline_source, edition: want.edition, made: Ok(made) }, probed, OutlineExtra::default()));
     }
-    let blaze_edition = work::FileEdition::from_byte(want.edition).map_or(false, |edition| edition.blaze.is_some());
-    let effective_lints = if want.external && !blaze_edition { None } else { lints };
+    let effective_lints = if want.external { None } else { lints };
     let edition_source_id = crate::engine_tasks::edition_source(raw_source, want.edition);
     let outline_source = want.outline_source(edition_source_id, flags);
     let mut extra = OutlineExtra::default();
@@ -18737,7 +18714,7 @@ fn outline_one_extra<'h>(
             if let Ok(text) = core::str::from_utf8(bytes.as_slice()) {
                 if u32::try_from(text.len()).is_ok() {
                     if let Some(file_edition) = work::FileEdition::from_byte(want.edition) {
-                        let edition = file_edition.for_path(real_path_str);
+                        let edition = file_edition;
                         let outline_limit = outline_frame_reserve(scratch.reserved());
                         let (made, sidecar) = match Frame::with_reserve(outline_limit, bstd::mem::Tag::Other) {
                             Err(_) => (Some(Err(Why::Refused {
@@ -18930,7 +18907,7 @@ mod ready_notes_tests {
             assert_eq!(path, if child.module { "a/child/mod.rs" } else { "b/child.rs" });
             let erased = blaze_own::Erased::new(&frame);
             let outline = blaze_zir::file_items::outline_with_extensions(
-                text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), erased.handle(),
+                text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, erased.handle(),
             );
             let record = super::record_from_clean_outline(
                 child.name, path, edition, raw, text, &outline, None, &frame, blaze_own::SharedAlloc::global(),

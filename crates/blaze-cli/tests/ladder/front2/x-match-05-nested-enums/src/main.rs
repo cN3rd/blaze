@@ -30,7 +30,7 @@ fn eval(m: Msg) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if eval(Msg::Draw(Shape::Circle(3))) != 9 {
         1
     } else if eval(Msg::Draw(Shape::Rect { w: 2, h: 5 })) != 10 {
@@ -44,5 +44,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

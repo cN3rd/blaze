@@ -56,7 +56,7 @@ fn run(items: &[&dyn Op], start: u32) -> (u32, u32) {
     (v, ids)
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let items: [&dyn Op; 4] = [&Add(1), &Mul(3), &Add(10), &Neg];
     let (v, ids) = run(&items, 2);
     let (again, _) = run(&items, 0);
@@ -69,5 +69,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

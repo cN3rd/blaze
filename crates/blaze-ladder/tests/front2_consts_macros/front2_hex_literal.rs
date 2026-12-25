@@ -601,7 +601,7 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
     let alloc = blaze_own::testing::heap().alloc();
     let tc = Toolchain::none(alloc);
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
-    let edition = edition::PackageEdition { syntax: edition::Edition::Edition2024, blaze: None };
+    let edition = edition::PackageEdition { syntax: edition::Edition::Edition2024 };
     let unit = |name, root, shown_from, deps| CrateInput {
         name, root, shown_from, deps, key: CrateItemKey(ContentId::of("hex fixture crate", name.as_bytes())),
         edition: syntax_of(edition), implicit: blaze_unit_graph::implicit(edition, &blaze_unit_graph::UnitKind::Lib),

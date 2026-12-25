@@ -116,7 +116,6 @@ impl LeftOut {
             | Front2Refusal::OwnLeftOut { .. }
             | Front2Refusal::NoLangStart { .. }
             | Front2Refusal::Start { .. }
-            | Front2Refusal::NoHostedStart
             | Front2Refusal::StartFact { .. }
             | Front2Refusal::Lazy(..)
             | Front2Refusal::NoRowPath(..) => (Box::default(), None),

@@ -150,7 +150,7 @@ mod tests {
             features: &[],
             cfg: &[],
             deps: &[],
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             script: None,
         };
         let sb = bstd::mem::SharedBump::new(4 * 1024 * 1024, bstd::mem::Tag::Nameres).expect("bump");

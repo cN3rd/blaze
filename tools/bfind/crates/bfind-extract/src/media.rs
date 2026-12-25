@@ -16,7 +16,7 @@
 
 use blaze_deflate::{Limits as DeflateLimits, MAX_RATIO, Why, unzlib};
 use blaze_int::Int;
-use blaze_memchr::{memchr, memmem};
+use memchr::{memchr, memmem};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, FixedString, FixedVec, LinearGuard, SharedAlloc, String as OwnString};
 

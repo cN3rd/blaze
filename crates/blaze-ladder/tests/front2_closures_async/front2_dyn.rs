@@ -44,7 +44,7 @@ fn dyn_types_through_front2() {
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/dyns/src/main.rs".to_string(), MAIN.to_string())];
-    let edition = crate::must_ok(edition::PackageEdition::of_manifest("blaze-2026.11"), "a known edition");
+    let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
     let user = UserCrate { name: "dyns", dir: "/dyns/", root: "/dyns/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -232,7 +232,7 @@ fn typed_receivers_through_front2() {
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/rcvs/src/main.rs".to_string(), RECEIVERS.to_string())];
-    let edition = crate::must_ok(edition::PackageEdition::of_manifest("blaze-2026.11"), "a known edition");
+    let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
     let user = UserCrate { name: "rcvs", dir: "/rcvs/", root: "/rcvs/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();

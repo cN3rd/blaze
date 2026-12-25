@@ -18,7 +18,7 @@ fn pair(t: (u32, u32)) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if pair((0, 0)) != 1 {
         1
     } else if pair((0, 7)) != 2 {
@@ -32,5 +32,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

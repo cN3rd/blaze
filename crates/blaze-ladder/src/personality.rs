@@ -152,7 +152,7 @@ mod tests {
             root,
             shown_from: "/",
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro },
             features: &[],
             deps: &[],
             cfg: &[],

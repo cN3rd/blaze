@@ -36,7 +36,7 @@ impl Tr for P {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let a = [1u8, 2, 3];
     let p: *const [u8] = &a[..];
     let q: *const [u8] = &a[..2];
@@ -65,5 +65,5 @@ fn main() -> std::entry::Status {
     } else {
         42
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

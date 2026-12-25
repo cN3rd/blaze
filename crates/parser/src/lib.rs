@@ -39,8 +39,7 @@ pub(crate) use token_set::TokenSet;
 
 pub use edition::{
     UnsafeHazard, UnsafeHazardSet,
-    BlazeEdition, Edition, Extensions, UnknownBlazeEdition, VerificationEnabled, default_extensions_for_path,
-    is_bl_file, is_blaze_source_ext, is_source_path,
+    Edition, Extensions, VerificationEnabled, is_blaze_source_ext, is_source_path,
 };
 
 pub use crate::{

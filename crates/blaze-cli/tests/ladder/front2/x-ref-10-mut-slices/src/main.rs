@@ -38,7 +38,7 @@ fn zero(s: &mut [u32]) {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let mut v = [1u32, 2, 3, 4, 5];
     reverse(&mut v);
     let one = v[0] == 5 && v[4] == 1 && v[2] == 3;
@@ -57,5 +57,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

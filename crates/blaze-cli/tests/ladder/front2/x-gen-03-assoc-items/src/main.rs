@@ -48,7 +48,7 @@ fn unit_size<T: Shape>() -> usize {
     size_of::<T::Unit>()
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if sides_of::<Tri>() + sides_of::<Quad>() != 7 {
         1
     } else if Tri::NAME_LEN != 1 || Quad::NAME_LEN != 4 {
@@ -60,5 +60,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

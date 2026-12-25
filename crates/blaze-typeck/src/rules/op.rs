@@ -218,9 +218,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     // A trait can be available without a method signature. Wait for numeric
     // fallback before charging an unknown row, just as for a known method.
     fn defer_unknown_operator(&mut self, e: ExprId, args: crate::ty::TyList) -> Result<(), Stop> {
-        if self.body.blaze_edition.is_some_and(edition::BlazeEdition::is_blaze_safe_by_default) {
-            self.unresolved_operators.try_push((e, args)).map_err(|r| crate::error::table_alloc(r.why))?;
-        }
         Ok(())
     }
 
@@ -270,7 +267,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn expr_assign_op(&mut self, f: Frame, e: ExprId, op: BinOp, lhs: ExprId, rhs: ExprId) -> Result<Flow, Stop> {
         if f.state == 0 {
             self.check_place_code(lhs, DiagCode::InvalidCompoundLhs)?;
-            self.smartcast_on_assign(lhs)?;
         }
         self.binop(f, e, op, lhs, rhs, true)
     }
@@ -280,20 +276,17 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let b = self.common.bool_;
         match f.state {
             0 => {
-                self.smartcast_begin_cond()?;
                 self.resume(f, 1)?;
                 self.push_coercible(lhs, b)?;
                 Ok(Flow::Wait)
             }
             1 => {
                 f.b = u32::from(self.diverges);
-                self.smartcast_enter_shortcircuit_rhs(op, lhs)?;
                 self.resume(f, 2)?;
                 self.push_coercible(rhs, b)?;
                 Ok(Flow::Wait)
             }
             _ => {
-                self.smartcast_exit_shortcircuit_rhs()?;
                 self.diverges = f.b != 0;
                 Ok(Flow::Done(b))
             }
@@ -381,7 +374,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 f.u = rhs_var;
                 f.b = 0;
                 f.a = self.common.err.0;
-                let builtin_lhs = self.arithmetic_base(op, lhs_ty);
+                let builtin_lhs = lhs_ty;
                 let lhs_shape = builtin_ops::shape(self.view(builtin_lhs));
                 if builtin_ops::defers(op, assign, lhs_shape) {
                     // `f.b == 3`: the left side is integral, floating, `bool` or `char` (a
@@ -440,8 +433,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     // variable as the solver's answer would have.
                     // Arithmetic produces the base integer, never the input refinement.
                     // Keep the original operand types for overloads and the interval pass.
-                    let builtin_lhs = self.arithmetic_base(op, lhs_ty);
-                    let builtin_rhs = self.arithmetic_base(op, rhs_ty);
+                    let builtin_lhs = lhs_ty;
+                    let builtin_rhs = rhs_ty;
                     let lhs_shape = builtin_ops::shape(self.view(builtin_lhs));
                     let rhs_shape = builtin_ops::shape(self.view(builtin_rhs));
                     if let Decision::Builtin { unify, yields } = builtin_ops::classify(op, assign, lhs_shape, rhs_shape) {
@@ -554,7 +547,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Ok(Flow::Done(self.common.err))
             }
             UnOp::Not | UnOp::Neg => {
-                let t = if op == UnOp::Neg { self.arithmetic_base(BinOp::Sub, t) } else { t };
                 let builtin = if op == UnOp::Not { self.is_integral(t) || self.is_bool(t) } else { self.is_neg_builtin(t) };
                 if builtin {
                     // rustc's `check_expr_unop`: `-x` on an integer variable still owes `Neg`,
@@ -606,7 +598,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// `&` (`raw` false: a reference) and `&raw` (`raw` true: a raw pointer).
     fn expr_borrow(&mut self, f: Frame, e: ExprId, mutbl: Mutbl, operand: ExprId, raw: bool) -> Result<Flow, Stop> {
         if f.state == 0 {
-            self.smartcast_on_borrow(mutbl, operand)?;
             let hint = if let Some(TyView::Ref(_, inner) | TyView::Ptr(_, inner)) = f.expect.to_option().map(|t| self.view(t)) {
                 let inner = self.ty.shallow_resolve(inner);
                 self.rvalue_hint(inner)?
@@ -715,7 +706,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn expr_out_ref(&mut self, f: Frame, _e: ExprId, operand: ExprId) -> Result<Flow, Stop> {
         if f.state == 0 {
             self.check_place(operand)?;
-            self.smartcast_on_borrow(Mutbl::Mut, operand)?;
             let hint = if let Some(TyView::OutRef(inner)) = f.expect.to_option().map(|t| self.view(t)) {
                 let inner = self.ty.shallow_resolve(inner);
                 self.rvalue_hint(inner)?
@@ -760,7 +750,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         match f.state {
             0 => {
                 self.check_place(lhs)?;
-                self.smartcast_on_assign(lhs)?;
                 self.resume(f, 1)?;
                 self.push_expr(lhs, Expectation::None, Then::Nothing)?;
                 Ok(Flow::Wait)

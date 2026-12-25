@@ -13,7 +13,7 @@
 //! Pure `#![no_std]`, `#![blaze::sans_io]`, zero `unsafe`, explicit allocators.
 
 use bfind_expr::GuardedVec;
-use blaze_memchr::{memchr, memrchr};
+use memchr::{memchr, memrchr};
 use blaze_own::{AllocFailure, SharedAlloc, String as OwnString};
 use blaze_search::normalize::{ScriptKind, dominant_script, for_each_token};
 

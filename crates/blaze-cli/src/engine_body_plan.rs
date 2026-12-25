@@ -1794,7 +1794,6 @@ mod tests {
                 std: blaze_unit_graph::StdIs::Rust,
                 prelude: blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2021),
                 proc_macro: false,
-                entry: false,
             },
             script: None,
         };
@@ -1848,9 +1847,9 @@ mod tests {
         let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(
             aligned(&items_bytes, bump),
             alloc,
-            move |index, _, _, edition, blaze| {
+            move |index, _, _, edition| {
                 (index == 0)
-                    .then(|| blaze_scope::items_record::CurrentFile::from_text_with_edition(index, src, edition, blaze, bump))
+                    .then(|| blaze_scope::items_record::CurrentFile::from_text(index, src, edition, bump))
                     .transpose()
             },
         )

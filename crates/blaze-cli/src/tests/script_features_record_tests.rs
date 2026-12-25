@@ -98,7 +98,7 @@ fn hello<'a>(alloc: Alloc<'a>) -> (Lock<'a>, UnitGraph<'a>) {
         kind: UnitKind::Lib,
         for_host: false,
         feature_side: blaze_unit_graph::HostFeatureSide::Target,
-        edition: PackageEdition { syntax: Syntax::Edition2021, blaze: None },
+        edition: PackageEdition { syntax: Syntax::Edition2021 },
         crate_name: s("hello"),
         root: s("src/lib.rs"),
         features: Scratch::from_iter([], alloc),

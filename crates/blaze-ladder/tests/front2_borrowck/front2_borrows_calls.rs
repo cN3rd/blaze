@@ -30,7 +30,7 @@ use blaze_ladder::front2::borrows::BorrowVerdict;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const MAIN: &str = "fn main() {}
 

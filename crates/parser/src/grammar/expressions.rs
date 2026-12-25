@@ -4,7 +4,7 @@ use super::{
     BlockLike, CompletedMarker, Marker, PATH_NAME_REF_KINDS, PATH_NAME_REF_OR_INDEX_KINDS, Parser,
     Sink, SyntaxKind, TokenSet, attributes, delimited, depth_limit_error, error_block, generic_args,
     items, name_ref, name_ref_mod_path, name_ref_mod_path_or_index, name_ref_or_index, paths,
-    patterns, types, uniq,
+    patterns, types,
 };
 use crate::SyntaxKind::{
     AMP, AMP2, AMPEQ, ARG_LIST, AS_KW, AT, AWAIT_EXPR, AWAIT_KW, BANG, BIN_EXPR, CALL_EXPR, CARET,
@@ -624,10 +624,7 @@ fn lhs<S: Sink>(p: &mut Parser<'_, S>, r: Restrictions) -> Option<(CompletedMark
                 p.bump_remap(RAW_KW);
             }
         } else if !p.eat(MUT_KW) {
-            if uniq::at_expr(p) {
-                // `&uniq expr` (`#![blaze::uniq]`): the `mut` of `&mut expr`, spelled `uniq`.
-                p.bump_remap(MUT_KW);
-            } else if p.at_contextual_kw(OUT_KW)
+            if p.at_contextual_kw(OUT_KW)
                 && matches!(p.nth(1), IDENT | SELF_KW | SUPER_KW | CRATE_KW | SELF_TYPE_KW)
             {
                 // `&out place`: write-only definite-init output reference borrow.

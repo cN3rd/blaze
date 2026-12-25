@@ -176,7 +176,7 @@ impl<'a> SourceTexts<'a> for World {
 /// The three crates of `world` resolved into `root`.
 fn solve<'r>(root: &'r TestRoot, world: &World) -> Names<'r> {
     let derive = input("codecs_derive", "/codecs_derive/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [
         CrateInput { cfg: USER_CFG, ..input("user", "/user/lib.rs", &[("codecs", 1)]) },
         input("codecs", "/codecs/lib.rs", &[("codecs_derive", 2)]),

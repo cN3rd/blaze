@@ -23,7 +23,7 @@ use blaze_ladder::resolve::{Ns, Paths};
 
 use toolchain_store::{Made, front_over_records};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const MAIN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {
     out.line(cx, \"Hello, world!\")?;

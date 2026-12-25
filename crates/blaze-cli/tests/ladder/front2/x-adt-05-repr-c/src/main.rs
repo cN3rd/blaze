@@ -44,7 +44,7 @@ struct D {
     inner: B,
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if size_of::<A>() != 12 || align_of::<A>() != 4 {
         1
     } else if offset_of!(A, b) != 4 || offset_of!(A, c) != 8 {
@@ -58,5 +58,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

@@ -23,7 +23,7 @@ use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_text::{Put, Writes};
 
-use super::{Caps, Counts, Coverage, Edit, Output, Position, edition_fix_box, fix_box_into};
+use super::{Caps, Counts, Coverage, Edit, Output, Position};
 use super::text::Sink;
 use crate::{PatchRef, Severity, WitnessKind, WitnessStepRef};
 
@@ -294,9 +294,6 @@ fn agent_fields<'a>(out: &mut impl Output<'a>, plain: &Plain<'_>, checked: Check
         out.str("fix: ");
         agent_edit(out, fix);
     }
-    if let Some(guidance) = edition_fix_box(plain.code) {
-        fix_box_into(out, &guidance, Caps::LINES);
-    }
 }
 
 fn indent(out: &mut impl Put, plain: &Plain<'_>) {
@@ -403,29 +400,6 @@ fn json_fields(out: &mut impl Put, plain: &Plain<'_>, checked: CheckedPlain<'_>)
             out.str("null");
         }
         Some(fix) => json_edit(out, fix),
-    }
-    if let Some(guidance) = edition_fix_box(plain.code) {
-        out.str(",\"guidance\":[");
-        for (index, option) in guidance.options.iter().enumerate() {
-            if index != 0 {
-                out.char(',');
-            }
-            out.str("{\"label\":");
-            out.json_str(option.label);
-            out.str(",\"file_hint\":");
-            out.json_str(option.file_hint);
-            out.str(",\"command\":");
-            out.json_str(option.command);
-            out.str(",\"code_lines\":[");
-            for (index, line) in option.code_lines.iter().enumerate() {
-                if index != 0 {
-                    out.char(',');
-                }
-                out.json_str(line);
-            }
-            out.str("]}");
-        }
-        out.char(']');
     }
 }
 

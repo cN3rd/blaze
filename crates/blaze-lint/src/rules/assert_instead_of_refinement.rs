@@ -301,9 +301,9 @@ mod tests {
     #[test]
     fn flags_leading_parameter_guard_asserts() {
         let typed = "pub comptime fn array(comptime n: usize) -> type { assert!(n > 0); [u8; n] }";
-        assert_eq!(found(R, typed, FILE.in_blaze_edition()), [("assert-instead-of-refinement", "assert!(n > 0)")]);
+        assert_eq!(found(R, typed, FILE), [("assert-instead-of-refinement", "assert!(n > 0)")]);
         let control = "comptime fn array(comptime n: usize) -> type { assert!(other > 0); [u8; n] }";
-        assert!(found(R, control, FILE.in_blaze_edition()).is_empty());
+        assert!(found(R, control, FILE).is_empty());
         assert!(
             found(R, "fn div(x: u32, d: u32) -> u32 { assert!(d > 0); x / d }", FILE)
                 == [("assert-instead-of-refinement", "assert!(d > 0)")]

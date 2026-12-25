@@ -83,7 +83,7 @@ blaze-base64.workspace = true
 blaze-hex.workspace = true
 blaze-zstd.workspace = true
 blaze-bzip2.workspace = true
-blaze-bitflags.workspace = true
+bitflags.workspace = true
 blaze-columns.workspace = true
 blaze-deflate.workspace = true
 blaze-ecs = { workspace = true, optional = true }
@@ -94,6 +94,7 @@ blaze-h2 = { workspace = true, optional = true }
 blaze-int.workspace = true
 blaze-math.workspace = true
 blaze-memchr.workspace = true
+memchr.workspace = true
 blaze-search = { workspace = true, optional = true }
 blaze-semver.workspace = true
 blaze-sort.workspace = true

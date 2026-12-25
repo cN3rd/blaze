@@ -36,7 +36,7 @@ fn pick(c: bool) -> E {
     if c { E::C } else { E::D }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if F::X as i32 != 0 || F::Y as i32 != 1 || F::Z as i32 != 2 {
         1
     } else if E::A as i32 != 1 || E::B as i32 != 5 || E::C as i32 != 6 || E::D as i32 != -2 || E::G as i32 != -1 {
@@ -48,5 +48,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

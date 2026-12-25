@@ -141,7 +141,7 @@ fn verdicts() -> Vec<(&'static str, Option<usize>)> {
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let mut crates: Vec<CrateInput<'_>> = inputs.crates();
     let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(u32::try_from(i).must("crate index")));
-    let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro"), bstd: at("bstd") };
+    let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
     assert!(sysroot.core.is_some(), "the toolchain at {shelf} has a `core` unit");
     let first = crates.len();
     let user_deps: &'static [(&'static str, usize)] = Box::leak(vec![("t", first), ("t24", first + 1)].into_boxed_slice());
@@ -158,7 +158,7 @@ fn verdicts() -> Vec<(&'static str, Option<usize>)> {
             name,
             key: CrateItemKey(ContentId::of("blaze-ladder tracing edition test crate", name.as_bytes())),
             edition: ed,
-            implicit: Implicit { prelude: Prelude::Rust(prelude), proc_macro: false, entry: false, ..user_implicit },
+            implicit: Implicit { prelude: Prelude::Rust(prelude), proc_macro: false, ..user_implicit },
             root,
             shown_from: if name == "t" { "/t/" } else { "/t24/" },
             features: &[],

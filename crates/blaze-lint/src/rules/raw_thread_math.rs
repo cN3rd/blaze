@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn flags_raw_thread_math_and_raw_barriers_in_kernels() {
-        let scope = FILE.in_blaze_edition();
+        let scope = FILE;
         let src = "fn f(t: Thread) { t.global().y * (w + padding) + offset |> convert }";
         assert_eq!(found(R, src, scope), [("raw-thread-index", "global().y * (w + padding) +")]);
         let control = "fn f(t: Thread) { t.global().y * (w + padding) |> convert }";

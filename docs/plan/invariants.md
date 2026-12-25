@@ -780,11 +780,6 @@ By level: 238 tested, 96 simulated, 1 model-checked, 16 proved.
 - **`the_matcher_agrees_with_the_model`** *tested* (`crates/blaze-audit/src/tests.rs`): for every set of `patched` ranges of one or two comparators of every operator, with one, two or three parts, and every version with parts up to [`MOST_PART`] + 1, [`affected`] says what the part-by-part model of cargo's comparators says.
   Controls: `a_caret_that_keeps_only_the_major`.
 
-### blaze-bitflags
-
-- **`case`** *tested* (`crates/blaze-bitflags/src/tests.rs`): each operation on two drawn sets is the model's on their bits.
-  Controls: `a_complement_that_keeps_undeclared_bits`.
-
 ### blaze-core
 
 - **`next_is_the_doubling_schedule`** *proved* (`crates/blaze-core/lean/BlazeCore/Busy.lean`) (`crates/blaze-core/src/busy.rs`): [`next`] is [`doubling`], for every number of tries (past the shift's limit of 20 too) and every time waited (past the bound too). Its control is `the_oracle_catches_a_doubling_never_capped`.

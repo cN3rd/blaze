@@ -27,7 +27,7 @@ fn feed<F: FnMut(u32) -> u32>(mut f: F, upto: u32) -> u32 {
     last
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let mut count = 0u32;
     call_n(|| count += 1, 5);
     let mut s = 0u32;
@@ -51,5 +51,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

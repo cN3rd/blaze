@@ -31,7 +31,7 @@ fn every_hosted_rung_writes_its_expected_output_through_the_table() {
         // and returns without starting threads or retaining the table.
         let host = unsafe { HostTable::new(&table, &*hosting) };
         let edition = rungs::x::edition_of(&dir);
-        let shelf = rungs::x::on_shelf(&edition).then(rungs::x::shelf);
+        let shelf = rungs::x::on_shelf(&dir).then(rungs::x::shelf);
         let new = blaze_ladder::run::NewFront { package: "ladder", edition: &edition, shelf: shelf.as_deref(), overflow: rungs::x::overflow_of(&dir) };
         let got = match blaze_ladder::run::run(&views, "src/main.rs", Some(host), new, shared) {
             Ok(got) => got,

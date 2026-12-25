@@ -279,7 +279,7 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
         name,
         key: CrateItemKey(ContentId::of("blaze-ladder local_inner hygiene", name.as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         root,
         shown_from: "/",
         features: &[],
@@ -325,7 +325,7 @@ fn build_records() -> (&'static Names<'static>, &'static Records<'static>) {
         input("dep", "/dep/lib.rs", &[("core", CORE_AT)]),
         input("core", "/core/lib.rs", &[]),
     ];
-    let sysroot = Sysroot { core: Some(CrateId(crate::must_ok(u32::try_from(CORE_AT), "crate index"))), alloc: None, std: None, proc_macro: None, bstd: None };
+    let sysroot = Sysroot { core: Some(CrateId(crate::must_ok(u32::try_from(CORE_AT), "crate index"))), alloc: None, std: None, proc_macro: None };
     let bump = blaze_own::testing::bump();
     let names: &'static Names<'static> = bump.alloc_val(
         resolve_crates(&crates, sysroot, &Texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}")),

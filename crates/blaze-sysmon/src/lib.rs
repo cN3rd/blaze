@@ -75,9 +75,9 @@ impl RawGpuSample {
     }
 
     /// Clones this GPU sample into `alloc`.
-    pub fn clone_in(&self) -> RawGpuSample using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> RawGpuSample {
         RawGpuSample {
-            model: String::from_str(self.model.as_str()),
+            model: String::from_str(self.model.as_str(), alloc),
             core_count: self.core_count,
             device_util_pct: self.device_util_pct,
             renderer_util_pct: self.renderer_util_pct,
@@ -633,7 +633,7 @@ impl<'a> SysMonEngine<'a> {
     /// For duplicate PIDs the first observation supplies both counters and display data.
     /// Construct the snapshot with the same allocator used for this engine.
     pub fn ingest(&mut self, #[blaze::consumes] snap: RawSnapshot) {
-        with alloc = self.owner.1 { self.owner.0.apply_snapshot(snap) }
+        { let alloc = self.owner.1; self.owner.0.apply_snapshot(snap, alloc) }
     }
 
     /// Sets the active sort column. Clicking the same column toggles ascending/descending;
@@ -665,9 +665,9 @@ impl<'a> SysMonEngine<'a> {
     /// Toggles collapse state for `pid` in tree mode, rebuilding rows immediately.
     pub fn toggle_collapse(&mut self, pid: u32) {
         let (state, alloc) = &mut *self.owner;
-        with alloc = *alloc {
-            if !state.collapsed.remove(&pid) {
-                state.collapsed.insert(pid);
+        { let alloc = *alloc;
+            if !state.collapsed.remove(&pid, alloc) {
+                state.collapsed.insert(pid, alloc);
             }
         }
         state.rebuild_rows(*alloc);
@@ -676,9 +676,9 @@ impl<'a> SysMonEngine<'a> {
     /// Updates the case-insensitive filter query and rebuilds rows immediately.
     pub fn set_filter(&mut self, query: &str) {
         let (state, alloc) = &mut *self.owner;
-        with alloc = *alloc {
+        { let alloc = *alloc;
             state.filter.clear();
-            state.filter.push_str(query);
+            state.filter.push_str(query, alloc);
         }
         state.rebuild_rows(*alloc);
     }
@@ -796,12 +796,13 @@ impl<'a> SysMonEngine<'a> {
         folder: &str,
         own_pid: u32,
         pane_roots: &[ShellPanePid],
-    ) -> FolderProcSummary using alloc: Alloc<'b> {
+        alloc: Alloc<'b>,
+    ) -> FolderProcSummary {
         let mut entries: Vec<FolderProcEntry> = Vec::new();
         let state = &self.owner.0;
         if folder.is_empty() || state.computed_procs.is_empty() {
             return FolderProcSummary {
-                folder: String::from_str(folder),
+                folder: String::from_str(folder, alloc),
                 entries,
                 total_cpu_pct: 0.0,
                 total_gpu_pct: 0.0,
@@ -813,17 +814,17 @@ impl<'a> SysMonEngine<'a> {
 
         let mut by_pid = BTreeMap::new();
         for proc in state.computed_procs.iter() {
-            by_pid.insert(proc.pid, proc);
+            by_pid.insert(proc.pid, proc, alloc);
         }
 
         // Index pane root PID -> ShellPanePid and identify panes whose root cwd is in `folder`.
         let mut pane_by_pid = BTreeMap::new();
         let mut panes_in_folder = BTreeSet::new();
         for &root in pane_roots.iter().rev() {
-            pane_by_pid.insert(root.pid, root);
+            pane_by_pid.insert(root.pid, root, alloc);
             if let Some(root_proc) = by_pid.get(&root.pid) {
                 if path_is_within(root_proc.cwd.as_str(), folder) {
-                    panes_in_folder.insert(root.pane_id);
+                    panes_in_folder.insert(root.pane_id, alloc);
                 }
             }
         }
@@ -896,7 +897,7 @@ impl<'a> SysMonEngine<'a> {
             };
             let parent_name = match by_pid.get(&proc.ppid) {
                 Some(parent) if proc.ppid != 0 && proc.ppid != proc.pid => {
-                    String::from_str(parent.name.as_str())
+                    String::from_str(parent.name.as_str(), alloc)
                 }
                 Some(_) | None => String::new(),
             };
@@ -906,7 +907,7 @@ impl<'a> SysMonEngine<'a> {
             let mut origin_app_name = String::new();
 
             if shell_pane.is_some() {
-                origin_app_name.push_str("blaze-shell");
+                origin_app_name.push_str("blaze-shell", alloc);
                 origin_app_bundle_path = by_pid.get(&own_pid).and_then(|p| p.app_bundle_path.as_deref());
                 origin_app_pos = ancestors.clone().position(|p| p.pid == own_pid);
             } else {
@@ -929,10 +930,10 @@ impl<'a> SysMonEngine<'a> {
                     }
                     origin_app_pos = Some(app_pos);
                     origin_app_bundle_path = Some(bundle);
-                    origin_app_name.push_str(app_display_name(bundle));
+                    origin_app_name.push_str(app_display_name(bundle), alloc);
                 } else if let Some(bundle) = proc.app_bundle_path.as_ref() {
                     origin_app_bundle_path = Some(bundle.as_str());
-                    origin_app_name.push_str(app_display_name(bundle.as_str()));
+                    origin_app_name.push_str(app_display_name(bundle.as_str()), alloc);
                 } else {
                     for anc in ancestors.clone() {
                         if anc.pid == own_pid {
@@ -940,7 +941,7 @@ impl<'a> SysMonEngine<'a> {
                         }
                         let name = anc.name.as_str();
                         if !is_os_wrapper_for_origin(name) {
-                            origin_app_name.push_str(name);
+                            origin_app_name.push_str(name, alloc);
                             break;
                         }
                     }
@@ -978,9 +979,9 @@ impl<'a> SysMonEngine<'a> {
             for (i, &hop) in hop_buf.iter().take(hop_len).enumerate() {
                 if (i >= tail || (i == 0 && keep_origin)) && !last.eq_ignore_ascii_case(hop) {
                     if !origin_chain.is_empty() {
-                        origin_chain.push_str(" › ");
+                        origin_chain.push_str(" › ", alloc);
                     }
-                    origin_chain.push_str(hop);
+                    origin_chain.push_str(hop, alloc);
                     last = hop;
                 }
             }
@@ -988,15 +989,15 @@ impl<'a> SysMonEngine<'a> {
             entries.push(FolderProcEntry {
                 pid: proc.pid,
                 ppid: proc.ppid,
-                name: String::from_str(proc.name.as_str()),
+                name: String::from_str(proc.name.as_str(), alloc),
                 parent_name,
-                cwd: String::from_str(proc.cwd.as_str()),
-                rel_dir: String::from_str(relative_subpath(proc.cwd.as_str(), folder)),
-                exe_path: String::from_str(proc.exe_path.as_str()),
+                cwd: String::from_str(proc.cwd.as_str(), alloc),
+                rel_dir: String::from_str(relative_subpath(proc.cwd.as_str(), folder), alloc),
+                exe_path: String::from_str(proc.exe_path.as_str(), alloc),
                 app_bundle_path: proc
                     .app_bundle_path
                     .as_ref()
-                    .map(|p| String::from_str(p.as_str())),
+                    .map(|p| String::from_str(p.as_str(), alloc)),
                 cpu_pct: proc.cpu_pct,
                 gpu_pct: proc.gpu_pct,
                 mem_bytes: proc.mem_bytes,
@@ -1006,9 +1007,10 @@ impl<'a> SysMonEngine<'a> {
                 via_descendant,
                 shell_pane,
                 origin_app_name,
-                origin_app_bundle_path: origin_app_bundle_path.map(|p| String::from_str(p)),
+                origin_app_bundle_path: origin_app_bundle_path.map(|p| String::from_str(p, alloc)),
                 origin_chain,
-            });
+            },
+            alloc);
         }
 
         panes_in_folder.drop_with(alloc);
@@ -1035,12 +1037,12 @@ impl<'a> SysMonEngine<'a> {
         }
         let is_hot = total_cpu_pct >= HOT_CPU_PCT || total_gpu_pct >= HOT_GPU_PCT || any_entry_hot;
         let primary_name = match entries.first() {
-            Some(first) => String::from_str(first.name.as_str()),
+            Some(first) => String::from_str(first.name.as_str(), alloc),
             None => String::new(),
         };
 
         FolderProcSummary {
-            folder: String::from_str(folder),
+            folder: String::from_str(folder, alloc),
             entries,
             total_cpu_pct,
             total_gpu_pct,
@@ -1068,7 +1070,7 @@ fn release_monitor(#[blaze::consumes] (state, alloc): (MonitorState, Alloc<'_>))
 }
 
 impl MonitorState {
-    fn apply_snapshot(&mut self, #[blaze::consumes] snap: RawSnapshot) using alloc: Alloc<'_> {
+    fn apply_snapshot(&mut self, #[blaze::consumes] snap: RawSnapshot, alloc: Alloc<'_>) {
         let mut snap = LinearGuard::new(snap, |s| s.drop_with(alloc));
         if (self.paused && self.sample_count > 0)
             || self.prev_timestamp_ns.is_some_and(|prev| snap.timestamp_ns <= prev)
@@ -1087,18 +1089,19 @@ impl MonitorState {
                 gpu_time_ns: proc.gpu_time_ns,
                 disk_read_bytes: proc.disk_read_bytes,
                 disk_write_bytes: proc.disk_write_bytes,
-            });
+            },
+            alloc);
             if proc.app_bundle_path.is_none() {
                 if let Some(bundle) = extract_app_bundle_path(proc.exe_path.as_str()) {
-                    let path = String::from_str(bundle);
+                    let path = String::from_str(bundle, alloc);
                     replace_linear(&mut proc.app_bundle_path, Some(path)).drop_with(alloc);
                 }
             }
         }
         let additional = next_prev_procs.len().saturating_sub(self.computed_procs.len());
-        self.computed_procs.reserve(additional);
+        self.computed_procs.reserve(additional, alloc);
         let additional = snap.cores.len().saturating_sub(self.core_utils.len());
-        self.core_utils.reserve(additional);
+        self.core_utils.reserve(additional, alloc);
         let mut snap = LinearGuard::dismiss(snap);
 
         // 1. Per-core and aggregate CPU delta utilization.
@@ -1117,14 +1120,14 @@ impl MonitorState {
                 let d_idle = tick_delta(cur.idle, prev.idle, range);
                 let d_active = d_user + d_sys + d_nice;
                 let d_total = d_active + d_idle;
-                self.core_utils.push(counter_pct(d_active, d_total, 100.0));
+                self.core_utils.push(counter_pct(d_active, d_total, 100.0), alloc);
                 sum_active += d_active;
                 sum_total += d_total;
             }
             self.total_cpu_pct = counter_pct(sum_active, sum_total, 100.0);
         } else {
             for _ in 0..snap.cores.len() {
-                self.core_utils.push(0.0);
+                self.core_utils.push(0.0, alloc);
             }
             self.total_cpu_pct = 0.0;
         }
@@ -1188,7 +1191,8 @@ impl MonitorState {
                 disk_bps,
                 threads: proc.threads,
                 start_time_secs: proc.start_time_secs,
-            });
+            },
+            alloc);
         }
 
         snap.processes.drop_with(alloc);
@@ -1233,18 +1237,18 @@ impl MonitorState {
             return;
         }
         if self.tree_mode {
-            with alloc = alloc { self.rebuild_tree_rows(); }
+            self.rebuild_tree_rows(alloc);
         } else {
-            with alloc = alloc { self.rebuild_flat_rows(); }
+            self.rebuild_flat_rows(alloc);
         }
     }
 
-    fn rebuild_flat_rows(&mut self) using alloc: Alloc<'_> {
+    fn rebuild_flat_rows(&mut self, alloc: Alloc<'_>) {
         let query = self.filter.as_str();
         let mut matching: Vec<&ComputedProc> = Vec::new();
         for proc in self.computed_procs.iter() {
             if matches_filter(proc, query) {
-                matching.push(proc);
+                matching.push(proc, alloc);
             }
         }
 
@@ -1283,13 +1287,13 @@ impl MonitorState {
                 ancestor_mask: 0,
                 child_count: 0,
                 tree_prefix: String::new(),
-                name: String::from_str(proc.name.as_str()),
-                cwd: String::from_str(proc.cwd.as_str()),
-                exe_path: String::from_str(proc.exe_path.as_str()),
+                name: String::from_str(proc.name.as_str(), alloc),
+                cwd: String::from_str(proc.cwd.as_str(), alloc),
+                exe_path: String::from_str(proc.exe_path.as_str(), alloc),
                 app_bundle_path: proc
                     .app_bundle_path
                     .as_ref()
-                    .map(|p| String::from_str(p.as_str())),
+                    .map(|p| String::from_str(p.as_str(), alloc)),
                 cpu_pct: proc.cpu_pct,
                 subtree_cpu_pct: proc.cpu_pct,
                 gpu_pct: proc.gpu_pct,
@@ -1302,12 +1306,13 @@ impl MonitorState {
                 threads: proc.threads,
                 subtree_threads: proc.threads,
                 start_time_secs: proc.start_time_secs,
-            });
+            },
+            alloc);
         }
         matching.drop_with(alloc);
     }
 
-    fn rebuild_tree_rows(&mut self) using alloc: Alloc<'_> {
+    fn rebuild_tree_rows(&mut self, alloc: Alloc<'_>) {
         let n = self.computed_procs.len();
         let query = self.filter.as_str();
         let filtering = !query.is_empty();
@@ -1315,27 +1320,27 @@ impl MonitorState {
         // 1. Map each unique PID to its index.
         let mut pid_to_idx = BTreeMap::new();
         for (i, proc) in self.computed_procs.iter().enumerate() {
-            pid_to_idx.insert(proc.pid, i);
+            pid_to_idx.insert(proc.pid, i, alloc);
         }
 
         // 2. Resolve parent index per node, treating ppid == 0 or self-parent as root.
         let initial = n.min(4096);
-        let mut parent_idx: Vec<Option<usize>> = Vec::with_capacity(initial);
+        let mut parent_idx: Vec<Option<usize>> = Vec::with_capacity(initial, alloc);
         for proc in self.computed_procs.iter() {
             let parent = if proc.ppid == 0 || proc.ppid == proc.pid {
                 None
             } else {
                 pid_to_idx.get(&proc.ppid).copied()
             };
-            parent_idx.push(parent);
+            parent_idx.push(parent, alloc);
         }
         pid_to_idx.drop_with(alloc);
 
         // 3. Break any multi-node parent cycles defensively so the graph is a strict forest.
         // state: 0 = unvisited, 1 = on current path, 2 = verified acyclic.
-        let mut state: Vec<u8> = Vec::with_capacity(initial);
+        let mut state: Vec<u8> = Vec::with_capacity(initial, alloc);
         for _ in 0..n {
-            state.push(0);
+            state.push(0, alloc);
         }
         let mut path: Vec<usize> = Vec::new();
         for start in 0..n {
@@ -1346,7 +1351,7 @@ impl MonitorState {
             let mut cur = start;
             while let Some(mark) = state.get_mut_at(cur) {
                 *mark = 1;
-                path.push(cur);
+                path.push(cur, alloc);
                 let Some(parent) = parent_idx.get_mut_at(cur) else { break };
                 let Some(p) = *parent else { break };
                 match state.as_slice().get(p) {
@@ -1370,35 +1375,35 @@ impl MonitorState {
         state.drop_with(alloc);
 
         // 4. Build parent -> children adjacency lists and roots list.
-        let mut children: Vec<Vec<usize>> = Vec::with_capacity(initial);
+        let mut children: Vec<Vec<usize>> = Vec::with_capacity(initial, alloc);
         for _ in 0..n {
-            children.push(Vec::new());
+            children.push(Vec::new(), alloc);
         }
         let mut roots: Vec<usize> = Vec::new();
         for (i, parent) in parent_idx.as_mut_slice().iter_mut().enumerate() {
             if let Some(p) = *parent {
                 if let Some(list) = children.get_mut_at(p) {
-                    list.push(i);
+                    list.push(i, alloc);
                     continue;
                 }
                 // Keep traversal and bottom-up aggregation consistent for orphan nodes.
                 *parent = None;
             }
-            roots.push(i);
+            roots.push(i, alloc);
         }
 
         // 5. Compute top-down order iteratively so its reverse is a valid bottom-up post-order.
-        let mut order: Vec<usize> = Vec::with_capacity(initial);
+        let mut order: Vec<usize> = Vec::with_capacity(initial, alloc);
         // Reuse the cycle walk's scratch space. Each process in the
         // cycle-free forest enters the stack exactly once.
         for &r in roots.iter() {
-            path.push(r);
+            path.push(r, alloc);
         }
         while let Some(node) = path.pop() {
-            order.push(node);
+            order.push(node, alloc);
             if let Some(list) = children.as_slice().get(node) {
                 for &child in list.iter() {
-                    path.push(child);
+                    path.push(child, alloc);
                 }
             }
         }
@@ -1416,7 +1421,7 @@ impl MonitorState {
             descendants: u32,
             visible: bool,
         }
-        let mut totals: Vec<Subtree<'_>> = Vec::with_capacity(initial);
+        let mut totals: Vec<Subtree<'_>> = Vec::with_capacity(initial, alloc);
         for proc in self.computed_procs.iter() {
             totals.push(Subtree {
                 proc,
@@ -1427,7 +1432,8 @@ impl MonitorState {
                 threads: proc.threads,
                 descendants: 0,
                 visible: !filtering || matches_filter(proc, query),
-            });
+            },
+            alloc);
         }
 
         for &idx in order.iter().rev() {
@@ -1497,7 +1503,7 @@ impl MonitorState {
             ancestor_mask: u64,
         }
 
-        let mut stack: Vec<DfsFrame> = Vec::with_capacity(initial);
+        let mut stack: Vec<DfsFrame> = Vec::with_capacity(initial, alloc);
         let root_count = roots.len();
         for (pos, &r) in roots.iter().enumerate().rev() {
             stack.push(DfsFrame {
@@ -1505,7 +1511,8 @@ impl MonitorState {
                 depth: 0,
                 is_last: pos + 1 == root_count,
                 ancestor_mask: 0,
-            });
+            },
+            alloc);
         }
 
         while let Some(frame) = stack.pop() {
@@ -1521,15 +1528,15 @@ impl MonitorState {
                 // arbitrarily deep chains. Keep depth up to the row's u16 limit.
                 for level in 0..(frame.depth - 1).min(64) {
                     if ancestor_mask & (1u64 << level) != 0 {
-                        tree_prefix.push_str("│  ");
+                        tree_prefix.push_str("│  ", alloc);
                     } else {
-                        tree_prefix.push_str("   ");
+                        tree_prefix.push_str("   ", alloc);
                     }
                 }
                 if frame.is_last {
-                    tree_prefix.push_str("└─ ");
+                    tree_prefix.push_str("└─ ", alloc);
                 } else {
-                    tree_prefix.push_str("├─ ");
+                    tree_prefix.push_str("├─ ", alloc);
                 }
             }
 
@@ -1547,13 +1554,13 @@ impl MonitorState {
                 ancestor_mask,
                 child_count: node.descendants,
                 tree_prefix,
-                name: String::from_str(proc.name.as_str()),
-                cwd: String::from_str(proc.cwd.as_str()),
-                exe_path: String::from_str(proc.exe_path.as_str()),
+                name: String::from_str(proc.name.as_str(), alloc),
+                cwd: String::from_str(proc.cwd.as_str(), alloc),
+                exe_path: String::from_str(proc.exe_path.as_str(), alloc),
                 app_bundle_path: proc
                     .app_bundle_path
                     .as_ref()
-                    .map(|p| String::from_str(p.as_str())),
+                    .map(|p| String::from_str(p.as_str(), alloc)),
                 cpu_pct: proc.cpu_pct,
                 subtree_cpu_pct: node.cpu,
                 gpu_pct: proc.gpu_pct,
@@ -1566,7 +1573,8 @@ impl MonitorState {
                 threads: proc.threads,
                 subtree_threads: node.threads,
                 start_time_secs: proc.start_time_secs,
-            });
+            },
+            alloc);
 
             if has_children && !collapsed {
                 let child_mask = if !frame.is_last && (1..=64).contains(&frame.depth) {
@@ -1581,7 +1589,8 @@ impl MonitorState {
                         depth: frame.depth.saturating_add(1),
                         is_last: pos + 1 == count,
                         ancestor_mask: child_mask,
-                    });
+                    },
+                    alloc);
                 }
             }
         }
@@ -1706,14 +1715,15 @@ mod tests {
         disk_read_bytes: u64,
         disk_write_bytes: u64,
         threads: u32,
-    ) -> RawProcess using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> RawProcess {
         RawProcess {
             pid,
             ppid,
             uid: 501,
-            name: String::from_str(name),
+            name: String::from_str(name, alloc),
             cwd: String::new(),
-            exe_path: String::from_str(exe_path),
+            exe_path: String::from_str(exe_path, alloc),
             app_bundle_path: None,
             cpu_time_ns,
             gpu_time_ns,
@@ -1731,9 +1741,10 @@ mod tests {
         dev: f32,
         ren: f32,
         tiler: f32,
-    ) -> RawGpuSample using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> RawGpuSample {
         RawGpuSample {
-            model: String::from_str(model),
+            model: String::from_str(model, alloc),
             core_count: 16,
             device_util_pct: dev,
             renderer_util_pct: ren,
@@ -1772,10 +1783,10 @@ mod tests {
         engine.toggle_pause();
         assert!(engine.paused());
 
-        with alloc = alloc {
+        {
             let mut cores1 = Vec::new();
-            cores1.push(CoreTicks { user: 100, system: 50, idle: 850, nice: 0 });
-            cores1.push(CoreTicks { user: 200, system: 100, idle: 700, nice: 0 });
+            cores1.push(CoreTicks { user: 100, system: 50, idle: 850, nice: 0 }, alloc);
+            cores1.push(CoreTicks { user: 200, system: 100, idle: 700, nice: 0 }, alloc);
             let mut procs1 = Vec::new();
             procs1.push(make_proc(
                 10,
@@ -1788,13 +1799,15 @@ mod tests {
                 10_000,
                 5_000,
                 4,
-            ));
+                alloc,
+            ),
+            alloc);
             engine.ingest(RawSnapshot {
                 timestamp_ns: 1_000_000_000,
                 wall_time_secs: 1_700_000_000,
                 cores: cores1,
                 mem: make_mem(1000, 300, 150, 50),
-                gpu: make_gpu("Apple M4 Max", 25.0, 20.0, 15.0),
+                gpu: make_gpu("Apple M4 Max", 25.0, 20.0, 15.0, alloc),
                 processes: procs1,
                 load_avg: [1.5, 1.2, 0.9],
                 uptime_secs: 3600,
@@ -1807,7 +1820,7 @@ mod tests {
         assert_eq!(engine.mem().used_bytes(), 500);
         assert!((engine.mem().used_pct() - 50.0).abs() < 1e-4);
         assert_eq!(engine.gpu().model.as_str(), "Apple M4 Max");
-        let copy = with alloc = alloc { engine.gpu().clone_in() };
+        let copy = { engine.gpu().clone_in(alloc) };
         assert!(copy == *engine.gpu());
         copy.drop_with(alloc);
         assert_eq!(engine.process_count(), 1);
@@ -1832,12 +1845,12 @@ mod tests {
 
         // Unpause and feed sample #2 after dt = 500ms (0.5s).
         engine.toggle_pause();
-        with alloc = alloc {
+        {
             let mut cores2 = Vec::new();
             // Core 0: d_user=50, d_sys=25, d_nice=5, d_idle=20 => 80 / 100 = 80%
-            cores2.push(CoreTicks { user: 150, system: 75, idle: 870, nice: 5 });
+            cores2.push(CoreTicks { user: 150, system: 75, idle: 870, nice: 5 }, alloc);
             // Core 1: d_user=10, d_sys=10, d_nice=0, d_idle=80 => 20 / 100 = 20%
-            cores2.push(CoreTicks { user: 210, system: 110, idle: 780, nice: 0 });
+            cores2.push(CoreTicks { user: 210, system: 110, idle: 780, nice: 0 }, alloc);
             // Aggregate: (80 + 20) / (100 + 100) = 50%
 
             let mut procs2 = Vec::new();
@@ -1856,15 +1869,16 @@ mod tests {
                 15_000,
                 10_000,
                 6,
+                alloc,
             );
             worker2.start_time_secs = 1_699_999_900;
-            procs2.push(worker2);
+            procs2.push(worker2, alloc);
             engine.ingest(RawSnapshot {
                 timestamp_ns: 1_500_000_000,
                 wall_time_secs: 1_700_000_001,
                 cores: cores2,
                 mem: make_mem(1000, 400, 200, 100),
-                gpu: make_gpu("Apple M4 Max", 42.0, 35.0, 18.0),
+                gpu: make_gpu("Apple M4 Max", 42.0, 35.0, 18.0, alloc),
                 processes: procs2,
                 load_avg: [2.0, 1.5, 1.0],
                 uptime_secs: 3601,
@@ -1900,11 +1914,11 @@ mod tests {
         let erased = Erased::new(&arena);
         let alloc = erased.handle();
         let mut engine = SysMonEngine::new_in(alloc);
-        let snapshot = |timestamp_ns, user, idle| with alloc = alloc {
+        let snapshot = |timestamp_ns, user, idle| {
             RawSnapshot {
                 timestamp_ns,
                 wall_time_secs: 0,
-                cores: Vec::from_slice(&[CoreTicks { user, system: 0, idle, nice: 0 }]),
+                cores: Vec::from_slice(&[CoreTicks { user, system: 0, idle, nice: 0 }], alloc),
                 mem: RawMemSample::default(),
                 gpu: RawGpuSample::empty(),
                 processes: Vec::new(),
@@ -1936,18 +1950,16 @@ mod tests {
         let erased = Erased::new(&arena);
         let alloc = erased.handle();
         let mut engine = SysMonEngine::new_in(alloc);
-        with alloc = alloc {
-            engine.ingest(RawSnapshot {
-                timestamp_ns: 1,
-                wall_time_secs: 0,
-                cores: Vec::new(),
-                mem: RawMemSample::default(),
-                gpu: make_gpu("GPU", f32::NAN, f32::INFINITY, -1.0),
-                processes: Vec::new(),
-                load_avg: [f32::NAN, f32::INFINITY, 123.0],
-                uptime_secs: 0,
-            });
-        }
+        engine.ingest(RawSnapshot {
+            timestamp_ns: 1,
+            wall_time_secs: 0,
+            cores: Vec::new(),
+            mem: RawMemSample::default(),
+            gpu: make_gpu("GPU", f32::NAN, f32::INFINITY, -1.0, alloc),
+            processes: Vec::new(),
+            load_avg: [f32::NAN, f32::INFINITY, 123.0],
+            uptime_secs: 0,
+        });
         assert_eq!(engine.load_avg(), [0.0, 0.0, 123.0]);
         let gpu = engine.gpu();
         assert_eq!(gpu.device_util_pct, 0.0);
@@ -2042,9 +2054,9 @@ mod tests {
         //                         -> 12 ("Chrome Tab", own 20% CPU, 150 mem)
         //                    -> 20 ("Terminal", own 3% CPU, 80 mem)
         //                         -> 21 ("zsh", own 1% CPU, 20 mem)
-        let make_tree_snap = |ts: u64, mult: u64| with alloc = alloc {
+        let make_tree_snap = |ts: u64, mult: u64| {
             let mut procs = Vec::new();
-            procs.push(make_proc(1, 0, "launchd", "/sbin/launchd", 10_000_000 * mult, 0, 10, 0, 0, 2));
+            procs.push(make_proc(1, 0, "launchd", "/sbin/launchd", 10_000_000 * mult, 0, 10, 0, 0, 2, alloc), alloc);
             procs.push(make_proc(
                 10,
                 1,
@@ -2056,7 +2068,9 @@ mod tests {
                 0,
                 0,
                 10,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc(
                 11,
                 10,
@@ -2068,11 +2082,13 @@ mod tests {
                 0,
                 0,
                 8,
-            ));
-            procs.push(make_proc(13, 11, "ShaderWorker", "/tmp/shader", 50_000_000 * mult, 0, 50, 0, 0, 1));
-            procs.push(make_proc(12, 10, "Chrome Tab", "/Applications/Google Chrome.app/Contents/MacOS/Helper", 200_000_000 * mult, 0, 150, 0, 0, 4));
-            procs.push(make_proc(20, 1, "Terminal", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", 30_000_000 * mult, 0, 80, 0, 0, 3));
-            procs.push(make_proc(21, 20, "zsh", "/bin/zsh", 10_000_000 * mult, 0, 20, 0, 0, 1));
+                alloc,
+            ),
+            alloc);
+            procs.push(make_proc(13, 11, "ShaderWorker", "/tmp/shader", 50_000_000 * mult, 0, 50, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(12, 10, "Chrome Tab", "/Applications/Google Chrome.app/Contents/MacOS/Helper", 200_000_000 * mult, 0, 150, 0, 0, 4, alloc), alloc);
+            procs.push(make_proc(20, 1, "Terminal", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", 30_000_000 * mult, 0, 80, 0, 0, 3, alloc), alloc);
+            procs.push(make_proc(21, 20, "zsh", "/bin/zsh", 10_000_000 * mult, 0, 20, 0, 0, 1, alloc), alloc);
             RawSnapshot {
                 timestamp_ns: ts,
                 wall_time_secs: 0,
@@ -2189,11 +2205,11 @@ mod tests {
 
         // Root A (pid 10): own CPU 5%, child A1 (pid 11) own CPU 50% => subtree CPU 55%.
         // Root B (pid 20): own CPU 30%, no children => subtree CPU 30%.
-        let make_snap = |ts: u64, mult: u64| with alloc = alloc {
+        let make_snap = |ts: u64, mult: u64| {
             let mut procs = Vec::new();
-            procs.push(make_proc(10, 0, "alpha", "/a", 50_000_000 * mult, 0, 100, 0, 0, 1));
-            procs.push(make_proc(11, 10, "worker", "/w", 500_000_000 * mult, 0, 500, 0, 0, 1));
-            procs.push(make_proc(20, 0, "Beta", "/b", 300_000_000 * mult, 0, 300, 0, 0, 1));
+            procs.push(make_proc(10, 0, "alpha", "/a", 50_000_000 * mult, 0, 100, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(11, 10, "worker", "/w", 500_000_000 * mult, 0, 500, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(20, 0, "Beta", "/b", 300_000_000 * mult, 0, 300, 0, 0, 1, alloc), alloc);
             RawSnapshot {
                 timestamp_ns: ts,
                 wall_time_secs: 0,
@@ -2271,12 +2287,12 @@ mod tests {
         let alloc = erased.handle();
 
         let mut engine = SysMonEngine::new_in(alloc);
-        with alloc = alloc {
+        {
             let mut procs = Vec::new();
             // Self-cycle (pid == ppid) and 2-node cycle (2 -> 3 -> 2).
-            procs.push(make_proc(1, 1, "self-loop", "/self", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(2, 3, "cycle-a", "/a", 0, 0, 20, 0, 0, 1));
-            procs.push(make_proc(3, 2, "cycle-b", "/b", 0, 0, 30, 0, 0, 1));
+            procs.push(make_proc(1, 1, "self-loop", "/self", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(2, 3, "cycle-a", "/a", 0, 0, 20, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(3, 2, "cycle-b", "/b", 0, 0, 30, 0, 0, 1, alloc), alloc);
 
             engine.ingest(RawSnapshot {
                 timestamp_ns: 1_000_000_000,
@@ -2303,7 +2319,8 @@ mod tests {
         gpu_time_ns: u64,
         mem_bytes: u64,
         threads: u32,
-    ) -> RawProcess using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> RawProcess {
         let mut p = make_proc(
             pid,
             ppid,
@@ -2315,8 +2332,9 @@ mod tests {
             0,
             0,
             threads,
+            alloc,
         );
-        p.cwd.push_str(cwd);
+        p.cwd.push_str(cwd, alloc);
         p
     }
 
@@ -2407,11 +2425,11 @@ mod tests {
         //  │           └─ 103 (rustc, cwd="/tmp") -> great-grandchild via_descendant=true, rel_dir="/tmp"
         //  ├─ 200 (other-shell, cwd="/Volumes/Projects/blaze-2") -> MUST NOT match!
         //  │   └─ 201 (other-child, cwd="/tmp") -> MUST NOT match!
-        let make_snap = |ts: u64, mult: u64| with alloc = alloc {
+        let make_snap = |ts: u64, mult: u64| {
             let mut procs = Vec::new();
-            let mut p_launchd = make_proc_with_cwd(1, 0, "launchd", "/", "/sbin/launchd", 0, 0, 100, 1);
+            let mut p_launchd = make_proc_with_cwd(1, 0, "launchd", "/", "/sbin/launchd", 0, 0, 100, 1, alloc);
             p_launchd.start_time_secs = 1_700_000_000;
-            procs.push(p_launchd);
+            procs.push(p_launchd, alloc);
             let mut p_zsh = make_proc_with_cwd(
                 100,
                 1,
@@ -2422,9 +2440,10 @@ mod tests {
                 0,
                 200,
                 1,
+                alloc,
             );
             p_zsh.start_time_secs = 1_700_000_100;
-            procs.push(p_zsh);
+            procs.push(p_zsh, alloc);
             let mut p_cargo = make_proc_with_cwd(
                 101,
                 100,
@@ -2435,9 +2454,10 @@ mod tests {
                 0,
                 400,
                 4,
+                alloc,
             );
             p_cargo.start_time_secs = 1_700_000_350;
-            procs.push(p_cargo);
+            procs.push(p_cargo, alloc);
             let mut p_wrapper = make_proc_with_cwd(
                 102,
                 101,
@@ -2448,9 +2468,10 @@ mod tests {
                 0,
                 300,
                 2,
+                alloc,
             );
             p_wrapper.start_time_secs = 1_700_000_400;
-            procs.push(p_wrapper);
+            procs.push(p_wrapper, alloc);
             let mut p_rustc = make_proc_with_cwd(
                 103,
                 102,
@@ -2461,9 +2482,10 @@ mod tests {
                 0,
                 1000,
                 8,
+                alloc,
             );
             p_rustc.start_time_secs = 1_700_000_480;
-            procs.push(p_rustc);
+            procs.push(p_rustc, alloc);
             procs.push(make_proc_with_cwd(
                 200,
                 1,
@@ -2474,7 +2496,9 @@ mod tests {
                 0,
                 5000,
                 1,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc_with_cwd(
                 201,
                 200,
@@ -2485,7 +2509,9 @@ mod tests {
                 0,
                 5000,
                 1,
-            ));
+                alloc,
+            ),
+            alloc);
             RawSnapshot {
                 timestamp_ns: ts,
                 wall_time_secs: 1_700_000_500,
@@ -2510,7 +2536,7 @@ mod tests {
         assert_eq!(cargo_row.cwd.as_str(), "/Volumes/Projects/blaze/crates/blaze-shell");
         assert_eq!(cargo_row.start_time_secs, 1_700_000_350);
 
-        let summary = with alloc = alloc { engine.folder_processes_in(folder, 9999, &[]) };
+        let summary = { engine.folder_processes_in(folder, 9999, &[], alloc) };
         assert_eq!(summary.folder.as_str(), folder);
         assert_eq!(summary.entries.len(), 4);
 
@@ -2580,7 +2606,7 @@ mod tests {
             is_alt_screen: true,
         };
 
-        let make_snap = |ts: u64, mult: u64| with alloc = alloc {
+        let make_snap = |ts: u64, mult: u64| {
             let mut procs = Vec::new();
             // Host blaze-shell process itself (must be excluded by own_pid and stop ancestor walk).
             procs.push(make_proc_with_cwd(
@@ -2593,7 +2619,9 @@ mod tests {
                 0,
                 9000,
                 12,
-            ));
+                alloc,
+            ),
+            alloc);
             // Pane 1 (alt screen, e.g. claude) in folder -> child -> grandchild.
             procs.push(make_proc_with_cwd(
                 501,
@@ -2605,7 +2633,9 @@ mod tests {
                 0,
                 100,
                 1,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc_with_cwd(
                 511,
                 501,
@@ -2616,7 +2646,9 @@ mod tests {
                 0,
                 800,
                 4,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc_with_cwd(
                 521,
                 511,
@@ -2627,7 +2659,9 @@ mod tests {
                 0,
                 500,
                 2,
-            ));
+                alloc,
+            ),
+            alloc);
             // Pane 2 (normal screen) -> cargo -> rustc-wrapper -> rustc (great-grandchild).
             procs.push(make_proc_with_cwd(
                 502,
@@ -2639,7 +2673,9 @@ mod tests {
                 0,
                 100,
                 1,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc_with_cwd(
                 512,
                 502,
@@ -2650,7 +2686,9 @@ mod tests {
                 0,
                 400,
                 4,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc_with_cwd(
                 522,
                 512,
@@ -2661,7 +2699,9 @@ mod tests {
                 0,
                 300,
                 2,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc_with_cwd(
                 532,
                 522,
@@ -2672,7 +2712,9 @@ mod tests {
                 0,
                 2000,
                 8,
-            ));
+                alloc,
+            ),
+            alloc);
             // Pane 3 in a different folder, child of own_pid (must NOT inherit own_pid's cwd!).
             procs.push(make_proc_with_cwd(
                 503,
@@ -2684,7 +2726,9 @@ mod tests {
                 0,
                 1000,
                 1,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc_with_cwd(
                 513,
                 503,
@@ -2695,7 +2739,9 @@ mod tests {
                 0,
                 1000,
                 1,
-            ));
+                alloc,
+            ),
+            alloc);
             RawSnapshot {
                 timestamp_ns: ts,
                 wall_time_secs: 0,
@@ -2711,7 +2757,7 @@ mod tests {
         engine.ingest(make_snap(1_000_000_000, 1));
         engine.ingest(make_snap(2_000_000_000, 2));
 
-        let summary = with alloc = alloc { engine.folder_processes_in(folder, own_pid, &[pane1, pane2, pane3]) };
+        let summary = { engine.folder_processes_in(folder, own_pid, &[pane1, pane2, pane3], alloc) };
 
         // own_pid (50) and Pane 3 (503, 513) must be excluded.
         assert!(summary.entries.iter().all(|e| e.pid != own_pid));
@@ -2749,11 +2795,11 @@ mod tests {
         // Case 1: Cumulative hot folder (no single process >= 25% CPU or >= 15% GPU,
         //         but 3 processes at 10% CPU each => total_cpu_pct = 30% >= 25%!).
         let mut engine = SysMonEngine::new_in(alloc);
-        let make_cum_snap = |ts: u64, mult: u64| with alloc = alloc {
+        let make_cum_snap = |ts: u64, mult: u64| {
             let mut procs = Vec::new();
-            procs.push(make_proc_with_cwd(10, 1, "w1", folder, "/bin/w1", 100_000_000 * mult, 0, 100, 1));
-            procs.push(make_proc_with_cwd(11, 1, "w2", folder, "/bin/w2", 100_000_000 * mult, 0, 500, 1));
-            procs.push(make_proc_with_cwd(12, 1, "w3", folder, "/bin/w3", 100_000_000 * mult, 0, 500, 1));
+            procs.push(make_proc_with_cwd(10, 1, "w1", folder, "/bin/w1", 100_000_000 * mult, 0, 100, 1, alloc), alloc);
+            procs.push(make_proc_with_cwd(11, 1, "w2", folder, "/bin/w2", 100_000_000 * mult, 0, 500, 1, alloc), alloc);
+            procs.push(make_proc_with_cwd(12, 1, "w3", folder, "/bin/w3", 100_000_000 * mult, 0, 500, 1, alloc), alloc);
             RawSnapshot {
                 timestamp_ns: ts,
                 wall_time_secs: 0,
@@ -2768,7 +2814,7 @@ mod tests {
         engine.ingest(make_cum_snap(1_000_000_000, 1));
         engine.ingest(make_cum_snap(2_000_000_000, 2));
 
-        let cum = with alloc = alloc { engine.folder_processes_in(folder, 999, &[]) };
+        let cum = { engine.folder_processes_in(folder, 999, &[], alloc) };
         assert_eq!(cum.entries.len(), 3);
         assert!(cum.entries.iter().all(|e| !e.is_hot));
         assert!((cum.total_cpu_pct - 30.0).abs() < 1e-3);
@@ -2781,14 +2827,14 @@ mod tests {
         // Case 2: GPU-hot process (0% CPU, 15% GPU => is_hot = true) MUST rank ahead of
         //         non-hot process with higher CPU+GPU sum (20% CPU + 0% GPU = 20% > 15%)!
         let mut engine2 = SysMonEngine::new_in(alloc);
-        let make_hot_order_snap = |ts: u64, mult: u64| with alloc = alloc {
+        let make_hot_order_snap = |ts: u64, mult: u64| {
             let mut procs = Vec::new();
             // Warm CPU process: 20% CPU, 0% GPU -> NOT hot.
-            procs.push(make_proc_with_cwd(20, 1, "warm-cpu", folder, "/bin/a", 200_000_000 * mult, 0, 9000, 1));
+            procs.push(make_proc_with_cwd(20, 1, "warm-cpu", folder, "/bin/a", 200_000_000 * mult, 0, 9000, 1, alloc), alloc);
             // Hot GPU process: 0% CPU, 15% GPU -> HOT (gpu >= 15.0).
-            procs.push(make_proc_with_cwd(21, 1, "gpu-shader", folder, "/bin/b", 0, 150_000_000 * mult, 100, 1));
+            procs.push(make_proc_with_cwd(21, 1, "gpu-shader", folder, "/bin/b", 0, 150_000_000 * mult, 100, 1, alloc), alloc);
             // Hot CPU process: 25% CPU, 0% GPU -> HOT (cpu >= 25.0).
-            procs.push(make_proc_with_cwd(22, 1, "hot-cpu", folder, "/bin/c", 250_000_000 * mult, 0, 100, 1));
+            procs.push(make_proc_with_cwd(22, 1, "hot-cpu", folder, "/bin/c", 250_000_000 * mult, 0, 100, 1, alloc), alloc);
             RawSnapshot {
                 timestamp_ns: ts,
                 wall_time_secs: 0,
@@ -2803,7 +2849,7 @@ mod tests {
         engine2.ingest(make_hot_order_snap(1_000_000_000, 1));
         engine2.ingest(make_hot_order_snap(2_000_000_000, 2));
 
-        let ordered = with alloc = alloc { engine2.folder_processes_in(folder, 999, &[]) };
+        let ordered = { engine2.folder_processes_in(folder, 999, &[], alloc) };
         assert!(ordered.is_hot);
         assert_eq!(ordered.entries.len(), 3);
         // Hot entries first: hot-cpu (25%) > gpu-shader (15%), then non-hot warm-cpu (20%).
@@ -2816,7 +2862,7 @@ mod tests {
         assert_eq!(ordered.primary_name.as_str(), "hot-cpu");
 
         // Empty folder returns empty summary safely.
-        let empty = with alloc = alloc { engine2.folder_processes_in("", 999, &[]) };
+        let empty = { engine2.folder_processes_in("", 999, &[], alloc) };
         assert!(empty.entries.is_empty());
         assert!(!empty.is_hot);
         assert_eq!(empty.primary_name.as_str(), "");
@@ -2835,19 +2881,19 @@ mod tests {
         let mut engine = SysMonEngine::new_in(alloc);
 
         // Case 1: wall_time_secs > 0 with normal, zero, future start times, and missing parent.
-        with alloc = alloc {
+        {
             let mut procs = Vec::new();
-            let mut normal = make_proc_with_cwd(10, 9999, "orphan", folder, "/bin/orphan", 0, 0, 100, 1);
+            let mut normal = make_proc_with_cwd(10, 9999, "orphan", folder, "/bin/orphan", 0, 0, 100, 1, alloc);
             normal.start_time_secs = 1_000;
-            procs.push(normal);
+            procs.push(normal, alloc);
 
-            let mut zero_start = make_proc_with_cwd(11, 10, "zero-start", folder, "/bin/z", 0, 0, 100, 1);
+            let mut zero_start = make_proc_with_cwd(11, 10, "zero-start", folder, "/bin/z", 0, 0, 100, 1, alloc);
             zero_start.start_time_secs = 0;
-            procs.push(zero_start);
+            procs.push(zero_start, alloc);
 
-            let mut future_start = make_proc_with_cwd(12, 10, "future-start", folder, "/bin/f", 0, 0, 100, 1);
+            let mut future_start = make_proc_with_cwd(12, 10, "future-start", folder, "/bin/f", 0, 0, 100, 1, alloc);
             future_start.start_time_secs = 5_000;
-            procs.push(future_start);
+            procs.push(future_start, alloc);
 
             engine.ingest(RawSnapshot {
                 timestamp_ns: 1_000_000_000,
@@ -2861,7 +2907,7 @@ mod tests {
             });
         }
 
-        let summary = with alloc = alloc { engine.folder_processes_in(folder, 999, &[]) };
+        let summary = { engine.folder_processes_in(folder, 999, &[], alloc) };
         assert_eq!(summary.entries.len(), 3);
 
         let e10 = summary.entries.iter().find(|e| e.pid == 10).unwrap();
@@ -2877,11 +2923,11 @@ mod tests {
         assert_eq!(e12.parent_name.as_str(), "orphan");
 
         // Case 2: wall_time_secs == 0 yields uptime_secs == 0 even when start_time_secs > 0.
-        with alloc = alloc {
+        {
             let mut procs2 = Vec::new();
-            let mut p = make_proc_with_cwd(20, 0, "solo", folder, "/bin/solo", 0, 0, 100, 1);
+            let mut p = make_proc_with_cwd(20, 0, "solo", folder, "/bin/solo", 0, 0, 100, 1, alloc);
             p.start_time_secs = 1_000;
-            procs2.push(p);
+            procs2.push(p, alloc);
 
             engine.ingest(RawSnapshot {
                 timestamp_ns: 2_000_000_000,
@@ -2895,7 +2941,7 @@ mod tests {
             });
         }
 
-        let summary2 = with alloc = alloc { engine.folder_processes_in(folder, 999, &[]) };
+        let summary2 = { engine.folder_processes_in(folder, 999, &[], alloc) };
         assert_eq!(summary2.entries.len(), 1);
         assert_eq!(summary2.entries[0].uptime_secs, 0);
         assert_eq!(summary2.entries[0].parent_name.as_str(), "");
@@ -2910,17 +2956,17 @@ mod tests {
         let alloc = erased.handle();
         let mut engine = SysMonEngine::new_in(alloc);
 
-        let snap = |ts_ns: u64, tick: u64| with alloc = alloc {
+        let snap = |ts_ns: u64, tick: u64| {
             let mut procs = Vec::new();
-            let mut p1 = make_proc_with_cwd(100, 1, "app", "/", "/Applications/App.app/Contents/MacOS/App", 100_000_000 * tick, 0, 1_000, 4);
+            let mut p1 = make_proc_with_cwd(100, 1, "app", "/", "/Applications/App.app/Contents/MacOS/App", 100_000_000 * tick, 0, 1_000, 4, alloc);
             p1.disk_read_bytes = 500 * tick;
-            let mut p2 = make_proc_with_cwd(101, 100, "helper", "/", "/Applications/App.app/Contents/MacOS/Helper", 200_000_000 * tick, 50_000_000 * tick, 2_500, 6);
+            let mut p2 = make_proc_with_cwd(101, 100, "helper", "/", "/Applications/App.app/Contents/MacOS/Helper", 200_000_000 * tick, 50_000_000 * tick, 2_500, 6, alloc);
             p2.disk_write_bytes = 1_500 * tick;
-            let mut p3 = make_proc_with_cwd(102, 101, "worker", "/", "/Applications/App.app/Contents/MacOS/Worker", 50_000_000 * tick, 100_000_000 * tick, 500, 3);
+            let mut p3 = make_proc_with_cwd(102, 101, "worker", "/", "/Applications/App.app/Contents/MacOS/Worker", 50_000_000 * tick, 100_000_000 * tick, 500, 3, alloc);
             p3.disk_read_bytes = 250 * tick;
-            procs.push(p1);
-            procs.push(p2);
-            procs.push(p3);
+            procs.push(p1, alloc);
+            procs.push(p2, alloc);
+            procs.push(p3, alloc);
             RawSnapshot {
                 timestamp_ns: ts_ns,
                 wall_time_secs: 1000 + tick,
@@ -2954,9 +3000,9 @@ mod tests {
         let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let snapshot = |timestamp_ns, value, writes| with alloc = alloc {
+        let snapshot = |timestamp_ns, value, writes| {
             let mut processes = Vec::new();
-            processes.push(make_proc(u32::MAX, 8, "orphan", "", value, value, 1, value, writes, 1));
+            processes.push(make_proc(u32::MAX, 8, "orphan", "", value, value, 1, value, writes, 1, alloc), alloc);
             RawSnapshot {
                 timestamp_ns,
                 wall_time_secs: 0,
@@ -2991,13 +3037,13 @@ mod tests {
         let alloc = erased.handle();
         let mut engine = SysMonEngine::new_in(alloc);
         for (timestamp_ns, ids) in [(1, [2, 3]), (2, [3, 2])] {
-            with alloc = alloc {
+            {
                 let mut processes = Vec::new();
                 for pid in ids {
                     let parent = if pid == 2 { 3 } else { 2 };
-                    processes.push(make_proc(pid, parent, "worker", "", 0, 0, 5, 0, 0, 1));
+                    processes.push(make_proc(pid, parent, "worker", "", 0, 0, 5, 0, 0, 1, alloc), alloc);
                 }
-                processes.push(make_proc(2, 2, "duplicate", "", 0, 0, u64::MAX, 0, 0, u32::MAX));
+                processes.push(make_proc(2, 2, "duplicate", "", 0, 0, u64::MAX, 0, 0, u32::MAX, alloc), alloc);
                 engine.ingest(RawSnapshot {
                     timestamp_ns,
                     wall_time_secs: 0,
@@ -3021,10 +3067,10 @@ mod tests {
         let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let snapshot = |timestamp_ns, reads: &[u64]| with alloc = alloc {
+        let snapshot = |timestamp_ns, reads: &[u64]| {
             let mut processes = Vec::new();
             for &bytes in reads {
-                processes.push(make_proc(7, 0, "worker", "", 0, 0, 0, bytes, 0, 1));
+                processes.push(make_proc(7, 0, "worker", "", 0, 0, 0, bytes, 0, 1, alloc), alloc);
             }
             RawSnapshot {
                 timestamp_ns,
@@ -3055,17 +3101,19 @@ mod tests {
         let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let snapshot = |timestamp_ns| with alloc = alloc {
+        let snapshot = |timestamp_ns| {
             let mut processes = Vec::new();
             processes.push(make_proc_with_cwd(
                 1, 0, "app", "/work", "/Applications/Test.app/Contents/MacOS/app", 1, 0, 1, 1,
-            ));
+                alloc,
+            ),
+            alloc);
             RawSnapshot {
                 timestamp_ns,
                 wall_time_secs: 0,
-                cores: Vec::from_slice(&[CoreTicks::default()]),
+                cores: Vec::from_slice(&[CoreTicks::default()], alloc),
                 mem: RawMemSample::default(),
-                gpu: make_gpu("GPU", 0.0, 0.0, 0.0),
+                gpu: make_gpu("GPU", 0.0, 0.0, 0.0, alloc),
                 processes,
                 load_avg: [0.0; 3],
                 uptime_secs: 0,
@@ -3082,7 +3130,7 @@ mod tests {
             engine.ingest(snapshot(3));
             engine.set_filter("app");
             engine.toggle_tree_mode();
-            let summary = with alloc = alloc { engine.folder_processes_in("/work", 99, &[]) };
+            let summary = { engine.folder_processes_in("/work", 99, &[], alloc) };
             assert_eq!(summary.entries.len(), 1);
             summary.drop_with(alloc);
         }
@@ -3095,10 +3143,10 @@ mod tests {
         let erased = Erased::new(&arena);
         let alloc = erased.handle();
         let mut engine = SysMonEngine::new_in(alloc);
-        with alloc = alloc {
-            let mut processes = Vec::with_capacity(68);
+        {
+            let mut processes = Vec::with_capacity(68, alloc);
             for pid in 1..=68 {
-                processes.push(make_proc(pid, pid - 1, "", "", 0, 0, 0, 0, 0, 0));
+                processes.push(make_proc(pid, pid - 1, "", "", 0, 0, 0, 0, 0, 0, alloc), alloc);
             }
             engine.ingest(RawSnapshot {
                 timestamp_ns: 1,
@@ -3138,20 +3186,20 @@ mod tests {
         //    │  └─ 23 (depth 3, last;    lvl0=0, lvl1=1)     -> mask 0b10
         //    └─ 22 (depth 2, last;       lvl0=0)             -> mask 0b00
         //       └─ 24 (depth 3, last;    lvl0=0, lvl1=0)     -> mask 0b00
-        with alloc = alloc {
+        {
             let mut procs = Vec::new();
-            procs.push(make_proc(1, 0, "root", "/sbin/launchd", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(10, 1, "a", "/bin/a", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(11, 10, "a1", "/bin/a1", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(13, 11, "a1a", "/bin/a1a", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(14, 11, "a1b", "/bin/a1b", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(12, 10, "a2", "/bin/a2", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(15, 12, "a2a", "/bin/a2a", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(20, 1, "b", "/bin/b", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(21, 20, "b1", "/bin/b1", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(23, 21, "b1a", "/bin/b1a", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(22, 20, "b2", "/bin/b2", 0, 0, 10, 0, 0, 1));
-            procs.push(make_proc(24, 22, "b2a", "/bin/b2a", 0, 0, 10, 0, 0, 1));
+            procs.push(make_proc(1, 0, "root", "/sbin/launchd", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(10, 1, "a", "/bin/a", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(11, 10, "a1", "/bin/a1", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(13, 11, "a1a", "/bin/a1a", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(14, 11, "a1b", "/bin/a1b", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(12, 10, "a2", "/bin/a2", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(15, 12, "a2a", "/bin/a2a", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(20, 1, "b", "/bin/b", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(21, 20, "b1", "/bin/b1", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(23, 21, "b1a", "/bin/b1a", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(22, 20, "b2", "/bin/b2", 0, 0, 10, 0, 0, 1, alloc), alloc);
+            procs.push(make_proc(24, 22, "b2a", "/bin/b2a", 0, 0, 10, 0, 0, 1, alloc), alloc);
 
             engine.ingest(RawSnapshot {
                 timestamp_ns: 1_000_000_000,
@@ -3220,10 +3268,10 @@ mod tests {
             is_alt_screen: false,
         };
 
-        with alloc = alloc {
+        {
             let mut procs = Vec::new();
             // launchd
-            procs.push(make_proc_with_cwd(1, 0, "launchd", "/", "/sbin/launchd", 0, 0, 10, 1));
+            procs.push(make_proc_with_cwd(1, 0, "launchd", "/", "/sbin/launchd", 0, 0, 10, 1, alloc), alloc);
 
             // Case A: Finder.app -> Ghostty.app (ghostty) -> login -> nu (cwd = folder)
             // Must pick nearest `.app` (Ghostty, not Finder) and skip `login`.
@@ -3237,7 +3285,9 @@ mod tests {
                 0,
                 100,
                 1,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc_with_cwd(
                 10,
                 5,
@@ -3248,9 +3298,11 @@ mod tests {
                 0,
                 200,
                 4,
-            ));
-            procs.push(make_proc_with_cwd(11, 10, "login", "/", "/usr/bin/login", 0, 0, 50, 1));
-            procs.push(make_proc_with_cwd(12, 11, "nu", folder, "/opt/homebrew/bin/nu", 0, 0, 300, 2));
+                alloc,
+            ),
+            alloc);
+            procs.push(make_proc_with_cwd(11, 10, "login", "/", "/usr/bin/login", 0, 0, 50, 1, alloc), alloc);
+            procs.push(make_proc_with_cwd(12, 11, "nu", folder, "/opt/homebrew/bin/nu", 0, 0, 300, 2, alloc), alloc);
 
             // Case B: Antigravity.app -> language_server -> zsh -> cargo (cwd = folder)
             procs.push(make_proc_with_cwd(
@@ -3263,7 +3315,9 @@ mod tests {
                 0,
                 500,
                 8,
-            ));
+                alloc,
+            ),
+            alloc);
             procs.push(make_proc_with_cwd(
                 21,
                 20,
@@ -3274,14 +3328,16 @@ mod tests {
                 0,
                 400,
                 6,
-            ));
-            procs.push(make_proc_with_cwd(22, 21, "zsh", folder, "/bin/zsh", 0, 0, 100, 1));
-            procs.push(make_proc_with_cwd(23, 22, "cargo", folder, "/usr/bin/cargo", 0, 0, 800, 4));
+                alloc,
+            ),
+            alloc);
+            procs.push(make_proc_with_cwd(22, 21, "zsh", folder, "/bin/zsh", 0, 0, 100, 1, alloc), alloc);
+            procs.push(make_proc_with_cwd(23, 22, "cargo", folder, "/usr/bin/cargo", 0, 0, 800, 4, alloc), alloc);
 
             // Case C: tmux -> zsh -> rg (no `.app` ancestor)
-            procs.push(make_proc_with_cwd(30, 1, "tmux", "/", "/opt/homebrew/bin/tmux", 0, 0, 80, 1));
-            procs.push(make_proc_with_cwd(31, 30, "zsh", "/tmp", "/bin/zsh", 0, 0, 60, 1));
-            procs.push(make_proc_with_cwd(32, 31, "rg", folder, "/opt/homebrew/bin/rg", 0, 0, 90, 2));
+            procs.push(make_proc_with_cwd(30, 1, "tmux", "/", "/opt/homebrew/bin/tmux", 0, 0, 80, 1, alloc), alloc);
+            procs.push(make_proc_with_cwd(31, 30, "zsh", "/tmp", "/bin/zsh", 0, 0, 60, 1, alloc), alloc);
+            procs.push(make_proc_with_cwd(32, 31, "rg", folder, "/opt/homebrew/bin/rg", 0, 0, 90, 2, alloc), alloc);
 
             // Case D: blaze-shell (own_pid, shell_pane = Some(pane1)) -> zsh -> claude
             procs.push(make_proc_with_cwd(
@@ -3294,9 +3350,11 @@ mod tests {
                 0,
                 600,
                 4,
-            ));
-            procs.push(make_proc_with_cwd(901, own_pid, "zsh", folder, "/bin/zsh", 0, 0, 70, 1));
-            procs.push(make_proc_with_cwd(902, 901, "claude", folder, "/usr/local/bin/claude", 0, 0, 700, 4));
+                alloc,
+            ),
+            alloc);
+            procs.push(make_proc_with_cwd(901, own_pid, "zsh", folder, "/bin/zsh", 0, 0, 70, 1, alloc), alloc);
+            procs.push(make_proc_with_cwd(902, 901, "claude", folder, "/usr/local/bin/claude", 0, 0, 700, 4, alloc), alloc);
 
             engine.ingest(RawSnapshot {
                 timestamp_ns: 1_000_000_000,
@@ -3310,7 +3368,7 @@ mod tests {
             });
         }
 
-        let summary = with alloc = alloc { engine.folder_processes_in(folder, own_pid, &[pane1]) };
+        let summary = { engine.folder_processes_in(folder, own_pid, &[pane1], alloc) };
 
         let nu = summary.entries.iter().find(|e| e.pid == 12).unwrap();
         assert_eq!(nu.origin_app_name.as_str(), "Ghostty");

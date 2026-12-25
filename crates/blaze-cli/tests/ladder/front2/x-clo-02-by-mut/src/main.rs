@@ -13,7 +13,7 @@ struct P {
     y: u32,
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let mut n = 0u32;
     let mut inc = || n += 3;
     inc();
@@ -35,5 +35,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

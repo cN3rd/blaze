@@ -80,7 +80,7 @@ pub fn target_desc<'a>(
 
 /// The toolchain's library units for `triple` on one side (`for_host`: what build scripts and
 /// proc macros are given), found by their crates' roles; `None` when the manifest has no graph
-/// for the triple or lacks one of the five.
+/// for the triple or lacks one of the four.
 pub fn sysroot(view: &ToolchainView<'_>, triple: &str, for_host: bool) -> Option<blaze_unit_graph::Sysroot> {
     match find_sysroot(view, view.units(triple)?, for_host) {
         Ok(units) => Some(units),
@@ -94,7 +94,7 @@ fn find_sysroot<'b>(
     for_host: bool,
 ) -> Result<blaze_unit_graph::Sysroot, Role> {
     use blaze_unit_graph::ToolchainUnit;
-    let (mut core, mut alloc, mut std, mut proc_macro, mut bstd) = (None, None, None, None, None);
+    let (mut core, mut alloc, mut std, mut proc_macro) = (None, None, None, None);
     // A target's unit count is a validated u32 field. Number before filtering.
     for (at, unit) in (0..u32::MAX).zip(units) {
         if unit.kind != UnitKind::Lib || unit.for_host != for_host {
@@ -105,7 +105,6 @@ fn find_sysroot<'b>(
             Role::Alloc => &mut alloc,
             Role::Std => &mut std,
             Role::ProcMacro => &mut proc_macro,
-            Role::Bstd => &mut bstd,
             Role::Library | Role::Blaze | Role::Registry => continue,
         };
         slot.get_or_insert(ToolchainUnit(at));
@@ -115,7 +114,6 @@ fn find_sysroot<'b>(
         alloc: alloc.ok_or(Role::Alloc)?,
         std: std.ok_or(Role::Std)?,
         proc_macro: proc_macro.ok_or(Role::ProcMacro)?,
-        bstd: bstd.ok_or(Role::Bstd)?,
     })
 }
 

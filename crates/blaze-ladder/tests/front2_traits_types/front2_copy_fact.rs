@@ -26,7 +26,7 @@ use blaze_scope::expansion_origins::OriginsError;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// The owner's hello world as he wrote it (the blaze edition expands its `fn main` by
 /// `std::main` unasked).

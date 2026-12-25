@@ -20,7 +20,7 @@ blaze-own.workspace = true
 # By path, without the workspace entry's `serde` and `shared` features (as blaze-kit takes it).
 blaze-hash.workspace = true
 # `u8` search for one-byte plain keys.
-blaze-memchr.workspace = true
+memchr.workspace = true
 
 [dev-dependencies]
 blaze-own = { workspace = true, features = ["std", "testing"] }

@@ -881,55 +881,7 @@ fn registered_option_without_ok_or_leaves_conversion_to_the_local_result() {
     check_constructor_free_residual(fx, &items, (items.result, items.result_from_residual));
 }
 
-#[test]
-fn no_core_result_infers_the_union_of_both_residuals_without_option() {
-    check_no_core_inferred_union("Ok");
-}
 
-#[test]
-fn no_core_result_infers_both_residuals_through_an_aliased_constructor() {
-    // #![no_core] use Result::Ok as Good;
-    // fn f() -> Result<u8, _> { first()?; Good(second()?) }
-    check_no_core_inferred_union("Good");
-}
-
-fn check_no_core_inferred_union(constructor: &str) {
-    let (mut fx, items) = crate::fixture::rung_7c_without_option_lang_items();
-    fx.use_path("Good", Def::Ctor { adt: items.result, variant: 0, kind: CtorKind::Tuple });
-    let ok = fx.u8();
-    for (name, error) in [("first", PNode::Bool), ("second", PNode::Char)] {
-        let error = fx.ty(error);
-        let result = fx.adt(items.result, &[ok, error]);
-        fx.func(name, 0, &[], result, Vec::new());
-    }
-    let hole = fx.ty(PNode::Infer);
-    let output = fx.adt(items.result, &[ok, hole]);
-    let owner = fx.func("f", 0, &[], output, Vec::new());
-    fx.finish();
-
-    let mut b = Bb::new();
-    b.blaze_edition(Some(edition::BlazeEdition::Blaze2026_11));
-    let first = b.path(&["first"]);
-    let lhs = b.call(first, &[]);
-    let first_site = b.try_op(lhs);
-    let stmt = b.semi(first_site);
-    let second = b.path(&["second"]);
-    let rhs = b.call(second, &[]);
-    let second_site = b.try_op(rhs);
-    let ctor = b.path(&[constructor]);
-    let tail = b.call(ctor, &[second_site]);
-    let root = b.block(&[stmt], Some(tail));
-    let mut c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
-    assert!(c.diags.is_empty(), "{:?}", c.diags);
-    let inferred = crate::tests::present(c.inferred_output);
-    assert_eq!(super::show(&fx, c.types.view(), inferred), "Result<u8, union(bool | char)>");
-    for site in [first_site, second_site] {
-        let expansion = crate::tests::present(crate::const_try::detect_desugared_try_match(&b.view(owner, root), site));
-        let selected = selected_impl(&fx, items.from_residual_tr, &mut c, expansion.residual_call);
-        assert_eq!(selected, Some(items.result_from_residual));
-        assert_eq!(c.try_adjustment_of(site), None);
-    }
-}
 
 #[test]
 fn concrete_result_residual_with_from_bound_keeps_its_own_conversion() {

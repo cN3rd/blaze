@@ -568,7 +568,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
 }
 ",
     );
-    let status = run_whole(&text, "blaze-2026.11").unwrap_or_else(|e| panic!("closure call with inline for: the whole run refused: {e}"));
+    let status = run_whole(&text, "2024").unwrap_or_else(|e| panic!("closure call with inline for: the whole run refused: {e}"));
     println!("d106 language bodies closure call with inline for: status {status}");
     assert_eq!(status, 45, "closure call with inline for: the status computed through the call");
 }

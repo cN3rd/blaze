@@ -6,7 +6,7 @@ use blaze_own::{Alloc, cap::Vec};
 
 use super::{
     ClosureBounds, Kind, LocalMacros, MacroSet, Module, Sink, View,
-    ambiguous_positional_args::{argument_end, conditional_let, control_patterns, qualified_path_close},
+    control_patterns::{argument_end, conditional_let, control_patterns, qualified_path_close},
     capability_shadowed::{each_part, each_pattern_name, top_colon},
     discarded_error::{assigns, not_an_error}, func_scan, thread_bound_cache::field_separator,
 };
@@ -1294,7 +1294,7 @@ mod tests {
             "fn f() { r.map_err(|_| VerifyError::AllocFailure { bytes: 8 }) }",
             "fn f() { r.map_err(|_| other + VerifyError::AllocFailure) }",
         ] {
-            assert_eq!(found(rule, src, FILE.in_blaze_edition()), [("map-err", "_")], "{src}");
+            assert_eq!(found(rule, src, FILE), [("map-err", "_")], "{src}");
         }
         let named = "fn f() { r.map_err(|cause| VerifyError::AllocFailure) }";
         assert_eq!(found(rule, named, FILE), [("map-err", "cause")]);
@@ -1325,7 +1325,7 @@ mod tests {
             "impl Error { fn f() { r.map_err(|_| Self::AllocFailure) } } impl Error { const AllocFailure: Self = Self::Payload(42); }",
             "impl<T> Error<T> { const AllocFailure: Self = Self::Payload(42); } fn f() { r.map_err(|_| Error::<u8>::AllocFailure) }",
         ] {
-            assert_eq!(found(rule, src, FILE.in_blaze_edition()), [("map-err", "_")], "{src}");
+            assert_eq!(found(rule, src, FILE), [("map-err", "_")], "{src}");
         }
         none(rule, &[
             "use Error::Other as AllocFailure; fn f() { r.map_err(|_| VerifyError::AllocFailure) }",

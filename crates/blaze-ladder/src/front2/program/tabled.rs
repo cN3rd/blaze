@@ -194,7 +194,6 @@ pub(super) fn class(refusal: &Front2Refusal) -> Box<str> {
         | Front2Refusal::OwnLeftOut { .. }
         | Front2Refusal::NoLangStart { .. }
         | Front2Refusal::Start { .. }
-        | Front2Refusal::NoHostedStart
         | Front2Refusal::StartFact { .. }
         | Front2Refusal::Lazy(..) => format!("{refusal}").into_boxed_str(),
     }
@@ -306,7 +305,7 @@ mod tests {
         let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = crate::crates::Toolchain::open(&mut crate::crates::DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
         let files = [(String::from("/hello-world/src/main.rs"), String::from(HELLO))];
-        let edition = crate::must_ok(edition::PackageEdition::of_manifest("blaze-2026.11"), "a known edition");
+        let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
         let user = crate::crates::UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
         let erased = blaze_own::Erased::new(&frame);

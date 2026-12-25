@@ -27,7 +27,7 @@ struct Config {
     width: u16,
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let c = Rgb(10, 20, 30);
     let t = ((1u8, 2u8), (3u8, (4u8, 5u8)));
     let base = Config { level: 3, verbose: false, width: 80 };
@@ -46,5 +46,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

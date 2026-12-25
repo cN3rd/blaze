@@ -1162,13 +1162,6 @@ impl<'t, S: Sink> Parser<'t, S> {
         self.inp.edition(self.pos)
     }
 
-    /// Whether token `n` from here, a `uniq`, is of a crate that says `#![blaze::uniq]`
-    /// ([`crate::Extensions::uniq`]): only then does `grammar/uniq.rs` take it as a keyword.
-    /// Asked of the `uniq` itself, so one a macro of another crate wrote keeps that crate's
-    /// reading wherever it is expanded.
-    pub(crate) fn uniq_gate(&self, n: usize) -> bool {
-        self.inp.extensions_at(self.pos + n).uniq()
-    }
 }
 
 /// See [`Parser::start`].

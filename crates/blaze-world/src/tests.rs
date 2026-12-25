@@ -19,7 +19,7 @@ use blaze_own::{Alloc, Bump, cap::Vec};
 use blaze_scope::task::Serial;
 use blaze_toolchain::Shelf;
 use blaze_unit_graph::{CfgAtom, Resolver, Scratch, StdIs, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
-use edition::{BlazeEdition, Edition as Syntax, PackageEdition};
+use edition::{Edition as Syntax, PackageEdition};
 
 use crate::{Listed, Packages, Place, Script, Toolchain, Tree, World, WorldError, joined, open_list, world};
 
@@ -155,8 +155,8 @@ pub(crate) fn unit(lock: &Lock<'static>, name: &str, kind: UnitKind<'static>, fo
     }
 }
 
-const RUST21: PackageEdition = PackageEdition { syntax: Syntax::Edition2021, blaze: None };
-const BLAZE: PackageEdition = PackageEdition { syntax: Syntax::Edition2024, blaze: Some(BlazeEdition::Blaze2026_11) };
+const RUST21: PackageEdition = PackageEdition { syntax: Syntax::Edition2021 };
+const RUST24: PackageEdition = PackageEdition { syntax: Syntax::Edition2024 };
 
 /// The graph, its units listed in the order `order` gives (a permutation of 0..9).
 fn graph(lock: &Lock<'static>, order: &[u32; 9]) -> &'static UnitGraph<'static> {
@@ -171,7 +171,7 @@ fn graph(lock: &Lock<'static>, order: &[u32; 9]) -> &'static UnitGraph<'static> 
         unit(lock, "testkit", UnitKind::Lib, false, RUST21, &[], None),
         unit(lock, "app", UnitKind::Lib, false, RUST21, &[("derive_it", 3), ("u", 0)], None),
         unit(lock, "app", UnitKind::Test { bin: None }, false, RUST21, &[("app", 5), ("derive_it", 3), ("testkit", 4), ("u", 0)], None),
-        unit(lock, "blz", UnitKind::Lib, false, BLAZE, &[("app", 5)], None),
+        unit(lock, "blz", UnitKind::Lib, false, RUST24, &[("app", 5)], None),
         unit(lock, "helper", UnitKind::Lib, false, RUST21, &[], None),
     ];
     // `order[i]` is the fixed unit listed at position i; ids are remapped to positions.
@@ -305,104 +305,6 @@ fn by_name<'w>(w: &'w World<'static>, name: &str) -> StdVec<&'w crate::Crate<'st
 const IN_ORDER: [u32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
 #[test]
-fn graphs_bypassing_manifest_layout_still_obey_blaze_editions() {
-    let lock = lock();
-    let mut store = store(lock);
-    for blaze in BlazeEdition::ALL {
-        let edition = PackageEdition { syntax: blaze.rust(), blaze: Some(blaze) };
-        for (kind, script) in [(UnitKind::BuildScript, None), (UnitKind::ProcMacro, None), (UnitKind::Lib, Some(1))] {
-            let is_macro = kind == UnitKind::ProcMacro;
-            let host = kind != UnitKind::Lib;
-            let member = unit(lock, "util", kind, host, edition, &[], script);
-            // A Rust script row alone is legal. The Blaze library's edge must fail.
-            let build = script.map(|_| unit(lock, "util", UnitKind::BuildScript, true, RUST21, &[], None));
-            let graph = fixture_graph(core::iter::once(member).chain(build));
-            let Err(error) = listed_or(graph, lock, &mut store) else { panic!("forbidden Blaze unit") };
-            if is_macro {
-                assert!(matches!(error, WorldError::BlazeEditionProcMacro { package: "util" }));
-            } else {
-                assert!(matches!(error, WorldError::BlazeEditionBuildScript { package: "util" }));
-            }
-        }
-    }
-}
-
-#[test]
-fn a_proc_macro_harness_cannot_lose_its_blaze_edition_to_the_rust_prelude() {
-    let lock = lock();
-    let mut store = store(lock);
-    for blaze in BlazeEdition::ALL {
-        let edition = PackageEdition { syntax: blaze.rust(), blaze: Some(blaze) };
-        let graph = fixture_graph([
-            unit(lock, "app", UnitKind::ProcMacro, true, RUST21, &[], None),
-            unit(lock, "app", UnitKind::Test { bin: None }, true, edition, &[], None),
-        ]);
-        assert!(matches!(listed_or(graph, lock, &mut store), Err(WorldError::BlazeEditionProcMacro { package: "app" })));
-    }
-}
-
-#[test]
-fn macro_side_shelf_rejects_a_blaze_proc_macro_before_opening_its_pack() {
-    use blaze_toolchain::record::{CrateIn, TargetIn, UnitIn};
-    use blaze_toolchain::{ImplicitSysroot, Role, ToolchainView, UnitKind as Kind};
-
-    let row = |name: &'static str, role| CrateIn {
-        name, version: "1", edition: "2024", lib: name, root: "lib.rs", dir: name,
-        role, pack_kind: 3, pack_len: 0, pack: [0; 32],
-    };
-    let crates = [
-        row("core", Role::Core), row("alloc", Role::Alloc), row("std", Role::Std),
-        row("proc_macro", Role::ProcMacro), row("bstd", Role::Bstd),
-        CrateIn { edition: "blaze-2027", ..row("derive", Role::Library) },
-    ];
-    let lib = |krate| UnitIn {
-        krate, kind: Kind::Lib, for_host: false, root: "lib.rs", features: &[], deps: &[], sysroot: ImplicitSysroot::None,
-    };
-    let target = [lib(0), lib(1), lib(2), lib(3), lib(4)];
-    let side = [
-        lib(0), lib(1), UnitIn { deps: &[("derive", 4)], ..lib(2) }, lib(3),
-        UnitIn { kind: Kind::ProcMacro, for_host: true, ..lib(5) },
-    ];
-    let targets = [
-        TargetIn { triple: TRIPLE, units: &target, cfg: &[] },
-        TargetIn { triple: blaze_scope::units::MACRO_TARGET, units: &side, cfg: &[] },
-    ];
-    let bytes: &'static [u8] = StdBox::leak(crate::fixture::manifest_bytes(&crates, &targets, g()).into_boxed_slice());
-    let view = match ToolchainView::open(bytes, ToolchainView::id_of_bytes(bytes)) {
-        Ok(value) => value,
-        Err(err) => panic!("manifest: {err:?}"),
-    };
-    let lock = lock();
-    let graph = fixture_graph([
-        unit(lock, "blz", UnitKind::ProcMacro, true, RUST21, &[], None),
-        unit(lock, "app", UnitKind::Lib, false, RUST21, &[("blz", 0)], None),
-    ]);
-    let result = crate::crate_list(graph, lock, view, TRIPLE, &mut store(lock), g());
-    assert!(matches!(result, Err(WorldError::BlazeEditionProcMacro { package: "derive" })));
-}
-
-#[test]
-fn member_and_fetched_library_keep_their_own_blaze_editions() {
-    let lock = lock();
-    let mut store = store(lock);
-    for blaze in BlazeEdition::ALL {
-        let edition = PackageEdition { syntax: blaze.rust(), blaze: Some(blaze) };
-        let graph = fixture_graph([
-            unit(lock, "util", UnitKind::Lib, false, edition, &[], None),
-            unit(lock, "app", UnitKind::Lib, false, BLAZE, &[("u", 0)], None),
-        ]);
-        let list = listed(graph, lock, &mut store);
-        let w = world(graph, lock, list, &mut store, checkout(), b()).unwrap_or_else(|e| panic!("{e}"));
-        for (name, expected) in [("util", blaze), ("app", BlazeEdition::Blaze2026_11)] {
-            let Some(krate) = w.crates.iter().find(|c| c.input.name == name) else { panic!("library") };
-            let input = &krate.input;
-            assert_eq!(input.implicit.std.blaze_edition(), Some(expected));
-            assert_eq!(input.implicit.prelude, blaze_unit_graph::Prelude::Blaze(expected));
-        }
-    }
-}
-
-#[test]
 fn the_inputs_hold_what_each_unit_is_given() {
     let w = made(&IN_ORDER);
     let names: StdVec<&str> = w.crates.iter().map(|c| c.input.name).collect();
@@ -410,8 +312,8 @@ fn the_inputs_hold_what_each_unit_is_given() {
     // build script, no host-side helper (a dependency's proc macro is kept without its
     // dependencies), no target-side helper (unit 8: no member reaches it); the test target is a
     // crate of its own beside its library (a `check` answers for its names too).
-    assert_eq!(&names[..5], ["core", "alloc", "std", "proc_macro", "bstd"]);
-    let mut held: StdVec<&str> = names[5..].to_vec();
+    assert_eq!(&names[..4], ["core", "alloc", "std", "proc_macro"]);
+    let mut held: StdVec<&str> = names[4..].to_vec();
     held.sort();
     assert_eq!(held, ["app", "app", "blz", "derive_it", "testkit", "util"]);
     assert_eq!(w.crate_of_unit[1], None, "a build script is no crate");
@@ -432,21 +334,7 @@ fn the_inputs_hold_what_each_unit_is_given() {
     assert_eq!(app.input.cfg, [("debug_assertions", None), ("target_os", Some("macos")), ("unix", None)]);
 
     let blz = by_name(&w, "blz")[0];
-    assert!(matches!(blz.input.implicit.std, StdIs::Bstd(_)), "a blaze-edition member's `std` is bstd");
-    for (krate, expected) in [(app, false), (blz, true)] {
-        assert_eq!(krate.forces_cap_prelude(), expected);
-        assert_eq!(krate.forces_auto_drop_with(), expected);
-        assert_eq!(krate.forces_native_entry_and_test(), expected);
-        assert_eq!(krate.forces_comptime_type_position(), expected);
-        assert_eq!(krate.forces_safe_defaults(), expected);
-        assert_eq!(krate.forces_explicit_effects(), expected);
-        assert_eq!(krate.forces_single_canonical_syntax(), expected);
-        assert_eq!(krate.forces_checked_arith(), expected);
-        assert_eq!(krate.forces_named_ambiguous_args(), expected);
-        assert_eq!(krate.denies_glob_imports(), expected);
-        assert_eq!(krate.forces_witness_diagnostics(), expected);
-    }
-    assert_eq!(w.sysroot.bstd.map(|c| w.crates[c.index()].input.name), Some("bstd"));
+    assert_eq!(blz.input.implicit.std, StdIs::Rust);
     assert_eq!(w.sysroot.std.map(|c| w.crates[c.index()].input.name), Some("std"));
 
     let pm = by_name(&w, "derive_it")[0];
@@ -494,7 +382,7 @@ fn a_build_scripts_cfg_joins_its_library_at_task_time() {
 /// table gives std, and only std, the atom (toolchain.rs `STD_SCRIPT_CFG`).
 #[test]
 fn std_carries_its_build_script_cfg() {
-    let tc = toolchain(crate::Needs { std: true, bstd: false, proc_macro: false, test: false });
+    let tc = toolchain(crate::Needs { std: true, proc_macro: false, test: false });
     let std = &tc.crates()[tc.std().unwrap_or_else(|| panic!("no std"))];
     assert!(std.cfg.contains(&("backtrace_in_libstd", None)), "std's cfg: {:?}", std.cfg);
     let core = &tc.crates()[tc.core().unwrap_or_else(|| panic!("no core"))];
@@ -548,7 +436,7 @@ fn open_without_std_backtrace_strips_symbolizer_and_keeps_core_key() {
         row("alloc", "alloc", Role::Alloc),
         row("std", "std", Role::Std),
         row("proc_macro", "proc_macro", Role::ProcMacro),
-        row("bstd", "bstd", Role::Bstd),
+        row("bstd", "bstd", Role::Library),
         row("addr2line", "addr2line", Role::Library),
         row("gimli", "gimli", Role::Library),
         row("object", "object", Role::Library),
@@ -582,7 +470,7 @@ fn open_without_std_backtrace_strips_symbolizer_and_keeps_core_key() {
     files.insert(blaze_toolchain::Hex::of(&id.0).as_str().to_string(), manifest);
     files.insert(blaze_toolchain::Hex::of(&digest).as_str().to_string(), library);
 
-    let needs = crate::Needs { std: true, bstd: false, proc_macro: true, test: false };
+    let needs = crate::Needs { std: true, proc_macro: true, test: false };
     let full = match Toolchain::open(&mut Memory(files.clone()), id, TRIPLE, needs, b()) {
         Ok(value) => value,
         Err(err) => panic!("open full: {err:?}"),
@@ -683,7 +571,7 @@ fn two_runs_under_one_crate_key_are_refused() {
 /// pack: a toolchain bump moves them all). Control: the same inputs give equal keys.
 #[test]
 fn a_toolchain_crates_key_covers_its_target_and_dependencies() {
-    let needs = crate::Needs { std: false, bstd: false, proc_macro: true, test: false };
+    let needs = crate::Needs { std: false, proc_macro: true, test: false };
     let std = "#![no_std]\npub mod prelude { pub mod rust_2021 {} pub mod rust_2024 {} }";
     let mac: &[(&str, Option<&str>)] = &[("target_os", Some("macos")), ("unix", None)];
     let linux: &[(&str, Option<&str>)] = &[("target_os", Some("linux")), ("unix", None)];
@@ -695,7 +583,7 @@ fn a_toolchain_crates_key_covers_its_target_and_dependencies() {
     assert_eq!(key(a, a.std()), key(same, same.std()));
     assert_ne!(key(a, a.std()), key(other_std, other_std.std()), "a changed std left its key unchanged");
     assert_ne!(key(a, a.core()), key(other_target, other_target.core()), "another target's cfg left core's key unchanged");
-    let rust = PackageEdition { syntax: Syntax::Edition2021, blaze: None };
+    let rust = PackageEdition { syntax: Syntax::Edition2021 };
     let implicit = |tc| crate::implicit_key(tc, blaze_unit_graph::implicit(rust, &UnitKind::Lib)).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(implicit(a), implicit(same));
     assert_ne!(implicit(a), implicit(other_std), "a changed std left a unit's implicit key unchanged");
@@ -867,9 +755,8 @@ fn a_members_directory_is_in_its_crate_key() {
 }
 
 /// D96 P1: a dependency's scope and items records are a function of the dependency, not of the
-/// workspace using it. The second workspace has no blaze-edition member (`blz` is Rust 2021
-/// there), so it keeps one toolchain crate fewer (`bstd`): every fetched package sits at another
-/// tree number. The same crate under the same key must still write byte-equal names and items
+/// workspace using it. The second workspace uses a different Rust edition for `blz`.
+/// The same crate under the same key must still write byte-equal names and items
 /// records (before D96 the items record's file rows held `/<tree>/...`).
 /// Prints `D96 P1: <n> crates' records equal in two workspaces`.
 #[test]
@@ -885,7 +772,6 @@ fn a_dependencys_records_are_equal_in_two_workspaces() {
     let mut store = store(lock);
     let listed = listed(other, lock, &mut store);
     let second = world(other, lock, listed, &mut store, checkout(), b()).unwrap_or_else(|e| panic!("{e}"));
-    assert_ne!(first.toolchain_crates, second.toolchain_crates, "the two workspaces keep the same toolchain crates");
 
     let (a_inputs, b_inputs) = (first.inputs(g()), second.inputs(g()));
     let a = first.resolve(&a_inputs, &Serial, b()).unwrap_or_else(|e| panic!("{e}"));
@@ -980,79 +866,6 @@ version = "0.1.0"
     assert_eq!(neg_bound, None, "negative control must NOT bind `TokenStream`");
 }
 
-/// A blaze-edition unit's `extern crate proc_macro;` behavior AND its crate key (`implicit_key`)
-/// must be 100% independent of whether an unrelated Rust-edition crate is present in the same
-/// workspace (no workspace-composition leakage).
-#[test]
-fn blaze_edition_proc_macro_and_key_are_independent_of_workspace_composition() {
-    const MIXED_LOCK: &str = r#"version = 4
-
-[[package]]
-name = "blz"
-version = "0.1.0"
-
-[[package]]
-name = "rust_sib"
-version = "0.1.0"
-"#;
-    let lock = match Lock::read(MIXED_LOCK.as_bytes(), g()) {
-        Ok(lock) => lock,
-        Err(err) => panic!("lock: {err:?}"),
-    };
-    let lock: &'static Lock<'static> = StdBox::leak(StdBox::new(lock));
-    let Some(blz_pkg) = lock.named("blz").next() else { panic!("blz") };
-
-    struct Placed {
-        blz: LockId,
-    }
-    impl Packages<'static> for Placed {
-        fn place(&mut self, package: LockId) -> Result<Place<'static>, WorldError<'static>> {
-            if package == self.blz {
-                Ok(Place::Checkout { dir: "blz" })
-            } else {
-                Ok(Place::Checkout { dir: "rust_sib" })
-            }
-        }
-    }
-
-    let run = |with_rust_sibling: bool| {
-        let member = unit(lock, "blz", UnitKind::Lib, false, BLAZE, &[], None);
-        let sibling = with_rust_sibling.then(|| unit(lock, "rust_sib", UnitKind::Lib, false, RUST21, &[], None));
-        let graph = fixture_graph(core::iter::once(member).chain(sibling));
-        let mut places = Placed { blz: blz_pkg };
-        let (id, files) = crate::fixture::shelf(TRIPLE, crate::fixture::STD, &[("target_os", Some("macos")), ("unix", None)], g());
-        let listed = StdBox::leak(StdBox::new(open_list(&mut Memory(files.into_iter().collect()), id, TRIPLE, graph, lock, &mut places, b()).unwrap_or_else(|e| panic!("{e}"))));
-        let mut m = StdMap::new();
-        m.insert("blz/src/lib.rs", "extern crate proc_macro;\npub use proc_macro::TokenStream;\n");
-        m.insert("rust_sib/src/lib.rs", "pub fn ok() {}\n");
-        let co: &'static Files = StdBox::leak(StdBox::new(Files(m)));
-        let w = world(graph, lock, listed, &mut places, co, b()).unwrap_or_else(|e| panic!("{e}"));
-        let Some(blz) = w.crate_of_unit[0] else { panic!("blz") };
-        let blz_at = crate::index(blz);
-        let blz_key = w.crates[blz_at].input.key;
-        let imp_key = crate::implicit_key(&listed.toolchain, w.crates[blz_at].input.implicit).unwrap_or_else(|e| panic!("{e}"));
-        let inputs = w.inputs(g());
-        let names = w.resolve(&inputs, &Serial, b()).unwrap_or_else(|e| panic!("{e}"));
-        let Some(c) = names.try_krate(blz_at) else { panic!("missing blz names at {blz_at}") };
-        let bound = names
-            .try_lookup(c.root, blaze_surface::Namespace::Types, "TokenStream")
-            .unwrap_or_else(|e| panic!("blz TokenStream lookup failed: {e:?}"))
-            .and_then(|b| names.crate_of(b.def.key));
-        let errors: usize = c.done.values().map(|r| r.scope.as_ref().errors.len()).sum();
-        (w.sysroot.proc_macro.is_some(), blz_key, imp_key, bound, errors)
-    };
-
-    let (alone_has_pm, alone_key, alone_imp, alone_bound, alone_errors) = run(false);
-    let (mixed_has_pm, mixed_key, mixed_imp, mixed_bound, mixed_errors) = run(true);
-    assert!(!alone_has_pm, "pure blaze-edition workspace does not open Rust proc_macro");
-    assert!(mixed_has_pm, "mixed workspace opens Rust proc_macro for its Rust sibling");
-    assert_eq!(alone_key, mixed_key, "blaze-edition crate key must not move when a Rust sibling joins the workspace");
-    assert_eq!(alone_imp, mixed_imp, "blaze-edition implicit_key must not move when a Rust sibling joins the workspace");
-    assert_eq!(alone_bound, None, "blaze-edition crate alone cannot resolve `extern crate proc_macro;`");
-    assert_eq!(mixed_bound, None, "blaze-edition crate beside a Rust sibling still cannot resolve `extern crate proc_macro;`");
-    assert!(alone_errors > 0 && mixed_errors > 0, "both workspaces must refuse `extern crate proc_macro;` in a blaze-edition crate");
-}
-
 #[test]
 fn a_checkout_placement_must_agree_on_directory_and_membership() {
     use crate::{CheckoutPath, PathKind, checkout_place};
@@ -1064,32 +877,6 @@ fn a_checkout_placement_must_agree_on_directory_and_membership() {
             assert!(matches!(checkout_place(&paths, id, "app", b()), Err(WorldError::PathNotPlaced { package: "app" })));
         }
     }
-}
-
-#[test]
-fn implicit_identity_includes_entry_and_prelude() {
-    let tc = toolchain(crate::Needs { std: false, bstd: true, proc_macro: false, test: false });
-    let implicit = blaze_unit_graph::implicit(BLAZE, &UnitKind::Lib);
-    let key = |i| match crate::implicit_key(tc, i) {
-        Ok(key) => key,
-        Err(err) => panic!("bstd: {err:?}"),
-    };
-    let mut changed = implicit;
-    changed.entry = !implicit.entry;
-    assert_ne!(key(implicit), key(changed));
-    changed = implicit;
-    changed.prelude = blaze_unit_graph::Prelude::Blaze(BlazeEdition::Blaze2027);
-    assert_ne!(key(implicit), key(changed));
-
-    let mut world = made(&IN_ORDER);
-    let mut before = GuardedVec::new_in(g());
-    world.write(&mut before);
-    let Some(blz) = world.crate_of_unit[7] else { panic!("blz") };
-    let blz = crate::index(blz);
-    world.crates[blz].input.implicit.entry = true;
-    let mut after = GuardedVec::new_in(g());
-    world.write(&mut after);
-    assert!(before != after);
 }
 
 #[test]

@@ -14,7 +14,7 @@ fn div(a: f64, b: f64) -> f64 {
     a / b
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let n = div(0.0, 0.0);
     let status = if n == n {
         1
@@ -29,5 +29,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

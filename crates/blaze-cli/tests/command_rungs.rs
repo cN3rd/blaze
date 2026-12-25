@@ -18,8 +18,8 @@
 //!
 //!     command rungs: N rungs: a PASS, b REFUSED, c WRONG, d HUNG, e CRASHED
 //!
-//! The programs, in this order: `hello-blaze` (tests/e2e/hello-blaze: the owner's three lines,
-//! edition blaze-2026.11, no dependency; `blaze run`, then `blaze check` on the same copy as
+//! The programs, in this order: `hello-blaze` (tests/e2e/hello-blaze: the owner's hello world,
+//! edition 2024, no dependency; `blaze run`, then `blaze check` on the same copy as
 //! `hello-blaze (check)`), then every folder of tests/ladder/front2/ sorted by name, as
 //! `front2/<folder>`, the harness's names for them.
 //!

@@ -23,7 +23,7 @@ fn halves(a: &[u8]) -> (&[u8], &[u8]) {
     (&a[..1], &a[1..])
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let x = [1u32, 2, 3];
     let y = [7u32, 8, 9, 10];
     let one = longer(&x, &y[..2]);
@@ -42,5 +42,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

@@ -16,7 +16,7 @@
 use core::mem::{size_of, transmute};
 use core::num::NonZeroU32;
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let x = 42u8;
     // SAFETY: core's docs above: all-zero bytes of size_of::<&u8>() are `None::<&u8>`.
     let none: Option<&u8> = unsafe { transmute::<usize, Option<&u8>>(0) };
@@ -36,5 +36,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

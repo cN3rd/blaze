@@ -16,7 +16,6 @@ blaze-base-tools	3
 blaze-base64	35
 blaze-blake3	413
 blaze-borrow	23
-blaze-bstd-convert	112
 blaze-build	864
 blaze-build-script	268
 blaze-bytes	3

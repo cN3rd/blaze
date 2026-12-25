@@ -296,7 +296,8 @@ impl<'n> Index<'n> {
                 let id = blaze_scope::graph::CrateId(u32::try_from(i).ok()?);
                 let unit = solved.graph().crates().get(i)?;
                 h.id(&c.key.0).part(c.name.as_bytes()).part(c.implicit.prelude.module().as_bytes());
-                h.update(&[c.edition.byte(), u8::from(c.implicit.entry), u8::from(c.root_attrs.no_std),
+                h.update(&[c.edition.byte(), 0, // Rust-edition root records hashed no implicit entry.
+                    u8::from(c.root_attrs.no_std),
                     u8::from(c.root_attrs.no_core), u8::from(c.root_attrs.arbitrary_ints)]);
                 h.update(&c.root_attrs.recursion_limit.to_le_bytes());
                 h.update(&u64::try_from(unit.features.len()).ok()?.to_le_bytes());
@@ -512,7 +513,7 @@ mod tests {
     }
 
     // Start at the output of blaze-world (not a ladder dependency). The app's
-    // path dependency and the sysroot bstd edge both target the pinned unit.
+    // The app reaches the pinned DropWith through its ordinary bstd dependency.
     fn resolved<'a>(bump: Bump<'a>) -> Names<'a> {
         let input = |name: &'static str, root: &'static str, manifest, deps: &'static [(&'static str, usize)]| CrateInput {
             name,
@@ -530,10 +531,10 @@ mod tests {
             input("core", "/core/lib.rs", "2024", &[]),
             input("blaze_own", "/sysroot/blaze-own/lib.rs", "2024", &[]),
             input("bstd", "/bstd/lib.rs", "2024", &[("blaze_own", OWN)]),
-            input("app", "/app/lib.rs", "blaze-2026.11", &[("blaze_own", OWN)]),
+            input("app", "/app/lib.rs", "2024", &[("bstd", BSTD)]),
             input("other", "/other/lib.rs", "2024", &[]),
         ];
-        let sysroot = Sysroot { core: Some(CrateId(0)), bstd: Some(CrateId(2)), ..Sysroot::default() };
+        let sysroot = Sysroot { core: Some(CrateId(0)), ..Sysroot::default() };
         must_ok(resolve_crates(&crates, sysroot, &Files, &Serial, bump), "resolve lang item fixture")
     }
 

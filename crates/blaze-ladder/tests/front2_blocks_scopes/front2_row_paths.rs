@@ -61,7 +61,7 @@ fn launcher() -> i32 {
 }
 ";
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 const NESTED: &str = "mod outer { pub mod inner { pub fn deep() {} } }
 fn main() { outer::inner::deep() }
 ";

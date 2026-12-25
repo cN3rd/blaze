@@ -1081,7 +1081,7 @@ pub extern "C" fn main() -> i32 {
     if a == 450 && b == 450 && c == 8450 { 42 } else { 1 }
 }
 "#;
-    let got = run_no_core("blaze-2026.11", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
+    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
     assert_eq!(got, Ok(42), "Rung 3 inferred record + defaults canary failed: {got:?}");
 }
 
@@ -1113,7 +1113,7 @@ pub extern "C" fn main() -> i32 {
 }
 "#;
     // 1 + 20 + 30 + 4 = 55
-    let got = run_no_core("blaze-2026.11", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
+    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
     assert_eq!(got, Ok(55), "Rung 3 inferred `.Variant` enum canary failed: {got:?}");
 }
 
@@ -1158,7 +1158,7 @@ pub extern "C" fn main() -> i32 {
     total as i32
 }
 "#;
-    let got = run_no_core("blaze-2026.11", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
+    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
     assert_eq!(got, Ok(72), "Rung 3 structural union canary failed: {got:?}");
 }
 
@@ -1196,7 +1196,7 @@ pub extern "C" fn main() -> i32 {
     if first == 134 && second == 135 { 42 } else { 1 }
 }
 "#;
-    let got = run_no_core("blaze-2026.11", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
+    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
     assert_eq!(got, Ok(42), "Rung 3 bit-packed u4/i5 canary failed: {got:?}");
 }
 
@@ -1221,6 +1221,6 @@ pub extern "C" fn main() -> i32 {
     if a == 10 && b == 20 && c == 30 && d == 30 { 90 } else { 1 }
 }
 "#;
-    let got = run_no_core("blaze-2026.11", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
+    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
     assert_eq!(got, Ok(90), "Rung 3 compile-time DFA regex match canary failed: {got:?}");
 }

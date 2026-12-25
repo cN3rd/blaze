@@ -142,7 +142,7 @@ impl<T: PartialEq> Find for T {
 impl Find for u8 {
     #[inline]
     fn find(values: &[u8], needle: &u8) -> Option<usize> {
-        blaze_memchr::memchr(*needle, values)
+        memchr::memchr(*needle, values)
     }
 }
 
@@ -153,7 +153,7 @@ impl Find for i8 {
         // value of both; two `i8`s are equal exactly when their bytes are.
         let bytes = unsafe { core::slice::from_raw_parts(values.as_ptr().cast::<u8>(), values.len()) };
         let [byte] = needle.to_ne_bytes();
-        blaze_memchr::memchr(byte, bytes)
+        memchr::memchr(byte, bytes)
     }
 }
 
@@ -163,6 +163,6 @@ impl Find for bool {
         // SAFETY: a `bool` is one initialized byte, 0 or 1, so a slice of them reads as bytes;
         // two are equal exactly when their bytes are.
         let bytes = unsafe { core::slice::from_raw_parts(values.as_ptr().cast::<u8>(), values.len()) };
-        blaze_memchr::memchr(u8::from(*needle), bytes)
+        memchr::memchr(u8::from(*needle), bytes)
     }
 }

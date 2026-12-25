@@ -8,7 +8,7 @@
 //! 3. after the closure is made, writing the original (x = 50) does not change f: f() = 6.
 //! A wrong builder that captures by reference exits 2 (y = 21) or 3 (f() = 51).
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let mut x = 5u32;
     let f = move || x + 1;
     let one = f() == 6 && x == 5;
@@ -29,5 +29,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

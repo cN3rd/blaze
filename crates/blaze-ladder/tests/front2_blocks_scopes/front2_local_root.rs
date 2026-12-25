@@ -69,7 +69,7 @@ fn a_body_local_fn_checks_as_a_root() {
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/localroot/src/main.rs".to_string(), MAIN.to_string())];
-    let edition = crate::must_ok(edition::PackageEdition::of_manifest("blaze-2026.11"), "a known edition");
+    let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
     let user = UserCrate { name: "localroot", dir: "/localroot/", root: "/localroot/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();

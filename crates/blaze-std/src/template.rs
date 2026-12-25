@@ -16,7 +16,7 @@ use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_data::Value;
-use blaze_memchr::memmem;
+use memchr::memmem;
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, String, Vec, cap};
 
 /// Bounds enforced while compiling and rendering untrusted templates.

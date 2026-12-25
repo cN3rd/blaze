@@ -32,7 +32,7 @@ use blaze_ladder::refusal::SourceFile;
 use blaze_mem::Frame;
 use blaze_own::Erased;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 const MAIN: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {
     io.need_out()?.line(cx, \"Hello, world!\")?;
     Ok(())

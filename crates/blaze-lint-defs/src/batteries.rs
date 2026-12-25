@@ -157,14 +157,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::base64` (`STANDARD`, `URL_SAFE`) for canonical RFC 4648 Base64 with explicit padding",
     },
     BatteryReplacement {
-        external_crate: "bitflags",
-        bstd_path: "bstd::bitflags",
-        leaf_crate: "blaze_bitflags",
-        category: BatteryCategory::Data,
-        std_drop_in: true,
-        note: "use `bstd::bitflags` for zero-dependency `#![no_std]` typed bitflag sets and the `Flags` trait",
-    },
-    BatteryReplacement {
         external_crate: "blake3",
         bstd_path: "bstd::digest",
         leaf_crate: "blaze_ids",
@@ -443,14 +435,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         category: BatteryCategory::Protocol,
         std_drop_in: true,
         note: "use `bstd::router` for fast sans-IO HTTP URL routing with static/param/wildcard priority and 404/405 handling",
-    },
-    BatteryReplacement {
-        external_crate: "memchr",
-        bstd_path: "bstd::search",
-        leaf_crate: "blaze_memchr",
-        category: BatteryCategory::Search,
-        std_drop_in: true,
-        note: "use `bstd::search` (`memchr`, `memchr2`, `memchr3`, `memrchr`, `memmem::Finder`) for SIMD/SWAR byte search",
     },
     BatteryReplacement {
         external_crate: "miniz_oxide",

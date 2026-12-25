@@ -13,7 +13,7 @@ use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// His `src/main.rs` as written, plus a body with a type error.
 const MAIN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {

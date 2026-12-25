@@ -249,7 +249,7 @@ fn rows<'n, S: NamesSource<'n> + Copy>(names: S, index: &Index<'n>, keys: &mut K
 }
 
 fn marks_crates<'a>(cfg: &'a [(&'a str, Option<&'a str>)]) -> [CrateInput<'a>; 2] {
-    let rust = PackageEdition { syntax: edition::Edition::Edition2024, blaze: None };
+    let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
     [
         CrateInput {
@@ -572,7 +572,7 @@ impl<'t> SourceTexts<'t> for LocalFiles {
 fn macro_written_local_items_resolve_by_their_marks() {
     let tc = Toolchain::none(Alloc::global());
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
-    let rust = PackageEdition { syntax: edition::Edition::Edition2024, blaze: None };
+    let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
     let deps: [(&str, usize); 1] = [("dep", 1)];
     let crates = [
@@ -644,7 +644,7 @@ fn main() {}
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/derived/src/main.rs".to_string(), MAIN.to_string())];
-    let edition = PackageEdition::of_manifest("blaze-2026.11").must("a known edition");
+    let edition = PackageEdition::of_manifest("2024").must("a known edition");
     let user = UserCrate { name: "derived", dir: "/derived/", root: "/derived/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -793,7 +793,7 @@ pub fn local_semi_err() -> u8 {
         }
     }
 
-    let rust = PackageEdition { syntax: edition::Edition::Edition2021, blaze: None };
+    let rust = PackageEdition { syntax: edition::Edition::Edition2021 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
     const CFG: &[(&str, Option<&str>)] = &[];
     const APP_DEPS: &[(&str, usize)] = &[("cfg_aliases", 1), ("core", 2)];
@@ -1116,9 +1116,9 @@ dep::make_body_macro_fn!();
         }
     }
 
-    let rust = PackageEdition { syntax: edition::Edition::Edition2021, blaze: None };
+    let rust = PackageEdition { syntax: edition::Edition::Edition2021 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
-    let proc_implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let proc_implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     const CFG: &[(&str, Option<&str>)] = &[];
     const APP_DEPS: &[(&str, usize)] = &[("dep", 1), ("procs", 2)];
     let crates = [
@@ -1312,7 +1312,7 @@ varint_same_arm!(i32, bad_int32);
         }
     }
 
-    let rust = PackageEdition { syntax: edition::Edition::Edition2021, blaze: None };
+    let rust = PackageEdition { syntax: edition::Edition::Edition2021 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
     const CFG: &[(&str, Option<&str>)] = &[];
     let crates = [CrateInput {

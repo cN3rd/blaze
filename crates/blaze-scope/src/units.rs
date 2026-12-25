@@ -280,12 +280,6 @@ pub enum UnitsError<'a> {
     MissingUnitRow { index: usize, rows: usize },
     /// A target dependency names a row outside its unit table.
     MissingToolchainRow { index: usize, rows: usize },
-    /// Distinct target libraries in bstd's dependency closure provide the same lang items.
-    AmbiguousProvider { package: &'a str, first: usize, second: usize },
-    /// A dependency on a lang provider must use the target's pinned version.
-    ProviderVersion { package: &'a str, requested: &'a str, pinned: &'a str },
-    /// The pinned provider would remove a feature requested by the graph.
-    ProviderFeature { package: &'a str, feature: &'a str },
     /// A kept crate depends on a unit this list does not keep.
     DependencyNotKept { krate: &'a str, kind: &'static str, dep: &'a str, dep_kind: &'static str, dep_for_host: bool },
     /// A toolchain crate has an unknown package edition.
@@ -315,15 +309,6 @@ impl fmt::Display for UnitsError<'_> {
             UnitsError::NoTarget { triple } => write!(f, "the toolchain holds no sysroot for `{triple}`"),
             UnitsError::MissingUnitRow { index, rows } => write!(f, "workspace unit index {index} outside {rows} rows"),
             UnitsError::MissingToolchainRow { index, rows } => write!(f, "toolchain dependency index {index} outside {rows} target rows"),
-            UnitsError::AmbiguousProvider { package, first, second } => {
-                write!(f, "bstd depends on two providers of `{package}` at toolchain rows {first} and {second}")
-            }
-            UnitsError::ProviderVersion { package, requested, pinned } => {
-                write!(f, "dependency `{package}` requires version {requested}, but the sysroot pins {pinned}")
-            }
-            UnitsError::ProviderFeature { package, feature } => {
-                write!(f, "the pinned sysroot provider `{package}` lacks requested feature `{feature}`")
-            }
             UnitsError::DependencyNotKept { krate, kind, dep, dep_kind, dep_for_host } => write!(
                 f,
                 "crate `{krate}` ({kind}) depends on `{dep}`, a {dep_kind} unit (for host: {dep_for_host}) the workspace's crates do not keep"
@@ -413,30 +398,9 @@ fn unit_crates_in<'a>(
             todo.0.push(at, alloc);
         }
     }
-    // Match blaze-cli's lang providers by package and library, never by edge alias.
-    // Only bstd's own dependencies establish pins. A substituted edge itself
-    // roots its pinned row even when no surviving workspace unit needs bstd.
-    let mut providers = [
-        ("blaze-own", "blaze_own", Role::Blaze, None),
-        ("blaze-machine", "blaze_machine", Role::Blaze, None),
-        ("blaze-std", "bstd", Role::Bstd, None),
-    ];
     let rows = toolchain.units(triple).ok_or(UnitsError::NoTarget { triple })?;
     let all = GuardedVec::from_iter_in(rows, alloc);
     let sys = blaze_toolchain::sysroot(&toolchain, triple, false).ok_or(UnitsError::NoTarget { triple })?;
-    let closure = toolchain_closure(&all, GuardedVec::from_iter_in([idx(sys.bstd.0)], alloc))?;
-    for (index, (row, &reachable)) in all.iter().zip(closure.iter()).enumerate() {
-        if reachable && row.kind == ToolchainKind::Lib && !row.for_host {
-            let krate = toolchain.krate(row.krate);
-            for (package, lib, role, pinned) in &mut providers {
-                if krate.name == *package && krate.lib == *lib && krate.role == *role {
-                    if let Some((first, _, _)) = pinned.replace((index, krate.version, *row)) {
-                        return Err(UnitsError::AmbiguousProvider { package: *package, first, second: index });
-                    }
-                }
-            }
-        }
-    }
     let mut at_of = guard(Vec::from_elem(usize::MAX, units.len(), alloc), alloc);
     while let Some(at) = todo.0.pop() {
         let (Some(seen), Some(slot), Some(u)) = (reached.0.get_mut(at), at_of.0.get_mut(at), units.get(at)) else {
@@ -444,26 +408,6 @@ fn unit_crates_in<'a>(
         };
         if *seen || *slot != usize::MAX {
             continue;
-        }
-        if u.kind == UnitKind::Lib && !u.for_host && !members.contains_key(&u.package) {
-            let package = u.name.as_str();
-            let provider = providers.iter().find_map(|&(name, lib, _, provider)| {
-                let pinned = provider?;
-                (package == name && u.crate_name.as_str() == lib && lock.package(u.package).name.as_str() == name).then_some(pinned)
-            });
-            if let Some((index, pinned, row)) = provider {
-                let requested = u.version.as_str();
-                if requested != pinned {
-                    return Err(UnitsError::ProviderVersion { package, requested, pinned });
-                }
-                for feature in u.features.iter().map(|f| f.as_str()) {
-                    if !row.features().any(|enabled| enabled == feature) {
-                        return Err(UnitsError::ProviderFeature { package, feature });
-                    }
-                }
-                *slot = index;
-                continue;
-            }
         }
         *seen = true;
         if !macro_crates.is_macro_crate(u) {
@@ -475,7 +419,6 @@ fn unit_crates_in<'a>(
         let u = &units[at];
         macro_crates.is_macro_crate(u) || (!u.for_host && target_kind(u))
     };
-    let blaze = units.iter().enumerate().any(|(at, u)| reached[at] && kept(at) && matches!(macro_crates.unit_implicit(u).std, StdIs::Bstd(_)));
     // The program's own need of Rust's std is its own edge; a toolchain crate's is its row's
     // (blaze_toolchain::implied): std is listed iff a crate of the closure names it.
     let rust_std = units
@@ -491,7 +434,7 @@ fn unit_crates_in<'a>(
     });
 
     let mut crates: GuardedVec<'a, UnitCrate<'a>> = GuardedVec::new_in(alloc);
-    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.0.as_mut_slice(), rust_std, blaze, rust_test, &mut crates, alloc)?;
+    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.0.as_mut_slice(), rust_std, rust_test, &mut crates, alloc)?;
     let first = crates.len();
 
     let mut next = first;
@@ -596,8 +539,8 @@ fn toolchain_closure<'a>(
     Ok(keep)
 }
 
-/// The toolchain units reachable from core and alloc (and Rust's std when `rust_std`, bstd
-/// when `blaze`) for `triple`'s target side, by the rows' edges (a crate's implied sysroot
+/// The toolchain units reachable from core and alloc (and Rust's std when `rust_std`)
+/// for `triple`'s target side, by the rows' edges (a crate's implied sysroot
 /// edges among them, so std comes in when a crate of the closure names it), pushed onto
 /// `out`. Remap substituted workspace edges from target rows to output indices.
 fn toolchain_crates<'a>(
@@ -607,7 +550,6 @@ fn toolchain_crates<'a>(
     all: &[blaze_toolchain::UnitRow<'a>],
     substitutions: &mut [usize],
     rust_std: bool,
-    blaze: bool,
     rust_test: bool,
     out: &mut GuardedVec<'a, UnitCrate<'a>>,
     alloc: Alloc<'a>,
@@ -621,9 +563,6 @@ fn toolchain_crates<'a>(
         if let Ok(pm) = usize::try_from(sys.proc_macro.0) {
             todo.push(pm);
         }
-    }
-    if blaze {
-        todo.push(idx(sys.bstd.0));
     }
     if let Some(tu) = test_unit {
         todo.push(idx(tu.0));
@@ -703,7 +642,6 @@ fn toolchain_crates<'a>(
                 Role::Alloc => sysroot.alloc = id,
                 Role::Std => sysroot.std = id,
                 Role::ProcMacro => sysroot.proc_macro = id,
-                Role::Bstd => sysroot.bstd = id,
                 Role::Library | Role::Blaze | Role::Registry => {}
             }
         }
@@ -770,7 +708,7 @@ fn unit_key(u: &Unit<'_>, source: &str, alloc: Alloc<'_>) -> CrateItemKey {
         bytes.0.push(0, alloc);
     }
     bytes.0.push(syntax_edition_tag(u.edition.syntax), alloc);
-    bytes.0.extend_from_slice(u.edition.blaze.map_or("", edition::BlazeEdition::manifest).as_bytes(), alloc);
+    // Where a blaze edition's spelling was: empty, so Rust units keep their keys.
     bytes.0.push(0, alloc);
     bytes.0.push(u8::from(u.for_host), alloc);
     for f in u.features.iter() {

@@ -34,6 +34,6 @@ fn check(m1: i128, five: i128, small: i64) -> u8 {
     0
 }
 
-fn main() -> std::entry::Status {
-    std::entry::Status(check(-1, 5, -1))
+fn main() -> std::process::ExitCode {
+    std::process::ExitCode::from(check(-1, 5, -1))
 }

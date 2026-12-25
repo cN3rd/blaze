@@ -28,7 +28,7 @@ use blaze_ladder::front2::project::{BodyRef, BodyVerdict, ProjectWorld};
 use blaze_ladder::front2::reads::{BodyReads, FactKind, Read, Reach};
 use blaze_ladder::refusal::SourceFile;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const BASE: &str = "fn main() {}
 

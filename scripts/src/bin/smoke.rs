@@ -568,7 +568,7 @@ fn jit_manifest(root: &Path) -> Result<String, String> {
     Ok(format!(r#"[package]
 name = "jit-regress"
 version = "0.0.0"
-edition = "blaze-2026.11"
+edition = "2024"
 
 [workspace]
 
@@ -1899,7 +1899,7 @@ mod tests {
     fn jit_fixture_uses_the_checkout_and_exercises_all_four_regressions() {
         let manifest = must_ok(jit_manifest(std::path::Path::new("/a\"b\\c\n")), "manifest");
         assert!(blaze_script::toml::with_read(&manifest, |_| ()).is_ok());
-        assert!(manifest.contains("edition = \"blaze-2026.11\""));
+        assert!(manifest.contains("edition = \"2024\""));
         assert!(manifest.contains("[workspace]"));
         assert!(manifest.contains(r#"bstd = { package = "blaze-std", path = "/a\"b\\c\n/crates/blaze-std""#));
         for probe in [

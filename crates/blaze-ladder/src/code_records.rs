@@ -362,11 +362,8 @@ pub(crate) fn hash_builder_with_producer(
         h.id(producer.id());
     }
     if plant != KeyPlant::WithoutEdition {
-        let blaze = match builder.edition.blaze {
-            None => 0,
-            Some(edition::BlazeEdition::Blaze2026_11) => 1,
-            Some(edition::BlazeEdition::Blaze2027) => 2,
-        };
+        // The retired blaze editions' tags were 1 and 2; a Rust edition's is 0.
+        let blaze = 0;
         let syntax = match builder.edition.syntax {
             edition::Edition::Edition2015 => 0,
             edition::Edition::Edition2018 => 1,

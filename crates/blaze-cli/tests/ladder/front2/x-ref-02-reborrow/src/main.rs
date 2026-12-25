@@ -23,7 +23,7 @@ fn add(p: &mut u32, n: u32) {
     *p += n;
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let mut x = 0u32;
     let mut c = Counter { count: 0 };
     let (one, two, four) = {
@@ -53,5 +53,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

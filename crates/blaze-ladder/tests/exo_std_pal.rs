@@ -345,7 +345,6 @@ fn exo_std_host_bridge_typechecks_and_runs() {
         alloc: at("alloc"),
         std: at("std"),
         proc_macro: at("proc_macro"),
-        bstd: at("bstd"),
     };
     let texts = WithDiskStd { base: inputs.texts(), std_krate: std_idx, std_files: &std_files };
     let names = resolve_crates(&crates, sysroot, &texts, &Serial, blaze_own::testing::bump())
@@ -413,7 +412,6 @@ fn exo_target_os_pal_resolves_and_typechecks() {
         alloc: at("alloc"),
         std: at("std"),
         proc_macro: at("proc_macro"),
-        bstd: at("bstd"),
     };
 
     // Build a `target_os = "exo"` cfg slice for `std` (removing unix/apple/macos atoms).

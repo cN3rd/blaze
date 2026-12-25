@@ -191,7 +191,7 @@ fn gather() {
     }
 }
 "#;
-    with_edition_text("blaze-2026.11", text, |names, files| {
+    with_edition_text("2024", text, |names, files| {
         use blaze_ladder::front2::keys::checker_of;
         use blaze_scope::names::{Written, path};
         use blaze_surface::{Namespace, PathKind};

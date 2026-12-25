@@ -60,7 +60,7 @@ const E0308: &str = "(E0308 Mismatch)";
 fn check(base: &Path, name: &str, main: &str) -> (Option<i32>, String) {
     let dir = base.join(name);
     std::fs::create_dir_all(dir.join("src")).expect("the package's folders");
-    std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n")).expect("the manifest");
+    std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")).expect("the manifest");
     std::fs::write(dir.join("Cargo.lock"), format!("version = 4\n\n[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n")).expect("the lock");
     std::fs::write(dir.join("src/main.rs"), main).expect("src/main.rs");
     let home = base.join("home");

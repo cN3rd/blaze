@@ -9,7 +9,7 @@
 
 use crate::outputs::{OutputsRef, StoredWhy};
 use blaze_expand::{
-    BlazeEdition, CrateItemKey, ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included,
+    ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included,
     MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream,
 };
 use blaze_own::Alloc;
@@ -39,14 +39,6 @@ impl<C: ExpandCx> ExpandCx for ScriptCx<'_, C> {
 
     fn cfg_version_enabled(&self) -> bool {
         self.inner.cfg_version_enabled()
-    }
-
-    fn blaze_edition(&self) -> Option<BlazeEdition> {
-        self.inner.blaze_edition()
-    }
-
-    fn allows_library_macros(&self, krate: CrateItemKey) -> bool {
-        self.inner.allows_library_macros(krate)
     }
 
     fn include(&self, path: &str, how: IncludeAs) -> Result<Included<'_>, HostError> {

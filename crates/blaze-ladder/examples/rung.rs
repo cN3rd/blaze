@@ -22,8 +22,8 @@ fn main() {
     let files = rungs::sources(&dir);
     let views: Vec<SourceFile<'_>> = files.iter().map(|(path, text)| SourceFile { path, text }).collect();
     let edition = rungs::x::edition_of(&dir);
-    // A blaze edition builds against the real libraries: the toolchain's shelf.
-    let shelf = rungs::x::on_shelf(&edition).then(rungs::x::shelf);
+    // Every rung but a `no_core` twin builds against the real libraries: the toolchain's shelf.
+    let shelf = rungs::x::on_shelf(&dir).then(rungs::x::shelf);
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: &edition, shelf: shelf.as_deref(), overflow: rungs::x::overflow_of(&dir) };
     match blaze_ladder::run::run(&views, "src/main.rs", None, new, heap.shared()) {
         Ok(status) => println!("{rung}: status {status}"),

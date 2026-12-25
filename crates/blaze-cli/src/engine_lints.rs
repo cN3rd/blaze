@@ -117,21 +117,16 @@ pub(crate) fn rules_with_unsafe_policy(mut rules: RuleSet, policy: crate::names:
     rules
 }
 
-const EDITION_RULES: RuleSet = RuleSet::only(&Rule::BLAZE_EDITION);
-
 fn rule_key(rules: Option<&RuleSet>) -> [u8; 32] {
-    rules.map_or_else(
-        || ContentId::of("blaze-cli mandatory edition lint rules", &EDITION_RULES.id()).0,
-        RuleSet::id,
-    )
+    rules.map_or_else(|| RuleSet::only(&[]).id(), RuleSet::id)
 }
 
 pub(crate) fn plan<'h>(outlined: &[Outlined<'_>], external: &[Name], rules: Option<&RuleSet>, alloc: SharedAlloc<'h>) -> SVec<'h, Planned> {
     let mut planned = SVec::new_in(alloc);
-    let set = rule_key(rules);
+    let Some(rules) = rules else { return planned };
+    let set = rules.id();
     for one in outlined.iter() {
-        let blaze_edition = work::FileEdition::from_byte(one.edition).map_or(false, |edition| edition.blaze.is_some());
-        if !blaze_edition && (rules.is_none() || external.binary_search(&one.name).is_ok()) {
+        if external.binary_search(&one.name).is_ok() {
             continue;
         }
         let Ok(record) = &one.made else { continue };
@@ -1248,13 +1243,9 @@ fn lint_text_in(
     let mut cost = (0u64, Cost::NONE);
     if !asked.is_empty() {
         let subject = crate::signature::file_subject(path);
-        let edition = work::FileEdition::from_byte(under.edition).ok_or_else(|| refused("its file's edition byte is no edition"))?;
-        let marks = if rules.is_some() {
-            crate::lints::marks_for_file(edition, text)
-        } else {
-            blaze_lint::RootMarks::NONE.with_blaze_edition(edition.blaze.is_some())
-        };
-        let rules = rules.unwrap_or(&EDITION_RULES);
+        work::FileEdition::from_byte(under.edition).ok_or_else(|| refused("its file's edition byte is no edition"))?;
+        let marks = crate::lints::marks_for_file(text);
+        let rules = rules.ok_or_else(|| refused("lint rules missing for a planned file"))?;
         let mut did = {
             blaze_ladder::Covariant::new(blaze_own::cap::Vec::with_capacity(asked.len(), alloc), alloc)
         };

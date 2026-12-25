@@ -44,7 +44,7 @@ fixpoint(crates.package("blaze-flow"), |s| s.direct_rdeps().where(|c| !c.is_proc
   .build(.{ emit: Precompiled, profile: Release })
 
 // Arbitrary edge-predicate reachability:
-reachable_from(crates.package("blaze-cli"), |a, b| a.depends_on(b) && b.edition == "blaze-2026.11")
+reachable_from(crates.package("blaze-cli"), |a, b| a.depends_on(b) && b.edition == "2024" && !b.is_proc_macro)
 
 // Iterative Tarjan strongly connected components & cycle detection:
 crates.sccs().where(|r| r.is_cycle).sort_by("scc_id")

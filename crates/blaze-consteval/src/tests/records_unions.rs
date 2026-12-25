@@ -63,7 +63,6 @@ fn empty_body<'b>(owner: ItemKey, types: PTys<'b>, root: ExprId) -> BodyView<'b>
         unsafe_blocks: &[],
         synthetic_matches: &[],
         edition: Edition::E2021,
-        blaze_edition: None,
         expr_editions: &[],
         pat_editions: &[],
         record_expr_schemas: &[],

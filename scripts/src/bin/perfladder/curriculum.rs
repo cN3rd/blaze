@@ -76,7 +76,7 @@ impl FnRung {
 
 fn function_workspace(name: &str, source: &str) -> GeneratedWorkspace {
     let manifest = format!(
-        "[workspace]\n[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n"
+        "[workspace]\n[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"
     );
     GeneratedWorkspace {
         name: name.to_owned(),
@@ -668,7 +668,7 @@ fn valid_fixture(rung: FnRung) -> bool {
     };
     ws.files.iter().any(|(p, manifest)| {
         p == "Cargo.toml"
-            && manifest.contains("edition = \"blaze-2026.11\"")
+            && manifest.contains("edition = \"2024\"")
             && manifest.contains(&format!("name = \"{}\"", ws.name))
     }) && required.iter().all(|s| source.contains(*s))
         && (rung != FnRung::F4 || valid_transfer(source))

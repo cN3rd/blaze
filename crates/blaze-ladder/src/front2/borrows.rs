@@ -1483,33 +1483,6 @@ fn auto_copy_walk<'n, 'a, S: NamesSource<'n>>(
                             }
                         }
                     }
-                    CopyImpl::None if r.store.is_auto_copy_pub(r.names, r.keys, nested_k) => {
-                        // No `Drop` impl (none without the lang item) and no negative `Clone`
-                        // impl: each asked in turn, an unanswered one the walk's error.
-                        let has_drop = match has_impl(r, langs.drop, nested_k) {
-                            Ok(has) => has,
-                            Err(ImplsUnknown::NoLangItem) => false,
-                            Err(why) => return Err(FactUnread::Impls { adt: nested_k, fact: "Drop", why }),
-                        };
-                        if has_drop {
-                            return Ok(false);
-                        }
-                        match copy_impl_state(r, langs.clone, nested_k, alloc) {
-                            Ok(CopyImpl::Negative) => return Ok(false),
-                            Ok(CopyImpl::None | CopyImpl::Positive) | Err(ImplsUnknown::NoLangItem) => {}
-                            Err(why) => return Err(FactUnread::Impls { adt: nested_k, fact: "Clone", why }),
-                        }
-                        let env_id = envs.len();
-                        envs.push((env, nested_args), alloc);
-                        let nrow = r.store.adts.get(&nested_k).ok_or(FactUnread::Unmade {
-                            item: nested_k,
-                            why: AdtUnmade::NoRow,
-                            what: "an ADT an auto-`Copy` struct's field names",
-                        })?;
-                        for f in nrow.fields.iter() {
-                            stack.push((f.ty, Some(env_id)), alloc);
-                        }
-                    }
                     CopyImpl::None | CopyImpl::Negative => return Ok(false),
                 }
             }
@@ -2254,11 +2227,7 @@ fn inferable_receiver<'n>(
         .and_then(|at| ih.fn_vis.as_slice().get(at))
         .ok_or(FactUnread::Malformed { item: key, what: "method's visibility in its impl head" })?;
     if *vis != super::heads::MemberVis::SelfMod {
-        let unit = super::const_fn_fact::unit_config(names, f.module)
-            .ok_or(FactUnread::Malformed { item: key, what: "method's defining unit for receiver inference" })?;
-        if !unit.allows_pub_signature_inference() {
-            return Ok(None);
-        }
+        return Ok(None);
     }
     let tys = store.tys.view();
     let Ok(tc::PNode::Adt(adt, _)) = tys.node(ih.self_ty) else { return Ok(None) };
@@ -2338,7 +2307,6 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
         return Ok(summary);
     }
     let mut source = body.typeck.view(r.store.tys.view());
-    super::check::configure_body(r, body.module, &mut source);
     let projected = { let alloc = scratch; tc::project_exec(&source, &done, alloc) };
     let Some(exec) = projected.map_err(|error| FactUnread::Table {
         item: Some(item), what: "a method's executable body", error,
@@ -3399,31 +3367,6 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
                 noted(&mut g.unread, fields::copy_args_of(r, langs, key, copy, &mut g.copy_need, alloc)).flatten()
             };
             (copy, copy_need)
-        }
-        Ok(CopyImpl::None) if no_drop && r.store.is_auto_copy_pub(r.names, r.keys, key) => {
-            // An auto-`Copy` ADT's `Clone` answer decides it (a negative `Clone` impl: not
-            // `Copy`); an answer not given is the body's refusal, not "has no `Clone`"
-            // (before, `!matches!(.., Ok(Negative))` took every error as a pass).
-            let clone_negative = match copy_impl_state(r, langs.clone, key, alloc) {
-                Ok(state) => state == CopyImpl::Negative,
-                Err(ImplsUnknown::NoLangItem) => false,
-                Err(why) => {
-                    note_unread(&mut g.unread, FactUnread::Impls { adt: key, fact: "Clone", why });
-                    true
-                }
-            };
-            if clone_negative {
-                (Some(false), None)
-            } else {
-                match auto_copy_of(r, langs, key, &mut g.copy_need, alloc) {
-                    Ok((true, mask)) => (Some(true), if plant == FactsPlant::NoCopyArgs { None } else { mask }),
-                    Ok((false, _)) => (Some(false), None),
-                    Err(why) => {
-                        note_unread(&mut g.unread, why);
-                        (None, None)
-                    }
-                }
-            }
         }
         Ok(CopyImpl::None | CopyImpl::Negative) => (Some(false), None),
         Err(_) => (None, None),
@@ -4633,7 +4576,6 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
     let result = super::check::with_round_scratch(&mut slot, |scratch| {
         // This path also runs directly from body_reads, before publication.
         let mut source = body.typeck.view(tc::PTys::EMPTY);
-        super::check::configure_body(r, body.module, &mut source);
         let projected = { let alloc = scratch; tc::project_exec(&source, done, alloc) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
@@ -4784,7 +4726,7 @@ pub(super) fn call_arguments<'a>(
     use blaze_own::{DropWith, LinearGuard};
     let mut calls = CallArguments {
         report: Covariant::new(tc::CheckExtrasReport {
-            named_fixes: Vec::new(), arith_report: tc::CheckedArithReport::new(), bindings: Vec::new(),
+            named_fixes: Vec::new(), bindings: Vec::new(),
         }, alloc),
         specs: OwnedVec::new_in(alloc),
     };
@@ -4964,7 +4906,6 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         }
     };
     let mut view = body.typeck.view(tys);
-    super::check::configure_body(r, body.module, &mut view);
     let replay;
     let calls = if let Some(calls) = body.call_plans.as_deref().filter(|_| view.source_exprs.is_empty()) {
         calls
@@ -8544,7 +8485,7 @@ fn crc_for_loop_ok() -> u32 {
             root: "/cval/src/lib.rs",
             shown_from: "/cval/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
             features: &[],
             deps: &[],
             cfg: &[],
@@ -8667,46 +8608,6 @@ fn main() {}
             assert!(types.is_clean(), "{types:?}");
             assert!(bad.refused.is_none() && !bad.findings.is_empty(), "{bad:?}");
         });
-    }
-
-    #[test]
-    fn reordered_receiver_inherits_its_formal_view() {
-        let source = r#"#![no_core]
-#[lang = "pointee_sized"] pub trait PointeeSized {}
-#[lang = "meta_sized"] pub trait MetaSized: PointeeSized {}
-#[lang = "sized"] pub trait Sized: MetaSized {}
-#[lang = "legacy_receiver"] pub trait LegacyReceiver: PointeeSized {}
-impl<T: PointeeSized> LegacyReceiver for &T {}
-pub struct Pair { a: u32, b: u32 }
-fn read(enabled: bool, value: &Pair.{b}) -> u32 { if enabled { value.b } else { 0 } }
-impl Pair {
-    fn relay(&self) -> u32 { read(value: self, enabled: true) }
-}
-fn inferred(p: &Pair) -> u32 { p.relay() }
-"#;
-        let alloc = blaze_own::testing::heap().alloc();
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let edition = edition::BlazeEdition::Blaze2026_11;
-        let mut krate = input();
-        krate.implicit = Implicit { std: StdIs::Bstd(edition), prelude: Prelude::Blaze(edition), proc_macro: false, entry: false };
-        let names = crate::must_ok(resolve_crates(&[krate], Sysroot::default(), &OneFile(source), &Serial, erased.bump()), "resolve");
-        let sources = [SourceFile { path: "src/lib.rs", text: source }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
-        let inferred = bodies.iter().find_map(|&(body, _)| {
-            let BodyRef::Free(key) = body else { return None };
-            (names.item_text(key)?.name == Some("inferred")).then_some(body)
-        });
-        let verdict = world.check_then(crate::must_some(inferred, "private view caller"), super::Stalls::Decide, alloc, |r, lowered, done| {
-            let callee = crate::must_some(done.callees.column::<1>().first(), "relay").0;
-            let mut views = super::Covariant::new(super::Vec::new(), alloc);
-            crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee], &mut views, alloc), "receiver view");
-            let &(key, param, view) = crate::must_some(views.as_slice().first(), "partial receiver view");
-            assert_eq!((key, param), (callee, 0));
-            assert!(view.readable.contains(1) && !view.readable.contains(0));
-        });
-        assert!(verdict.is_clean(), "{verdict:?}");
     }
 
     #[test]

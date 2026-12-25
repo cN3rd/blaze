@@ -75,7 +75,7 @@ fn main() -> Result<(), String> {
     // The manifest as it stood when he ran `blaze check` (the file has since lost the
     // dependency), the same text the spec tests draw.
     let manifest = String::from(
-        "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }\n",
+        "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }\n",
     );
 
     let lint = "fn names(people: &Vec<Person>) -> Vec<String> {\n    let people = people.clone();\n    people.iter().map(|p| p.name.to_string()).collect()\n}\n";

@@ -20,7 +20,7 @@ fn shape(s: &[u32]) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let a = [1u32, 2, 3, 4, 5];
     let [first, .., last] = a;
     let [_, rest @ ..] = &a;
@@ -37,5 +37,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

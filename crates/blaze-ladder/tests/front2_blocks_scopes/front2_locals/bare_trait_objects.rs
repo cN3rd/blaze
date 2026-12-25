@@ -423,8 +423,8 @@ dep::make_bare_fn!({fn_name});
     );
     let tc = Toolchain::none(blaze_own::testing::heap().alloc());
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
-    let dep_pkg = PackageEdition { syntax: dep_edition, blaze: None };
-    let root_pkg = PackageEdition { syntax: root_edition, blaze: None };
+    let dep_pkg = PackageEdition { syntax: dep_edition };
+    let root_pkg = PackageEdition { syntax: root_edition };
     let crates = [
         CrateInput {
             name: "root",
@@ -644,8 +644,8 @@ dep::make_dollar_crate_items!();
 ";
     let tc = Toolchain::none(blaze_own::testing::heap().alloc());
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
-    let dep_pkg = PackageEdition { syntax: edition::Edition::Edition2015, blaze: None };
-    let root_pkg = PackageEdition { syntax: edition::Edition::Edition2021, blaze: None };
+    let dep_pkg = PackageEdition { syntax: edition::Edition::Edition2015 };
+    let root_pkg = PackageEdition { syntax: edition::Edition::Edition2021 };
     let crates = [
         CrateInput {
             name: "root",

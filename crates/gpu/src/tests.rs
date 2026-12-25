@@ -3057,26 +3057,27 @@ fn emit_lir_bound_kernel_verified_gpu_air_e2e() -> Result<(), String> {
     // Keep the verified CuTe layout and swizzle in AIR, then compile through the unified emitter.
     let inline1 = Inline::<262_144>::new();
     let erased1 = Erased::new(&inline1);
-    let cert1: AirGpuSafetyCert = with alloc = erased1.handle() {
-        let module = lower_bound_kernel_to_gpu_air(&bound, "blaze_tiled_gemm")
+    let cert1: AirGpuSafetyCert = { let alloc = erased1.handle();
+        let module = lower_bound_kernel_to_gpu_air(&bound, "blaze_tiled_gemm", alloc)
             .map_err(|err| format!("BoundKernel lowers to GPU AIR: {err:?}"))?;
         let func = &module.funcs.as_slice()[0];
         let params = module.region_params(func.root_region);
         assert_eq!(module.shared_tiles.len(), 2);
         for &param in &params[4..6] {
             let Some(tile) = module.shared_tile(param) else {
-                module.free();
+                module.free(alloc);
                 return Err("missing shared operand tile annotation".into());
             };
             assert_eq!(tile.layout, CuteLayoutAnnotation::row_major(32, 32));
             assert_eq!(tile.swizzle, Some(CuteSwizzleAnnotation::new(5, 0, 5)));
             assert_eq!(tile.shared_bytes, 4096);
         }
-        module.free();
+        module.free(alloc);
         let compiled = compile_bound_kernel_verified(
             &bound,
             "blaze_tiled_gemm",
             GpuBackendTarget::All,
+            alloc,
         )
         .map_err(|err| format!("shared operand tiles emit on all backends: {err:?}"))?;
 
@@ -3089,7 +3090,7 @@ fn emit_lir_bound_kernel_verified_gpu_air_e2e() -> Result<(), String> {
         assert_ne!(cert.digest, [0u8; 32], "BLAKE3 safety cert digest must be non-zero");
 
         let Some(msl) = compiled.msl_str() else {
-            compiled.free();
+            compiled.free(alloc);
             return Err("missing MSL output".into());
         };
         assert!(msl.contains("kernel void blaze_tiled_gemm("), "MSL missing entry:\n{msl}");
@@ -3097,21 +3098,22 @@ fn emit_lir_bound_kernel_verified_gpu_air_e2e() -> Result<(), String> {
         assert_eq!(compiled.spirv_stats.map(|stats| stats.loop_merges), Some(1));
         assert!(compiled.ptx_str().is_some_and(|ptx| ptx.contains("bar.sync 0;")));
 
-        compiled.free();
+        compiled.free(alloc);
         cert
     };
 
     let inline2 = Inline::<262_144>::new();
     let erased2 = Erased::new(&inline2);
-    let cert2: AirGpuSafetyCert = with alloc = erased2.handle() {
+    let cert2: AirGpuSafetyCert = { let alloc = erased2.handle();
         let compiled = compile_bound_kernel_verified(
             &bound,
             "blaze_tiled_gemm",
             GpuBackendTarget::Wgsl,
+            alloc,
         )
         .map_err(|err| format!("second compile succeeds: {err:?}"))?;
         let Some(wgsl) = compiled.wgsl_str() else {
-            compiled.free();
+            compiled.free(alloc);
             return Err("missing WGSL output".into());
         };
         assert!(
@@ -3121,7 +3123,7 @@ fn emit_lir_bound_kernel_verified_gpu_air_e2e() -> Result<(), String> {
         assert!(wgsl.contains("fn blaze_tiled_gemm("), "WGSL missing entry:\n{wgsl}");
         assert!(wgsl.contains("workgroupBarrier();"), "WGSL missing barrier:\n{wgsl}");
         let cert = compiled.safety_cert;
-        compiled.free();
+        compiled.free(alloc);
         cert
     };
 

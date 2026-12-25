@@ -31,11 +31,7 @@ fn refused_call<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, call: blaze_id::
             let row = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).ok().and_then(|frame| {
                 let erased = blaze_own::Erased::new(&frame);
                 r.names.failed_call(call, erased.bump()).map(|row| {
-                    if row.implicit {
-                        format!("the implicit `#[{}]` over `fn main` in {} failed: {}", row.path, row.file, row.why)
-                    } else {
-                        format!("the call of `{}` ({}) in {} failed: {}", row.path, row.shape.name(), row.file, row.why)
-                    }
+                    format!("the call of `{}` ({}) in {} failed: {}", row.path, row.shape.name(), row.file, row.why)
                 })
             });
             row.unwrap_or_else(|| format!("macro call {call:x} failed, and the records hold no row of it (blaze-scope names_record.rs `refused_row`)"))
@@ -108,12 +104,6 @@ fn prefix_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, p: tc::PathPrefi
     match p {
         tc::PathPrefix::Module(k) => module_shown(r, k),
         tc::PathPrefix::Item(k) => format!("the item {}", item_shown(r, k)),
-        // Rule 19: what `std` named, and that Rust's `std` has no name under the edition
-        // (blaze-unit-graph implicit.rs: "There is no opt-in to Rust's `std` under the edition").
-        tc::PathPrefix::Bstd { module, edition } => format!(
-            "{} (note: `std` here names bstd, under edition {edition}; that edition gives Rust's `std` no name)",
-            module_shown(r, module)
-        ),
         tc::PathPrefix::Def(d) => match d {
             tc::Def::Adt(k) => format!("the type {}", item_shown(r, k)),
             tc::Def::Trait(k) => format!("the trait {}", item_shown(r, k)),

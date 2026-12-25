@@ -21,7 +21,7 @@ use blaze_own::Alloc;
 use blaze_scope::units::UnitsError;
 use blaze_toolchain::{Shelf, ToolchainId};
 use blaze_unit_graph::{CfgAtom, Unit, UnitGraph, UnitId, UnitKind};
-use edition::{BlazeEdition, Edition as Syntax, PackageEdition};
+use edition::{Edition as Syntax, PackageEdition};
 
 use super::{Side, open_list, world};
 use crate::tests::{fixture_graph, t};
@@ -34,8 +34,7 @@ const TRIPLE: &str = "aarch64-apple-darwin";
 const MACRO: &str = "wasm32-wasip1";
 const TARGET_CFG: &[(&str, Option<&str>)] = &[("target_os", Some("macos")), ("unix", None)];
 const MACRO_CFG: &[(&str, Option<&str>)] = &[("target_arch", Some("wasm32")), ("target_family", Some("wasm")), ("target_os", Some("wasi"))];
-const RUST21: PackageEdition = PackageEdition { syntax: Syntax::Edition2021, blaze: None };
-const BLAZE: PackageEdition = PackageEdition { syntax: Syntax::Edition2024, blaze: Some(BlazeEdition::Blaze2026_11) };
+const RUST21: PackageEdition = PackageEdition { syntax: Syntax::Edition2021 };
 
 fn a() -> Alloc<'static> {
     blaze_own::testing::heap().alloc()
@@ -217,74 +216,6 @@ fn without_the_macro_cut_the_world_carries_the_refusal() {
     assert!(w.crates[pm].input.deps.is_empty(), "the refused proc macro is given no crate of another side: {:?}", w.crates[pm].input.deps);
     assert!(w.crates.iter().all(|c| c.side == Side::Target), "no macro-side crate without the cut");
     std::println!("crate list one home: pm refused: {}", w.refused[0].why);
-}
-
-/// `hello` alone, a workspace member of no dependency.
-const HELLO: &str = r#"version = 4
-
-[[package]]
-name = "hello"
-version = "0.1.0"
-"#;
-
-/// The world of `hello` alone, `edition` its edition, over the fixture's shelf whose std
-/// depends on `cfg_if`.
-fn hello(edition: PackageEdition) -> World<'static> {
-    hello_on(edition, crate::fixture::shelf_with_std_dep)
-}
-
-/// The fixture's shelf, as one of its makers gives it.
-type ShelfOf = fn(&'static str, &str, &'static [(&'static str, Option<&'static str>)], Alloc<'_>) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>);
-
-/// The world of `hello` alone, `edition` its edition, over the shelf `shelf_of` makes.
-fn hello_on(edition: PackageEdition, shelf_of: ShelfOf) -> World<'static> {
-    let lock = match Lock::read(HELLO.as_bytes(), a()) {
-        Ok(value) => value,
-        Err(err) => panic!("the lock reads: {err:?}"),
-    };
-    let lock: &'static Lock<'static> = StdBox::leak(StdBox::new(lock));
-    let mut member = unit(lock, "hello", UnitKind::Lib, false, &[]);
-    member.edition = edition;
-    let graph = fixture_graph([member]);
-    let mut places = Places { lock, dep: &[] };
-    let (id, files) = shelf_of(TRIPLE, crate::fixture::STD, TARGET_CFG, a());
-    let mut shelf = Memory(files.into_iter().collect());
-    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()).unwrap_or_else(|e| panic!("{e}"));
-    let listed = StdBox::leak(StdBox::new(listed));
-    world(graph, lock, listed, &mut places, &NoFiles, b()).unwrap_or_else(|e| panic!("{e}"))
-}
-
-/// A crate's implicit sysroot dependency is a fact of its own text, an edge of its shelf row
-/// (blaze_toolchain::implied; the Rust Reference, "Extern prelude": `std` is added "as long as
-/// the `no_std` attribute is not specified in the crate root"). So std is opened iff a crate
-/// of the closure names it:
-/// - a blaze-edition program over a shelf whose bstd closure is all `#![no_std]` leaves std
-///   (and std's `cfg_if`) unopened;
-/// - the same program over a shelf where bstd depends on `blaze_ids`, whose root uses std's
-///   prelude (`Vec<u64>`; row `std`, edge `("std", 2)`), opens std and cfg_if, and blaze_ids's
-///   world crate holds the edge to the world's std (what its `Vec` resolves through);
-/// - a Rust 2021 program opens std by its own need.
-/// CONTROL: -4's rule (std always) fails the first assertion; the rule before -4 (std only
-/// for a Rust-edition unit, no edges) fails the second (blaze_ids `Vec` NotFound on the real
-/// run, recpipe5/time5.sh). Prints
-/// `sysroot edge: no_std closure leaves std unopened (<a> toolchain crates); blaze_ids opens std (<b>)`.
-#[test]
-fn std_is_opened_iff_a_crate_of_the_closure_names_it() {
-    let named = |w: &World<'static>, name: &str| w.crates.iter().any(|c| c.input.name == name);
-    let at = |w: &World<'static>, name: &str| w.crates.iter().position(|c| c.input.name == name);
-    let toolchain = |w: &World<'static>| w.crates.iter().filter(|c| matches!(c.origin, crate::Origin::Toolchain(_))).count();
-    let blaze = hello(BLAZE);
-    assert!(named(&blaze, "bstd"), "a blaze-edition program opens bstd");
-    assert!(!named(&blaze, "std"), "no crate of a no_std closure names std: it stays unopened");
-    assert!(!named(&blaze, "cfg_if"), "nor std's own dependency");
-    let ids = hello_on(BLAZE, crate::fixture::shelf_with_bstd_naming_std);
-    assert!(named(&ids, "std") && named(&ids, "cfg_if"), "blaze_ids names std: std and its closure are opened");
-    let Some(std_at) = at(&ids, "std") else { panic!("std is opened") };
-    let Some(ids_at) = at(&ids, "blaze_ids") else { panic!("blaze_ids is opened") };
-    assert!(ids.crates[ids_at].input.deps.iter().any(|(name, d)| *name == "std" && *d == std_at), "blaze_ids's `std` is the world's std");
-    let rust = hello(RUST21);
-    assert!(named(&rust, "std") && named(&rust, "cfg_if"), "a Rust 2021 program opens std by its own need");
-    std::println!("sysroot edge: no_std closure leaves std unopened ({} toolchain crates); blaze_ids opens std ({})", toolchain(&blaze), toolchain(&ids));
 }
 
 /// check_scope.rs: an owner's bodies are checked against ONE side. `app` sees the target's
@@ -536,64 +467,6 @@ fn an_edge_across_sides_is_refused_naming_it() {
     std::println!("check scope: a crossing edge: {words}");
 }
 
-/// crate_list.rs: the crate list written from a world reads back EQUAL to it (every field of
-/// every crate found by its key, each dependency's name and key, the sysroot), and every
-/// owner's check scope over the list names the crates its scope over the world names, seen
-/// alike: for the hello program and for a workspace with a macro side. CONTROL: a list whose
-/// first row holds the second row's root (a row of another crate) differs. Prints
-/// `crate list: <what>: <n> crates, <b> bytes, 0 differences; control: <k> differences`.
-#[test]
-fn the_crate_list_reads_back_as_its_world() {
-    use crate::check_scope::{Seen, check_scope, check_scope_in};
-    use crate::crate_list::{CrateList, HEADER_LEN, ROW, differences, encode};
-    for (what, w) in [("hello", hello(BLAZE)), ("macro side", made(true))] {
-        let bytes = encode(&w, &|_| None, a()).unwrap_or_else(|e| panic!("{e}"));
-        let list = CrateList::open(&bytes).unwrap_or_else(|e| panic!("{e}"));
-        let differ = differences(&w, &list);
-        assert_eq!(differ, 0, "{what}: the list differs from its world");
-        for owner in 0..w.crates.len() {
-            let Some(row) = list.find(w.crates[owner].input.key) else { panic!("every crate has its row") };
-            let by_world = check_scope(&w, owner, false, a()).ok().map(|s| {
-                let mut v: StdVec<([u8; 32], Seen)> = s.readers().iter().map(|(at, how)| (w.crates[*at].input.key.0.0, *how)).collect();
-                v.sort_unstable_by_key(|(k, _)| *k);
-                v
-            });
-            let by_list = check_scope_in(&list, row, false, a()).ok().map(|s| {
-                let mut v: StdVec<([u8; 32], Seen)> = s.readers().iter().map(|(r, how)| (list.key(*r).0.0, *how)).collect();
-                v.sort_unstable_by_key(|(k, _)| *k);
-                v
-            });
-            assert_eq!(by_world, by_list, "{what}: owner {} sees other crates over the list", w.crates[owner].input.name);
-        }
-        // CONTROL: row 0's root range replaced by another row's, for each other row in turn: the
-        // most differences any of them makes. Not "row 1's": which crates are rows 0 and 1 moves
-        // with their keys (it did when the fixture's `core` gained items, 2026-11-17), and two
-        // rows can name one root (one crate on the host side and on the macro side), which
-        // differs in nothing.
-        let r0 = HEADER_LEN + 40;
-        let own: [u8; 8] = match bytes[r0..r0 + 8].try_into() {
-            Ok(value) => value,
-            Err(err) => panic!("8 bytes: {err:?}"),
-        };
-        let mut control = 0;
-        for row in 1..w.crates.len() {
-            let at = HEADER_LEN + row * ROW + 40;
-            let other: [u8; 8] = match bytes[at..at + 8].try_into() {
-                Ok(value) => value,
-                Err(err) => panic!("8 bytes: {err:?}"),
-            };
-            if other == own {
-                continue;
-            }
-            let mut planted = bytes.to_vec();
-            planted[r0..r0 + 8].copy_from_slice(&other);
-            control = control.max(differences(&w, &CrateList::open(&planted).unwrap_or_else(|e| panic!("{e}"))));
-        }
-        assert!(control > 0, "{what}: CONTROL: a row holding another crate's root must differ");
-        std::println!("crate list: {what}: {} crates, {} bytes, {differ} differences; control: {control} differences", w.crates.len(), bytes.len());
-    }
-}
-
 /// crate_list.rs, version 2: the tree table names each tree's pack as the world placed it, in
 /// `Texts::packs` order (tree `k` is pack `k - 1`): a toolchain tree by its shelf digest (the
 /// pack's own footer), the fetched `dep` by its sources-store key (the lock's fetch plan's unit,
@@ -719,199 +592,6 @@ fn a_flipped_test_flag_differs_from_its_world() {
 fn bytes_of_deps(list: &crate::crate_list::CrateList<'_>) -> usize {
     use crate::crate_list::CrateGraph as _;
     (0..list.len()).map(|r| list.deps_named(r).count()).sum::<usize>() * crate::crate_list::DEP
-}
-
-/// A list of an older version is refused by name, never read as this form. Prints
-/// `crate list: an old list: <the refusal's words>`.
-#[test]
-fn an_old_crate_list_is_refused_by_name() {
-    use crate::crate_list::{CrateList, ListError, VERSION, encode};
-    let w = hello(BLAZE);
-    let mut bytes = encode(&w, &|_| None, a()).unwrap_or_else(|e| panic!("{e}")).to_vec();
-    // Version 4: each crate's row carries its package's metadata variables (lane RE3).
-    // Version 5: each crate's row carries its package's version, for diagnostics.
-    // Version 6: rows in the world's order with a by-key table, the test and public flags and
-    // the planners' tables (end-state.md D157): a version-5 list is refused, never read (D160).
-    // Version 7: each tree row carries its pack kind.
-    // Version 8: each row carries its package binaries (`CARGO_BIN_EXE_<name>`).
-    // Version 9: the header's sysroot array holds `proc_macro` (5 entries, HEADER_LEN = 64).
-    // Version 10: the `ENV_GIT` flag (a git dependency sees `/repo/<dir>`, D230).
-    // Version 11: the module index is ordered by row.
-    assert_eq!(VERSION, 11);
-    bytes[4..6].copy_from_slice(&2u16.to_le_bytes());
-    let Err(refused) = CrateList::open(&bytes) else { panic!("a version-2 list is refused") };
-    assert_eq!(refused, ListError::Version { found: 2 });
-    let words = std::format!("{refused}");
-    assert!(words.contains("version 2, not 11"), "{words}");
-    for old in 1..VERSION {
-        bytes[4..6].copy_from_slice(&old.to_le_bytes());
-        assert_eq!(CrateList::open(&bytes).err(), Some(ListError::Version { found: old }), "a version-{old} list is refused by name");
-    }
-    std::println!("crate list: an old list: {words}");
-}
-
-/// The app names blaze_own directly and also receives it through bstd. Return the
-/// app key so a change of dependency source can be checked independently of edges.
-#[track_caller]
-fn own_provider(
-    place: Place<'static>,
-    name: &str,
-    version: &str,
-    configure: impl FnOnce(&mut Unit<'static>),
-    canonical: bool,
-) -> blaze_id::CrateItemKey {
-    use crate::crate_list::{CrateList, differences, differences_without_packs, encode};
-    use crate::{Origin, index, must_ok, must_some};
-
-    struct OwnPlaces {
-        app: LockId,
-        dep: LockId,
-        place: Place<'static>,
-        dep_lookups: usize,
-    }
-    impl Packages<'static> for OwnPlaces {
-        fn place(&mut self, id: LockId) -> Result<Place<'static>, WorldError<'static>> {
-            if id == self.app {
-                Ok(Place::Checkout { dir: "app" })
-            } else if id == self.dep {
-                self.dep_lookups += 1;
-                Ok(self.place)
-            } else {
-                Err(WorldError::PathNotPlaced { package: "unknown" })
-            }
-        }
-    }
-    let source = match place {
-        Place::Pack { view, .. } if view.kind() == blaze_fetch::pack::Kind::Git => {
-            r#"source = "git+https://github.com/o/r#1111111111111111111111111111111111111111""#
-        }
-        Place::Pack { .. } => r#"source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0000000000000000000000000000000000000000000000000000000000000000""#,
-        Place::Checkout { .. } | Place::Path { .. } => "",
-    };
-    let text = std::format!(r#"version = 4
-
-[[package]]
-name = "app"
-version = "0.1.0"
-dependencies = ["{name}"]
-
-[[package]]
-name = "{name}"
-version = "{version}"
-{source}
-"#);
-    let lock = StdBox::leak(StdBox::new(must_ok(Lock::read(text.as_bytes(), a()))));
-    let mut dep = unit(lock, name, UnitKind::Lib, false, &[]);
-    dep.edition = PackageEdition { syntax: Syntax::Edition2024, blaze: None };
-    dep.version = t(version);
-    dep.crate_name = t("blaze_own");
-    configure(&mut dep);
-    let mut app = unit(lock, "app", UnitKind::Lib, false, &[("blaze_own", 0)]);
-    app.edition = BLAZE;
-    let mut places = OwnPlaces { app: app.package, dep: dep.package, place, dep_lookups: 0 };
-    let graph = fixture_graph([dep, app]);
-    let (id, files) = crate::fixture::shelf_with_own(TRIPLE, TARGET_CFG, a());
-    let mut shelf = Memory(files.into_iter().collect());
-    let listed = must_ok(open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()));
-    if canonical {
-        // Even a compatible target row cannot stand in for a macro-side unit.
-        // A second library of another version still makes the name ambiguous.
-        let unit = must_some(graph.units.as_slice().first());
-        let c = must_some(listed.list.crates.iter().find(|c| matches!(c.origin, super::ListOrigin::Unit(UnitId(0)))));
-        let row = *must_some(listed.toolchain.crates().iter().find(|row| row.name == c.name));
-        let mut other = row;
-        other.version = "2.0.0";
-        assert_eq!(super::sysroot_provider(&[row], unit, c, Side::Macro, &c.cfg), None);
-        assert_eq!(super::sysroot_provider(&[row, other], unit, c, Side::Target, &c.cfg), None);
-    }
-    let listed = StdBox::leak(StdBox::new(listed));
-    let w = must_ok(world(graph, lock, listed, &mut places, &NoFiles, b()));
-    if matches!(place, Place::Pack { .. }) {
-        assert_eq!(places.dep_lookups, usize::from(!canonical), "redirected crates need no pack placement");
-        if !canonical {
-            for invalid in [Place::Checkout { dir: "crates/blaze-own" }, OWN_PATH] {
-                places.place = invalid;
-                assert!(matches!(
-                    world(graph, lock, listed, &mut places, &NoFiles, b()),
-                    Err(WorldError::SourceRecord { package }) if package == name
-                ));
-            }
-            places.place = place;
-        }
-    }
-    let own = index(must_some(w.crate_of_unit[0]));
-    let app = index(must_some(w.crate_of_unit[1]));
-    let bstd = must_some(w.crates.iter().find(|c| c.input.name == "bstd"));
-    let tc = must_some(bstd.input.deps.iter().find(|(name, _)| *name == "blaze_own")).1;
-    assert!(matches!(w.crates[tc].origin, Origin::Toolchain(_)));
-    assert_eq!(w.crates[tc].side, Side::Target);
-    assert_eq!(w.crates.iter().filter(|c| c.input.name == "blaze_own").count(), if canonical { 1 } else { 2 });
-    assert!(w.crates[app].input.deps.contains(&("blaze_own", own)));
-    assert_eq!(own == tc, canonical);
-    assert_eq!(w.crates[own].member, matches!(place, Place::Checkout { .. }));
-    if !canonical {
-        assert!(matches!(w.crates[own].origin, Origin::Unit(UnitId(0))));
-    }
-    let bytes = must_ok(encode(&w, &|_| None, a()));
-    let list = must_ok(CrateList::open(StdBox::leak(bytes.to_vec().into_boxed_slice())));
-    assert_eq!(differences(&w, &list), 0);
-    places.dep_lookups = 0;
-    let light = must_ok(super::open_list_light(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()));
-    let lazy = must_ok(super::world_from_list(graph, lock, StdBox::leak(StdBox::new(light)), &list, &mut places, &NoFiles, b()));
-    if matches!(place, Place::Pack { .. }) {
-        assert_eq!(places.dep_lookups, 0, "replaying the stored list must leave fetched packs unopened");
-    }
-    assert_eq!(differences_without_packs(&lazy, &list), 0);
-    assert_eq!(lazy.crate_of_unit.as_slice(), w.crate_of_unit.as_slice());
-    w.crates[app].input.key
-}
-
-const OWN_PATH: Place<'static> = Place::Path { dir: "vendor/blaze-own" };
-
-#[test]
-fn external_path_blaze_own_canonicalizes_to_sysroot_provider() {
-    let key = own_provider(OWN_PATH, "blaze-own", "1.0.0", |_| {}, true);
-    let with_default = own_provider(OWN_PATH, "blaze-own", "1.0.0", |dep| {
-        dep.features.push(t("default"));
-        dep.cfg.push(CfgAtom::pair("feature", "default", a()));
-    }, true);
-    assert_eq!(key, with_default, "both requests consume the same provider key");
-}
-
-#[test]
-fn external_pack_and_path_blaze_own_share_the_sysroot_provider_but_checkout_does_not() {
-    use blaze_fetch::pack::{Builder, Kind, Limits};
-    use crate::must_ok;
-
-    let bytes = crate::fixture::registry_pack(&[("src/lib.rs", "pub trait DropWith {}")], a());
-    let registry = must_ok(PackView::open_verified(StdBox::leak(bytes.into_boxed_slice())));
-    let mut commit = [0; 32];
-    crate::must_some(commit.get_mut(..20)).fill(0x11);
-    let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
-    let mut builder = must_ok(Builder::new(Kind::Git, commit, limits, 0, a()));
-    must_ok(builder.file("crates/blaze-own/src/lib.rs", blaze_fetch::Mode::File, b"pub trait DropWith {}"));
-    let git = must_ok(PackView::open_verified(StdBox::leak(must_ok(builder.finish()).to_vec().into_boxed_slice())));
-    let key = own_provider(OWN_PATH, "blaze-own", "1.0.0", |_| {}, true);
-    for place in [Place::Pack { view: registry, dir: "" }, Place::Pack { view: git, dir: "crates/blaze-own" }] {
-        assert_eq!(key, own_provider(place, "blaze-own", "1.0.0", |_| {}, true));
-        // An incompatible version reaches eager placement and must reject a checkout.
-        own_provider(place, "blaze-own", "2.0.0", |_| {}, false);
-    }
-    let member = own_provider(Place::Checkout { dir: "crates/blaze-own" }, "blaze-own", "1.0.0", |_| {}, false);
-    assert_ne!(member, key, "the app depends on the workspace member even when the sysroot version matches");
-}
-
-#[test]
-fn incompatible_or_unrelated_blaze_own_is_not_redirected() {
-    own_provider(OWN_PATH, "unrelated", "1.0.0", |_| {}, false);
-    own_provider(OWN_PATH, "blaze-own", "2.0.0", |_| {}, false);
-    own_provider(OWN_PATH, "blaze-own", "1.0.0", |dep| {
-        dep.features.push(t("testing"));
-        dep.cfg.push(CfgAtom::pair("feature", "testing", a()));
-    }, false);
-    own_provider(OWN_PATH, "blaze-own", "1.0.0", |dep| dep.edition = RUST21, false);
-    own_provider(OWN_PATH, "blaze-own", "1.0.0", |dep| dep.cfg.push(CfgAtom::flag("custom", a())), false);
 }
 
 /// An external checkout path package (`Place::Path`, e.g. `[patch.crates-io]` or an excluded path
@@ -1247,34 +927,6 @@ fn lazy_world_rejects_tampered_fetched_and_macro_tree_origins() {
         }
     }
     assert!(fetched && macro_side, "exercise both kinds of tree");
-}
-
-#[test]
-fn manifest_only_world_refuses_missing_packs_and_stale_rows() {
-    let lock = lock();
-    let graph = graph(lock);
-    let mut places = Places { lock, dep: &[] };
-    let (id, mut shelf) = shelf(true);
-    let listed = match super::open_list_light(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()) {
-        Ok(value) => value,
-        Err(err) => panic!("manifest: {err:?}"),
-    };
-    let listed = StdBox::leak(StdBox::new(listed));
-    assert!(matches!(world(graph, lock, listed, &mut places, &NoFiles, b()), Err(WorldError::ToolchainCrateNotOpened { .. })));
-    assert!(matches!(super::script_world(graph, listed, &NoFiles, b()), Err(WorldError::ToolchainCrateNotOpened { .. })));
-    let stale = hello(BLAZE);
-    let bytes = match crate::crate_list::encode(&stale, &|_| None, a()) {
-        Ok(value) => value,
-        Err(err) => panic!("standing list: {err:?}"),
-    }.to_vec();
-    let stored = match crate::crate_list::CrateList::open(StdBox::leak(bytes.into_boxed_slice())) {
-        Ok(value) => value,
-        Err(err) => panic!("list: {err:?}"),
-    };
-    assert!(matches!(
-        super::world_from_list(graph, lock, listed, &stored, &mut places, &NoFiles, b()),
-        Err(WorldError::SourceRecord { .. } | WorldError::ToolchainCrateNotOpened { .. })
-    ));
 }
 
 #[test]

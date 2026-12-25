@@ -58,7 +58,7 @@ fn assoc_forms_in_heads() {
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let (dir, root) = ("/assocf/", "/assocf/src/main.rs");
     let files = [(String::from(root), String::from(MAIN))];
-    let edition = edition::PackageEdition::of_manifest("blaze-2026.11").must("a known edition");
+    let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user = UserCrate { name: "assocf", dir, root, files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();

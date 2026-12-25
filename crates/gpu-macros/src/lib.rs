@@ -14,6 +14,8 @@
 //!   fields are all `Pod` and which has no padding, both checked at compile time.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 mod ir;
 

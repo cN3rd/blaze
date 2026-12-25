@@ -488,7 +488,6 @@ impl BlazeProbeChecker {
             alloc: role_id(tc.alloc()),
             std: role_id(tc.std()),
             proc_macro: role_id(tc.proc_macro()),
-            bstd: None,
         };
 
         // Track every environment variable read (`env!` / `option_env!`) and any denied file read.

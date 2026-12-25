@@ -48,7 +48,6 @@ const ASCII: Glyphs = Glyphs {
     hook_right: "`-",
     hook_left: "-'",
 };
-const ASCII_WITHOUT_BACKTICKS: Glyphs = Glyphs { bottom: "'-", hook_right: "'-", ..ASCII };
 
 /// The narrowest a label wraps in to the right of its hook; narrower, it goes flush left.
 const LABEL_ROOM: u32 = 24;
@@ -247,16 +246,7 @@ fn group(
     alloc: Alloc<'_>,
 ) {
     let caps = pen.caps;
-    let colour = caps.colour != Colour::None;
-    let edition_gate = colour && group.iter().any(|&(_, finding)| super::edition_fix_box(finding.rule).is_some());
-    let hide_ticks = edition_gate;
-    let glyphs = if caps.unicode {
-        &UNICODE
-    } else if edition_gate {
-        &ASCII_WITHOUT_BACKTICKS
-    } else {
-        &ASCII
-    };
+    let glyphs = if caps.unicode { &UNICODE } else { &ASCII };
     let Some(&(_, lead)) = group.first() else { return };
     let Some(source) = input.sources.get(index_of(lead.file)) else { return };
     let text = source.text;
@@ -342,7 +332,7 @@ fn group(
         let mut said = BTreeSet::new();
         for &(_, finding) in group {
             if said.insert((finding.severity.label(), finding.message), alloc) {
-                headline(pen, finding, hide_ticks, alloc);
+                headline(pen, finding, alloc);
             }
         }
         said.free(alloc);
@@ -471,7 +461,7 @@ fn group(
         hung.retain_mut(|label| seen.insert((label.text, label.ink), alloc));
         seen.free(alloc);
         hung.reverse();
-        label_rows(pen, &frame, &hung, hide_ticks, alloc);
+        label_rows(pen, &frame, &hung, alloc);
         while let Some(&(at, _, last)) = fixes.get(next_fix) {
             if last != line {
                 break;
@@ -614,22 +604,14 @@ fn code_line(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, cells: &[Cell<'_>], numbe
     pen.end();
 }
 
-/// The cells of words with code in backticks; their width returned. When `hide_ticks` is true,
-/// paired backtick delimiters are omitted so colored TTY labels rely on styling instead of raw
-/// backticks.
-fn words<'t>(cells: &mut Vec<Cell<'t>>, text: &'t str, unicode: bool, hide_ticks: bool, alloc: Alloc<'_>) -> u32 {
+/// The cells of words with code in backticks; their width returned.
+fn words<'t>(cells: &mut Vec<Cell<'t>>, text: &'t str, unicode: bool, alloc: Alloc<'_>) -> u32 {
     cells.clear();
     let mut col = 0;
     let paired_spans = text.bytes().filter(|&b| b == b'`').count() / 2;
-    let mut seen_ticks = 0usize;
     for (at, part) in text.split('`').enumerate() {
         if at > 0 {
-            let tick_idx = seen_ticks;
-            seen_ticks += 1;
-            let is_paired_tick = tick_idx < paired_spans * 2;
-            if !(hide_ticks && is_paired_tick) {
-                col = push_cells(cells, b"`", u32::MAX, col, &|_| Class::Tick, Diff::Same, unicode, Plant::Clean, alloc);
-            }
+            col = push_cells(cells, b"`", u32::MAX, col, &|_| Class::Tick, Diff::Same, unicode, Plant::Clean, alloc);
         }
         let in_paired_code = at % 2 == 1 && (at / 2) < paired_spans;
         let class = if in_paired_code { Class::Code } else { Class::Plain };
@@ -751,12 +733,10 @@ fn carets(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, cells: &[Cell<'_>], window: 
     pen.end();
 }
 
-/// A label's look: its severity's colour (a secondary span's: the ink), with `Class::Code`
-/// bold when backtick delimiters are hidden in colored TTY snippets.
-fn label_style(class: Class, ink: Ink, bold_code: bool) -> Style {
+/// A label's look: its severity's colour (a secondary span's: the ink).
+fn label_style(class: Class, ink: Ink) -> Style {
     Style {
         fg: if ink == Ink::Secondary { None } else { ink.colour() },
-        bold: bold_code && class == Class::Code,
         inverse: class == Class::Escape,
         ..Style::PLAIN
     }
@@ -792,13 +772,13 @@ fn hang(at: u32, width: u32, budget: u32) -> Hang {
 
 /// The labels of one line, rightmost first, each hung from its span; on each row, a dim `│`
 /// above each label still to come whose column the row leaves free.
-fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>], hide_ticks: bool, alloc: Alloc<'_>) {
+fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>], alloc: Alloc<'_>) {
     let unicode = frame.caps.unicode;
     let glyphs = frame.glyphs;
     let budget = frame.budget;
     let mut cells: Vec<Cell<'_>> = Vec::new();
     for (index, label) in labels.iter().enumerate() {
-        let width = words(&mut cells, label.text, unicode, hide_ticks, alloc);
+        let width = words(&mut cells, label.text, unicode, alloc);
         let shape = hang(label.at, width, budget);
         // Where the row's drawing starts, the room of its first row and the rest, and where
         // the rest start.
@@ -830,7 +810,7 @@ fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>], hi
                 pen.put(Style::DIM, glyphs.hook_right, 2);
                 pen.spaces(1);
             }
-            wrapped_row(pen, &cells, &words_of, range, &|class| label_style(class, ink, hide_ticks));
+            wrapped_row(pen, &cells, &words_of, range, &|class| label_style(class, ink));
             if let Hang::Left { .. } = shape {
                 pen.spaces(1);
                 pen.put(Style::DIM, glyphs.hook_left, 2);
@@ -845,7 +825,7 @@ fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>], hi
 
 /// `error  the message`, wrapped at words under the message's first column, never leaving one
 /// word alone on its last row.
-fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>, hide_ticks: bool, alloc: Alloc<'_>) {
+fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>, alloc: Alloc<'_>) {
     let caps = pen.caps;
     let word = finding.severity.label();
     let ink = ink(finding.severity);
@@ -854,7 +834,7 @@ fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>, hide_ticks: bool, allo
     let indent = frame_size(word.len()) + 2;
     let room = caps.width().saturating_sub(indent).max(1);
     let mut cells: Vec<Cell<'_>> = Vec::new();
-    words(&mut cells, finding.message, caps.unicode, hide_ticks, alloc);
+    words(&mut cells, finding.message, caps.unicode, alloc);
     let style = |class: Class| match class {
         Class::Code => Style::BOLD,
         Class::Tick => Style::DIM,

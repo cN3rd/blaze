@@ -238,14 +238,8 @@ pub trait NamesSource<'n>: Copy {
     /// program's).
     fn proc_macro(self, krate: usize) -> Option<bool>;
 
-    /// Which `std` the crate's code names `std` (blaze-unit-graph's `implicit`): Rust's, or
-    /// bstd under a blaze edition. What an E0425 after a written `std` notes (std_is_bstd.rs).
+    /// Which `std` the crate's code names `std` (blaze-unit-graph's `implicit`).
     fn std_is(self, krate: usize) -> Option<blaze_unit_graph::StdIs>;
-
-    /// A Blaze edition selected for this unit by its package.
-    fn blaze_edition(self, krate: usize) -> Option<edition::BlazeEdition> {
-        self.std_is(krate)?.blaze_edition()
-    }
 
     /// The crate root's own attributes that change what is injected (`#![no_std]`,
     /// `#![no_core]`, `#![blaze::arbitrary_ints]`), as the solve read them (blaze-scope
@@ -256,8 +250,7 @@ pub trait NamesSource<'n>: Copy {
     /// the crate root record's sorted `features` (blaze-surface `CrateRootView::has_feature`).
     fn has_feature(self, krate: usize, name: &str) -> Option<bool>;
 
-    /// The crate's default syntax extensions and the root's `#![blaze::...]` flags
-    /// (`blaze_zir::detect_blaze_extensions` on the root file). Answered via
+    /// The crate's syntax settings, including verification from its root file. Answered via
     /// `NameCell::Extensions` on `Tables` so adding or editing items in any file never records
     /// `NameCell::Whole { section: Items }`.
     fn blaze_extensions(self, krate: usize) -> parser::Extensions {
@@ -267,7 +260,7 @@ pub trait NamesSource<'n>: Copy {
     /// An isolated item has lost its enclosing file attributes. Keep the parse
     /// gate separate from extension bits (which can also be enabled individually).
     fn verification_enabled(self, krate: usize) -> parser::VerificationEnabled {
-        if self.blaze_edition(krate).is_some() || self.has_feature(krate, "blaze_verify") == Some(true) {
+        if self.has_feature(krate, "blaze_verify") == Some(true) {
             parser::VerificationEnabled::Enabled
         } else {
             self.blaze_syntax(krate).1
@@ -275,10 +268,7 @@ pub trait NamesSource<'n>: Copy {
     }
 
     fn blaze_syntax(self, krate: usize) -> (parser::Extensions, parser::VerificationEnabled) {
-        let mut defaults = self.std_is(krate).unwrap_or(blaze_unit_graph::StdIs::Rust).default_extensions();
-        if self.file_paths(krate, 0).is_some_and(|p| parser::is_bl_file(p.package.as_str())) {
-            defaults = defaults.with(parser::Extensions::ALL_BLAZE);
-        }
+        let defaults = edition::Extensions::NONE;
         // The in-memory solve already parsed the root. Reuse its exact
         // settings instead of rescanning its attributes for every item.
         if let Some(file) = self.solved().and_then(|names| names.crates().get(krate))
@@ -616,8 +606,8 @@ pub trait NamesSource<'n>: Copy {
     fn module_path(self, module: ItemKey) -> Option<&'n str>;
 
     /// Question 20b: the macro call `call` whose expansion failed (a [`Why::Refused`]'s `call`
-    /// with `RefusedWhy::Expansion`): the macro's path as written, whether it is D104's implicit
-    /// `::std::main`, and the matcher's reason, decoded into `bump`. `None`: no crate's notes
+    /// with `RefusedWhy::Expansion`): the macro's path as written and the matcher's reason,
+    /// decoded into `bump`. `None`: no crate's notes
     /// hold a failure of that call (over records, a row that did not decode is filed in the
     /// log). Read only on an error's path, for its words (path_miss_shown.rs).
     fn failed_call<'b>(self, call: ItemKey, bump: Bump<'b>) -> Option<blaze_scope::names_record::FailedRow<'b>>
@@ -1316,8 +1306,8 @@ pub trait Load<'n> {
     }
     /// The current FileItems snapshot. Text-backed sources produce it once per file.
     #[expect(clippy::too_many_arguments, reason = "a file snapshot's identity, syntax and allocator")]
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: blaze_id::ContentId, edition: Edition, blaze: Option<edition::BlazeEdition>, bump: Bump<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
-        self.file(krate, path).map(|text| CurrentFile::from_text_with_edition(index, text, edition, blaze, bump)).transpose()
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: blaze_id::ContentId, edition: Edition, bump: Bump<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
+        self.file(krate, path).map(|text| CurrentFile::from_text(index, text, edition, bump)).transpose()
     }
     /// Only loaders with a frozen source generation can share lexical starts
     /// between independent readers. Return one distinct cell per crate and generation.
@@ -1521,8 +1511,8 @@ impl<'n> LoadItems<'n> for Loader<'n> {
         Some(read.text)
     }
 
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, surface: blaze_id::ContentId, edition: Edition, blaze: Option<edition::BlazeEdition>, bump: Bump<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
-        self.load.file_items(krate, index, path, surface, edition, blaze, bump)
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, surface: blaze_id::ContentId, edition: Edition, bump: Bump<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
+        self.load.file_items(krate, index, path, surface, edition, bump)
     }
 }
 
@@ -1680,9 +1670,7 @@ pub struct Records<'n> {
     /// segment and per lexical layer. Records are one thread's (they hold `RefCell`s), and a walk
     /// calls nothing that walks again, so the borrow is never contended.
     scratch: RefCell<ThroughScratch<'n>>,
-    /// Per-crate `#![blaze::...]` extension flags detected once from file 0 (`Records::blaze_extensions`),
-    /// avoiding repeated full scans of crate root files on every lowered item head. A root that
-    /// did not read is not kept.
+    /// Per-crate syntax settings read once from file 0. A root that did not read is not kept.
     extensions: BoundedMemo<'n, usize, (parser::Extensions, parser::VerificationEnabled)>,
     /// Per-crate written-local item start cache (`local_position::in_source`), built lazily once
     /// per crate on the first written-local source-position lookup so repeated publications do
@@ -2618,10 +2606,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         if let Some(found) = self.extensions.get(&krate) {
             return found;
         }
-        let mut defaults = self.std_is(krate).unwrap_or(blaze_unit_graph::StdIs::Rust).default_extensions();
-        if self.file_paths(krate, 0).is_some_and(|p| parser::is_bl_file(p.package.as_str())) {
-            defaults = defaults.with(parser::Extensions::ALL_BLAZE);
-        }
+        let defaults = edition::Extensions::NONE;
         // The read is outside the memo: a root that did not read files its error here and is not
         // kept as "default extensions only" for every later asker.
         let Some(text) = self.file_text(krate, 0) else {
@@ -3497,7 +3482,7 @@ mod tests {
             name: "lib",
             key: keys[0],
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/lib.rs",
             shown_from: "/",
             features: &[],
@@ -3626,7 +3611,7 @@ mod tests {
             name: "lib",
             key: CrateItemKey(ContentId::of("front2 source test", b"lib")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/0/lib/lib.rs",
             shown_from: "/",
             features: &[],
@@ -3668,7 +3653,7 @@ mod tests {
         let frame = crate::must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "test frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
-        let plain = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let plain = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let pm = Implicit { proc_macro: true, ..plain };
         let inputs = [
             CrateInput {

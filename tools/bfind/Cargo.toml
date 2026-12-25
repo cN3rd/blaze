@@ -30,6 +30,7 @@ blaze-glob = { path = "../../crates/blaze-glob" }
 blaze-hash = { path = "../../crates/blaze-hash" }
 blaze-json = { path = "../../crates/blaze-json" }
 blaze-memchr = { path = "../../crates/blaze-memchr" }
+memchr = { version = "2.7", default-features = false }
 blaze-own = { path = "../../crates/blaze-own", features = ["std"] }
 blaze-search = { path = "../../crates/blaze-search" }
 blaze-sys = { path = "../../crates/blaze-sys" }

@@ -15,7 +15,7 @@ fn next(k: u32) -> Option<u32> {
     if k < 5 { Some(k + 1) } else { None }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let (mut k, mut runs, mut sum) = (0, 0, 0);
     while let Some(v) = next(k) {
         runs += 1;
@@ -46,5 +46,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

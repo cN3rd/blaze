@@ -183,7 +183,7 @@ fn tabled_runtime(panic: Panic) -> String {
     let target = tc.program_cfg(Panic::Unwind);
     let roots: Vec<(String, &str)> = libs.iter().map(|(name, text)| (format!("/{name}/src/lib.rs"), *text)).collect();
     let deps: Vec<(&str, usize)> = libs.iter().enumerate().map(|(i, (name, _))| (*name, i + 1)).collect();
-    let rust = PackageEdition { syntax: edition::Edition::Edition2024, blaze: None };
+    let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
     let mut crates = Vec::with_capacity(libs.len() + 1);
     crates.push(CrateInput {

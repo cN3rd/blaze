@@ -101,7 +101,7 @@ fn hashed_bytes(n: usize) -> u64 {
         root: "/0/src/lib.rs",
         shown_from: "/0/",
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         features: &[],
         deps: &[],
         cfg: &[],

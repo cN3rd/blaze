@@ -185,11 +185,10 @@ impl Toolchain {
         let no_target = || CratesError::NoTarget { triple: triple.to_owned() };
         let sys = blaze_toolchain::sysroot(&view, triple, false).ok_or_else(no_target)?;
         let all: Vec<_> = view.units(triple).ok_or_else(no_target)?.collect();
-        // The closure of bstd, core, alloc, Rust's std and proc_macro over dependencies, by a work
+        // The closure of core, alloc, Rust's std and proc_macro over dependencies, by a work
         // list: std because Rust-edition crates name it implicitly, proc_macro for self-compiled proc-macros.
         let mut keep = vec![false; all.len()];
         let mut todo = vec![
-            blaze_own::blaze_int::idx(sys.bstd.0),
             blaze_own::blaze_int::idx(sys.core.0),
             blaze_own::blaze_int::idx(sys.alloc.0),
             blaze_own::blaze_int::idx(sys.std.0),
@@ -487,12 +486,11 @@ pub fn syntax_of(e: PackageEdition) -> Edition {
     edition_of(e.syntax)
 }
 
-/// The program crate's `Implicit`: a binary of its package's edition (under a blaze edition its
-/// root's `fn main` is `std::main`'s input, D104). The one home of it: [`Inputs::crates`] gives
+/// The program crate's `Implicit`: the package's Rust edition. [`Inputs::crates`] gives
 /// it to the names library, and `blaze run`'s choice of process (run.rs `entry_start`) reads
 /// its `std` before any name is resolved.
 pub fn program_implicit(edition: PackageEdition) -> blaze_unit_graph::Implicit {
-    implicit(edition, &blaze_unit_graph::UnitKind::Lib).binary()
+    implicit(edition, &blaze_unit_graph::UnitKind::Lib)
 }
 
 impl Toolchain {
@@ -534,7 +532,7 @@ impl<'t> Inputs<'t> {
                 .and_then(|i| u32::try_from(i + 1).ok())
                 .map(CrateId)
         };
-        let sysroot = Sysroot { core: role(Role::Core), alloc: role(Role::Alloc), std: role(Role::Std), proc_macro: role(Role::ProcMacro), bstd: role(Role::Bstd) };
+        let sysroot = Sysroot { core: role(Role::Core), alloc: role(Role::Alloc), std: role(Role::Std), proc_macro: role(Role::ProcMacro) };
         let mut features: Vec<Vec<&str>> = Vec::new();
         let mut deps = Vec::new();
         for u in &tc.units {
@@ -761,7 +759,7 @@ mod tests {
 
         // Deterministic for identical inputs.
         assert_eq!(mac_key, mac(UnitKind::Lib, "2024"));
-        assert_ne!(mac_key, mac(UnitKind::Lib, "blaze-2026.11"), "same Rust syntax, different prelude");
+        assert_ne!(mac_key, mac(UnitKind::Lib, "2021"), "different Rust syntax changes the unit key");
         assert_ne!(mac_key, mac(UnitKind::ProcMacro, "2024"), "proc macros have different implicit externs");
         // Negative control: distinct target cfgs produce distinct unit keys.
         assert_ne!(mac_key, linux_key, "target cfg must enter Toolchain unit_key");
@@ -844,10 +842,10 @@ mod tests {
             let crates = [
                 krate("core", "2024", blaze_toolchain::Role::Core),
                 krate("alloc", "2024", blaze_toolchain::Role::Alloc),
-                krate("std", "2024", blaze_toolchain::Role::Std),
+                krate("std", ecs_edition, blaze_toolchain::Role::Std),
                 krate("proc_macro", "2024", blaze_toolchain::Role::ProcMacro),
-                krate("blaze_ecs", ecs_edition, blaze_toolchain::Role::Library),
-                krate("bstd", "blaze-2026.11", blaze_toolchain::Role::Bstd),
+                krate("blaze_ecs", "2024", blaze_toolchain::Role::Library),
+                krate("bstd", "2024", blaze_toolchain::Role::Library),
             ];
             let lib = |krate: u32, deps: &'static [(&'static str, u32)]| blaze_toolchain::record::UnitIn {
                 krate,
@@ -874,24 +872,24 @@ mod tests {
             Ok(id)
         };
 
-        let ok_id = write_manifest("blaze-2026.11")?;
+        let ok_id = write_manifest("2024")?;
         let mut shelf = super::DirShelf::new(dir.to_string_lossy().into_owned());
         let missing = super::Toolchain::open_target(&mut shelf, ok_id, "other-target").err().ok_or("missing target must fail")?;
         assert_eq!(missing.to_string(), "the toolchain holds no sysroot for `other-target`");
         let tc = super::Toolchain::open_target(&mut shelf, ok_id, "aarch64-unknown-linux-gnu")
-            .map_err(|_| "blaze-2026.11 toolchain crate must open")?;
+            .map_err(|_| "2024 toolchain crate must open")?;
         let core = tc.units.iter().find(|u| u.name == "core").ok_or("core unit missing")?;
         let alloc = tc.units.iter().find(|u| u.name == "alloc").ok_or("alloc unit missing")?;
         assert_ne!(core.key, alloc.key, "shared pack must not alias crates");
-        let ecs = tc.units.iter().find(|u| u.name == "blaze_ecs").ok_or("blaze_ecs unit missing")?;
-        assert_eq!(ecs.edition, blaze_surface::Edition::E2024);
-        assert!(matches!(ecs.implicit.prelude, blaze_unit_graph::Prelude::Blaze(_)));
+        let std = tc.units.iter().find(|u| u.name == "std").ok_or("std unit missing")?;
+        assert_eq!(std.edition, blaze_surface::Edition::E2024);
+        assert_eq!(std.implicit.prelude, blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2024));
 
         let bad_id = write_manifest("1999")?;
         let err = super::Toolchain::open_target(&mut shelf, bad_id, "aarch64-unknown-linux-gnu")
             .err()
             .ok_or("unknown edition must fail")?;
-        assert!(matches!(err, super::CratesError::Edition { ref krate, ref written } if krate == "blaze_ecs" && written == "1999"));
+        assert!(matches!(err, super::CratesError::Edition { ref krate, ref written } if krate == "std" && written == "1999"));
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())

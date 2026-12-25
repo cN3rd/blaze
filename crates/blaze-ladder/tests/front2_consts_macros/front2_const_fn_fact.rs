@@ -71,7 +71,7 @@ fn build(edition: &str, text: &str) -> Result<(), String> {
 /// `P(3)` in a body static: a tuple struct's constructor is const.
 #[test]
 fn body_static_calls_a_tuple_ctor() {
-    let got = build("blaze-2026.11", "struct P(u8);\n\nfn main() {\n    static L: P = P(3);\n    let _kept = &L;\n}\n");
+    let got = build("2024", "struct P(u8);\n\nfn main() {\n    static L: P = P(3);\n    let _kept = &L;\n}\n");
     note(&format!("tuple ctor: {}", got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")));
     assert_eq!(got, Ok(()), "a tuple struct's ctor is const");
 }
@@ -80,7 +80,7 @@ fn body_static_calls_a_tuple_ctor() {
 /// the shape of protobuf's `SpecialFields::new()` and alloc's `Vec::new()`.
 #[test]
 fn body_static_calls_another_crates_const_fn() {
-    let got = build("blaze-2026.11", "fn main() {\n    static L: std::grant::Param = std::grant::Param::new(\"out\", std::grant::Kind::Out);\n    let _kept = &L;\n}\n");
+    let got = build("2024", "fn main() {\n    static L: std::grant::Param = std::grant::Param::new(\"out\", std::grant::Kind::Out);\n    let _kept = &L;\n}\n");
     note(&format!("other crate's const fn: {}", got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")));
     assert_eq!(got, Ok(()), "`Param::new` is a `const fn` of bstd");
 }
@@ -93,7 +93,7 @@ fn body_static_calls_another_crates_const_fn() {
 /// "its kind is not known: its head was not read: no text is held for it".
 #[test]
 fn static_calls_a_const_fn_declared_in_a_body() {
-    let got = build("blaze-2026.11", "const fn three() -> u8 {\n    const fn inner() -> u8 {\n        3\n    }\n    inner()\n}\n\nstatic L: u8 = three();\n\nfn main() {\n    let _kept = &L;\n}\n");
+    let got = build("2024", "const fn three() -> u8 {\n    const fn inner() -> u8 {\n        3\n    }\n    inner()\n}\n\nstatic L: u8 = three();\n\nfn main() {\n    let _kept = &L;\n}\n");
     note(&format!("const fn declared in a body: {}", got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")));
     assert_eq!(got, Ok(()), "a `const fn` declared in a body is const");
 }
@@ -123,7 +123,7 @@ fn body_static_calls_an_unmarked_function_by_edition() {
     );
     assert!(e.contains("three"), "the refusal names the callee by its path: {e}");
     note("not const: refused, naming three");
-    assert_eq!(build("blaze-2026.11", source), Ok(()));
+    assert_eq!(build("2024", source), Ok(()));
 }
 
 /// Over a fresh store (no ctor rows, no signature rows): a tuple struct's ctor and an enum's
@@ -136,7 +136,7 @@ fn ctors_without_rows_and_a_missing_fact() {
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let text = "struct P(u8);\n\nenum E {\n    A(u8),\n}\n\nfn main() {}\n";
     let files = [SourceFile { path: "src/main.rs", text }];
-    let new = NewFront { package: "fnfact", edition: "blaze-2026.11", shelf: Some(&shelf), overflow: blaze_build::OverflowChecks::On };
+    let new = NewFront { package: "fnfact", edition: "2024", shelf: Some(&shelf), overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
@@ -185,7 +185,7 @@ fn ctors_without_rows_and_a_missing_fact() {
 #[test]
 fn array_length_calls_an_intrinsic_with_a_body() {
     let got = build(
-        "blaze-2026.11",
+        "2024",
         "#![feature(core_intrinsics)]\n\nfn main() {\n    static D: [u8; u32::MAX.ilog(16) as usize + 1] = [0; 8];\n    static K: [u8; core::intrinsics::is_val_statically_known(3u8) as usize] = [];\n    let _kept = (&D, &K);\n}\n",
     );
     note(&format!("intrinsic with a body: {}", got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")));

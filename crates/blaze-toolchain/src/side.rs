@@ -186,8 +186,8 @@ impl fmt::Display for SideError<'_> {
     }
 }
 
-/// One side's sysroot in one manifest: the units of `core`, `alloc`, `std`, `proc_macro` and
-/// bstd for that side's triple. Of type `SideSysroot<TargetSide>` or `SideSysroot<MacroSide>`,
+/// One side's sysroot in one manifest: the units of `core`, `alloc`, `std` and `proc_macro`
+/// for that side's triple. Of type `SideSysroot<TargetSide>` or `SideSysroot<MacroSide>`,
 /// never one passed for the other.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SideSysroot<S: Side> {
@@ -209,7 +209,7 @@ impl<S: Side> SideSysroot<S> {
 /// The sysroot of `asked`'s side in `view`: its triple's library units built for that triple
 /// (`for_host` false: on the macro side the "target" of the units is `wasm32-wasip1` itself),
 /// found by their crates' roles. Refused by name when the manifest has no units for the triple
-/// or lacks one of the five roles.
+/// or lacks one of the four roles.
 pub fn side_sysroot<'t, S: Side>(view: &ToolchainView<'_>, asked: SideTriple<'t, S>) -> Result<SideSysroot<S>, SideError<'t>> {
     let triple = asked.triple();
     let Some(units) = view.units(triple) else {

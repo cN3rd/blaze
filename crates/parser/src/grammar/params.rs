@@ -2,12 +2,12 @@ use crate::grammar::attributes::OUTER_ATTR_FIRST;
 use crate::parser::TraitParamScan;
 
 use super::{
-    Marker, Parser, Sink, TokenSet, attributes, expressions, lifetime, patterns, types, uniq, verify,
+    Marker, Parser, Sink, TokenSet, attributes, expressions, lifetime, patterns, types, verify,
 };
 use crate::SyntaxKind::{
     AMP, AMP2, BANG, COLON, COLON2, COMMA, COMPTIME_KW, DOT, DOT2, DOT3, EOF, EQ, FLOAT_NUMBER, IDENT, INT_NUMBER,
     LIFETIME_IDENT, L_ANGLE, L_CURLY, L_PAREN, MINUS, MUT_KW, NAME, NAME_REF, PARAM, PARAM_LIST,
-    PIPE, R_CURLY, R_PAREN, SELF_KW, SELF_PARAM, UNDERSCORE, UNIQ_KW,
+    PIPE, R_CURLY, R_PAREN, SELF_KW, SELF_PARAM, UNDERSCORE,
 };
 
 // test param_list
@@ -309,9 +309,7 @@ fn opt_self_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Result<(), Marke
         if p.nth_at(self_pos, LIFETIME_IDENT) {
             self_pos += 1;
         }
-        // `&uniq self`, `&'a uniq self` (`#![blaze::uniq]`): `uniq` where `mut` would be.
-        let uniq = uniq::nth_at_receiver(p, self_pos);
-        if p.nth_at(self_pos, MUT_KW) || uniq {
+        if p.nth_at(self_pos, MUT_KW) {
             self_pos += 1;
         }
         // Prefix partial-struct view borrow on `self`: `&{vel} self`, `&'a mut {pos, vel} self`.
@@ -328,9 +326,7 @@ fn opt_self_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Result<(), Marke
         if p.at(LIFETIME_IDENT) {
             lifetime(p);
         }
-        if !p.eat(MUT_KW) && uniq {
-            p.bump_remap(MUT_KW);
-        }
+        p.eat(MUT_KW);
         if has_prefix_view {
             field_view_braces(p);
         }
@@ -372,8 +368,7 @@ fn opt_prefix_view_param<S: Sink>(p: &mut Parser<'_, S>) {
     if p.nth_at(pos, LIFETIME_IDENT) {
         pos += 1;
     }
-    let uniq = uniq::nth_at_receiver(p, pos);
-    if p.nth_at(pos, MUT_KW) || uniq {
+    if p.nth_at(pos, MUT_KW) {
         pos += 1;
     }
     let Some(after) = p.prefix_view_end(pos) else {
@@ -386,15 +381,13 @@ fn opt_prefix_view_param<S: Sink>(p: &mut Parser<'_, S>) {
     if p.at(LIFETIME_IDENT) {
         lifetime(p);
     }
-    if !p.eat(MUT_KW) && uniq {
-        p.bump_remap(MUT_KW);
-    }
+    p.eat(MUT_KW);
     field_view_braces(p);
 }
 
 /// `#![blaze::views]`'s field view clause on a receiver (`&self.{a, mut b}`, `&self.{.. - b}`)
 /// or arbitrary reference type (`&T.{a, mut b}`, `&mut T.{a, b}`, `&T.{.. - b}`, `&T.{}`):
-/// the `.`, braces, optional `..`, `-`, `mut`/`uniq`, and `NAME_REF` per field are direct
+/// the `.`, braces, optional `..`, `-`, `mut`, and `NAME_REF` per field are direct
 /// children of the enclosing `SELF_PARAM` or `REF_TYPE`. Parsed in every crate: no Rust program
 /// has `.{` after a `self` parameter or reference type, so every Rust program parses unchanged.
 pub(super) fn field_view<S: Sink>(p: &mut Parser<'_, S>) {
@@ -418,14 +411,7 @@ pub(super) fn field_view_braces<S: Sink>(p: &mut Parser<'_, S>) {
             // Support comma-separated exclusions `&self.{.. - a, - b}`.
             bump_view_field_name(p, MISSING_EXCLUSION);
         } else {
-            // Support per-field `mut` (or `uniq` under `#![blaze::uniq]`): `&self.{a, mut b}`.
-            if !p.eat(MUT_KW)
-                && p.at_contextual_kw(UNIQ_KW)
-                && p.uniq_gate(0)
-                && at_view_component(p, 1)
-            {
-                p.bump_remap(MUT_KW);
-            }
+            p.eat(MUT_KW);
             bump_view_field_name(p, "expected a field name in view type");
         }
         if !p.at(R_CURLY) && !p.expect_token(COMMA) {

@@ -6,12 +6,7 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{BTreeMap, Vec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 use blaze_typeck::{
-    Adt, AdtKind, BlazeEdition, CtorKind, Field, ItemKey, List, Name, PTy, PTys, UintTy, Variant,
-    comptime_types::{
-        ComptimeEvalLimits, ComptimeTypeArg, ComptimeTypeError, ComptimeTypeEvaluatorHook,
-        ComptimeTypeResolver, ResolvedComptimeType, ResolvedNominalComptimeType,
-        comptime_args_digest as args_digest, comptime_call_key,
-    },
+    Adt, AdtKind, CtorKind, Field, ItemKey, List, Name, PTy, PTys, UintTy, Variant,
     typed_body::comptime_type::{
         ComptimeTypeDef, ComptimeTypeKey, ComptimeTypeTable, SynthRepr, SynthTypeError,
         SynthTypeId, SynthVariantFields,
@@ -29,11 +24,9 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Synth(SynthTypeError),
-    Resolver(ComptimeTypeError),
     MissingFieldType(ContentId),
     Collision(ItemKey),
     WrongArena,
-    NotNominal,
     ColumnOverflow,
     Alloc(AllocFailure),
 }
@@ -196,147 +189,6 @@ impl<'w> ComptimeTypes<'w> {
             return Err(Error::Collision(key));
         }
         index.try_insert(key, row, alloc).map(|_| ()).map_err(|r| Error::Alloc(r.why))
-    }
-
-    /// Publish an evaluator descriptor through type checking and build. The
-    /// resolver owns its own dense ids, so never copy those between tables.
-    pub fn intern_from_resolver(
-        &mut self,
-        resolver: &mut ComptimeTypeResolver,
-        edition: Option<BlazeEdition>,
-        key: ComptimeTypeKey,
-        def: ComptimeTypeDef<'_>,
-        resolve: impl FnMut(ContentId) -> Option<PTy>,
-        alloc: Alloc<'_>,
-    ) -> Result<Registered, Error> {
-        let edition = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
-        resolver.register_comptime_type(key, def, edition.rust(), edition.default_extensions(), alloc)
-            .map_err(Error::Resolver)?;
-        self.intern(key, def, resolve, alloc)
-    }
-
-    /// Evaluate with the caller's engine. Typeck does not re-export TypeKey,
-    /// FieldVis or the repr enums. Accept the function's full digest and let
-    /// the evaluator supply an AIR descriptor borrowing names from the resolver
-    /// arena. Check it before publication.
-    pub fn eval_and_intern<'d>(
-        &mut self,
-        resolver: &'d mut ComptimeTypeResolver,
-        hook: &mut impl ComptimeTypeEvaluatorHook,
-        edition: Option<BlazeEdition>,
-        function: ContentId,
-        args: &[ComptimeTypeArg<'_>],
-        limits: ComptimeEvalLimits,
-        alias_name: &str,
-        def: impl FnOnce(&'d ComptimeTypeResolver, &ResolvedNominalComptimeType)
-            -> Result<ComptimeTypeDef<'d>, Error>,
-        resolve: impl FnMut(ContentId) -> Option<PTy>,
-        alloc: Alloc<'_>,
-    ) -> Result<Registered, Error> {
-        let edition = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
-        // Infer the private import from typeck's public digest signature.
-        fn blank_key<K: Default>(_: fn(K, &[&str]) -> [u8; 32]) -> K { K::default() }
-        let mut function_key = blank_key(args_digest);
-        function_key.0 = function.0;
-        let result = resolver.eval_comptime_fn_call(
-            hook, function_key, args, limits, edition.rust(), edition.default_extensions(), alias_name,
-            alloc,
-        ).map_err(Error::Resolver)?;
-        let result = crate::guarded::guard(result, alloc);
-        let resolver: &'d ComptimeTypeResolver = resolver;
-        // A nested transform can have a different function key than the call.
-        let key = comptime_call_key(&resolver.arena, function_key, args)
-            .map_err(|cause| Error::Resolver(ComptimeTypeError::Evaluation(cause)))?;
-        if resolver.nominal_types().lookup(key) != Some(result.0.synth_id) {
-            return Err(Error::WrongArena);
-        }
-        let descriptor = def(resolver, &result.0)?;
-        self.intern_evaluated(
-            resolver, key, result.0.synth_id, &result.0.resolved, descriptor, resolve,
-            alloc,
-        )
-    }
-
-    /// Also accepts registered type expressions evaluated by typeck's own hook.
-    /// Compare against the resolver's table before touching build's table.
-    fn intern_evaluated(
-        &mut self,
-        resolver: &ComptimeTypeResolver,
-        key: ComptimeTypeKey,
-        id: SynthTypeId,
-        result: &ResolvedComptimeType,
-        def: ComptimeTypeDef<'_>,
-        resolve: impl FnMut(ContentId) -> Option<PTy>,
-        alloc: Alloc<'_>,
-    ) -> Result<Registered, Error> {
-        let previous = resolver.nominal_types().digest(id).ok_or(SynthTypeError::MissingDigest { id })?;
-        let incoming = def.canonicalize(key)?;
-        if previous != incoming {
-            return Err(Error::Synth(SynthTypeError::ConflictingDefinition { id, previous, incoming }));
-        }
-        let checked = match result {
-            ResolvedComptimeType::Struct(s) => {
-                let entry = resolver.arena.get_synthesized_by_ty(s.ty)
-                    .filter(|e| e.key == s.struct_key && ItemKey(e.key.type_id_u128()) == s.item_key
-                        && resolver.arena.synthesized_fields(e).len() == s.field_count)
-                    .ok_or(Error::WrongArena)?;
-                ContentId(entry.key.0)
-            }
-            ResolvedComptimeType::KeyOfEnum(e) => {
-                let entry = resolver.arena.get_synthesized_enum_by_ty(e.ty)
-                    .filter(|v| v.key == e.enum_key && ItemKey(v.key.type_id_u128()) == e.item_key
-                        && v.repr == e.repr
-                        && resolver.arena.synthesized_enum_variants(v).len() == e.variant_count)
-                    .ok_or(Error::WrongArena)?;
-                ContentId(entry.key.0)
-            }
-            ResolvedComptimeType::FieldType(_) => return Err(Error::NotNominal),
-        };
-        self.materialize(key, def, Some(checked), resolve, alloc)
-    }
-
-    /// Bind an already checked arena item to its AIR identity. Typeck retains
-    /// only digests, so take the borrowed evaluator descriptor while it is
-    /// still available. Its full digest must agree with typeck's arena walk.
-    /// For structs the caller must supply the digest from this exact invocation.
-    /// The arena exposes the source of KeyOf but keeps struct arguments private.
-    pub fn intern_resolved(
-        &mut self,
-        resolver: &mut ComptimeTypeResolver,
-        edition: Option<BlazeEdition>,
-        result: &ResolvedComptimeType,
-        comptime_args_digest: [u8; 32],
-        def: ComptimeTypeDef<'_>,
-        resolve: impl FnMut(ContentId) -> Option<PTy>,
-        alloc: Alloc<'_>,
-    ) -> Result<Registered, Error> {
-        let blaze = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
-        let (ty, function) = match result {
-            ResolvedComptimeType::Struct(s) => {
-                let entry = resolver.arena.get_synthesized_by_ty(s.ty)
-                    .ok_or(Error::WrongArena)?;
-                (s.ty, entry.comptime_fn_key)
-            }
-            ResolvedComptimeType::KeyOfEnum(e) => {
-                let entry = resolver.arena.get_synthesized_enum_by_ty(e.ty)
-                    .ok_or(Error::WrongArena)?;
-                // Different source structs can produce identical KeyOf variants.
-                let source = entry.source_struct.and_then(|ty| resolver.arena.key_of(ty))
-                    .ok_or(Error::WrongArena)?;
-                if args_digest(source, &[]) != comptime_args_digest {
-                    return Err(Error::WrongArena);
-                }
-                (e.ty, entry.comptime_fn_key)
-            }
-            ResolvedComptimeType::FieldType(_) => return Err(Error::NotNominal),
-        };
-        let key = ComptimeTypeKey { def_id: ContentId(function.0), comptime_args_digest };
-        // Typeck records the call before returning a resolved item. Lowering
-        // an unknown key would publish this item under unrelated arguments.
-        let id = resolver.nominal_types().lookup(key).ok_or(Error::WrongArena)?;
-        resolver.lower_comptime_type(ty, comptime_args_digest, blaze.rust(), blaze.default_extensions(), alloc)
-            .map_err(Error::Resolver)?;
-        self.intern_evaluated(resolver, key, id, result, def, resolve, alloc)
     }
 
     /// Register an evaluator descriptor. The resolver must return

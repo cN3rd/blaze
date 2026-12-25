@@ -17,7 +17,7 @@ blaze-blake3 = { path = "../../../../crates/blaze-blake3" }
 blaze-data = { path = "../../../../crates/blaze-data" }
 blaze-hash = { path = "../../../../crates/blaze-hash" }
 blaze-json = { path = "../../../../crates/blaze-json" }
-blaze-memchr = { path = "../../../../crates/blaze-memchr" }
+memchr = { version = "2.7", default-features = false }
 blaze-own = { path = "../../../../crates/blaze-own" }
 blaze-search = { path = "../../../../crates/blaze-search" }
 blaze-tab = { path = "../../../../crates/blaze-tab" }

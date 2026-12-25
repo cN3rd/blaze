@@ -51,7 +51,8 @@
 //!   single-root-pointer ABI ([`abi`]).
 
 #![cfg_attr(not(test), no_std)]
-#![feature(allocator_api, core_float_math)]
+#![feature(allocator_api, core_float_math, register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 #[cfg(test)]
 extern crate alloc;

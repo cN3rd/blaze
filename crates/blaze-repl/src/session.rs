@@ -327,7 +327,7 @@ impl<'a> DropWith<Alloc<'a>> for CommitOutcome {
     }
 }
 
-/// Persistent sans-IO REPL session state (zero stored allocator; `64 B` header on 64-bit targets).
+/// Persistent sans-IO REPL session state (zero stored allocator; `56 B` header on 64-bit targets).
 #[blaze::linear]
 pub struct ReplSession {
     edition: ReplEdition,
@@ -931,8 +931,8 @@ impl<'a> DropWith<Alloc<'a>> for ReplSession {
 
 #[cfg(target_pointer_width = "64")]
 const _: () = {
-    // 3x 16-byte CompactVecs (48 B) + u64 turn (8 B) + 1-byte ReplEdition (+7 pad) = 64 B.
-    assert!(mem::size_of::<ReplSession>() == 64);
+    // 3x 16-byte CompactVecs (48 B) + u64 turn (8 B); Rust-only ReplEdition is zero-sized.
+    assert!(mem::size_of::<ReplSession>() == 56);
 };
 
 // ---------------------------------------------------------------------------
@@ -1081,12 +1081,6 @@ fn render_cargo_toml(
     out.push_str(edition.as_str(), alloc);
     out.push_str("\"\n", alloc);
     out.push_str("publish = false\n\n", alloc);
-    // The session driver assembles main.rs independently of the staged cells.
-    // Select its IO grants from the same edition that selects the cell prelude.
-    out.push_str("[features]\nblaze_entry = []\n", alloc);
-    if edition == ReplEdition::Blaze2026_11 {
-        out.push_str("default = [\"blaze_entry\"]\n", alloc);
-    }
     out.push_str("[dependencies]\n", alloc);
     if let Some(api_path) = opts.blaze_api_path {
         out.push_str("blaze-api = { path = \"", alloc);
@@ -1354,23 +1348,10 @@ const CELL_MODULES_START: &str = r#"extern crate alloc;
 mod state_rt;
 struct Runner;
 
-#[cfg(feature = "blaze_entry")]
-type TurnHost = ::std::host::Host;
-#[cfg(feature = "blaze_entry")]
-fn main(cx: &Cx, out: Out, host: Host) -> Result<(), ::std::out::OutError> {
-    Runner::run(state_rt::ReplState::new(host), |text| {
-        out.write(cx, text)?;
-        out.flush(cx)
-    })
-}
-
-#[cfg(not(feature = "blaze_entry"))]
 struct TurnHost;
-#[cfg(not(feature = "blaze_entry"))]
 impl TurnHost {
     fn exit(&self, status: i32) -> ! { ::std::process::exit(status) }
 }
-#[cfg(not(feature = "blaze_entry"))]
 fn main() -> ::std::io::Result<()> {
     ::std::panic::catch_unwind(|| {
         use ::std::io::Write;

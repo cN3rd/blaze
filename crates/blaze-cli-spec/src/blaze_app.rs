@@ -198,7 +198,7 @@ const ON_FAILURE_OPT: OptSpec<'static> = OptSpec {
 };
 
 const REPL_EDITION_VALUES: &[PossibleValue<'static>] = &[
-    PossibleValue { name: "blaze-2026.11", help: "Blaze 2026.11 edition (implicit bstd prelude)", .. },
+    PossibleValue { name: "2024", help: "Blaze 2026.11 edition (implicit bstd prelude)", .. },
     PossibleValue { name: "2024", help: "Standard Rust 2024 edition", .. },
 ];
 
@@ -1234,7 +1234,7 @@ const INSPECT_OPTS: &[OptSpec<'static>] = &[
     OptSpec {
         long: "edition",
         value_name: "EDITION",
-        help: "Override Rust edition (2015..2024, blaze-2026.11)",
+        help: "Override Rust edition (2015..2024, 2024)",
         ..
     },
 ];
@@ -2009,8 +2009,8 @@ const REPL_OPTS: &[OptSpec<'static>] = &[
     OptSpec {
         long: "edition",
         value_name: "EDITION",
-        help: "Edition for this invocation, including named sessions. Use blaze-2026.11 for |> and .match or 2024 for standard Rust",
-        default: Some("blaze-2026.11"),
+        help: "Edition for this invocation, including named sessions. Use 2024 for |> and .match or 2024 for standard Rust",
+        default: Some("2024"),
         possible_values: REPL_EDITION_VALUES,
         ..
     },
@@ -4350,7 +4350,7 @@ mod tests {
             panic!("expected Matched for `blaze repl -e ... --session dev --json`");
         };
         assert_eq!(repl.opt("eval"), Some("crates.inspect()"));
-        assert_eq!(repl.opt("edition"), Some("blaze-2026.11"));
+        assert_eq!(repl.opt("edition"), Some("2024"));
         assert_eq!(repl.opt("session"), Some("dev"));
         assert!(repl.flag("json"));
 
@@ -4362,7 +4362,7 @@ mod tests {
             panic!("expected Matched for `blaze eval --session ci ...`");
         };
         assert_eq!(ev.opt("session"), Some("ci"));
-        assert_eq!(ev.opt("edition"), Some("blaze-2026.11"));
+        assert_eq!(ev.opt("edition"), Some("2024"));
         assert_eq!(
             ev.positional(0),
             Some("crates.rdeps(\"blaze-flow\").build(.{ emit: Precompiled })")

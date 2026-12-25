@@ -83,7 +83,7 @@ blaze-surface = { workspace = true, features = ["testing"] }
 blaze-manifest = { workspace = true, default-features = false }
 # examples/workspace.rs: `PackView`, a registry package's and a toolchain crate's files, read in place.
 blaze-pack.workspace = true
-# examples/crates.rs: `PackageEdition`, `BlazeEdition::prelude`: what a blaze edition puts in scope.
+# examples/crates.rs: `PackageEdition` selects the Rust syntax and prelude.
 edition.workspace = true
 # examples/workspace.rs and crates.rs: a record's file name and a digest's short digits.
 blaze-hex.workspace = true

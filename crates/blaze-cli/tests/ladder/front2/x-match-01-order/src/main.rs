@@ -27,7 +27,7 @@ fn swapped(x: u32) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if first(5) != 10 {
         1
     } else if first(12) != 30 {
@@ -39,5 +39,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

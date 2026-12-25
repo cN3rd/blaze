@@ -97,7 +97,7 @@ fn value_path_omitted_args_are_inferred_not_defaulted() {
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/cli/src/main.rs".to_string(), CLI.to_string())];
-    let edition = edition::PackageEdition::of_manifest("blaze-2026.11").must("a known edition");
+    let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user = UserCrate { name: "cli", dir: "/cli/", root: "/cli/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();

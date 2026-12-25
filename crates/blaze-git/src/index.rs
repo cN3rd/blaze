@@ -11,7 +11,7 @@
 #![blaze::sans_io]
 
 use blaze_git_fetch::Oid;
-use blaze_memchr::memchr;
+use memchr::memchr;
 use blaze_own::{Alloc, planted::Planted};
 
 use crate::guarded::Scratch;

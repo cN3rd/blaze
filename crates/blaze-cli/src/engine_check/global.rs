@@ -1159,7 +1159,7 @@ fn names_shard_mount_survives_a_private_edit_and_rejects_corruption() {
         root: "/lib.rs",
         shown_from: "/",
         edition: blaze_surface::Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         features: &[], deps: &[], cfg: &[], script: None,
     };
     let split = |text: &'static str| {

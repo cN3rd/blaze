@@ -9,7 +9,7 @@ use core::cmp::Ordering;
 
 use blaze_git_fetch::{Kind as ObjectKind, Oid, oid_of};
 use blaze_hash::{BuildKeyHasher, cap::{Map, Set}};
-use blaze_memchr::memchr;
+use memchr::memchr;
 use blaze_own::{
     Alloc,
     cap::{Heap4, String, Vec},

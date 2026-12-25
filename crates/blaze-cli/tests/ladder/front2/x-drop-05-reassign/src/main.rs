@@ -22,7 +22,7 @@ impl Drop for D<'_> {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let log = Cell::new(0);
     let (one, two, three) = {
         let mut a = D(1, &log);
@@ -47,5 +47,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

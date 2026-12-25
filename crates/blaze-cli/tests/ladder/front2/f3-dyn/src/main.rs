@@ -1,8 +1,9 @@
-// Own program f3-dyn (front2), edition blaze-2026.11, so `Box` and the unsizing lang items come
-// from the real libraries: a call through `&dyn Area`, a call through `Box<dyn Area>` and that
-// box's drop through the vtable's drop word. No formatting: the lines are chosen, not printed.
-// The boxes are blaze-own's (the prelude's, D120), made in the frame `main` was handed
-// (`cx.frame()`), so the free goes through the vtable's size and alignment to that frame.
+// Own program f3-dyn (front2), on the real libraries, so `Box` and the unsizing lang items come
+// from them: a call through `&dyn Area`, a call through `Box<dyn Area>` and that box's drop
+// through the vtable's drop word. No formatting: the lines are chosen and written as bytes. The
+// boxes are std's, so the free goes through the vtable's size and alignment to the global heap.
+use std::io::Write;
+
 trait Area {
     fn area(&self) -> u32;
 }
@@ -36,28 +37,29 @@ fn through_ref(a: &dyn Area) -> u32 {
     a.area()
 }
 
-fn main(cx: &Cx, out: Out) -> Result<(), Error> {
+fn main() -> std::io::Result<()> {
+    let mut out = std::io::stdout();
     let mut drops = 0;
     let square = Square(5);
     // 25 + 2 * 3 + 2 * 4 + 3 = 42 when every call goes to its own impl.
     let mut total = through_ref(&square);
     {
-        let first: Box<dyn Area + '_, &Frame> = Box::new_in(Counted { side: 3, drops: &mut drops }, cx.frame());
+        let first: Box<dyn Area + '_> = Box::new(Counted { side: 3, drops: &mut drops });
         total += first.area();
     }
     {
-        let second: Box<dyn Area + '_, &Frame> = Box::new_in(Counted { side: 4, drops: &mut drops }, cx.frame());
+        let second: Box<dyn Area + '_> = Box::new(Counted { side: 4, drops: &mut drops });
         total += through_ref(&*second) + 3;
     }
     if total == 42 {
-        out.line(cx, "dyn: 42")?;
+        out.write_all(b"dyn: 42\n")?;
     } else {
-        out.line(cx, "dyn: wrong total")?;
+        out.write_all(b"dyn: wrong total\n")?;
     }
     if drops == 2 {
-        out.line(cx, "dropped: 2")?;
+        out.write_all(b"dropped: 2\n")?;
     } else {
-        out.line(cx, "dropped: wrong count")?;
+        out.write_all(b"dropped: wrong count\n")?;
     }
     Ok(())
 }

@@ -29,17 +29,17 @@
 const DOC: &str = r#"smith: BlazeSmith differential fuzzer, 1-hop real-world leaf slicer, and upgraded ZIR Perses minimizer.
 
     smith '<json>'
-    smith emit [--seed <u64>] [--edition 2024|blaze-2026.11] [--become]
-    smith fuzz [--seed <u64>] [--count <N>] [--jobs <N>] [--edition 2024|blaze-2026.11]
+    smith emit [--seed <u64>] [--edition 2024|2024] [--become]
+    smith fuzz [--seed <u64>] [--count <N>] [--jobs <N>] [--edition 2024|2024]
                [--modes jit,aot,compile-all] [--blaze <bin>] [--blaze-workers <N>]
                [--timeout-secs <N>] [--offline] [--become] [--shrink]
                [--repro-dir <dir>] [--add-canary <path>] [--json]
     smith slice --path <file-or-dir> [--max-depth 0|1] [--min-lines <N>] [--max-lines <N>]
-                [--limit <N>] [--include-stubs] [--include-tests] [--edition 2024|blaze-2026.11]
+                [--limit <N>] [--include-stubs] [--include-tests] [--edition 2024|2024]
                 [--out-dir <dir>] [--run] [--modes check|jit,aot,compile-all] [--jobs <N>]
                 [--blaze <bin>] [--blaze-workers <N>] [--timeout-secs <N>] [--offline] [--json]
     smith minimize --file <path.rs> [--target-item <fn>] [--signature <id>]
-                   [--edition 2024|blaze-2026.11] [--modes jit,aot,compile-all]
+                   [--edition 2024|2024] [--modes jit,aot,compile-all]
                    [--blaze <bin>] [--blaze-workers <N>] [--timeout-secs <N>] [--offline]
                    [--out <path.rs>] [--add-canary <path>] [--canary-name <ident>]
     smith selftest
@@ -276,7 +276,7 @@ impl Input for CliArgs {
         let jobs_i = f.int("jobs", Some(i64::try_from(args.jobs).unwrap_or(8)))?;
         args.jobs = usize::try_from(jobs_i)
             .map_err(|e| InputError(format!("jobs must be >= 1, got {jobs_i}: {e}")))?;
-        let ed_str = f.one_of("edition", &["2024", "blaze-2026.11"], Some("2024"))?;
+        let ed_str = f.one_of("edition", &["2024", "2024"], Some("2024"))?;
         args.edition = EditionMode::parse(&ed_str)
             .ok_or_else(|| InputError(format!("invalid edition `{ed_str}`")))?;
 
@@ -390,7 +390,7 @@ fn parse_cli(argv: &[String]) -> Result<CliArgs, String> {
             "--edition" => {
                 let v = next_val("--edition")?;
                 args.edition = EditionMode::parse(&v)
-                    .ok_or_else(|| format!("invalid --edition `{v}` (expected 2024 or blaze-2026.11)"))?;
+                    .ok_or_else(|| format!("invalid --edition `{v}` (expected 2024 or 2024)"))?;
             }
             "--modes" => {
                 let v = next_val("--modes")?;
@@ -427,7 +427,7 @@ fn parse_cli(argv: &[String]) -> Result<CliArgs, String> {
                 // Support `--edition=blaze-2026.11` inline form as well.
                 if let Some(ed) = other.strip_prefix("--edition=") {
                     args.edition = EditionMode::parse(ed).ok_or_else(|| {
-                        format!("invalid --edition `{ed}` (expected 2024 or blaze-2026.11)")
+                        format!("invalid --edition `{ed}` (expected 2024 or 2024)")
                     })?;
                 } else {
                     return Err(format!("unknown flag `{other}`\n\n{DOC}"));

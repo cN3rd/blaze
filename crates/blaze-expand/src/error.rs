@@ -7,7 +7,7 @@ use core::fmt;
 use crate::{
     call::CallShape,
     cx::HostError,
-    def::{BuiltinAttr, BuiltinFn, ProcKind},
+    def::{BuiltinAttr, BuiltinFn},
     expansion::TokenOrigin,
     tokens::Edition,
 };
@@ -102,20 +102,10 @@ pub enum Unbuilt {
     BuiltinAttr(BuiltinAttr),
 }
 
-/// The Rust construct refused by the calling crate's edition.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum ForbiddenMacroKind {
-    MacroRules,
-    Macro2,
-    ProcMacro(ProcKind),
-}
-
 /// Why the expansion function stopped. A macro's own error is not one of these: it is a
 /// [`crate::Diagnostic`] in the expansion.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ExpandError {
-    /// The call would execute or introduce a Rust macro in a Blaze crate.
-    MacrosForbiddenInBlazeEdition { edition: parser::BlazeEdition, kind: ForbiddenMacroKind },
     /// This kind of macro is not built here yet.
     NotBuilt { what: Unbuilt },
     /// A stream refused a token, context or table length.
@@ -173,19 +163,6 @@ impl From<StreamError> for ExpandError {
 impl fmt::Display for ExpandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ExpandError::MacrosForbiddenInBlazeEdition { edition, kind } => {
-                let construct = match kind {
-                    ForbiddenMacroKind::MacroRules => "`macro_rules!`",
-                    ForbiddenMacroKind::Macro2 => "a `macro` definition (macros 2.0)",
-                    ForbiddenMacroKind::ProcMacro(ProcKind::Derive) => "a `#[derive(...)]` proc macro",
-                    ForbiddenMacroKind::ProcMacro(ProcKind::Attr) => "a proc-macro attribute",
-                    ForbiddenMacroKind::ProcMacro(ProcKind::FnLike) => "a function-like proc macro",
-                };
-                write!(
-                    f,
-                    "{edition} forbids {construct}. Use `#[blaze::reflect]` with `inline for` to iterate over fields or variants, or use `comptime fn(...) -> type` to generate a type."
-                )
-            }
             ExpandError::NotBuilt { what: Unbuilt::BuiltinFn(it) } => {
                 write!(f, "the builtin macro `{}!` is not built in blaze-expand yet", it.name())
             }

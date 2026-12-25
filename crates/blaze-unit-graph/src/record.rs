@@ -182,20 +182,9 @@ pub fn encode<'g, 'r>(graph: &UnitGraph<'g>, target: &TargetDesc<'g>, host: &Tar
             UnitKind::Bench(extra) => w.extra(8, extra)?,
         }
         w.u8(u8::from(unit.for_host) | (u8::from(unit.feature_side == HostFeatureSide::Host) << 1))?;
-        match unit.edition.blaze {
-            Some(blaze) => {
-                // The manifest spelling alone determines syntax on decode.
-                if unit.edition.syntax != blaze.rust() {
-                    return Err(refused);
-                }
-                w.u8(1)?;
-                w.text(blaze.manifest())?;
-            }
-            None => {
-                w.u8(0)?;
-                w.u16(u16::try_from(unit.edition.syntax.number())?)?;
-            }
-        }
+        // Tag 0, then the Rust edition's number (tag 1 was a blaze edition's manifest spelling).
+        w.u8(0)?;
+        w.u16(u16::try_from(unit.edition.syntax.number())?)?;
         w.text(&unit.crate_name)?;
         if !valid_root(&unit.root) {
             return Err(refused);
@@ -963,15 +952,9 @@ impl<'b, 'a> Reader<'b, 'a> {
                     2024 => Edition::Edition2024,
                     _ => return Err(RecordRefused { at, why: "no such Rust edition" }),
                 };
-                Ok(PackageEdition { syntax, blaze: None })
+                Ok(PackageEdition { syntax })
             }
-            1 => {
-                let written = self.str_ref()?;
-                match PackageEdition::of_manifest(written) {
-                    Ok(edition) if edition.blaze.is_some() => Ok(edition),
-                    Ok(_) | Err(_) => Err(RecordRefused { at, why: "no such blaze edition" }),
-                }
-            }
+            1 => Err(RecordRefused { at, why: "a retired blaze edition" }),
             _ => Err(RecordRefused { at, why: "an edition's tag" }),
         }
     }
@@ -1010,59 +993,11 @@ impl<'b, 'a> Reader<'b, 'a> {
 mod scan_tests {
     use blaze_manifest::lock::LockId;
     use blaze_own::String;
-    use edition::{BlazeEdition, Edition, PackageEdition};
+    use edition::{Edition, PackageEdition};
 
     use super::{RecordRefused, ScannedKind, decode, encode, scan_units};
     use crate::resolve::unit_cfg;
     use crate::{CfgAtom, ExtraUnit, HostFeatureSide, LeftOut, LeftOutKind, PackageMeta, Resolver, TargetDesc, Unit, UnitDep, UnitGraph, UnitId, UnitKind, scratch};
-
-    #[test]
-    fn encode_refuses_invalid_edges_and_inconsistent_editions() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let s = |v: &str| String::from_str_in(v, alloc);
-        let desc = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: scratch(alloc) };
-        let make = |edition, dep, build_script| {
-            let mut deps = scratch(alloc);
-            if let Some(dep) = dep {
-                deps.push(dep);
-            }
-            let mut units = scratch(alloc);
-            units.push(Unit {
-                package: LockId(0),
-                name: s("app"),
-                version: s("1.0.0"),
-                kind: UnitKind::Lib,
-                for_host: false,
-                feature_side: HostFeatureSide::Target,
-                edition,
-                crate_name: s("app"),
-                root: s("src/lib.rs"),
-                features: scratch(alloc),
-                cfg: crate::must_ok(
-                    unit_cfg(&desc, &[], false, false, false, alloc),
-                    "lib cfg",
-                ),
-                deps,
-                build_script,
-                links: None,
-            });
-            let graph = UnitGraph { units, resolver: Resolver::V3, meta: scratch(alloc), left_out: scratch(alloc) };
-            encode(&graph, &desc, &desc, alloc)
-        };
-        for blaze in BlazeEdition::ALL {
-            let edition = PackageEdition { syntax: blaze.rust(), blaze: Some(blaze) };
-            let bytes = crate::must_ok(make(edition, None, None), "consistent edition");
-            let back = crate::must_ok(decode(bytes.as_slice(), alloc), "consistent graph");
-            assert_eq!(back.graph.units.get(0).map(|unit| unit.edition), Some(edition));
-            assert!(make(PackageEdition { syntax: Edition::Edition2021, ..edition }, None, None).is_err());
-            // Self-cycle, one past the last unit, and the absent-script marker as a real ID.
-            for id in [UnitId(0), UnitId(1), UnitId(u32::MAX)] {
-                let dep = UnitDep { name: s("dep"), unit: id };
-                assert!(make(edition, Some(dep), None).is_err());
-                assert!(make(edition, None, Some(id)).is_err());
-            }
-        }
-    }
 
     #[test]
     fn encode_requires_ordered_metadata_and_justified_omissions() {
@@ -1117,7 +1052,7 @@ mod scan_tests {
             },
         };
         let host = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: scratch(alloc) };
-        let ed = PackageEdition { syntax: Edition::Edition2024, blaze: None };
+        let ed = PackageEdition { syntax: Edition::Edition2024 };
 
         let make_unit = |kind, name: &str, crate_name: &str, root: &str, for_host: bool, feature_side: HostFeatureSide, feats: &[&str], build_script: Option<UnitId>| {
             let mut features = scratch(alloc);

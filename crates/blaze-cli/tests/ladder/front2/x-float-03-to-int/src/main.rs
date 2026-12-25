@@ -45,6 +45,6 @@ fn check(big: f64, zero: f64) -> u8 {
     0
 }
 
-fn main() -> std::entry::Status {
-    std::entry::Status(check(1e10, 0.0))
+fn main() -> std::process::ExitCode {
+    std::process::ExitCode::from(check(1e10, 0.0))
 }

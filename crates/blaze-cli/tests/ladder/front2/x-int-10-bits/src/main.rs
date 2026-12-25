@@ -32,6 +32,6 @@ fn check(z: u8, f: i32, hi: u8) -> u8 {
     0
 }
 
-fn main() -> std::entry::Status {
-    std::entry::Status(check(0, 5, 0xF0))
+fn main() -> std::process::ExitCode {
+    std::process::ExitCode::from(check(0, 5, 0xF0))
 }

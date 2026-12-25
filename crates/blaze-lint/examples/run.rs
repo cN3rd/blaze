@@ -20,7 +20,7 @@ use blaze_lint::{
     holes_in, lex_floor, lint_file_imports, lint_in, module_bindings_zir,
 };
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::{BTreeMap, String, Vec}, format_in, replace_linear};
-use blaze_zir::{Edition, ItemKind, detect_blaze_extensions, lower_file};
+use blaze_zir::{Edition, Extensions, ItemKind, lower_file};
 use bstd::{
     Cx,
     args::Args,
@@ -103,7 +103,7 @@ fn plan(cx: &Cx, parts: Vec<String>, text: String, alloc: Alloc<'_>) -> Result<F
     let parts = LinearGuard::new(parts, move |parts| parts.drop_with_alloc_elems(alloc));
     let text = LinearGuard::new(text, move |text| text.drop_with(alloc));
     let path = LinearGuard::new(joined(&parts, alloc), move |path| path.drop_with(alloc));
-    let zir = lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(&text), alloc)
+    let zir = lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE, alloc)
         .map_err(|error| Error::new(format_in!(cx.frame(), "{}: {error:?}", path.as_str()).as_str()))?;
     let zir = LinearGuard::new(zir, move |zir| zir.drop_with(alloc));
     let view = zir.view();
@@ -477,7 +477,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
             for finding in &found.list[range] {
                 let start = base.checked_add(finding.range.start).ok_or_else(|| Error::new("run: finding offset overflow"))?;
                 let prefix = file.text.as_bytes().get(..usize::try_from(start)?).ok_or_else(|| Error::new("run: finding outside file"))?;
-                let line = blaze_memchr::memchr_iter(b'\n', prefix).count();
+                let line = memchr::memchr_iter(b'\n', prefix).count();
                 let rule = finding.rule();
                 let key = (rule.id(), rule.name(), finding.template.kind());
                 let distinct = usize::from(seen_lines.insert((key, line), alloc));

@@ -396,16 +396,10 @@ fn a_record_with_a_bad_kind_or_layout_is_refused() {
 /// The `OUT_DIR` of the tests' records: the shape `env` gives a unit.
 const OUT: &str = "/target/debug/build/x-0123456789abcdef/out";
 
-/// A host with no environment or files that permits library macros in one crate.
+/// A host with no environment or files.
 struct TestHost;
 
-const LIBRARY: blaze_expand::CrateItemKey = blaze_expand::CrateItemKey(blaze_ids::ContentId([1; 32]));
-
 impl blaze_expand::ExpandCx for TestHost {
-    fn allows_library_macros(&self, krate: blaze_expand::CrateItemKey) -> bool {
-        krate == LIBRARY
-    }
-
     fn env(&self, _: &str) -> Result<Option<&str>, blaze_expand::HostError> {
         Ok(None)
     }
@@ -430,20 +424,6 @@ impl blaze_expand::ExpandCx for TestHost {
     ) -> Result<blaze_expand::Produced<'a>, blaze_expand::HostError> {
         Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused })
     }
-}
-
-#[test]
-fn script_cx_forwards_library_macro_permission_by_crate() -> Result<(), RecordError> {
-    use blaze_expand::ExpandCx;
-
-    let alloc = Alloc::global();
-    let mut bytes = GuardedVec::new_in(alloc);
-    Outputs::new_in(OUT, alloc).encode_into(&mut bytes);
-    let cx = crate::cx::ScriptCx { inner: TestHost, out: OutputsRef::open(&bytes)? };
-    let other = blaze_expand::CrateItemKey(blaze_ids::ContentId([2; 32]));
-    assert!(cx.allows_library_macros(LIBRARY));
-    assert!(!cx.allows_library_macros(other));
-    Ok(())
 }
 
 /// mime_guess 2.0.5 prints `rustc-env=MIME_TYPES_GENERATED_PATH=<OUT_DIR>/mime_types_generated.rs`

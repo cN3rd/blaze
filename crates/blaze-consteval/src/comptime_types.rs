@@ -1006,33 +1006,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn generic_evaluators_share_the_interpreter_purity_gate() {
-        use blaze_air::const_eval_seam::ConstUsingCaps;
-        use blaze_ty::effect_ty::EffectRow;
-        use blaze_typeck::BlazeEdition;
-        use crate::fixture::World;
-
-        let mut world = World::new();
-        let caller = world.konst("N", "u32", "7");
-        let plain = world.plain_fn("size", &[], "u32", "{ 7 }");
-        let marked = world.const_fn("read", &[], "u32", "{ 7 }");
-        world.fn_effects(plain, EffectRow::PURE, ConstUsingCaps::EMPTY);
-        assert!(!is_comptime_evaluator(&world, caller, plain));
-        world.blaze_edition(BlazeEdition::Blaze2026_11);
-        assert!(is_comptime_evaluator(&world, caller, plain));
-        world.fn_effects(plain, EffectRow::PURE, ConstUsingCaps::ALLOC);
-        assert!(is_comptime_evaluator(&world, caller, plain));
-        world.set_const_unstable(plain, "const_size", None);
-        assert!(!is_comptime_evaluator(&world, caller, plain));
-        world.allow_const_fn_unstable(caller, "const_size");
-        assert!(is_comptime_evaluator(&world, caller, plain));
-        for callee in [plain, marked] {
-            world.fn_effects(callee, EffectRow::PURE, ConstUsingCaps::FS);
-            assert!(!is_comptime_evaluator(&world, caller, callee));
-        }
-    }
-
     struct Bodies<'a>(&'a [(TypeKey, AirTypeExpr<'a>)]);
 
     impl AirBodyProvider for Bodies<'_> {

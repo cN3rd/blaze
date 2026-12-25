@@ -61,7 +61,8 @@ impl Source {
             let Package { name, edition, lib, bins, extras, build, links, features, deps, meta, patched_from } = package;
             self.0.part(&id.0.to_le_bytes()).part(name.as_bytes());
             self.count(edition.syntax.number());
-            self.optional(edition.blaze.map(|b| b.manifest()));
+            // Where a blaze edition's spelling was: none, so digests of Rust packages keep their value.
+            self.optional(None::<&str>);
             self.0.part(&[u8::from(lib.is_some())]);
             if let Some(Lib { crate_name, root, proc_macro }) = lib {
                 self.0.part(crate_name.as_bytes()).part(root.as_bytes()).part(&[u8::from(*proc_macro)]);

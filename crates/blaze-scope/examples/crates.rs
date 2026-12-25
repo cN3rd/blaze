@@ -375,7 +375,7 @@ impl blaze_scope::task::Par for Threads {
             for chunk in files.chunks(1 + (files.len() - 1) / self.0) {
                 let handle = std::thread::Builder::new().spawn_scoped(scope, move || {
                     chunk.iter().map(|&(path, text)| {
-                        let extensions = edition::default_extensions_for_path(path, defaults);
+                        let extensions = defaults;
                         SharedOutline::parse_with_defaults(text, edition, extensions, blaze_own::SharedAlloc::global())
                     }).collect::<Vec<_>>()
                 }).map_err(|error| NamesError::OutlineWorker {
@@ -651,7 +651,7 @@ fn plan_of(set: &str, hello_dir: &std::path::Path, target: &Target) -> Plan {
         notes.push(format!("left out: {name} ({why})"));
     }
     let id = |p: Option<usize>| p.map(|p| CrateId(u32::try_from(index[&p]).unwrap_or_else(|error| input_error(format_args!("crate index: {error}")))));
-    let sysroot = Sysroot { core: id(Some(core)), alloc: id(alloc), std: id(std), proc_macro: None, bstd: id(bstd) };
+    let sysroot = Sysroot { core: id(Some(core)), alloc: id(alloc), std: id(std), proc_macro: None };
     Plan { packages, sysroot, notes }
 }
 
@@ -891,10 +891,9 @@ fn note_text(c: &CrateNames<'static>, note: &NamesNote<'static>) -> (String, Str
                 ExpandNote::ProcModule { macro_name, why } => ("a proc macro whose crate's module cannot run it".to_string(), format!("{at}: {macro_name}: {why:?}")),
                 ExpandNote::NestedInput { macro_name, error } => ("a nested call's input is no range of its expansion's tokens".to_string(), format!("{at}: {macro_name}!: {error}")),
                 ExpandNote::NotItems { macro_name, message } => ("an expansion that does not read as items (syntax errors)".to_string(), format!("{at}: {macro_name}!: {message}")),
-                ExpandNote::Failed { path, implicit, failed } => {
+                ExpandNote::Failed { path, failed } => {
                     let what = diagnostic_kind(&failed.diagnostic, "another error");
-                    let implicit = if *implicit { " (implicit, D104)" } else { "" };
-                    (format!("failed call: {what}"), format!("{at}: {path}{implicit}: {failed}"))
+                    (format!("failed call: {what}"), format!("{at}: {path}: {failed}"))
                 }
             }
         }

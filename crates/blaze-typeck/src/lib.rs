@@ -144,11 +144,9 @@ pub use trait_bitmat::{BitMatVerdict, ObligationFilter, TraitBitMatrix, TraitBit
 #[doc(hidden)]
 pub use instance::OwnClosures;
 pub use drop_impl::{adt_drop_impl, drop_with_impls};
-pub use rules::{checked_arith, comptime_types, const_requires, const_try, context, effect_row, named_args};
+pub use rules::{comptime_types, const_requires, const_try, context, effect_row, named_args};
 pub use rules::{explicit_variance, semantic_lints};
-pub use checked_arith::{CheckedArithPolicy, CheckedArithReport};
 pub use named_args::{
-    ParamDefaultError, check_zir_param_defaults,
     AdjacentSameTypeRun, ArgBindingError, ArgBindingPlan, ArgSlotMapping, CallArgSpec, NamedArgFix,
     CANONICAL_SYMMETRIC_PAIRS, bind_named_call_args, check_adjacent_same_type_positional,
     check_adjacent_same_type_positional_with_opt_outs, is_canonical_symmetric_pair, is_positional_opt_out_name,
@@ -161,10 +159,8 @@ pub use error::AllocationCause;
 pub use rules::contracts;
 pub use rules::drop_with;
 pub use rules::pure_inline;
-pub use rules::smartcast;
 #[cfg(feature = "machine-check")]
 pub use rules::machine_check;
-pub use rules::pattern_domain;
 pub use rules::pod_check;
 pub use rules::verified_by;
 pub use rules::async_fn::{EXTERNAL_WITNESS_GAP, INTERIOR_GAP};
@@ -202,7 +198,6 @@ pub use rules::suggest;
 pub use error::{CheckError, Limit, Malformed, ParamSite, Recorded, RegionColumnWhy, Stop, UndecidedLeaf};
 pub use filed::Filed;
 pub use hash::{ContentHash, StableHasher};
-pub use edition::BlazeEdition;
 pub use ids::{
     Abi, Edition, ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId, PathIdx, Range,
     RecordSchema, Safety, ScopeId, StmtId, UintTy,
@@ -395,11 +390,9 @@ pub fn check_with_typed_lints<'a, W: World, C: TypeCtx>(
 #[derive(Clone, Copy, Default)]
 pub struct CheckExtras<'s> {
     pub named_specs: Option<&'s [CallArgSpec]>,
-    pub arith_policy: CheckedArithPolicy,
     pub target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
     /// Keep label insertions. Successful binding plans are always returned.
     pub collect_named: bool,
-    pub collect_arith: bool,
 }
 
 /// Only successfully bound labeled calls need storage. All other calls are
@@ -476,7 +469,6 @@ impl DropWith<Alloc<'_>> for NamedArgsReport {
 #[blaze::linear]
 pub struct CheckExtrasReport {
     pub named_fixes: CapVec<NamedArgFix>,
-    pub arith_report: CheckedArithReport,
     pub bindings: CapVec<CallArgBinding>,
 }
 
@@ -484,7 +476,6 @@ impl CheckExtrasReport {
     fn new() -> Self {
         Self {
             named_fixes: CapVec::new(),
-            arith_report: CheckedArithReport::new(),
             bindings: CapVec::new(),
         }
     }
@@ -507,7 +498,6 @@ impl DropWith<Alloc<'_>> for CheckExtrasReport {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         self.named_fixes.drop_with(alloc);
-        self.arith_report.drop_with(alloc);
         self.bindings.drop_with_alloc_elems(alloc);
     }
 }
@@ -557,97 +547,7 @@ pub fn check_with_named_args<'a, W: World, C: TypeCtx>(
 ) -> Result<(Outcome<'a>, NamedArgsReport), CheckError> {
     let extras = CheckExtras { named_specs: Some(specs), collect_named: true, ..CheckExtras::default() };
     let (outcome, report) = check_with_extras(body, world, ty, hints, extras, alloc)?;
-    report.arith_report.drop_with(alloc);
     Ok((outcome, NamedArgsReport { fixes: report.named_fixes, bindings: report.bindings }))
-}
-
-/// A suspended body has no settled operations. Pass the missing facts back as
-/// hints on the next check. A malformed body retains its original error.
-#[derive(Debug)]
-pub enum ArithmeticCheckError<'a> {
-    Need(Needs<'a>),
-    Check(CheckError),
-}
-
-/// Return the settled integer operations alongside the checked body.
-/// Release the report with `drop_with(alloc)`.
-pub fn check_with_checked_arith<'a, W: World, C: TypeCtx>(
-    body: &BodyView<'_>,
-    world: &W,
-    ty: &mut C,
-    hints: &Needs<'_>,
-    policy: CheckedArithPolicy,
-    alloc: Alloc<'a>,
-) -> Result<(Checked<'a>, CheckedArithReport), ArithmeticCheckError<'a>> {
-    let extras = CheckExtras { arith_policy: policy, collect_arith: true, ..CheckExtras::default() };
-    let (outcome, report) = check_with_extras(body, world, ty, hints, extras, alloc)
-        .map_err(ArithmeticCheckError::Check)?;
-    match outcome {
-        Outcome::Done(checked) => {
-            report.bindings.drop_with_alloc_elems(alloc);
-            report.named_fixes.drop_with(alloc);
-            Ok((checked, report.arith_report))
-        }
-        Outcome::Need(needs) => {
-            report.drop_with(alloc);
-            Err(ArithmeticCheckError::Need(needs))
-        }
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn extras_keep_source_order_and_target_proofs_together() -> Result<(), CheckError> {
-    use blaze_air::checked_arith::TargetPtrBits;
-    use blaze_ty::effect_ty::{EffectRow, EffectSet};
-    use fixture::{Bb, Fx};
-
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut fx = Fx::new();
-    let n = fx.usize();
-    let flag = fx.ty(PNode::Bool);
-    let unit = fx.unit();
-    let f = fx.func("f", 0, &[n, flag], unit, [].into());
-    let owner = fx.func("caller", 0, &[], unit, [].into());
-    fx.set_effect_row(owner, EffectRow::concrete(EffectSet::PANIC));
-    let a = Name::of("a");
-    let b = Name::of("b");
-    fx.set_param_names(f, &[Some(a), Some(b)]);
-    fx.finish();
-    let mut body = Bb::new();
-    body.blaze_edition(Some(BlazeEdition::Blaze2026_11));
-    let callee = body.path(&["f"]);
-    let flag = body.bool();
-    let suffix = Some(IntSuffix::Uint(UintTy::Usize));
-    let lhs = body.int_valued(suffix, u128::from(u32::MAX));
-    let rhs = body.int_valued(suffix, 1);
-    let sum = body.e(Expr::Binary { op: BinOp::Add, lhs, rhs });
-    let call = body.call(callee, &[flag, sum]);
-    let specs = [
-        CallArgSpec { expr: sum, label: Some(a), span_start: Some(14) },
-        CallArgSpec { expr: flag, label: Some(b), span_start: Some(5) },
-    ];
-    for target in [None, Some(TargetPtrBits::Bits32), Some(TargetPtrBits::Bits64)] {
-        let mut cx = InferCtx::analysis_in(alloc);
-        let extras = CheckExtras {
-            named_specs: Some(&specs),
-            target_ptr_bits: target,
-            collect_named: true,
-            collect_arith: true,
-            ..CheckExtras::default()
-        };
-        let (out, report) = check_with_extras(
-            &body.view(owner, call), &fx, &mut cx, &Needs::new_in(alloc), extras, alloc,
-        )?;
-        let report = zir::Guarded::new(report, alloc);
-        let Outcome::Done(result) = out else { return Err(CheckError::Malformed(Malformed::HoleInAnswer)) };
-        assert!(result.diags.is_empty(), "{:?}", result.diags);
-        assert_eq!(report.source_to_param(call, 0), 1);
-        assert_eq!(report.param_to_source(call, 0), 1);
-        let entry = report.arith_report.table.lookup(sum.0).ok_or(CheckError::Malformed(Malformed::Expr(sum)))?;
-        assert_eq!(entry.proven_no_overflow(), target == Some(TargetPtrBits::Bits64));
-    }
-    Ok(())
 }
 
 fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
@@ -678,7 +578,6 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
     m.verified_private_sig = verified_private_sig;
     m.interior = interior;
     m.arg_specs = extras.named_specs.unwrap_or_default();
-    m.arith_policy = extras.arith_policy;
     m.target_ptr_bits = extras.target_ptr_bits;
     let walked = walk(&mut *m, lints);
     // Successful walks still ask layout questions during writeback.
@@ -706,9 +605,6 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
                 report.bindings.sort_unstable_by_key(|binding| binding.call);
                 if extras.collect_named {
                     core::mem::swap(&mut report.named_fixes, m.named_fixes.value_mut());
-                }
-                if extras.collect_arith {
-                    core::mem::swap(&mut report.arith_report, m.arith_report.value_mut());
                 }
             }
             let done = writeback_boxed(m, &mut log)?;

@@ -1,6 +1,6 @@
 [package]
 name = "blaze-memchr"
-description = "Allocation-free byte scanning using NEON, AVX2, SSE2, or SWAR, with a memchr-compatible API"
+description = "Allocation-free lexer byte scanning (newlines, JSON whitespace and strings) using NEON, AVX2, SSE2, or SWAR"
 publish = false
 
 version.workspace = true
@@ -19,6 +19,8 @@ blaze-int.workspace = true
 
 [dev-dependencies]
 blaze-sim.workspace = true
+# Differential tests: the in-house scanners against the ecosystem search.
+memchr.workspace = true
 
 [lints]
 workspace = true

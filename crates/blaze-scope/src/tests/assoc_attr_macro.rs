@@ -118,7 +118,7 @@ impl SourceTexts<'static> for Runner {
 fn crates_with_cfg(cfg: &'static [(&'static str, Option<&'static str>)]) -> [CrateInput<'static>; 2] {
     let user = CrateInput { cfg, ..input("user", "/user/lib.rs", &[("macros", 1)]) };
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     [user, CrateInput { implicit, ..macros }]
 }
 

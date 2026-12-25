@@ -138,7 +138,7 @@ pub(crate) fn ratio(magnitude: u64, divisor: u64) -> f64 {
     // exponent minus one so the implicit bit and any carry adjust the exponent.
     let [a, b, c, d, e, f, g, h, ..] = rounded.to_le_bytes();
     let significand = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
-    let exponent = 1022 + down - up;
+    let exponent = 1022 + 52 + down - up;
     f64::from_bits((u64::from(exponent) << 52) + significand)
 }
 

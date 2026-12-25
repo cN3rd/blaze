@@ -470,7 +470,7 @@ fn pointer(v: &View<'_, '_>, i: usize, end: usize) -> Payload {
 fn eager_errors_distinguish_pipe_calls_from_match_arms() {
     use crate::rules::tests::{FILE, found};
     let rule = Rule::EagerOkOrConstruct;
-    let scope = FILE.in_blaze_edition();
+    let scope = FILE;
     for text in [
         "fn f() { x |> ok_or(make_error()) }",
         "fn f() { x |> Option::ok_or(_, Error::Bad(1)) }",

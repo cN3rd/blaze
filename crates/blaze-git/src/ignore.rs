@@ -7,7 +7,7 @@
 
 #![blaze::sans_io]
 
-use blaze_memchr::memchr;
+use memchr::memchr;
 use blaze_own::{Alloc, cap::{String, Vec}, planted::Planted};
 
 use crate::guarded::{Guarded, Scratch, guard};
@@ -147,7 +147,7 @@ impl<'a> IgnoreStack<'a> {
         }
 
         // Root first, then each directory prefix in increasing order of precedence.
-        for end in core::iter::once(0).chain(blaze_memchr::memchr_iter(b'/', path.as_bytes())) {
+        for end in core::iter::once(0).chain(memchr::memchr_iter(b'/', path.as_bytes())) {
             let Some(base) = path.get(..end) else { return ignored };
             if let Ok(idx) = self.folders.0.binary_search_by(|f| f.base_dir.0.as_bytes().cmp(base.as_bytes()))
             {

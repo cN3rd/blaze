@@ -182,7 +182,7 @@ fn tools_list_exposes_exactly_two_tools() {
         assert!(eval_desc.as_str().contains("blaze-tab"), "{}", eval_desc.as_str());
         assert!(eval_desc.as_str().contains("fixpoint"), "{}", eval_desc.as_str());
         assert!(eval_desc.as_str().contains("BuildSpec"), "{}", eval_desc.as_str());
-        for feature in ["blaze-2026.11", "|>", ".match"] {
+        for feature in ["2024", "|>", ".match"] {
             assert!(eval_desc.as_str().contains(feature));
         }
 

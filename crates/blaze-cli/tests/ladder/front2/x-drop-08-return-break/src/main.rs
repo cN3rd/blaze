@@ -30,7 +30,7 @@ fn early(go: bool, log: &Cell<u32>) -> u32 {
     8
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let (one, two, three) = (Cell::new(0), Cell::new(0), Cell::new(0));
     let r1 = early(true, &one);
     let r2 = early(false, &two);
@@ -52,5 +52,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

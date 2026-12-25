@@ -36,6 +36,6 @@ fn check(one: u128, m: u64) -> u8 {
     0
 }
 
-fn main() -> std::entry::Status {
-    std::entry::Status(check(1, u64::MAX))
+fn main() -> std::process::ExitCode {
+    std::process::ExitCode::from(check(1, u64::MAX))
 }

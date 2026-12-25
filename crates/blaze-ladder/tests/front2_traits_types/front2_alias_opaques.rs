@@ -124,7 +124,7 @@ impl Fixture {
             name, root, shown_from: "/", deps, features: &[], cfg: &[], script: None,
             key: CrateItemKey(ContentId::of("front2 alias opaque fixture", name.as_bytes())),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         };
         let crates = [
             input("user", FILES[0].0, &[("dep", 1), ("core", 2)]),

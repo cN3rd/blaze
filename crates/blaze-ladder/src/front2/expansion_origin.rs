@@ -86,7 +86,7 @@ pub enum Filed {
     Text { shown: Box<str, Global>, at: At, start: u32, end: u32, line: u32, col: u32 },
     /// At the call of `macro_name` as written (the last macro the walk out met: the one the
     /// user's text names), because the range is not wholly input tokens (`why`).
-    Call { shown: Box<str, Global>, at: At, start: u32, end: u32, line: u32, col: u32, macro_name: Box<str, Global>, attribute: bool, implicit: bool, why: NotInput },
+    Call { shown: Box<str, Global>, at: At, start: u32, end: u32, line: u32, col: u32, macro_name: Box<str, Global>, attribute: bool, why: NotInput },
     /// Not mapped, and why.
     Unmapped(Unmapped),
 }
@@ -96,12 +96,11 @@ impl core::fmt::Display for Filed {
         match self {
             Filed::Own => Ok(()),
             Filed::Text { shown, line, col, .. } => write!(f, "filed at {shown}:{line}:{col}"),
-            Filed::Call { shown, line, col, macro_name, attribute, implicit, .. } => {
+            Filed::Call { shown, line, col, macro_name, attribute, .. } => {
                 write!(f, "filed at {shown}:{line}:{col}, in the expansion of ")?;
-                match (attribute, implicit) {
-                    (true, true) => write!(f, "the implicit `#[{macro_name}]`"),
-                    (true, false) => write!(f, "`#[{macro_name}]`"),
-                    (false, _) => write!(f, "`{macro_name}!`"),
+                match attribute {
+                    true => write!(f, "`#[{macro_name}]`"),
+                    false => write!(f, "`{macro_name}!`"),
                 }
             }
             Filed::Unmapped(why) => write!(f, "in an expansion, not mapped to its source: {why:?}"),
@@ -142,8 +141,8 @@ pub fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: 
     let At::Expansion(mut call) = at else { return Filed::Own };
     let krate = place.krate;
     let (mut start, mut end) = (first.saturating_add(range.start), first.saturating_add(range.end));
-    // The last call the walk filed at: (macro as written, attribute, implicit, why).
-    let mut via: Option<(&'n str, bool, bool, NotInput)> = None;
+    // The last call the walk filed at: (macro as written, attribute, why).
+    let mut via: Option<(&'n str, bool, NotInput)> = None;
     for _ in 0..MOST_LEVELS {
         let origin = match names.call_origin(krate, call) {
             Ok(origin) => origin,
@@ -162,7 +161,7 @@ pub fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: 
                 }
             }
             Mapped::Call(why) => {
-                via = Some((origin.view.macro_name, attribute, origin.view.implicit, why));
+                via = Some((origin.view.macro_name, attribute, why));
                 origin.entry
             }
         };
@@ -173,8 +172,8 @@ pub fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: 
                 let shown = Box::from(origin.shown);
                 return match via {
                     None => Filed::Text { shown, at: origin.view.text, start, end, line, col },
-                    Some((name, attribute, implicit, why)) => {
-                        Filed::Call { shown, at: origin.view.text, start, end, line, col, macro_name: Box::from(name), attribute, implicit, why }
+                    Some((name, attribute, why)) => {
+                        Filed::Call { shown, at: origin.view.text, start, end, line, col, macro_name: Box::from(name), attribute, why }
                     }
                 };
             }

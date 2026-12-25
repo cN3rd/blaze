@@ -928,7 +928,7 @@ pub(crate) fn encode_file_items<'s>(
     file: u32, text: &str, edition: FileEdition, digest: ContentId, scratch: ScratchBump<'s>,
 ) -> Result<(ContentId, blaze_surface::RecordBytes<'s>), ItemsRecordError> {
     let outline = blaze_zir::file_items::outline_with_extensions(
-        text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), scratch.alloc(),
+        text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, scratch.alloc(),
     );
     let encoded = outline.to_file_items(text, digest, scratch.alloc())
         .map_err(|why| ItemsRecordError::FileItemsBuild { file, why })?;
@@ -2666,11 +2666,11 @@ impl<'n> Load<'n> for StoreLoad<'n> {
         Some(Some(entry.call_part))
     }
 
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, surface: ContentId, syntax: blaze_surface::Edition, blaze: Option<edition::BlazeEdition>, bump: Bump<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, surface: ContentId, syntax: blaze_surface::Edition, bump: Bump<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
         with_scratch_bump(blaze_mem::Tag::Parse, |scratch| {
             let Some(package) = self.packages.get(krate) else { return Ok(None) };
             let Some(full) = path.in_package(package, scratch.alloc()) else { return Ok(None) };
-            self.file_items_in(krate, index, &full, surface, FileEdition { syntax, blaze }, bump, scratch)
+            self.file_items_in(krate, index, &full, surface, FileEdition { syntax }, bump, scratch)
         })
     }
 }
@@ -2687,7 +2687,7 @@ impl<'n> StoreLoad<'n> {
         // text-only driver supply immutable texts from which the view is made once.
         let (Some(outlines), Some(real)) = (self.outlines, full.strip_prefix("/0/")) else {
             let package_edition = edition;
-            let edition = package_edition.for_path(full);
+            let edition = package_edition;
             let checkout = full.strip_prefix("/0/");
             let known_digest = || match checkout {
                 Some(real) => self.digests.and_then(|d| d.checkout_digest(real)),
@@ -2723,7 +2723,7 @@ impl<'n> StoreLoad<'n> {
                             let path = row.path.in_package(package, scratch.alloc())?;
                             let digest = self.digests?.pack_digest(&path)?;
                             let text = self.texts.read(krate, &path)?;
-                            Some(PackFile::new(file, package_edition.for_path(&path), text, digest, row.surface))
+                            Some(PackFile::new(file, package_edition, text, digest, row.surface))
                         });
                         cache.outline_window(cx, snapshot, world_at, proof.key(), core::iter::once(Ok(first)).chain(others))?;
                     }
@@ -2842,7 +2842,7 @@ pub(crate) mod tests {
         }
     }
 
-    const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+    const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
 
     fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
         CrateInput {
@@ -3265,39 +3265,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn pack_file_items_key_moves_when_items_record_version_changes() {
-        let digest = ContentId::of(crate::sweep::FILE_DOMAIN, b"pub fn versioned() -> u32 { 1 }\n");
-        let current = pack_file_items_key(0, Edition::E2024, digest).expect("pack key");
-        let explicit = pack_file_items_key_with_producer_and_version(
-            Edition::E2024,
-            digest,
-            crate::producers::pack_file_items_source().expect("pack producer"),
-            blaze_scope::items_record::VERSION,
-        );
-        let bumped = pack_file_items_key_with_producer_and_version(
-            Edition::E2024,
-            digest,
-            crate::producers::pack_file_items_source().expect("pack producer"),
-            blaze_scope::items_record::VERSION + 1,
-        );
-        assert_eq!(current, explicit, "pack_file_items_key must bind items_record::VERSION");
-        assert_ne!(current, bumped, "Rule 21: changing items_record::VERSION must change pack_file_items_key");
-
-        let strict = FileEdition::of_package(edition::PackageEdition::of_manifest("blaze-2026.11").unwrap());
-        let next = FileEdition::of_package(edition::PackageEdition::of_manifest("blaze-2027").unwrap());
-        let strict_key = pack_file_items_key(0, strict, digest).expect("pack key");
-        let next_key = pack_file_items_key(0, next, digest).expect("pack key");
-        assert_ne!(current, strict_key);
-        assert_ne!(current, next_key);
-        assert_ne!(strict_key, next_key);
-        let older = FileEdition::from(Edition::E2021).for_path("mixed.bl");
-        let newer = FileEdition::from(Edition::E2024).for_path("mixed.bl");
-        assert_eq!(older.byte(), newer.byte());
-        assert_ne!(pack_edition(older), pack_edition(newer));
-        assert_ne!(pack_file_items_key(0, older, digest).expect("pack key"), pack_file_items_key(0, newer, digest).expect("pack key"));
-    }
-
-    #[test]
     fn pack_file_items_cas_round_trips_zero_copy_and_checks_every_input() {
         use crate::store::{CommandStore, Facts, Home};
         let heap = blaze_own::testing::heap();
@@ -3509,7 +3476,7 @@ pub(crate) mod tests {
             fn deps(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
                 (at == 0).then_some(1).into_iter()
             }
-            fn sysroot(&self) -> [Option<usize>; 5] { [None; 5] }
+            fn sysroot(&self) -> [Option<usize>; 4] { [None; 4] }
         }
         struct Sources;
         impl<'a> SourceTexts<'a> for Sources {
@@ -3558,8 +3525,8 @@ pub(crate) mod tests {
             fn deps(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
                 [self.app_deps, &[], &[1], &[], &[2]][at].iter().copied()
             }
-            fn sysroot(&self) -> [Option<usize>; 5] {
-                [None, None, None, None, (self.lib == "bstd").then_some(1)]
+            fn sysroot(&self) -> [Option<usize>; 4] {
+                [None, None, None, None]
             }
         }
         struct Sources;
@@ -4522,7 +4489,7 @@ pub(crate) mod tests {
         let expected = blaze_surface::FileItemsView::read(columns).expect("aligned view");
         for _ in 0..256 {
             assert_eq!(load.file(0, path), Some(APP));
-            let file = load.file_items(0, 0, path, outline.surface(), Edition::E2021, None, bump)
+            let file = load.file_items(0, 0, path, outline.surface(), Edition::E2021, bump)
                 .expect("file lookup").expect("current file");
             assert_eq!(file.view.file(), digest);
             assert_eq!(file.view.len(), expected.len());

@@ -6522,7 +6522,7 @@ mod tests {
         let mut pkg = blaze_sh::Record::new(alloc);
         pkg.insert(blaze_own::Rc::from_str_in("name", alloc), Value::string("hello-world", alloc));
         pkg.insert(blaze_own::Rc::from_str_in("version", alloc), Value::string("0.1.0", alloc));
-        pkg.insert(blaze_own::Rc::from_str_in("edition", alloc), Value::string("blaze-2026.11", alloc));
+        pkg.insert(blaze_own::Rc::from_str_in("edition", alloc), Value::string("2024", alloc));
         let mut root = blaze_sh::Record::new(alloc);
         root.insert(blaze_own::Rc::from_str_in("package", alloc), Value::Record(pkg));
         state.set_var("_", Value::Record(root.clone()), false);

@@ -55,7 +55,8 @@ impl<'a> DropWith<Alloc<'a>> for MdInline {
 /// Unmatched delimiters stay literal text. The guard owns the tokens and their strings.
 pub fn parse_inline_markdown_in<'a>(
     input: &str,
-) -> LinearGuard<Vec<MdInline>, impl FnOnce(Vec<MdInline>) + 'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> LinearGuard<Vec<MdInline>, impl FnOnce(Vec<MdInline>) + 'a> {
     let mut out = LinearGuard::new(Vec::<MdInline>::new(), move |v| v.drop_with_alloc_elems(alloc));
     let bytes = input.as_bytes();
     let n = bytes.len();
@@ -82,16 +83,16 @@ pub fn parse_inline_markdown_in<'a>(
                 continue;
             }
             if ticks.len() <= width {
-                ticks.resize(width + 1, n);
+                ticks.resize(width + 1, n, alloc);
             }
             if let Some(slot) = ticks.get_mut(width) {
                 let end = core::mem::replace(slot, start);
                 if end != n {
-                    candidates.push((start, width, end));
+                    candidates.push((start, width, end), alloc);
                 }
             }
         } else if has_links && ch == ')' {
-            closes.push(i);
+            closes.push(i, alloc);
         } else if has_links && ch == '(' {
             // Match nested URL parentheses before the enclosing destination.
             url_end = closes.pop();
@@ -103,7 +104,7 @@ pub fn parse_inline_markdown_in<'a>(
             // Only the nearest opening bracket belongs to this label.
             if let Some((split, end)) = link.take() {
                 if i + 1 < split {
-                    candidates.push((i, split, end));
+                    candidates.push((i, split, end), alloc);
                 }
             }
         } else if ch.is_whitespace() {
@@ -124,9 +125,9 @@ pub fn parse_inline_markdown_in<'a>(
             candidates.truncate(keep);
         }
         let flush_plain = |out: &mut Vec<MdInline>| {
-            out.reserve(2);
+            out.reserve(2, alloc);
             if let Some(text) = input.get(plain..i).filter(|s| !s.is_empty()) {
-                out.push(MdInline::Text(String::from_str(text)));
+                out.push(MdInline::Text(String::from_str(text, alloc)), alloc);
             }
         };
         if let Some(&(_, middle, end)) = candidates.last().filter(|&&(start, _, _)| start == i) {
@@ -141,15 +142,15 @@ pub fn parse_inline_markdown_in<'a>(
                     continue;
                 };
                 flush_plain(&mut out);
-                out.push(MdInline::Code(String::from_str(code)));
+                out.push(MdInline::Code(String::from_str(code, alloc)), alloc);
                 i = end + width;
             } else if let (Some(label), Some(url)) =
                 (input.get(i + 1..middle), input.get(middle + 2..end))
             {
                 flush_plain(&mut out);
-                let label = LinearGuard::new(String::from_str(label), move |s| s.drop_with(alloc));
-                let url = String::from_str(url);
-                out.push(MdInline::Link { label: LinearGuard::dismiss(label), url });
+                let label = LinearGuard::new(String::from_str(label, alloc), move |s| s.drop_with(alloc));
+                let url = String::from_str(url, alloc);
+                out.push(MdInline::Link { label: LinearGuard::dismiss(label), url }, alloc);
                 i = end + 1;
             } else {
                 i += 1;
@@ -174,8 +175,8 @@ pub fn parse_inline_markdown_in<'a>(
             {
                 if !inner.starts_with(char::is_whitespace) && !inner.ends_with(char::is_whitespace) {
                     flush_plain(&mut out);
-                    let text = String::from_str(inner);
-                    out.push(if bold { MdInline::Bold(text) } else { MdInline::Italic(text) });
+                    let text = String::from_str(inner, alloc);
+                    out.push(if bold { MdInline::Bold(text) } else { MdInline::Italic(text) }, alloc);
                     i = start + inner.len() + delimiter.len();
                     plain = i;
                     continue;
@@ -189,8 +190,8 @@ pub fn parse_inline_markdown_in<'a>(
         i += 1;
     }
     if let Some(text) = input.get(plain..).filter(|s| !s.is_empty()) {
-        out.reserve(1);
-        out.push(MdInline::Text(String::from_str(text)));
+        out.reserve(1, alloc);
+        out.push(MdInline::Text(String::from_str(text, alloc)), alloc);
     }
     out
 }
@@ -641,8 +642,8 @@ mod tests {
     };
 
     fn assert_spans(input: &str, expected: &[(&str, &str, &str)]) {
-        with alloc = blaze_own::testing::heap().alloc() {
-            let spans = parse_inline_markdown_in(input);
+        { let alloc = blaze_own::testing::heap().alloc();
+            let spans = parse_inline_markdown_in(input, alloc);
             assert_eq!(spans.len(), expected.len());
             for (span, &want) in spans.iter().zip(expected) {
                 let actual = match span {

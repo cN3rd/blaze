@@ -106,7 +106,7 @@ fn local_static_bisect() {
                     false => format!("{decl}\n\nfn main() {{\n    let _kept = &{name};\n}}\n"),
                 };
                 let files = [SourceFile { path: "src/main.rs", text: &text }];
-                let new = NewFront { package: "bisect", edition: "blaze-2026.11", shelf: Some(&shelf), overflow: blaze_build::OverflowChecks::On };
+                let new = NewFront { package: "bisect", edition: "2024", shelf: Some(&shelf), overflow: blaze_build::OverflowChecks::On };
                 let texts = match ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind) {
                     Ok(t) => t,
                     Err(e) => {

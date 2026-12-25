@@ -1,13 +1,11 @@
 ---
 status: current
-summary: "How blaze gives every crate its standard libraries with nothing in the manifest. The toolchain is records (crates/blaze-toolchain): one source pack per crate (core, alloc, std and what they are built from, bstd and the crates beneath it) in blaze-fetch's pack form, listed by one manifest record whose id is `crates/blaze-toolchain/PINNED`, cut by scripts-release/src/bin/toolchain_cut.rs. blaze reads them from a per-user read-only shelf, `<home>/.blaze/toolchain/`, verified when opened (crates/blaze-cli/src/toolchain.rs); the implicit dependencies are one rule, blaze-unit-graph `implicit`; a blaze-edition manifest that still names bstd gets Cli rule 9 with its fix."
+summary: "The toolchain shelf holds Rust's core, alloc, std, proc_macro and their dependencies, pinned by crates/blaze-toolchain/PINNED. bstd is an ordinary workspace dependency, not a shelf crate."
 ---
 # The toolchain as records
 
-Under a blaze edition a package names nothing of its standard library: blaze gives `core`,
-`alloc` and bstd with its prelude (std.md, "The blaze edition: opting in", row S5d). A Rust
-edition crate is given `core`, `alloc` and Rust's `std` the same way. Where those sources come
-from is this page; what they are given to is blaze-unit-graph's.
+Every unit uses Rust's `core`, `alloc` and `std`. A package that needs bstd declares an ordinary
+workspace or registry dependency on `blaze-std`; bstd is not in the shelf.
 
 ## 1. Identity
 
@@ -17,17 +15,18 @@ from is this page; what they are given to is blaze-unit-graph's.
   holds its folder and what its sources reach outside it by `#[path]` (the package folder: core
   takes stdarch's `core_arch`, std takes `backtrace`) or by `include*!` (the one file), at paths
   relative to its tree, with the crate's `dir` in its row; a file two crates reach is in both. A
-  registry crate beneath bstd (libc) is kind 1, made by blaze-fetch's unpack from the `.crate`
-  the lock pins, so it is byte for byte the record `Fetch` would store. A pack is named by its
+  registry crate needed by Rust's sysroot (libc) is kind 1, made by blaze-fetch's unpack from the `.crate`
+  the lock pins. A pack is named by its
   footer, the BLAKE3 of its bytes, which `PackView::open` checks: opening is verifying.
-- **One manifest record** (`BLZTCH02`, crates/blaze-toolchain) lists every crate: name,
-  version, edition, role (`core`, `alloc`, `std`, `proc_macro`, `bstd`, `library`, `blaze`,
-  `registry`), library name and root file, its pack's digest and length; and per target triple
-  the sysroot's units as blaze-unit-graph's `Resolution` made them on library/'s lock and on
-  the workspace's lock for bstd (features chosen once, when the toolchain is cut, as rust-src's
+- **One manifest record** (`BLZTCH04`, crates/blaze-toolchain) lists every crate: name,
+  version, edition, role (`core`, `alloc`, `std`, `proc_macro`, `library`), library name and root
+  file, its pack's digest and length; and per target triple
+  the sysroot's units as blaze-unit-graph's `Resolution` made them on library/'s lock
+  (features chosen once, when the toolchain is cut, as rust-src's
   prebuilt std is one configuration), with the target's cfg atoms as the pinned nightly prints
   them (`ToolchainView::cfg`; a reader needs no rustc answers of its own). Its footer is the BLAKE3 of its bytes: the **toolchain
-  id**. Two cuts of one tree write equal bytes (rule 25).
+  id**. Two cuts of one tree write equal bytes (rule 25). Earlier `BLZTCH03` manifests are refused
+  by version rather than interpreted with a missing bstd unit.
 - **Made by a tool** with one typed JSON input (scripts.md, tier 0's input form):
   `toolchain_cut {"tree": .., "targets": [..], "registry": .., "shelf": .., "write_pin": true}`
   (scripts-release/src/bin/toolchain_cut.rs)
@@ -46,7 +45,7 @@ from is this page; what they are given to is blaze-unit-graph's.
 The **shelf**: `<home>/.blaze/toolchain/`, flat, one file per record named by its 64-hex
 digest: the manifest and every pack. Read-only to a build. Decided against the others:
 
-- *beside the binary*: bstd has no capability naming the executable's folder, and `~/.cargo/bin`
+- *beside the binary*: the driver has no capability naming the executable's folder, and `~/.cargo/bin`
   is no place for 100 MB of data;
 - *the checkout's store* (`.blaze/records`): one copy per project, not per user;
 - *the shared cache*: no bucket exists, and a private build must work offline. It is designed
@@ -76,31 +75,15 @@ the ladder:
 | unit | `core` | `alloc` | `std` names | prelude |
 |---|---|---|---|---|
 | Rust edition | yes | by `extern crate alloc` | Rust's `std` | `std::prelude::rust_20xx` |
-| blaze edition (lib, bin, test) | yes | by `extern crate alloc` | bstd; Rust's `std` has no name | `bstd::prelude::blaze_2026_11` |
 | its build script, its proc-macro target | as a Rust edition crate | | | |
 | a proc macro | also `proc_macro` | | | |
 
-std.md ("The blaze edition: opting in", the `std` row) decides the name: "`std` names the
-dependency called `bstd`; Rust's `std` has no name in the crate", and S5d: bstd "is given to
-every crate of the edition as `std` is given". Neither doc has an opt-in to Rust's `std`; none
-is added. Decided 2026-11-16: `std` is bstd's one extern name; `bstd::..` in a blaze-edition
-crate is a finding whose fix rewrites it to `std::..`; canonical paths stay `bstd::cx::Cx`.
-
 The toolchain's units stay the manifest's list per target (`ToolchainView::units`), indexed by
-`ToolchainUnit`. `blaze_toolchain::sysroot(view, triple, for_host)` names the five a unit may be
+`ToolchainUnit`. `blaze_toolchain::sysroot(view, triple, for_host)` names the four a unit may be
 given, as a `Sysroot`, and `Implicit::externs(&Sysroot)` and `extern_crate(name, &Sysroot)`
 give what each unit has with no line, in name order. The workspace's graph is not merged with
-them, so a package the toolchain holds (bstd) is never two units. The driver's units record
-hashes `PINNED` and each target's `implicit` (decision above), so a change to either reruns
+them. The driver's units record hashes `PINNED` and each target's `implicit`, so a change to either reruns
 every reader once.
-
-## 4. The finding
-
-A blaze-edition member whose `[dependencies]` or `[dev-dependencies]` names `bstd` or the package
-`blaze-std` gets Cli rule 9, `toolchain-crate-named`, an error over the whole line including
-its newline: the line shadows the toolchain's bstd and can silently be another version. Its
-fix deletes the line (crates/blaze-report/src/frame/words.rs). A Rust-edition package that names bstd keeps
-its line.
 
 ## Install
 

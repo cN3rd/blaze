@@ -115,13 +115,8 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         // item's name at its definition's module, `$crate` as its mark's crate, every other
         // path (a `macro_rules!` item name too) at the call, the body's module.
         let Ok(path) = usize::try_from(p.0) else { return self.gap(Gap::Site { path: p.0, why: None }) };
-        // Each default is an independent anonymous expression. Its path and
-        // block indices must never resolve against the executable body.
         let block = Some(scope.0);
-        let (marks, namespaces, scope_owner) = match self.spell.default_paths() {
-            Some(site) => (site.marks, site.namespaces, site.scope_owner),
-            None => (self.path_marks, self.path_ns, self.owner),
-        };
+        let (marks, namespaces, scope_owner) = (self.path_marks, self.path_ns, self.owner);
         let Some(&mark) = marks.get(path) else { return self.gap(Gap::Site { path: p.0, why: None }) };
         // The namespace the path's site resolves it in, parallel to its mark (blaze-zir
         // `TypeckBody::path_ns`): a struct expression's or pattern's path is a type's

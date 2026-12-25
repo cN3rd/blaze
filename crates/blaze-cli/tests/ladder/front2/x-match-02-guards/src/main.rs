@@ -22,7 +22,7 @@ fn pick(x: u32) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let i = Cell::new(0);
     match 1 {
         1 | _ if {
@@ -42,5 +42,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

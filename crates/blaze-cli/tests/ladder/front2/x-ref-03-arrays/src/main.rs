@@ -19,7 +19,7 @@ fn sum(a: &[u32; 5]) -> u32 {
     s
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let a = [3u32, 1, 4, 1, 5];
     let mut b = a;
     b[0] = 9;
@@ -43,5 +43,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

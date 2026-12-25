@@ -442,7 +442,7 @@ pub(crate) fn format_canary_test(source: &str, meta: &CanaryMeta) -> String {
         CanaryRung::Blaze2040 => {
             let _ = writeln!(
                 out,
-                "    let got = run_no_core(\"blaze-2026.11\", OverflowChecks::Off, BLAZE_2040_HEAD, SRC);"
+                "    let got = run_no_core(\"2024\", OverflowChecks::Off, BLAZE_2040_HEAD, SRC);"
             );
             let _ = writeln!(
                 out,

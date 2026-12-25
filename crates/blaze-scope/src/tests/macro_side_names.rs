@@ -100,7 +100,7 @@ pub(super) fn toolchain(macro_side: bool) -> impl core::ops::Deref<Target = [u8]
         krate("alloc", Role::Alloc, 2),
         krate("std", Role::Std, 3),
         krate("proc_macro", Role::ProcMacro, 4),
-        krate("bstd", Role::Bstd, 5),
+        krate("bstd", Role::Library, 5),
     ];
     let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn { krate, kind: ToolchainKind::Lib, for_host: false, root: "src/lib.rs", features: &[], deps, sysroot: blaze_toolchain::ImplicitSysroot::Core };
     let units = [lib(0, &[]), lib(1, &[("core", 0)]), lib(2, &[("alloc", 1), ("core", 0)]), lib(3, &[("core", 0), ("std", 2)]), lib(4, &[("core", 0)])];

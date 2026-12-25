@@ -411,9 +411,7 @@ fn legacy_destinations<'n>(
     world: &BootstrapWorld<'_, 'n>, body: &BodyView<'_>, replay: &Projection<'_>,
     proof: &Checked<'_>, scratch: Alloc<'_>,
 ) -> Result<(), BootstrapError<'n>> {
-    if replay.witnesses.is_empty()
-        || body.blaze_edition.is_some_and(blaze_typeck::BlazeEdition::is_blaze_safe_by_default)
-    {
+    if replay.witnesses.is_empty() {
         return Ok(());
     }
     let violation = legacy_flow(world, replay, body, proof, scratch).map_err(|why| BootstrapError::Typeck(fmt_msg(

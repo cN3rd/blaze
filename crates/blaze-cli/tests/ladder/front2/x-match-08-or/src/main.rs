@@ -31,7 +31,7 @@ fn either(t: (u32, u32)) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if small(2) != 1 {
         1
     } else if small(5) != 2 {
@@ -45,5 +45,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

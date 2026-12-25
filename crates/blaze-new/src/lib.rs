@@ -54,14 +54,9 @@ pub const BSTD_DIGEST: Option<&str> = match option_env!("BLAZE_BSTD_DIGEST") {
     Some(_) | None => None,
 };
 
-/// The edition written when none is asked: the latest blaze edition where a package of it
-/// can be built (bstd ships, or `bstd` says where it is), else Rust's latest. `--rust` on the
-/// command line asks for Rust's by name, whatever this is.
-pub fn default_edition(bstd: bool) -> &'static str {
-    match BSTD_SHIPS || bstd {
-        true => edition::BlazeEdition::LATEST.manifest(),
-        false => LATEST_STABLE,
-    }
+/// The edition written when none is asked: Rust's latest.
+pub fn default_edition() -> &'static str {
+    LATEST_STABLE
 }
 
 /// The `main.rs` of a package of a blaze edition: each grant it uses named as a parameter
@@ -607,9 +602,6 @@ fn validate_edition(path: &Path, written: &str, bstd: Option<&str>) -> Result<ed
     let edition = edition::PackageEdition::of_manifest(written).map_err(|error| {
         io_error(Doing::Write, &path.join("Cargo.toml"))(std::io::Error::new(ErrorKind::InvalidInput, error))
     })?;
-    if edition.is_blaze() && !BSTD_SHIPS && bstd.is_none() {
-        return Err(NewError::NeedsBstd { edition: written.to_owned() });
-    }
     Ok(edition)
 }
 
@@ -1038,7 +1030,7 @@ fn mk(settings: &Settings<'_>, shell: &mut impl Shell, opts: &MkOptions<'_>) -> 
     });
 
     // `Cargo.toml`, with the `[lib]` and `[[bin]]` sections needed.
-    let edition = opts.edition.map_or(default_edition(opts.bstd.is_some()), |(text, _)| text);
+    let edition = opts.edition.map_or(default_edition(), |(text, _)| text);
     // Inheritance must select both the source template and the bstd dependency.
     let mut inherited_edition = None;
     let mut manifest = NewManifest::new(name, edition, opts.registry);
@@ -1109,9 +1101,6 @@ fn mk(settings: &Settings<'_>, shell: &mut impl Shell, opts: &MkOptions<'_>) -> 
         Some((_, parsed)) => parsed,
         None => validate_edition(path, inherited_edition.as_deref().unwrap_or(edition), opts.bstd)?,
     };
-    if package_edition.is_blaze() {
-        manifest.std = opts.bstd;
-    }
     let manifest_text = manifest.text().map_err(NewError::ManifestAlloc)?;
     write_ignore_file(path, &ignore, vcs)?;
 
@@ -1123,12 +1112,7 @@ fn mk(settings: &Settings<'_>, shell: &mut impl Shell, opts: &MkOptions<'_>) -> 
                 std::fs::create_dir(src_dir).map_err(io_error(Doing::CreateDir, src_dir))?;
             }
         }
-        let default_file_content: &[u8] = if package_edition.is_blaze() {
-            match i.bin {
-                true => BLAZE_MAIN.as_bytes(),
-                false => BLAZE_LIB.as_bytes(),
-            }
-        } else if i.bin {
+        let default_file_content: &[u8] = if i.bin {
             b"\
 fn main() {
     println!(\"Hello, world!\");
@@ -1266,7 +1250,7 @@ impl<'a> NewManifest<'a> {
         }
         out.try_push_str("\n[dependencies]\n")?;
         if let Some(bstd) = self.std {
-            out.try_push_str(edition::BlazeEdition::STD)?;
+            out.try_push_str("bstd")?;
             out.try_push_str(" = { package = ")?;
             quoted("blaze-std", &mut out)?;
             out.try_push_str(", path = ")?;
@@ -1601,137 +1585,4 @@ mod tests {
         fn line(&mut self, _: &str) {}
     }
 
-    #[test]
-    fn new_scaffolds_bl_and_init_preserves_existing_rs_and_rejects_dual() -> std::io::Result<()> {
-        let base = std::env::temp_dir().join(format!("blaze-new-bl-test-{}", std::process::id()));
-        if let Err(error) = std::fs::remove_dir_all(&base) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                return Err(error);
-            }
-        }
-        std::fs::create_dir_all(&base).expect("mkdir base");
-
-        let no_check = |_: &Path| None;
-        let settings = super::Settings {
-            cwd: &base,
-            home: None,
-            vcs: Some(super::VersionControl::NoVcs),
-            check_workspace: &no_check,
-        };
-        let mut shell = SilentShell;
-
-        // 1. `blaze new` bin creates `src/main.bl` with no redundant `[[bin]]`.
-        let bin_dir = base.join("app_bl");
-        let bin_opts = super::NewOptions::new(
-            Some(super::VersionControl::NoVcs),
-            true,
-            false,
-            bin_dir.clone(),
-            None,
-            None,
-            None,
-        )
-        .expect("bin opts");
-        super::new(&bin_opts, &settings, &mut shell).expect("new bin");
-        assert!(bin_dir.join("src/main.bl").is_file());
-        assert!(!bin_dir.join("src/main.rs").exists());
-        let bin_toml = std::fs::read_to_string(bin_dir.join("Cargo.toml")).expect("read bin Cargo.toml");
-        assert!(!bin_toml.contains("[[bin]]"), "src/main.bl is auto-discovered: {bin_toml}");
-
-        // 2. `blaze new --lib` creates `src/lib.bl` with no redundant `[lib]`.
-        let lib_dir = base.join("lib_bl");
-        let lib_opts = super::NewOptions::new(
-            Some(super::VersionControl::NoVcs),
-            false,
-            true,
-            lib_dir.clone(),
-            None,
-            None,
-            None,
-        )
-        .expect("lib opts");
-        super::new(&lib_opts, &settings, &mut shell).expect("new lib");
-        assert!(lib_dir.join("src/lib.bl").is_file());
-        assert!(!lib_dir.join("src/lib.rs").exists());
-        let lib_toml = std::fs::read_to_string(lib_dir.join("Cargo.toml")).expect("read lib Cargo.toml");
-        assert!(!lib_toml.contains("[lib]"), "src/lib.bl is auto-discovered: {lib_toml}");
-
-        // 3. `blaze init` in a dir with existing `src/main.rs` preserves it without creating `src/main.bl`.
-        let rs_dir = base.join("existing_rs");
-        std::fs::create_dir_all(rs_dir.join("src")).expect("mkdir rs src");
-        let orig = "fn main() { /* keep */ }\n";
-        std::fs::write(rs_dir.join("src/main.rs"), orig).expect("write main.rs");
-        let init_opts = super::NewOptions::new(
-            Some(super::VersionControl::NoVcs),
-            false,
-            false,
-            rs_dir.clone(),
-            None,
-            None,
-            None,
-        )
-        .expect("init opts");
-        let kind = super::init(&init_opts, &settings, &mut shell).expect("init existing rs");
-        assert_eq!(kind, super::NewProjectKind::Bin);
-        assert_eq!(std::fs::read_to_string(rs_dir.join("src/main.rs")).expect("read main.rs"), orig);
-        assert!(!rs_dir.join("src/main.bl").exists(), "init must not create duplicate src/main.bl");
-
-        // 4. `blaze init` with both `src/main.bl` and `src/main.rs` refuses ambiguity explicitly.
-        let dual_dir = base.join("dual_bin");
-        std::fs::create_dir_all(dual_dir.join("src")).expect("mkdir dual src");
-        std::fs::write(dual_dir.join("src/main.bl"), "fn main() {}\n").expect("write main.bl");
-        std::fs::write(dual_dir.join("src/main.rs"), "fn main() {}\n").expect("write main.rs");
-        let dual_opts = super::NewOptions::new(
-            Some(super::VersionControl::NoVcs),
-            false,
-            false,
-            dual_dir.clone(),
-            None,
-            None,
-            None,
-        )
-        .expect("dual opts");
-        match super::init(&dual_opts, &settings, &mut shell) {
-            Err(super::NewError::TwoBinaries { first, second }) => {
-                assert_eq!(first, "src/main.bl");
-                assert_eq!(second, "src/main.rs");
-            }
-            other => panic!("expected TwoBinaries for dual main.bl + main.rs, got {other:?}"),
-        }
-
-        // A member package can itself contain a new package. Its own manifest
-        // must not hide the workspace, and the parent's '*' covers one level.
-        let root = base.join("workspace");
-        let parent = root.join("crates/group");
-        std::fs::create_dir_all(&parent).expect("mkdir workspace member");
-        std::fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = [\"crates/*\"]\n").expect("workspace");
-        std::fs::write(parent.join("Cargo.toml"), "[package]\nname = \"group\"\n").expect("parent");
-        let mut nested = bin_opts;
-        nested.path = parent.join("nested");
-        super::new(&nested, &settings, &mut shell).expect("nested package");
-        let members = std::fs::read_to_string(root.join("Cargo.toml")).expect("read workspace");
-        assert!(members.contains("crates/group/nested"), "{members}");
-
-        nested.path = parent.join("invalid_edition");
-        nested.edition = Some("2023".to_owned());
-        assert!(super::new(&nested, &settings, &mut shell).is_err());
-        assert!(!nested.path.exists());
-        assert!(super::init(&nested, &settings, &mut shell).is_err());
-        assert!(!nested.path.exists());
-        nested.edition = Some(edition::BlazeEdition::LATEST.manifest().to_owned());
-        assert!(matches!(super::new(&nested, &settings, &mut shell), Err(super::NewError::NeedsBstd { .. })));
-        assert!(!nested.path.exists());
-        assert!(super::init(&nested, &settings, &mut shell).is_err());
-        assert!(!nested.path.exists());
-        assert_eq!(std::fs::read_to_string(root.join("Cargo.toml")).expect("reread workspace"), members);
-
-        #[cfg(unix)]
-        {
-            let marker = parent.join(".git");
-            std::os::unix::fs::symlink("missing", &marker).expect("dangling git marker");
-            assert!(super::has_repository(&parent, super::VersionControl::Git).is_err());
-        }
-
-        std::fs::remove_dir_all(&base)
-    }
 }

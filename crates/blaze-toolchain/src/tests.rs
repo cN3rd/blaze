@@ -65,10 +65,9 @@ fn pack(files: &[(&str, &str)]) -> Bytes {
     }
 }
 
-/// core, then bstd beneath it, in one target; returns the manifest and the packs.
-fn sample() -> (Bytes, [Bytes; 2]) {
+/// One core unit in one target; returns the manifest and its source pack.
+fn sample() -> (Bytes, [Bytes; 1]) {
     let library = pack(&[("core/src/lib.rs", "pub mod result;"), ("core/src/result.rs", "pub enum Result {}")]);
-    let workspace = pack(&[("crates/blaze-std/src/lib.rs", "pub mod cx;")]);
     let digest = |p: &[u8]| match shelf::pack_digest(p) {
         Some(digest) => digest,
         None => panic!("a pack's footer"),
@@ -89,25 +88,9 @@ fn sample() -> (Bytes, [Bytes; 2]) {
             },
             pack: digest(library.as_ref()),
         },
-        CrateIn {
-            name: "blaze-std",
-            version: "0.1.0",
-            edition: "2024",
-            lib: "bstd",
-            root: "src/lib.rs",
-            dir: "crates/blaze-std",
-            role: Role::Bstd,
-            pack_kind: 3,
-            pack_len: match u64::try_from(workspace.as_ref().len()) {
-                Ok(len) => len,
-                Err(err) => panic!("pack length fits u64: {err:?}"),
-            },
-            pack: digest(workspace.as_ref()),
-        },
     ];
     let units = [
         UnitIn { krate: 0, kind: UnitKind::Lib, for_host: false, root: "src/lib.rs", features: &[], deps: &[], sysroot: crate::ImplicitSysroot::None },
-        UnitIn { krate: 1, kind: UnitKind::Lib, for_host: false, root: "src/lib.rs", features: &["default", "std"], deps: &[("core", 0)], sysroot: crate::ImplicitSysroot::Core },
     ];
     let cfg = [("panic", Some("unwind")), ("target_os", Some("macos")), ("unix", None)];
     let targets = [TargetIn { triple: "aarch64-apple-darwin", units: &units, cfg: &cfg }];
@@ -115,7 +98,7 @@ fn sample() -> (Bytes, [Bytes; 2]) {
         Ok(value) => value,
         Err(err) => panic!("a record: {err:?}"),
     };
-    (Bytes::own(bytes), [library, workspace])
+    (Bytes::own(bytes), [library])
 }
 
 #[test]
@@ -127,13 +110,12 @@ fn a_record_reads_back_as_written() {
         Err(err) => panic!("its own id: {err:?}"),
     };
     let names = view.crates().map(|c| (c.name, c.lib, c.dir, c.role));
-    assert!(names.eq([("core", "core", "core", Role::Core), ("blaze-std", "bstd", "crates/blaze-std", Role::Bstd)]));
-    assert_eq!(view.with_role(Role::Bstd).map(|c| c.index), Some(1));
+    assert!(names.eq([("core", "core", "core", Role::Core)]));
     let Some(mut units) = view.units("aarch64-apple-darwin") else { panic!("the target") };
-    let Some(bstd) = units.nth(1) else { panic!("second unit") };
+    let Some(core) = units.next() else { panic!("first unit") };
     assert!(units.next().is_none());
-    assert!(bstd.features().eq(["default", "std"]));
-    assert!(bstd.deps().eq([("core", 0)]));
+    assert_eq!(core.features().count(), 0);
+    assert_eq!(core.deps().count(), 0);
     assert!(view.units("x86_64-unknown-linux-gnu").is_none());
     let Some(cfg) = view.cfg("aarch64-apple-darwin") else { panic!("the target") };
     assert!(cfg.eq([("panic", Some("unwind")), ("target_os", Some("macos")), ("unix", None)]));
@@ -161,6 +143,15 @@ fn a_record_refuses_another_id_and_any_changed_byte() {
         assert!(ToolchainView::open(changed, id).is_err(), "byte {at} flipped was taken");
         changed[at] ^= 1;
     }
+}
+
+#[test]
+fn old_bstd_shelf_manifest_is_refused_by_version() {
+    let (bytes, _) = sample();
+    let mut old = Bytes::copy(bytes.as_ref());
+    old.as_mut()[..8].copy_from_slice(b"BLZTCH03");
+    let id = ToolchainView::id_of_bytes(old.as_ref());
+    assert_eq!(ToolchainView::open(old.as_ref(), id).err(), Some(RecordRefused::OldForm { found: *b"BLZTCH03" }));
 }
 
 #[test]
@@ -255,11 +246,10 @@ fn a_shelf_opens_what_it_holds_and_names_what_it_lacks() {
     assert_eq!(root.bytes.as_slice(), b"pub mod result;");
 
     // Absent: names the toolchain, the crate, the digest and the folder.
-    let Some(bstd) = view.with_role(Role::Bstd) else { panic!("bstd") };
-    { let alloc = heap(); shelf.0.remove(&bstd.pack, alloc) };
-    let Err(error) = shelf::open_pack(&mut shelf, id, &bstd) else { panic!("gone") };
+    { let alloc = heap(); shelf.0.remove(&core.pack, alloc) };
+    let Err(error) = shelf::open_pack(&mut shelf, id, &core) else { panic!("gone") };
     assert_eq!(error.why, Why::Absent);
-    assert_eq!(error.what, What::pack(&bstd));
+    assert_eq!(error.what, What::pack(&core));
     assert_eq!(error.shelf, shelf::ShelfAt::Home);
     let mut said = blaze_own::FixedString::<512>::new();
     if let Err(err) = core::fmt::write(&mut said, format_args!("{error}")) {
@@ -267,7 +257,7 @@ fn a_shelf_opens_what_it_holds_and_names_what_it_lacks() {
     }
     let want_shelf = TextHead::<64>::shown(&format_args!("~/{}", blaze_paths::home::TOOLCHAIN));
     assert!(!want_shelf.is_cut());
-    assert!(said.contains(Hex::of(&bstd.pack).as_str()) && said.contains("`blaze-std`") && said.contains(want_shelf.kept()), "{said}");
+    assert!(said.contains(Hex::of(&core.pack).as_str()) && said.contains("`core`") && said.contains(want_shelf.kept()), "{said}");
 
     // Another toolchain is not opened in its place (rule 3).
     let other = ToolchainId([9; 32]);

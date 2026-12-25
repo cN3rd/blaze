@@ -50,7 +50,7 @@ use blaze_surface::Item;
 use blaze_zir::file_items::Outline;
 use blaze_zir::{CHAIN_DOMAIN, head_of};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// Four bodies: `main` (D104: std::main's launcher, which a macro wrote), `bad` (one E0308), and
 /// two members of one name in two impls.

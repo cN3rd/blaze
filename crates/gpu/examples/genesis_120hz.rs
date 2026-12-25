@@ -27,6 +27,9 @@
 //! - `R`: Instant restart run
 //! - `Esc` / `Q`: Unlock cursor / Quit
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "support/numeric.rs"]
 pub mod numeric;
 

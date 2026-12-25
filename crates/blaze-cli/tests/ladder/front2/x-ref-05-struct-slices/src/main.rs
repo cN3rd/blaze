@@ -33,7 +33,7 @@ fn scale(ps: &mut [P], k: u32) {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let mut ps = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }];
     let (sx, sy) = sums(&ps);
     scale(&mut ps, 10);
@@ -46,5 +46,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

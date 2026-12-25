@@ -15,7 +15,7 @@ doctest = false
 [dependencies]
 blaze-deflate = { path = "../../../../crates/blaze-deflate" }
 blaze-int = { path = "../../../../crates/blaze-int" }
-blaze-memchr = { path = "../../../../crates/blaze-memchr" }
+memchr = { version = "2.7", default-features = false }
 blaze-own = { path = "../../../../crates/blaze-own" }
 
 [dev-dependencies]

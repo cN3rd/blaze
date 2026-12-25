@@ -116,9 +116,9 @@ pub struct NamedDesc {
 }
 
 impl NamedDesc {
-    fn new(name: &str, desc: &str) -> Result<Self, AllocFailure> using alloc: Alloc<'_> {
-        let name = LinearGuard::new(String::try_from_str(name)?, |s| s.drop_with(alloc));
-        let desc = String::try_from_str(desc)?;
+    fn new(name: &str, desc: &str, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
+        let name = LinearGuard::new(String::try_from_str(name, alloc)?, |s| s.drop_with(alloc));
+        let desc = String::try_from_str(desc, alloc)?;
         Ok(Self { name: LinearGuard::dismiss(name), desc })
     }
 }
@@ -168,8 +168,8 @@ pub struct RejectedValue<'a> {
 }
 
 impl<'a> RejectedValue<'a> {
-    fn new(value: &str) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
-        Ok(Self { text: String::try_from_str(value)?, alloc })
+    fn new(value: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
+        Ok(Self { text: String::try_from_str(value, alloc)?, alloc })
     }
 
     pub fn as_str(&self) -> &str {
@@ -368,18 +368,16 @@ impl<'a> UserConfig<'a> {
             ..blaze_toml::Limits::SHIPPED
         };
         blaze_toml::Document::with_parsed(toml_src, limits, alloc, |doc| {
-            with alloc = alloc {
-                Self::parse(doc.root())
-            }
+            Self::parse(doc.root(), alloc)
         })?.map_err(|cause| blaze_toml::Error { at: 0, what: ParseFailure::Memory(cause) })
     }
 
-    fn parse(root: Item<'_, '_, '_>) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    fn parse(root: Item<'_, '_, '_>, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let mut cfg = Self::empty_in(alloc);
         for v in root.children() {
             match v.key() {
                 "host" => {
-                    if let Some(rule) = parse_symbol_rule(v)? {
+                    if let Some(rule) = parse_symbol_rule(v, alloc)? {
                         replace_linear(&mut cfg.host, rule).drop_with(alloc);
                     }
                 }
@@ -390,14 +388,14 @@ impl<'a> UserConfig<'a> {
                         if !rule_key(entry.key()) {
                             continue;
                         }
-                        if let Some(rule) = parse_symbol_rule(entry)? {
+                        if let Some(rule) = parse_symbol_rule(entry, alloc)? {
                             let rule = LinearGuard::new(rule, |r| r.drop_with(alloc));
-                            rules.try_reserve(1)?;
-                            let mut key = String::try_from_str(entry.key())?;
+                            rules.try_reserve(1, alloc)?;
+                            let mut key = String::try_from_str(entry.key(), alloc)?;
                             if hosts {
                                 key.as_mut_str().make_ascii_lowercase();
                             }
-                            rules.push((key, LinearGuard::dismiss(rule)));
+                            rules.push((key, LinearGuard::dismiss(rule)), alloc);
                         }
                     }
                 }
@@ -407,8 +405,8 @@ impl<'a> UserConfig<'a> {
                             let key = entry.key().trim();
                             let value = text.trim();
                             if rule_key(entry.key()) && !value.is_empty() {
-                                cfg.abbreviations.entries.try_reserve(1)?;
-                                cfg.abbreviations.entries.push(NamedDesc::new(key, value)?);
+                                cfg.abbreviations.entries.try_reserve(1, alloc)?;
+                                cfg.abbreviations.entries.push(NamedDesc::new(key, value, alloc)?, alloc);
                             }
                         }
                     }
@@ -438,10 +436,10 @@ impl<'a> UserConfig<'a> {
                             } else if placement == "inline" {
                                 cfg.alt_screen = AltScreenPlacement::Inline;
                             } else {
-                                cfg.alt_screen_rejected = Some(RejectedValue::new(t)?);
+                                cfg.alt_screen_rejected = Some(RejectedValue::new(t, alloc)?);
                             }
                         } else {
-                            cfg.alt_screen_rejected = Some(RejectedValue::new("<expected a single-line string>")?);
+                            cfg.alt_screen_rejected = Some(RejectedValue::new("<expected a single-line string>", alloc)?);
                         }
                     }
                 }
@@ -455,16 +453,16 @@ impl<'a> UserConfig<'a> {
                         } else {
                             let bad = value.as_str().filter(|s| single_line(s))
                                 .unwrap_or("<expected whole seconds in 1..=4294967295>");
-                            cfg.external_capture_deadline_rejected = Some(RejectedValue::new(bad)?);
+                            cfg.external_capture_deadline_rejected = Some(RejectedValue::new(bad, alloc)?);
                         }
                     }
                 }
                 "completions" if v.is_table() => {
                     for entry in v.children() {
-                        if let Some(spec) = parse_completion_override(entry)? {
+                        if let Some(spec) = parse_completion_override(entry, alloc)? {
                             let spec = LinearGuard::new(spec, |s| s.drop_with(alloc));
-                            cfg.completions.try_reserve(1)?;
-                            cfg.completions.push(LinearGuard::dismiss(spec));
+                            cfg.completions.try_reserve(1, alloc)?;
+                            cfg.completions.push(LinearGuard::dismiss(spec), alloc);
                         }
                     }
                 }
@@ -545,7 +543,7 @@ fn rule_key(key: &str) -> bool {
     key.len() <= 4096 && single_line(key) && !key.trim().is_empty()
 }
 
-fn parse_symbol_rule(v: Item<'_, '_, '_>) -> Result<Option<SymbolRule>, AllocFailure> using alloc: Alloc<'_> {
+fn parse_symbol_rule(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Option<SymbolRule>, AllocFailure> {
     // Resolve aliases before allocating so the last matching value wins.
     let mut symbol = v.as_str().filter(|s| single_line(s)).map(str::trim).filter(|s| !s.is_empty());
     let mut label = None;
@@ -565,15 +563,15 @@ fn parse_symbol_rule(v: Item<'_, '_, '_>) -> Result<Option<SymbolRule>, AllocFai
     }
     let mut rule = LinearGuard::new(SymbolRule::empty(), |r| r.drop_with(alloc));
     if let Some(s) = symbol {
-        replace_linear(&mut rule.symbol, Some(String::try_from_str(s)?)).drop_with(alloc);
+        replace_linear(&mut rule.symbol, Some(String::try_from_str(s, alloc)?)).drop_with(alloc);
     }
     if let Some(s) = label {
-        replace_linear(&mut rule.label, Some(String::try_from_str(s)?)).drop_with(alloc);
+        replace_linear(&mut rule.label, Some(String::try_from_str(s, alloc)?)).drop_with(alloc);
     }
     Ok(Some(LinearGuard::dismiss(rule)))
 }
 
-fn parse_completion_override(v: Item<'_, '_, '_>) -> Result<Option<CompletionSpecOverride>, AllocFailure> using alloc: Alloc<'_> {
+fn parse_completion_override(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Option<CompletionSpecOverride>, AllocFailure> {
     if !v.is_table() || !rule_key(v.key()) {
         return Ok(None);
     }
@@ -605,15 +603,15 @@ fn parse_completion_override(v: Item<'_, '_, '_>) -> Result<Option<CompletionSpe
                 }) {
                     continue;
                 }
-                target.try_reserve(1)?;
-                target.push(NamedDesc::new(name, text.trim())?);
+                target.try_reserve(1, alloc)?;
+                target.push(NamedDesc::new(name, text.trim(), alloc)?, alloc);
             }
         }
     }
     if spec.flags.is_empty() && spec.subcommands.is_empty() {
         return Ok(None);
     }
-    spec.command.try_push_str(v.key().trim())?;
+    spec.command.try_push_str(v.key().trim(), alloc)?;
     Ok(Some(LinearGuard::dismiss(spec)))
 }
 
@@ -767,13 +765,13 @@ mod tests {
     #[test]
     fn rule_key_limit_counts_utf8_bytes() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut key = String::new();
             for _ in 0..1024 {
-                key.push_str("👋");
+                key.push_str("👋", alloc);
             }
             assert!(rule_key(key.as_str()));
-            key.push_str("a");
+            key.push_str("a", alloc);
             assert!(!rule_key(key.as_str()));
             key.drop_with(alloc);
         }

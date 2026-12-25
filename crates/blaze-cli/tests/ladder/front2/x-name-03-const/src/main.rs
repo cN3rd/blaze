@@ -33,7 +33,7 @@ impl Buf {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if limit(3) != 6 {
         1
     } else if limit(10) != 100 {
@@ -45,5 +45,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

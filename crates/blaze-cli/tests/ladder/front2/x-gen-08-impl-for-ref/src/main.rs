@@ -32,7 +32,7 @@ fn call<T: Tag>(t: T) -> u32 {
     t.tag()
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let x = 5u32;
     let r: &u32 = &x;
     let status = if call(x) != 5 {
@@ -46,5 +46,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

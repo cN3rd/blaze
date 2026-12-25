@@ -14,7 +14,7 @@ fn bump(p: &mut &mut u32) {
     **p += 10;
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let mut x = 1u32;
     let mut y = 0u32;
     let (one, two, three) = {
@@ -41,5 +41,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

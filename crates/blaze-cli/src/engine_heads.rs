@@ -3404,7 +3404,6 @@ impl Listings {
         let prefix = key.prefix();
         let edition = records.edition_of(k).map(|syntax| crate::work::FileEdition {
             syntax,
-            blaze: records.blaze_edition(k),
         });
         let krate = listing_record::CrateFacts { tool: self.tool, krate: key.0, edition: edition.map(|one| one.byte()), plant: self.plant.key_tag() };
         let from = subjects.partition_point(|one| one.prefix < prefix);
@@ -4165,7 +4164,7 @@ fn file_rows_over<'n>(
     let _ = plant;
     let (Some(text), Some(edition)) = (text, edition) else { return };
     let outline = blaze_zir::file_items::outline_with_extensions(
-        text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), g,
+        text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, g,
     );
     let entry_of = |top: u32| {
         let cover = crate::signature::covering_entry(&outline, ItemIndex(top))?;

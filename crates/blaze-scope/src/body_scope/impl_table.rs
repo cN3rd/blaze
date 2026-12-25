@@ -656,7 +656,7 @@ mod tests {
         let out = SyncFrame::new();
         let input = CrateInput {
             name: "sample", key: crate_key(1), edition: crate::Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/lib.rs", shown_from: "/", features: &[], deps: &[], cfg: &[],
             #[cfg(feature = "build-script")]
             script: None,

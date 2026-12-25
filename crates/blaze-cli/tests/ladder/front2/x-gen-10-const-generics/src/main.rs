@@ -44,7 +44,7 @@ fn first_n<const N: usize>(s: &[u32]) -> [u32; N] {
     out
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let two = first_n::<2>(&[7, 8, 9]);
     let status = if total([1, 2, 3]) != (6, 3) {
         1
@@ -57,5 +57,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

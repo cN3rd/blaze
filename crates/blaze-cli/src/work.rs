@@ -1028,8 +1028,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
                 Err(other) => return Err(other),
             };
             let edition = FileEdition::from_byte(job.edition)
-                .ok_or(Unread::Text("a part's edition byte is no edition"))?
-                .for_path(path);
+                .ok_or(Unread::Text("a part's edition byte is no edition"))?;
             // blaze-zir allocates through a one-word handle; the scratch carries no header
             // of its own, so it is erased into one here, on this stack, for this task. What the
             // record keeps is copied into `into` below.
@@ -1185,7 +1184,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
                     text,
                     path,
                     blaze_cli_lint::lints::LintFile::Verified { subject: file.subject(), digest: job.expect },
-                    crate::lints::marks_for_file(edition, text),
+                    crate::lints::marks_for_file(text),
                     rules,
                     erased.handle(),
                     &mut parts,

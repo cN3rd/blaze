@@ -27,7 +27,7 @@ use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 use blaze_typeck::{CostClass, CostContract, SyncCost};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const TEXT: &str = r#"
 #[blaze::cost(O(1))]

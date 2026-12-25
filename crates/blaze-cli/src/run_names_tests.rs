@@ -106,7 +106,7 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
         }
     }
 
-    const IMPLICIT: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+    const IMPLICIT: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
     let mk_input = |name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]| CrateInput {
         name,
         key: CrateItemKey(ContentId::of("blaze-cli run_names by_need test crate", name.as_bytes())),

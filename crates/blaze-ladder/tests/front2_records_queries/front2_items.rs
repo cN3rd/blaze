@@ -18,7 +18,7 @@ use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 fn open_toolchain() -> Toolchain {
     let home = std::env::var("HOME").must("HOME is set");

@@ -39,7 +39,7 @@ use blaze_surface::{ItemDetail, Namespace, PathKind};
 use blaze_ladder::front2::lifetimes::LifeOf;
 use blaze_ladder::front2::rows::stable_tys;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// Every head kind the store makes: a fn with generics, lifetimes and a where clause; a struct,
 /// an enum with discriminants, a union, a tuple struct (its constructor); a trait with an
@@ -307,8 +307,8 @@ fn every_head_of_the_rungs_round_trips_equal() {
         let manifest = std::fs::read_to_string(at.join("Cargo.toml")).must("a rung's Cargo.toml");
         let line = manifest.lines().find_map(|l| l.trim().strip_prefix("edition")).must("an edition line");
         let edition = line.trim().trim_start_matches('=').trim().trim_matches('"').to_string();
-        if !edition.starts_with("blaze-") {
-            eprintln!("front2_head_records: {rung} is of edition {edition}: left out");
+        if !rungs::x::on_shelf(&at) {
+            eprintln!("front2_head_records: {rung} is a no_core twin: left out");
             left_out += 1;
             continue;
         }

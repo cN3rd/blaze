@@ -16,7 +16,7 @@ fn code(c: char) -> u32 {
     c as u32
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if code('A') != 65 {
         1
     } else if code('é') != 233 {
@@ -34,5 +34,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

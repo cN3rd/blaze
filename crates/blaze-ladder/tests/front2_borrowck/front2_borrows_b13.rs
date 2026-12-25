@@ -34,7 +34,7 @@ use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
 use blaze_mem::{Root, RootOpts};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const MAIN: &str = "use std::cell::Cell;
 

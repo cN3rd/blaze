@@ -170,7 +170,7 @@ impl PositiveLiteral<'_> {
         if self.lower.is_empty() {
             return Some(0);
         }
-        blaze_memchr::memchr2(self.anchor_lo, self.anchor_hi, haystack)
+        memchr::memchr2(self.anchor_lo, self.anchor_hi, haystack)
     }
 }
 

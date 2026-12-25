@@ -36,8 +36,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn const_check(&mut self) -> Result<(), Stop> {
         let body = self.body;
         // Earlier effect or inference errors do not make an inline capture legal.
-        let check_calls = self.errors == 0
-            || body.blaze_edition.is_some_and(edition::BlazeEdition::forces_explicit_effects);
+        let check_calls = self.errors == 0;
         let verify_try = !self.const_try_discharges().is_empty();
         if !verify_try && !check_calls && !body.exprs.iter().any(|x| matches!(x, Expr::ConstBlock { .. })) {
             return Ok(());
@@ -236,30 +235,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let declared = matches!(status, ConstCallStatus::Allowed);
         let about = About::ConstCall(ConstCallOp::NonConst(Some(callee)));
-        if self.body.blaze_edition.is_some_and(edition::BlazeEdition::forces_explicit_effects) {
-            let row = self.reads.fn_effect_row(callee)?;
-            let caps = self.reads.fn_using_caps(callee)?;
-            let base = row.unwrap_or(EffectRow::PURE).base();
-            // Either summary can disprove purity alone. An open row can acquire
-            // effects at instantiation even when its base is empty.
-            if matches!(row, Some(EffectRow::Poly { .. }))
-                || !evaluate_const_call_purity(
-                    true,
-                    declared,
-                    base.ctfe_blocking_effects().bits(),
-                    super::effect_row::const_using_caps(base, caps.unwrap_or(ConstUsingCaps::EMPTY)),
-                ).is_allowed()
-            {
-                self.diag(DiagCode::ConstCallImpure, At::Expr(e), about);
-                return Ok(());
-            }
-            // Only a tracking producer certifies an omitted summary as empty.
-            if (row.is_some() || self.reads.tracks_effect_rows())
-                && (caps.is_some() || self.reads.tracks_using_caps())
-            {
-                return Ok(());
-            }
-        }
         if !declared {
             self.diag(DiagCode::NonConstCall, At::Expr(e), about);
         }

@@ -42,8 +42,6 @@ use crate::front2::start::Entry2;
 /// attributes and its `Implicit`, never from names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootStart {
-    /// A blaze-edition crate: `bstd::main`'s expansion exports the hosted entry (D104).
-    Hosted,
     /// `#![no_core]` or `#![no_std]`: the root's `fn main`, called directly.
     Direct,
     /// A Rust-edition crate with Rust's std: through `#[lang = "start"]`.
@@ -59,7 +57,6 @@ impl RootStart {
         }
         match std {
             StdIs::Rust => RootStart::LangStart,
-            StdIs::Bstd(_) => RootStart::Hosted,
         }
     }
 
@@ -91,41 +88,6 @@ impl RootStart {
         Some(RootStart::of(std, attrs.no_core, attrs.no_std))
     }
 
-    /// What a program that exports no entry of its own starts through: THE rule both fronts
-    /// take. A blaze-edition root is refused ([`HostedStartMissing`], D104), never started at its
-    /// `main` directly; what is left is a Rust start ([`Unhosted`]).
-    pub fn unexported(self) -> Result<Unhosted, HostedStartMissing> {
-        match self {
-            RootStart::Hosted => Err(HostedStartMissing),
-            RootStart::LangStart => Ok(Unhosted::LangStart),
-            RootStart::Direct => Ok(Unhosted::Direct),
-        }
-    }
-}
-
-/// A start that is not hosted: what [`RootStart::unexported`] leaves, so a value of it is the
-/// proof that no blaze-edition root was started past its missing hosted entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unhosted {
-    /// A Rust-edition root with Rust's std: through `#[lang = "start"]` (the solved front reads
-    /// which crates are linked: start.rs `linked_lang_start`).
-    LangStart,
-    /// `#![no_core]` or `#![no_std]`: the root's `fn main`, called directly.
-    Direct,
-}
-
-/// A blaze-edition program crate exports no hosted entry ([`crate::front_words::HOSTED_START`]):
-/// D104's `bstd::main` expansion of its root's `fn main` should have made it. The one refusal
-/// both fronts give: the record walk as [`EntryRefusal::NoHostedStart`], the solved front as
-/// `Front2Refusal::NoHostedStart`; never a start at `main` directly (that would skip the
-/// grants `bstd::main` makes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HostedStartMissing;
-
-impl core::fmt::Display for HostedStartMissing {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "a blaze-edition program exports no `{}` (D104: its root's `fn main` is expanded by `bstd::main`, which exports it)", crate::front_words::HOSTED_START)
-    }
 }
 
 /// The run's entry: the fn the record walk starts at.
@@ -159,9 +121,6 @@ pub enum EntryRefusal {
     /// The entry rule itself refused (two fns under one entry symbol, an export's attributes
     /// that do not read, an unanswered fact of crate 0's record).
     Rule(Front2Refusal),
-    /// A blaze-edition program exports no hosted entry: D104's `bstd::main` expansion should
-    /// have made it from the root's `fn main`.
-    NoHostedStart,
     /// A `#![no_core]`/`#![no_std]` root with no `fn main` at its top (Reference,
     /// crates-and-source-files.main: "a binary crate must have a function named `main`").
     NoMain,
@@ -173,7 +132,6 @@ impl core::fmt::Display for EntryRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             EntryRefusal::Rule(r) => write!(f, "the run's entry: {r}"),
-            EntryRefusal::NoHostedStart => write!(f, "the run's entry: {HostedStartMissing}"),
             EntryRefusal::NoMain => write!(f, "the run's entry: no `fn main` at the top of the crate root (the Reference, crates-and-source-files.main)"),
             EntryRefusal::NoRows => write!(f, "the run's entry: the program crate's items record did not list its items"),
         }
@@ -190,9 +148,9 @@ pub fn run_entry<'n, S: NamesSource<'n>>(names: S, start: RootStart, alloc: Allo
         // `exported_entry` answers only the two exported arms.
         Some(Entry2::Rust(_) | Entry2::Direct(_)) | None => {}
     }
-    let how = match start.unexported().map_err(|HostedStartMissing| EntryRefusal::NoHostedStart)? {
-        Unhosted::LangStart => EntryHow::LangStart,
-        Unhosted::Direct => EntryHow::Direct,
+    let how = match start {
+        RootStart::LangStart => EntryHow::LangStart,
+        RootStart::Direct => EntryHow::Direct,
     };
     let lib = root_main(names)?;
     Ok(RunEntry { key: checker_of(lib), lib, how })

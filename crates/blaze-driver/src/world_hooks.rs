@@ -6,7 +6,6 @@ use blaze_effects::{Declared, EffectSet, ItemRow, MarkError};
 use blaze_ty::effect_ty::{EffectRow, EffectVar};
 use blaze_typeck::{Name, UsingParam};
 
-use crate::edition::{CalleeEdition, CallerEdition};
 
 /// The owned trailing slots used by both source and persisted heads.
 pub type UsingParams<'a> = blaze_own::Vec<UsingParam, blaze_own::Alloc<'a>>;
@@ -113,8 +112,8 @@ impl<'a, P> FrontFunction<'a, P> {
         self.param_names
     }
 
-    fn fn_effect_row(&self, callee_edition: CalleeEdition) -> Result<EffectRow, MarkError> {
-        let edition = callee_edition.config().effect_edition();
+    fn fn_effect_row(&self) -> Result<EffectRow, MarkError> {
+        let edition = blaze_effects::EffectEdition::LegacyRust;
         let declared = self.authority.effects().effective_for_edition(edition)?;
         if let Some(base) = self.authority.open_effect_base() {
             // Each signature binds one local variable. Typeck freshens it at each call.
@@ -140,6 +139,24 @@ impl<'a, P> FrontFunction<'a, P> {
     /// In particular, a const fn is not itself a constant initializer.
     pub fn const_(&self) -> Option<()> {
         self.is_initializer.then_some(())
+    }
+
+    /// Resolve the defining function's effect row, conservatively closing malformed marks.
+    pub fn callee_effect_row(&self) -> EffectRow {
+        match self.fn_effect_row() {
+            Ok(row) => row,
+            Err(_) => EffectRow::concrete(EffectSet::INTRINSIC_MASK),
+        }
+    }
+
+    /// Rust editions grant const evaluation only through an explicit const qualifier.
+    pub fn const_eval_call_decision(&self) -> ConstCallDecision {
+        ConstCallDecision::Evaluated(evaluate_const_call_purity(
+            false,
+            self.is_const_fn,
+            0,
+            ConstUsingCaps::EMPTY,
+        ))
     }
 }
 
@@ -195,53 +212,9 @@ impl ConstCallDecision {
     }
 }
 
-impl CalleeEdition {
-    /// Use the defining unit's guarantee. While the marks checker diagnoses
-    /// a malformed row, typeck must conservatively assume all intrinsic effects.
-    pub fn callee_effect_row<P>(self, head: FrontFunction<'_, P>) -> EffectRow {
-        match head.fn_effect_row(self) {
-            Ok(row) => row,
-            Err(_) => EffectRow::concrete(EffectSet::INTRINSIC_MASK),
-        }
-    }
-}
-
-impl CallerEdition {
-    /// The caller selects the policy. A legacy call never promotes an unmarked
-    /// function and never revokes an existing const qualifier based on effects.
-    pub fn const_eval_call_decision<P>(
-        self,
-        callee_edition: CalleeEdition,
-        callee: FrontFunction<'_, P>,
-    ) -> ConstCallDecision {
-        let pure_is_ctfe = self.config().pure_is_ctfe();
-        let (effects, caps) = if pure_is_ctfe {
-            let effects = match callee.fn_effect_row(callee_edition) {
-                Ok(EffectRow::Concrete(row)) => row,
-                Ok(EffectRow::Poly { .. }) => return ConstCallDecision::OpenRow,
-                Err(error) => return ConstCallDecision::Malformed(error),
-            };
-            let Some(caps) = callee.const_using_caps() else {
-                return ConstCallDecision::UnsafeUnmarked;
-            };
-            (effects, caps)
-        } else {
-            (EffectSet::PURE, ConstUsingCaps::EMPTY)
-        };
-        ConstCallDecision::Evaluated(evaluate_const_call_purity(
-            pure_is_ctfe,
-            callee.is_const_fn,
-            effects.ctfe_blocking_effects().bits(),
-            caps,
-        ))
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{CalleeEdition, CallerEdition, ConstCallDecision, FnAuthority, FrontFunction};
-    use crate::edition::UnitDriverConfig;
-    use ::edition::BlazeEdition;
+    use super::{ConstCallDecision, FnAuthority, FrontFunction};
     use blaze_air::const_eval_seam::{ConstPurityVerdict, ConstUsingCaps};
     use blaze_effects::{CapSet, Declared, EffectSet, ItemRow, MarkError, check_ctfe_eligibility};
     use blaze_ty::effect_ty::{EffectRow, EffectVar};
@@ -279,7 +252,7 @@ mod tests {
         let authority = FnAuthority::from_head(ItemRow::Declared(Declared::Bound(EffectSet::STATE)), None, NO_PARAMS, false);
         let head = FrontFunction { param_names: &names, is_const_fn: true, ..function(&authority) };
         assert_eq!(head.fn_param_names(), names.as_slice());
-        assert_eq!(CalleeEdition::new(UnitDriverConfig::new(None)).callee_effect_row(head), EffectRow::concrete(EffectSet::STATE));
+        assert_eq!(head.callee_effect_row(), EffectRow::concrete(EffectSet::STATE));
         assert_eq!(head.const_(), None);
         assert_eq!(FrontFunction { is_initializer: true, ..head }.const_(), Some(()));
     }
@@ -306,105 +279,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn legacy_capabilities_survive_intrinsic_projection_without_using_params() {
-        let blaze = UnitDriverConfig::new(Some(BlazeEdition::Blaze2026_11));
-        let legacy = UnitDriverConfig::new(None);
-        for (row, host_caps) in [(EffectSet::FS, ConstUsingCaps::FS), (EffectSet::NET, ConstUsingCaps::NET)] {
-            for declared in [Declared::Exact(row), Declared::Bound(row)] {
-                let authority = FnAuthority::from_head(ItemRow::Declared(declared), None, NO_PARAMS, false);
-                let head = function(&authority);
-                assert_eq!(head.fn_using_caps(), host_caps);
-                assert_eq!(
-                    CallerEdition::new(blaze).const_eval_call_decision(CalleeEdition::new(legacy), head),
-                    ConstCallDecision::Evaluated(ConstPurityVerdict::RejectedImpure {
-                        intrinsic_effect_bits: 0,
-                        host_caps,
-                    }),
-                );
-            }
-        }
-        let authority = FnAuthority::from_head(ItemRow::Declared(Declared::Exact(EffectSet::ALLOC)), None, NO_PARAMS, false);
-        let arena = function(&authority);
-        assert_eq!(arena.fn_using_caps(), ConstUsingCaps::ALLOC);
-        assert!(CallerEdition::new(blaze).const_eval_call_decision(CalleeEdition::new(legacy), arena).is_pure_consteval());
-    }
-
-    #[test]
-    fn unmarked_guarantees_come_from_the_defining_unit() {
-        let blaze = UnitDriverConfig::new(Some(BlazeEdition::Blaze2026_11));
-        let legacy = UnitDriverConfig::new(None);
-        let authority = unmarked();
-        let head = function(&authority);
-        assert_eq!(CalleeEdition::new(legacy).callee_effect_row(head), EffectRow::concrete(EffectSet::HOST_ALL));
-        assert_eq!(CalleeEdition::new(blaze).callee_effect_row(head), EffectRow::PURE);
-        assert!(CallerEdition::new(blaze).const_eval_call_decision(CalleeEdition::new(legacy), head).const_purity_denied());
-        assert!(CallerEdition::new(blaze).const_eval_call_decision(CalleeEdition::new(blaze), head).is_pure_consteval());
-        assert_eq!(
-            CallerEdition::new(legacy).const_eval_call_decision(CalleeEdition::new(blaze), head),
-            ConstCallDecision::Evaluated(ConstPurityVerdict::RejectedLegacyNotConst),
-        );
-    }
-
-    #[test]
-    fn open_rows_preserve_the_binder_and_cannot_certify_purity() {
-        let blaze = UnitDriverConfig::new(Some(BlazeEdition::Blaze2026_11));
-        for base in [EffectSet::PURE, EffectSet::STATE] {
-            let authority = FnAuthority::from_head(ItemRow::Declared(Declared::Bound(EffectSet::INTRINSIC_HOST_ALL)), Some(base), NO_PARAMS, false);
-            let inherited = FnAuthority::inherit_from(&authority);
-            let head = function(&inherited);
-            assert_eq!(CalleeEdition::new(blaze).callee_effect_row(head), EffectRow::poly(base, EffectVar(0)));
-            let decision = CallerEdition::new(blaze).const_eval_call_decision(CalleeEdition::new(blaze), head);
-            assert_eq!(decision, ConstCallDecision::OpenRow);
-            assert!(decision.const_purity_denied());
-        }
-    }
-
-    #[test]
-    fn caller_policy_distinguishes_promotion_and_revocation() {
-        let blaze = UnitDriverConfig::new(Some(BlazeEdition::Blaze2026_11));
-        let legacy = UnitDriverConfig::new(None);
-        for is_const_fn in [true, false] {
-            for (name, domain) in [("alloc", CapSet::ALLOC), ("fs", CapSet::FS), ("net", CapSet::NET)] {
-                let params = [param(name, 0)];
-                for row in [EffectSet::PURE, EffectSet::STATE, EffectSet::PANIC] {
-                    let authority = FnAuthority::from_head(ItemRow::Declared(Declared::Exact(row)), None, params.as_slice(), false);
-                    let head = FrontFunction { is_const_fn, ..function(&authority) };
-                    let expected = check_ctfe_eligibility(row, domain).is_ok();
-                    let decision = CallerEdition::new(blaze).const_eval_call_decision(CalleeEdition::new(blaze), head);
-                    assert_eq!(decision.is_pure_consteval(), expected);
-                    assert_eq!(decision.const_purity_denied(), !expected);
-                    let old = CallerEdition::new(legacy).const_eval_call_decision(CalleeEdition::new(blaze), head);
-                    assert!(!old.is_pure_consteval() && !old.const_purity_denied());
-                    assert_eq!(old, ConstCallDecision::Evaluated(if is_const_fn {
-                        ConstPurityVerdict::AllowedByConstFn
-                    } else {
-                        ConstPurityVerdict::RejectedLegacyNotConst
-                    }));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn malformed_or_unsafe_heads_do_not_gain_implicit_const() {
-        let config = UnitDriverConfig::new(Some(BlazeEdition::Blaze2026_11));
-        let malformed = ItemRow::Malformed(MarkError::UnknownWord);
-        let bad = FnAuthority::from_head(malformed, None, NO_PARAMS, false);
-        let authority = unmarked();
-        let head = function(&authority);
-        for head in [
-            FrontFunction { is_const_fn: true, ..function(&bad) },
-            FrontFunction { is_unsafe: true, ..head },
-        ] {
-            let decision = CallerEdition::new(config).const_eval_call_decision(CalleeEdition::new(config), head);
-            assert!(decision.const_purity_denied());
-            assert!(!decision.is_pure_consteval());
-        }
-        let unsafe_fn = FrontFunction { is_unsafe: true, ..head };
-        assert_eq!(unsafe_fn.const_using_caps(), None);
-        let explicit = FrontFunction { is_const_fn: true, ..unsafe_fn };
-        assert_eq!(explicit.const_using_caps(), Some(ConstUsingCaps::EMPTY));
-        assert!(CallerEdition::new(config).const_eval_call_decision(CalleeEdition::new(config), explicit).is_pure_consteval());
-    }
 }

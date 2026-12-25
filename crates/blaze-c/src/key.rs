@@ -278,10 +278,6 @@ impl CSafetyMode {
         }
     }
 
-    pub const fn default_for_blaze_edition(is_blaze_edition: bool) -> Self {
-        if is_blaze_edition { Self::CheckedPointers } else { Self::RawC }
-    }
-
     pub const fn tag_byte(self) -> u8 {
         match self {
             Self::CheckedPointers => 0,

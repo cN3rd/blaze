@@ -302,7 +302,7 @@ impl<'a> CrateEnv<'a> {
             #[cfg(feature = "build-script")]
             let result = Self::build(facts, facts.seen, facts.script, alloc);
             #[cfg(not(feature = "build-script"))]
-            let result = Self::build(facts, facts.seen);
+            let result = Self::build(facts, facts.seen, alloc);
             Ok(result)
         }
     }

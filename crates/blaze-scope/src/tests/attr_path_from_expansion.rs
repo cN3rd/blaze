@@ -150,7 +150,7 @@ impl<'r> SourceTexts<'r> for World {
 fn solve(root: &TestRoot, plant: AttrPlant) -> (Names<'_>, World) {
     let world = World { plant, ran: AtomicU32::new(0), clean: AtomicU32::new(0) };
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("sdk", SDK_CRATE)]), input("sdk", "/sdk/lib.rs", &[("macros", MACROS_CRATE)]), CrateInput { implicit, ..macros }];
     let names = resolve_crates(&crates, Sysroot::default(), &world, &Serial, root.bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     (names, world)

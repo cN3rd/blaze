@@ -51,7 +51,7 @@ fn ends(w: &W) -> bool {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let w = W([5, 6, 7, 8]);
     let s = S("hello");
     let matched = match *w {
@@ -71,5 +71,5 @@ fn main() -> std::entry::Status {
     } else {
         42
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

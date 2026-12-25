@@ -816,7 +816,7 @@ fn resolve_local_dirs_and_rs<'a>(
         }
         let desc = match entries.kind(i) {
             EntryKind::Dir => "directory",
-            EntryKind::File if edition::is_bl_file(name) => "Blaze source file",
+            EntryKind::File if false => "Blaze source file",
             EntryKind::File if edition::is_source_path(name) => "Rust source file",
             EntryKind::File | EntryKind::Link | EntryKind::Other | EntryKind::Gone | EntryKind::Unknown => continue,
         };

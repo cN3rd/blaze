@@ -550,6 +550,58 @@ def place_value(texts, a, b):
     return True
 
 
+def pattern_binds(texts, lo, hi, name):
+    """True when `name` is bound by a pattern in texts[lo:hi]: `let PAT =`, `for PAT in`,
+    closure parameters `|PAT|` and match arms `PAT =>`. Destructuring counts
+    (`let [[a, b], [cx, cy]] = q;` binds `cx`)."""
+    def bound_in(a, b):
+        return any(texts[k] == name and texts[k - 1] not in (b".", b"::")
+                   and texts[k + 1] not in (b"(", b"{", b"::", b"!") for k in range(a, b))
+
+    def scan(a, stops):
+        depth, k = 0, a
+        while k < hi:
+            t = texts[k]
+            if t in (b"(", b"[", b"{"):
+                depth += 1
+            elif t in (b")", b"]", b"}"):
+                if depth == 0:
+                    return k
+                depth -= 1
+            elif depth == 0 and t in stops:
+                return k
+            k += 1
+        return k
+
+    for k in range(lo, hi):
+        t = texts[k]
+        if t == b"let" and bound_in(k + 1, scan(k + 1, (b"=", b":", b";", b"else"))):
+            return True
+        if t == b"for" and bound_in(k + 1, scan(k + 1, (b"in",))):
+            return True
+        if t == b"|" and texts[k - 1] in EXPR_START | {b"move"}:
+            end = k + 1
+            while end < hi and texts[end] != b"|":
+                end += 1
+            if bound_in(k + 1, end):
+                return True
+        if t == b"=>":
+            depth, a = 0, k - 1
+            while a > lo:
+                if texts[a] in (b")", b"]", b"}"):
+                    depth += 1
+                elif texts[a] in (b"(", b"[", b"{"):
+                    if depth == 0:
+                        break
+                    depth -= 1
+                elif depth == 0 and texts[a] == b",":
+                    break
+                a -= 1
+            if bound_in(a + 1, k):
+                return True
+    return False
+
+
 def inline_alloc(source):
     """`{ let alloc = PLACE; ... f(x, alloc) ... }` -> `{ ... f(x, PLACE) ... }`."""
     toks = leaves(source)
@@ -569,7 +621,13 @@ def inline_alloc(source):
         body = range(semi + 1, close)
         root, field_path = texts[i + 4], semi - (i + 4) > 1
         reason = None
+        if pattern_binds(texts, semi + 1, close, root):
+            reason = f"a pattern in the body binds `{root.decode()}`"
+        elif pattern_binds(texts, semi + 1, close, b"alloc"):
+            reason = "a pattern in the body binds `alloc`"
         for k in body:
+            if reason:
+                break
             t, prev, nxt = texts[k], texts[k - 1], texts[k + 1]
             if t == b"$":
                 reason = "macro metavariable in body"
@@ -1416,7 +1474,278 @@ def apply_edits(source, edits):
     return b"".join(parts)
 
 
-RULES = {"using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None}
+# ---------------------------------------------------------------- retired-calls / fold-false
+
+# Policy predicates of the retired blaze editions: each answered `false` for every Rust edition.
+RETIRED_FALSE = {
+    "is_blaze", "is_blaze_safe_by_default", "forbids_unsafe_by_default", "denies_prod_panics",
+    "denies_finite_enum_wildcards", "requires_deterministic_collections", "enforces_bounded_wire_alloc",
+    "denies_macros", "enables_comptime_type_fns", "forces_cap_prelude", "forces_auto_drop_with",
+    "forces_native_entry_and_test", "forces_comptime_type_position", "forces_safe_defaults",
+    "forces_explicit_effects", "forces_single_canonical_syntax", "forces_checked_arith",
+    "forces_named_ambiguous_args", "denies_glob_imports", "forces_witness_diagnostics",
+    "allows_dir_modules", "allows_pub_signature_inference", "unifies_const_comptime_params",
+    "allows_pattern_widening", "allows_explicit_variance", "allows_is_pattern_expr",
+    "allows_fn_param_defaults", "allows_scoped_unsafe_hazards", "unifies_callable_effects",
+    "closed_effects_by_default", "forbids_scripts_and_proc_macros", "default_arbitrary_ints",
+    "is_bl_file",
+}
+# Calls whose retired answer is a value other than `false`.
+RETIRED_VALUE = {"std_crate": '"std"', "default_lang_features": "&[]"}
+
+
+def node_at(root, start, end):
+    """The smallest named node covering bytes start..end."""
+    return root.named_descendant_for_byte_range(start, max(start, end - 1))
+
+
+def enclosing_call(node, name):
+    """The call `recv.name(..)`, `path::name(..)` or `name(..)` whose callee ends in `name`."""
+    while node is not None:
+        if node.type == "call_expression":
+            callee = node.child_by_field_name("function")
+            tail = callee
+            if callee.type == "field_expression":
+                tail = callee.child_by_field_name("field")
+            elif callee.type == "scoped_identifier":
+                tail = callee.child_by_field_name("name")
+            if tail is not None and tail.text.decode() == name:
+                return node
+        node = node.parent
+    return None
+
+
+def retired_edits(diagnostics):
+    """{path: [(start, end, text)]}: calls of the retired editions' API rustc no longer finds,
+    replaced by the answer every Rust edition gave."""
+    out = {}
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        j = json.loads(line)
+        msg = j.get("message", j)
+        if msg.get("level") != "error":
+            continue
+        code = (msg.get("code") or {}).get("code")
+        if code not in ("E0599", "E0425", "E0433", "E0609", "E0560"):
+            continue
+        for span in msg["spans"]:
+            if not span["is_primary"]:
+                continue
+            path = Path(span["file_name"])
+            if not path.is_absolute():
+                path = (Path.cwd() / path).resolve()
+            source = path.read_bytes()
+            name = source[span["byte_start"]:span["byte_end"]].decode(errors="replace")
+            name = name.rsplit("::", 1)[-1]
+            root = PARSER.parse(source).root_node
+            if code == "E0560" and name in ("blaze", "blaze_edition", "entry"):
+                # Removed policy fields: only the Rust-case values are mechanically removable.
+                # A populated edition or an implicit entry needs a caller-specific decision.
+                node = node_at(root, span["byte_start"], span["byte_end"])
+                while node is not None and node.type != "field_initializer":
+                    node = node.parent
+                value = node.child_by_field_name("value") if node is not None else None
+                if value is None or value.text != (b"false" if name == "entry" else b"None"):
+                    continue
+                start, end = node.start_byte, node.end_byte
+                after = source[end:end + 2]
+                if after.startswith(b","):
+                    end += 2 if after == b", " else 1
+                else:
+                    while start > 0 and source[start - 1:start] in (b" ", b","):
+                        start -= 1
+                out.setdefault(path, set()).add((start, end, ""))
+                continue
+            if name in ("LATEST", "NEXT"):
+                # `BlazeEdition::LATEST.pred()`: no edition remains to ask.
+                node = node_at(root, span["byte_start"], span["byte_end"])
+                while node is not None and node.type != "field_expression":
+                    node = node.parent
+                field = node.child_by_field_name("field") if node is not None else None
+                call = node.parent if node is not None else None
+                if field is not None and call is not None and call.type == "call_expression" \
+                        and field.text.decode() in RETIRED_FALSE:
+                    out.setdefault(path, set()).add((call.start_byte, call.end_byte, "false"))
+                continue
+            if name == "default_extensions_for_path":
+                call = enclosing_call(node_at(root, span["byte_start"], span["byte_end"]), name)
+                args = call.child_by_field_name("arguments").named_children if call is not None else []
+                if len(args) == 2:
+                    out.setdefault(path, set()).add((call.start_byte, call.end_byte, args[1].text.decode()))
+                continue
+            if code == "E0599" and name == "default_extensions":
+                call = enclosing_call(node_at(root, span["byte_start"], span["byte_end"]), name)
+                if call is not None:
+                    out.setdefault(path, set()).add((call.start_byte, call.end_byte, "edition::Extensions::NONE"))
+                continue
+            if code == "E0609" and name == "blaze":
+                node = node_at(root, span["byte_start"], span["byte_end"])
+                while node is not None and node.type != "field_expression":
+                    node = node.parent
+                if node is not None and node.parent is not None and node.parent.type in (
+                        "assignment_expression", "arguments", "field_initializer", "let_declaration"):
+                    out.setdefault(path, set()).add((node.start_byte, node.end_byte, "None"))
+                    continue
+                if node is not None and node.parent is not None and node.parent.type == "match_expression":
+                    # `match x.blaze { Some(..) => a, None => b }` -> `b`.
+                    body = node.parent.child_by_field_name("body")
+                    for arm in body.named_children if body is not None else []:
+                        pattern = arm.child_by_field_name("pattern")
+                        value = arm.child_by_field_name("value")
+                        if arm.type == "match_arm" and pattern is not None and pattern.text == b"None" and value is not None:
+                            text = value.text.decode()
+                            out.setdefault(path, set()).add((node.parent.start_byte, node.parent.end_byte, text))
+                            break
+                    continue
+                # `x.blaze.is_some()` / `.is_none()`: no package is of a blaze edition now.
+                node = node_at(root, span["byte_start"], span["byte_end"])
+                while node is not None and node.type != "field_expression":
+                    node = node.parent
+                call = node.parent.parent if node is not None and node.parent is not None else None
+                field = node.parent.child_by_field_name("field") if node is not None and node.parent is not None and node.parent.type == "field_expression" else None
+                if call is not None and call.type == "call_expression" and field is not None and field.text in (b"is_some", b"is_none"):
+                    out.setdefault(path, set()).add((call.start_byte, call.end_byte, "false" if field.text == b"is_some" else "true"))
+                continue
+            if name not in RETIRED_FALSE and name not in RETIRED_VALUE:
+                continue
+            call = enclosing_call(node_at(root, span["byte_start"], span["byte_end"]), name)
+            if call is None:
+                continue
+            text = RETIRED_VALUE.get(name, "false")
+            out.setdefault(path, set()).add((call.start_byte, call.end_byte, text))
+    return out
+
+
+def _bool(node):
+    """`True`/`False` for a literal (possibly parenthesized or negated) boolean, else None."""
+    if node is None:
+        return None
+    if node.type == "boolean_literal":
+        return node.text == b"true"
+    if node.type == "parenthesized_expression" and node.named_child_count == 1:
+        return _bool(node.named_children[0])
+    if node.type == "unary_expression" and node.children[0].type == "!" and node.named_child_count == 1:
+        inner = _bool(node.named_children[0])
+        return None if inner is None else not inner
+    return None
+
+
+def _fold_edit(node, source):
+    """One folding edit at `node`, or None."""
+    t = node.type
+    if t in ("parenthesized_expression", "unary_expression") and node.parent is not None \
+            and _bool(node) is not None and node.parent.type not in ("parenthesized_expression", "unary_expression"):
+        if node.text not in (b"true", b"false"):
+            return (node.start_byte, node.end_byte, "true" if _bool(node) else "false")
+    if t == "binary_expression":
+        op = node.child_by_field_name("operator").type
+        left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+        lb, rb = _bool(left), _bool(right)
+        text = lambda n: source[n.start_byte:n.end_byte].decode()
+        if op == "&&":
+            if lb is False or rb is False:
+                return (node.start_byte, node.end_byte, "false")
+            if lb is True:
+                return (node.start_byte, node.end_byte, text(right))
+            if rb is True:
+                return (node.start_byte, node.end_byte, text(left))
+        if op == "||":
+            if lb is True or rb is True:
+                return (node.start_byte, node.end_byte, "true")
+            if lb is False:
+                return (node.start_byte, node.end_byte, text(right))
+            if rb is False:
+                return (node.start_byte, node.end_byte, text(left))
+    if t == "if_expression":
+        cond = node.child_by_field_name("condition")
+        value = _bool(cond)
+        if value is None:
+            return None
+        consequence = node.child_by_field_name("consequence")
+        alternative = node.child_by_field_name("alternative")
+        if value:
+            return (node.start_byte, node.end_byte, source[consequence.start_byte:consequence.end_byte].decode())
+        if alternative is not None:
+            branch = alternative.named_children[-1]
+            return (node.start_byte, node.end_byte, source[branch.start_byte:branch.end_byte].decode())
+        parent = node.parent
+        if parent is not None and parent.type == "expression_statement":
+            start, end = parent.start_byte, parent.end_byte
+            while start > 0 and source[start - 1:start] in (b" ", b"\t"):
+                start -= 1
+            if source[end:end + 1] == b"\n" and (start == 0 or source[start - 1:start] == b"\n"):
+                end += 1
+            return (start, end, "")
+        if parent is not None and parent.type == "block":
+            return (node.start_byte, node.end_byte, "{}")
+    return None
+
+
+def fold_false(source):
+    """Fold literal booleans: `false && x`, `x || false`, `!true`, and `if false { .. }` (gone,
+    or its `else`); `if true { a } else { b }` -> `{ a }`. To a fixpoint."""
+    for _ in range(50):
+        root = PARSER.parse(source).root_node
+        edits, taken = [], []
+        for node in walk(root, opaque=()):
+            edit = _fold_edit(node, source)
+            if edit is None or any(a < edit[1] and edit[0] < b for a, b in taken):
+                continue
+            edits.append(edit)
+            taken.append((edit[0], edit[1]))
+        if not edits:
+            break
+        source = apply_edits(source, edits)
+    return source, []
+
+
+RETIRED_RE = re.compile(rb'BlazeEdition|BLAZE_DEFAULT|\.blaze_edition\b|\bblaze: Some\(|\.blaze\.(?:is_some|is_none|unwrap|expect|map)|\bis_bl_file\b|\.bl"|std_crate\(\)|default_extensions_for_path|KnownBlazeEditions|UnknownBlazeEdition|NoEdition::UnknownBlaze')
+
+
+def drop_edition_tests(source):
+    """Delete `#[test]` fns (with their attributes and doc comments) whose text uses the retired
+    blaze editions: they test a language blaze no longer has."""
+    root = PARSER.parse(source).root_node
+    edits = []
+    for node in walk(root, opaque=OPAQUE | {"function_item"}):
+        if node.type != "function_item" or not RETIRED_RE.search(node.text):
+            continue
+        start, k, is_test = node.start_byte, node.prev_named_sibling, False
+        while k is not None and k.type in ("attribute_item", "line_comment", "block_comment"):
+            if k.type == "attribute_item" and re.match(rb"#\[(?:\w+::)*test\b", k.text):
+                is_test = True
+            if k.type != "attribute_item" and not k.text.startswith(b"///"):
+                break
+            start, k = k.start_byte, k.prev_named_sibling
+        if not is_test:
+            continue
+        while start > 0 and source[start - 1:start] in (b" ", b"\t"):
+            start -= 1
+        end = node.end_byte
+        if source[end:end + 1] == b"\n":
+            end += 1
+        if source[end:end + 1] == b"\n" and start > 0 and source[start - 2:start] == b"\n\n":
+            end += 1
+        edits.append((start, end, ""))
+    return apply_edits(source, edits), []
+
+
+def retire_edition_strings(source):
+    """`blaze-2026.11` / `blaze-2027` inside string literals (fixture manifests, generated
+    crates) -> `2024`: the retired editions' code is Rust 2024. Comments are left alone."""
+    root = PARSER.parse(source).root_node
+    edits = []
+    for node in walk(root, opaque=COMMENTS):
+        if node.type not in ("string_literal", "raw_string_literal") or b"blaze-20" not in node.text:
+            continue
+        new = re.sub(rb"blaze-20(?:26\.11|27)\b", b"2024", node.text)
+        if new != node.text:
+            edits.append((node.start_byte, node.end_byte, new.decode()))
+    return apply_edits(source, edits), []
+
+
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None}
 
 
 def rust_files(paths):
@@ -1444,10 +1773,11 @@ def main():
         names += [n for n in args.files_from.read_bytes().decode().split("\0") if n]
     if not names:
         ap.error("no paths given")
-    if args.rule == "rustc-args":
+    if args.rule in ("rustc-args", "retired-calls"):
         total = 0
         for diag in names:
-            for path, path_edits in rustc_edits(Path(diag)).items():
+            found = rustc_edits(Path(diag)) if args.rule == "rustc-args" else retired_edits(Path(diag))
+            for path, path_edits in found.items():
                 source = path.read_bytes()
                 # Two diagnostics may touch one span (two names of one list); the later edit
                 # waits for the next `cargo check` round, which reports it against the new text.

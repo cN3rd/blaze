@@ -28,7 +28,7 @@ use blaze_ladder::front2::borrows::BorrowVerdict;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// His `src/main.rs` as written, plus the four bodies.
 const MAIN: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {

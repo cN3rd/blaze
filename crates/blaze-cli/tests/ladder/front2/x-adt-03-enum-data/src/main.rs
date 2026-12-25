@@ -33,7 +33,7 @@ impl Shape {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let all = [Shape::Circle { r: 3 }, Shape::Rect(4, 5), Shape::Square(6), Shape::Empty];
     let (mut total, mut i) = (0, 0);
     while i < all.len() {
@@ -57,5 +57,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

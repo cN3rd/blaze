@@ -48,7 +48,7 @@ fn via<T: Describe>(t: &T) -> u32 {
     t.describe()
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let d: &dyn Describe = &Tri(4, 4);
     let status = if Sq(3).describe() != 904 {
         1
@@ -61,5 +61,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

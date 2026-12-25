@@ -15,6 +15,7 @@ doctest = false
 [dependencies]
 blaze-int.workspace = true
 blaze-memchr.workspace = true
+memchr.workspace = true
 blaze-unicode.workspace = true
 
 [dev-dependencies]

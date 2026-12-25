@@ -911,7 +911,7 @@ fn script_inputs<'a, R: Records<'a>>(
             .part(unit_kind_label(unit).as_bytes())
             .part(&[u8::from(unit.for_host), u8::from(unit.feature_side == blaze_unit_graph::HostFeatureSide::Host)])
             .part(&len64(unit.edition.syntax.number()).to_le_bytes())
-            .opt_part(unit.edition.blaze.map(|edition| edition.manifest().as_bytes()))
+            .opt_part(None::<&[u8]>)
             .opt_part(unit.links.as_ref().map(|links| links.as_bytes()))
             .part(&len64(unit.features.len()).to_le_bytes());
         for feature in unit.features.iter() {

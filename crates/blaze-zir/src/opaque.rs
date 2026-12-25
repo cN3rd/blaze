@@ -78,7 +78,7 @@ fn regex_literal(bytes: &[u8]) -> Option<Literal> {
     let hashes = bytes.get(2..quote)?;
     let error = (hashes.len() > 255).then_some(Error::TooManyHashes);
     let mut at = quote + 1;
-    while let Some(offset) = blaze_memchr::memchr(b'"', bytes.get(at..)?) {
+    while let Some(offset) = memchr::memchr(b'"', bytes.get(at..)?) {
         at += offset + 1;
         if bytes.get(at..)?.starts_with(hashes) {
             return Some(Literal { len: at + hashes.len(), error });

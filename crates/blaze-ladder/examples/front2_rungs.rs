@@ -373,7 +373,7 @@ fn run(heap: &'static blaze_own::Heap) -> Result<i32, Stop> {
     // The std census (`s` prefix): a std rung is a Rust-edition program over the real `std`, so
     // every selected rung builds against the shelf, whatever its edition.
     let std_census = prefix.starts_with('s');
-    let mut editions: Vec<String> = names.iter().map(|n| x::edition_of(&front2.join(n))).filter(|e| std_census || x::on_shelf(e)).collect();
+    let mut editions: Vec<String> = names.iter().filter(|n| std_census || x::on_shelf(&front2.join(n))).map(|n| x::edition_of(&front2.join(n))).collect();
     editions.sort();
     editions.dedup();
     if !editions.is_empty() {

@@ -18,7 +18,7 @@ use core::hint::black_box;
 
 use blaze_lint::{Findings, Rule, RuleSet, Scope, TestBits, Units, lex_floor, lint_file_imports};
 use blaze_own::{DropWith, LinearGuard, cap::Vec, format_in};
-use blaze_zir::{Edition, detect_blaze_extensions, lower_file};
+use blaze_zir::{Edition, Extensions, lower_file};
 use bstd::{
     Cx,
     args::Args,
@@ -55,7 +55,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOnl
     let text = core::str::from_utf8(held.as_slice())?;
     // The entry hands the heap down: everything below takes `alloc`.
     let alloc = heap.alloc();
-    let zir = match { lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(text), alloc) } {
+    let zir = match { lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE, alloc) } {
         Ok(zir) => LinearGuard::new(zir, move |zir| zir.drop_with(alloc)),
         Err(error) => return Err(Error::new(format_in!(cx.frame(), "lint_speed: {path}: {error:?}").as_str())),
     };

@@ -74,7 +74,7 @@ impl crate::BodyView<'_> {
         let verified_private_sig = signature.vis() != Vis::Pub;
         match signature.fn_result_error()? {
             FnResultError::Inferred { err, .. } => {
-                if !verified_private_sig && !self.package_edition().allows_pub_signature_inference() {
+                if !verified_private_sig {
                     return Err(crate::zir::Refused::Form {
                         what: "public Result error inference in this edition",
                         range: signature.site(signature.type_range(err)?)?,
@@ -137,9 +137,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// opened, and the body and then the parameter patterns are pushed (so the patterns run
     /// first). Returns the declared output.
     pub(crate) fn start_body(&mut self) -> Result<Ty, Stop> {
-        if self.body.coroutine.is_some() {
-            self.deny_edition_async(At::Body);
-        }
         // Verify trait-impl method signature and where-clauses against the trait BEFORE assuming
         // `owner`'s own method clauses into `self.ty` (rules/impl_sig.rs, E0053 / E0276).
         self.check_trait_impl_sig()?;
@@ -178,20 +175,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             self.ty.assume(goal)?;
         }
-        let (inputs, output, rust_call) = match (self.body.types.param_default(), self.reads.fn_sig(owner)?) {
-            // Defaults have the item's generic environment, but no value parameters.
-            // An input type is assumed here, never a return-position opaque to define.
-            (Some(slot), Some(sig)) => {
-                self.own_params = sig.parent_count.checked_add(sig.own_count).ok_or(CheckError::Limit(Limit::Table))?;
-                let input = sig.inputs.get(slot).filter(|_| slot < sig.explicit_input_count())
-                    .ok_or(CheckError::Malformed(Malformed::List {
-                        column: "default parameter", start: u32::try_from(slot).map_err(|_| CheckError::Limit(Limit::Table))?, len: 1,
-                    }))?;
-                let expected = self.lower_sig_ty(sig.types, *input, Cause::Body)?;
-                (crate::scratch_vec::<Ty>(self.alloc), expected, false)
-            }
-            (Some(_), None) => return Err(CheckError::Malformed(Malformed::NoRecord(crate::Question::FnSig(owner))).into()),
-            (None, Some(sig)) => {
+        let (inputs, output, rust_call) = match self.reads.fn_sig(owner)? {
+            Some(sig) => {
                 self.own_params = sig.parent_count.checked_add(sig.own_count).ok_or(CheckError::Limit(Limit::Table))?;
                 // A projection's well-formedness at each signature type that mentions one: the
                 // type AS WRITTEN (an alias kept, not normalized: `Lower::Assumed`) is a
@@ -265,7 +250,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 // FnSig and BodyView erase visibility. Only the original signature
                 // can authorize a non-public hole in a legacy edition.
                 if is_result_err_infer
-                    && !(self.body.package_edition().allows_pub_signature_inference() || self.verified_private_sig)
+                    && !(self.verified_private_sig)
                 {
                     let code = DiagCode::AnnotationsNeeded;
                     self.diag(code, At::Body, About::Rule {
@@ -304,7 +289,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 (inputs, output, sig.header.abi == crate::ids::Abi::RustCall)
             }
-            (None, None) => (crate::scratch_vec::<Ty>(self.alloc), self.fresh()?, false),
+            None => (crate::scratch_vec::<Ty>(self.alloc), self.fresh()?, false),
         };
         // `extern "rust-call"` (the `unboxed_closures` feature; core's `Fn*::call*` are the
         // form: `extern "rust-call" fn call(&self, args: Args)` with `Args: Tuple`): the
@@ -886,7 +871,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn expr_if(&mut self, mut f: Frame, e: ExprId, cond: ExprId, then: ExprId, else_: Option<ExprId>) -> Result<Flow, Stop> {
         match f.state {
             0 => {
-                self.smartcast_begin_cond()?;
                 self.resume(f, 1)?;
                 self.push_has_type(cond, self.common.bool_)?;
                 Ok(Flow::Wait)
@@ -901,7 +885,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let soa_scope = self.soa_len_env.push_scope();
                 self.soa_if_scopes.try_push(soa_scope).map_err(|r| table_alloc(r.why))?;
                 self.narrow_if_cond_for_soa(cond)?;
-                self.smartcast_enter_if_then(cond)?;
                 f.expect = self.adjust_for_branches(f.expect);
                 self.resume(f, 2)?;
                 self.push_expr(then, f.expect, Then::Nothing)?;
@@ -920,13 +903,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 self.coerce_many_push(f.a, Source::Expr(then), then_ty)?;
                 match else_ {
                     Some(els) => {
-                        self.smartcast_switch_to_else(then_div);
                         self.resume(f, 3)?;
                         self.push_expr(els, f.expect, Then::CoerceMany(f.a))?;
                         Ok(Flow::Wait)
                     }
                     None => {
-                        self.smartcast_finish_if_no_else(then_div)?;
                         if self.in_device_body {
                             self.uniformity.leave_scope();
                         }
@@ -941,7 +922,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     self.uniformity.leave_scope();
                 }
                 let else_div = self.diverges;
-                self.smartcast_finish_if_with_else(else_div)?;
                 self.diverges = (f.b & 1 != 0) || ((f.b & 2 != 0) && else_div);
                 Ok(Flow::Done(self.coerce_many_complete(f.a)?))
             }
@@ -988,8 +968,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let residual = site.residual_operand(&self.body).ok_or(malformed)?;
         let operand = self.checked_expr_ty(site.operand)?;
-        let discharge = self.body.package_edition().is_blaze()
-            && (self.const_block_depth != 0 || (self.ret_sites.len() == 1 && self.owner_discharges_const_try()?));
+        let discharge = false;
         if !discharge {
             let Some(&ret) = self.ret_sites.last() else { return Ok(None) };
             // The closure tail can determine the output after the generated return.
@@ -1151,7 +1130,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             4.. => {
                 // A failed pattern skips both guard and body. Retain kills from either,
                 // but never facts established only along this arm.
-                self.smartcast_exit_block(true)?;
                 if !self.diverges {
                     f.c &= !2;
                 }
@@ -1260,7 +1238,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             self.diverges = f.c != 0;
             return Ok(Flow::Done(self.coerce_many_complete(f.b)?));
         };
-        self.smartcast_enter_block()?;
         self.resume(f, 3)?;
         if let Some(g) = arm.guard {
             self.diverges = false;
@@ -1279,7 +1256,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 self.uniformity.enter_loop();
             }
             self.enter_for_indices_loop(e)?;
-            self.smartcast_enter_loop()?;
             self.resume(f, 1)?;
             self.push_has_type(body, self.common.unit)?;
             return Ok(Flow::Wait);
@@ -1290,7 +1266,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let ctx = self.breaks.pop();
         let may_break = ctx.is_some_and(|c| c.may_break);
-        self.smartcast_exit_loop(may_break)?;
         self.diverges = !may_break;
         Ok(Flow::Done(self.coerce_many_complete(f.a)?))
     }
@@ -1459,55 +1434,8 @@ mod union_tests {
     }
 
     #[test]
-    fn explicit_error_union_keeps_literal_positions() -> Result<(), &'static str> {
-        use blaze_zir::body::FnResultError;
-        let alloc = blaze_own::testing::heap().alloc();
-        let edition = edition::PackageEdition {
-            syntax: edition::Edition::Edition2024,
-            blaze: Some(edition::BlazeEdition::Blaze2026_11),
-        };
-        let sig = lower_signature_with_extensions(
-            "pub fn f() -> Result<i32, bool | 1u8 | char> {}",
-            blaze_surface::Edition::E2024, edition.default_extensions(), &mut Config, alloc,
-        ).map_err(|_| "signature")?;
-        let view = sig.view();
-        let FnResultError::ExplicitUnion { err, .. } = view.fn_result_error().map_err(|_| "result")?
-            else { return Err("expected explicit union") };
-        let mut types = crate::PortableTys::new_in(alloc);
-        let union = types.lower_zir_union(
-            &view,
-            err,
-            |types, id| {
-                let name = view.text_at(view.type_range(id)?)?;
-                assert!(matches!(name, "bool" | "char"));
-                Ok(types.intern(if name == "bool" { PNode::Bool } else { PNode::Char })?)
-            },
-            |types, literal| {
-                assert_eq!(literal.position, 1);
-                assert_eq!(view.text_at(literal.range)?, "1u8");
-                let byte = types.intern(PNode::Uint(UintTy::U8))?;
-                Ok(types.pattern(byte, byte, 8, &[(1, 1)])?)
-            },
-        ).map_err(|_| "lower union")?;
-        let types = types.view();
-        let PNode::Union(list) = types.node(union).map_err(|_| "union")?
-            else { return Err("expected portable union") };
-        let [a, one, c] = types.list(list).map_err(|_| "members")?
-            else { return Err("missing member") };
-        assert_eq!(types.node(*a), Ok(PNode::Bool));
-        assert!(matches!(types.node(*one), Ok(PNode::Pat(..))));
-        assert_eq!(types.node(*c), Ok(PNode::Char));
-        Ok(())
-    }
-
-    #[test]
-    fn public_and_private_result_holes_collect_both_question_marks() -> Result<(), &'static str> {
-        check_result_holes(Some(edition::BlazeEdition::Blaze2026_11), RESULT_SIGNATURES)
-    }
-
-    #[test]
     fn legacy_result_holes_require_a_verified_private_signature() -> Result<(), &'static str> {
-        check_result_holes(None, RESULT_SIGNATURES)
+        check_result_holes(RESULT_SIGNATURES)
     }
 
     enum Legacy {
@@ -1524,16 +1452,15 @@ mod union_tests {
     // ZIR lowers one item. The fixture's resolved output models `use Result as R;`.
     #[test]
     fn legacy_private_renamed_result_infers_union() -> Result<(), &'static str> {
-        check_result_holes(None, &[("fn f() -> R<i32, _> {}", Legacy::Infer)])
+        check_result_holes(&[("fn f() -> R<i32, _> {}", Legacy::Infer)])
     }
 
     #[test]
     fn legacy_public_renamed_result_requires_annotations() -> Result<(), &'static str> {
-        check_result_holes(None, &[("pub fn f() -> R<i32, _> {}", Legacy::RequireAnnotations)])
+        check_result_holes(&[("pub fn f() -> R<i32, _> {}", Legacy::RequireAnnotations)])
     }
 
     fn check_result_holes(
-        blaze: Option<edition::BlazeEdition>,
         signatures: &[(&str, Legacy)],
     ) -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
@@ -1554,7 +1481,6 @@ mod union_tests {
 
         let mut builder = Bb::new();
         builder.body_edition(crate::Edition::E2024);
-        builder.blaze_edition(blaze);
         let first = builder.path(&["first"]);
         let lhs = builder.call(first, &[]);
         let first_site = builder.try_op(lhs);
@@ -1569,11 +1495,11 @@ mod union_tests {
         let hints = Needs::new_in(alloc);
         for (source, legacy) in signatures {
             let signature = lower_signature_with_extensions(
-                source, blaze_surface::Edition::E2024, body.package_edition().default_extensions(),
+                source, blaze_surface::Edition::E2024, edition::Extensions::NONE,
                 &mut Config, alloc,
             ).map_err(|_| "signature lowering")?;
             let view = signature.view();
-            if blaze.is_none() && matches!(legacy, Legacy::RefuseSignature) {
+            if matches!(legacy, Legacy::RefuseSignature) {
                 assert!(matches!(body.check_with_zir_signature(&view, &fx, &hints, alloc),
                     Err(crate::zir::ZirTypeckError::Typeck(crate::zir::Refused::Form { .. }))));
                 let mut ctx = crate::InferCtx::new_in(alloc);
@@ -1588,7 +1514,7 @@ mod union_tests {
             }
             let Outcome::Done(checked) = body.check_with_zir_signature(&view, &fx, &hints, alloc)
                 .map_err(|_| "signature check")? else { return Err("missing facts") };
-            if blaze.is_none() && matches!(legacy, Legacy::RequireAnnotations) {
+            if matches!(legacy, Legacy::RequireAnnotations) {
                 assert!(checked.diags.iter().any(|d| d.code == crate::diag::DiagCode::AnnotationsNeeded));
                 assert!(checked.inferred_output.is_none());
                 continue;

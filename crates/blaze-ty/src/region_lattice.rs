@@ -917,12 +917,12 @@ impl<'a> RegionName<'a> {
             RegionName::LegacyStatic => match ctx {
                 StaticUsageContext::TypeBound | StaticUsageContext::TraitObjectBound => {
                     Some(EditionRegionLint::AmbiguousStaticBound {
-                        suggestion: "ambiguous `'static` bound in blaze-2026.11: use `Owned` for values without borrows, or `'program` for immortal process references",
+                        suggestion: "ambiguous `'static` bound in 2024: use `Owned` for values without borrows, or `'program` for immortal process references",
                     })
                 }
                 StaticUsageContext::ReferenceLifetime => {
                     Some(EditionRegionLint::PreferProgramLifetime {
-                        suggestion: "prefer `'program` for process-immortal references (or `'module` for unloadable modules) in blaze-2026.11",
+                        suggestion: "prefer `'program` for process-immortal references (or `'module` for unloadable modules) in 2024",
                     })
                 }
             },

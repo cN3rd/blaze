@@ -384,8 +384,6 @@ pub struct BodyView<'b> {
     /// The owner's mode before entering clauses or nested verification blocks.
     pub fn_mode: blaze_zir::FnMode,
     pub edition: Edition,
-    /// The package edition, where it opts into Blaze's clean-core rules.
-    pub blaze_edition: Option<edition::BlazeEdition>,
     /// The fn's parameter patterns, in order (empty for a const or static).
     pub params: &'b [PatId],
     /// The body's expression.
@@ -600,7 +598,7 @@ impl<'b> BodyView<'b> {
             Edition::E2021 => edition::Edition::Edition2021,
             Edition::E2024 => edition::Edition::Edition2024,
         };
-        edition::PackageEdition { syntax, blaze: self.blaze_edition }
+        edition::PackageEdition { syntax }
     }
 
     /// Legacy hand-built bodies supply only the unsafe block IDs.

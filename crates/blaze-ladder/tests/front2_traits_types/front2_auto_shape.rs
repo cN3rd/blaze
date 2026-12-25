@@ -54,7 +54,7 @@ use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
-const BLAZE_EDITION: &str = "blaze-2026.11";
+const BLAZE_EDITION: &str = "2024";
 const RUST_EDITION: &str = "2024";
 
 /// The most constants one fn's lowering may need evaluated before it converts.

@@ -140,7 +140,6 @@ pub mod world_items;
 /// The world's E0425 answer: the segment a body path stopped at.
 mod world_path_miss;
 /// The note an E0425 carries when the path's written `std` is bstd.
-mod std_is_bstd;
 pub mod world_paths;
 /// An E0425 finding's words.
 mod path_miss_shown;
@@ -351,7 +350,7 @@ mod do_defer_run_tests {
     use crate::run::{NewFront, run};
     use crate::seam::FrontEnd;
 
-    const EDITION: &str = "blaze-2026.11";
+    const EDITION: &str = "2024";
 
     const NEW: NewFront<'static> = NewFront {
         package: "ladder",

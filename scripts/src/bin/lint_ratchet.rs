@@ -2413,20 +2413,7 @@ fn selftest(tests: &Tests, alloc: Alloc<'_>) {
     expect(!rustcsites_regex().is_match(&"Command::new(env!(\"CARGO_BIN_EXE_blaze\"))".replace("CARGO_BIN_EXE_", "")), "CARGO_BIN_EXE_blaze ignored");
     expect(asks_blaze(&["    // asks blaze: its rustc", "x"], 1), "asks blaze comment recognized");
 
-    // 7. Edition rules and lint registry drift.
-    for (name, rule) in [
-        ("async_await_in_edition", Rule::AsyncAwaitInEdition),
-        ("legacy_proof_syntax", Rule::LegacyProofSyntax),
-        ("ad_hoc_const_or_safe_prefix", Rule::AdHocConstOrSafePrefix),
-        ("legacy_container_wrapper", Rule::LegacyContainerWrapper),
-        ("ambiguous_positional_args", Rule::AmbiguousPositionalArgs),
-        ("unchecked_int_arith", Rule::UncheckedIntArith),
-        ("legacy_effect_attr", Rule::LegacyEffectAttr),
-        ("reversed_syntax_sugar", Rule::ReversedSyntaxSugar),
-        ("glob_import", Rule::GlobImport),
-    ] {
-        expect(Rule::from_lint(name) == Some(rule), &format!("blaze::{name} resolves to {rule:?}"));
-    }
+    // 7. Lint registry parsing and drift.
     let defs = tmp.path().join(LINT_DEFS_SRC);
     let table = "pub(super) const BLAZE: &[Lint] = &[l::<A, B>()];";
     let entries = |src: &str| {

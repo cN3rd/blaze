@@ -1113,7 +1113,7 @@ fn decode_bulk_entry(entry: &[u8]) -> BulkDecode<'_> {
     let Some(name_raw) = entry.get(name_start..name_end) else {
         return BulkDecode::Malformed;
     };
-    let Some(nul_pos) = blaze_memchr::memchr(0, name_raw) else {
+    let Some(nul_pos) = memchr::memchr(0, name_raw) else {
         return BulkDecode::Malformed;
     };
     // Darwin `ATTR_CMN_NAME` packs a non-empty NUL-terminated name (`attr_length == len + 1`).

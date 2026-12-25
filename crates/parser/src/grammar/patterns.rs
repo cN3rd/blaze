@@ -1,6 +1,6 @@
 use super::{
     CompletedMarker, Parser, Sink, SyntaxKind, TokenSet, attributes, depth_limit_error, error_block,
-    expressions, items, name_r, name_ref_or_index, paths, types, uniq,
+    expressions, items, name_r, name_ref_or_index, paths, types,
 };
 use crate::SyntaxKind::{
     AMP, AT, BANG, BOX_KW, BOX_PAT, BUILTIN_KW, CFG_KW, CFG_PRED_PAT, COLON, COLON2, COMMA,
@@ -637,7 +637,7 @@ fn wildcard_pat<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
 //     let &(0..=1) = ();
 // }
 /// `&pat`, `&mut pat`, `&pin const pat` and `&pin mut pat` (rustc's `parse_pat_deref`, with
-/// `parse_pin_and_mut`), and under `#![blaze::uniq]` `&uniq pat`.
+/// `parse_pin_and_mut`).
 fn ref_pat<S: Sink>(p: &mut Parser<'_, S>, context: PatternContext) -> CompletedMarker {
     assert!(p.at(AMP));
     let m = p.start();
@@ -647,9 +647,8 @@ fn ref_pat<S: Sink>(p: &mut Parser<'_, S>, context: PatternContext) -> Completed
         if !p.eat(MUT_KW) {
             p.bump(CONST_KW);
         }
-    } else if !p.eat(MUT_KW) && uniq::at_ref_pat(p) {
-        // `&uniq pat` (`#![blaze::uniq]`): the `mut` of `&mut pat`, spelled `uniq`.
-        p.bump_remap(MUT_KW);
+    } else {
+        p.eat(MUT_KW);
     }
     let (_, range_op) = pattern_single_r(p, PAT_RECOVERY_SET, context);
     ban_pat_range_if_ambiguous(p, range_op);
@@ -761,12 +760,8 @@ fn pat_list<S: Sink>(p: &mut Parser<'_, S>, ket: SyntaxKind) {
 fn ident_pat<S: Sink>(p: &mut Parser<'_, S>, with_at: bool, context: PatternContext) -> CompletedMarker {
     assert!(matches!(p.current(), REF_KW | MUT_KW | IDENT));
     let m = p.start();
-    if p.eat(REF_KW) && uniq::at_ref_binding(p) {
-        // `ref uniq x` (`#![blaze::uniq]`): the `mut` of `ref mut x`, spelled `uniq`.
-        p.bump_remap(MUT_KW);
-    } else {
-        p.eat(MUT_KW);
-    }
+    p.eat(REF_KW);
+    p.eat(MUT_KW);
     name_r(p, PAT_RECOVERY_SET);
     if with_at && p.eat(AT) {
         pattern_single_r(p, PAT_RECOVERY_SET, context);

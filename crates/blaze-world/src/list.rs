@@ -218,14 +218,6 @@ pub fn crate_list<'w, P: Packages<'w>>(
     for unit in graph.units.iter() {
         // Decoded graphs bypass manifest layout. Check every unit before filtering by
         // source or package, while the full edition and build-script edges are available.
-        if unit.edition.forbids_scripts_and_proc_macros() {
-            if unit.build_script.is_some() || unit.kind == UnitKind::BuildScript {
-                return Err(WorldError::BlazeEditionBuildScript { package: unit.name.as_str() });
-            }
-            if unit.kind == UnitKind::ProcMacro {
-                return Err(WorldError::BlazeEditionProcMacro { package: unit.name.as_str() });
-            }
-        }
         let package = lock.packages.get(unit.package.index()).ok_or(WorldError::SourceRecord { package: &unit.name })?;
         // The scope walk indexes the graph by each dependency's unit.
         if unit.deps.iter().any(|dep| dep.unit.index() >= graph.units.len()) {
@@ -244,23 +236,6 @@ pub fn crate_list<'w, P: Packages<'w>>(
     }
     let mut list = unit_crates(graph, lock, &membership.members, view, triple, alloc).map_err(WorldError::Units)?;
     for c in list.crates.iter_mut() {
-        // Scope also gives a proc macro's library test harness Rust's prelude.
-        // Check its own graph edition, and shelf rows on the macro side that
-        // never pass through the target Toolchain::open.
-        if c.implicit.proc_macro {
-            match c.origin {
-                ListOrigin::Unit(id) => {
-                    let unit = graph.units.get(id.index()).ok_or_else(|| missing_unit(c.name, "proc macro", true))?;
-                    if unit.edition.forbids_scripts_and_proc_macros() {
-                        return Err(WorldError::BlazeEditionProcMacro { package: unit.name.as_str() });
-                    }
-                }
-                ListOrigin::Toolchain { krate, .. } => {
-                    let row = view.krate(krate);
-                    crate::toolchain::validate_proc_macro_edition(row.edition, || row.name)?;
-                }
-            }
-        }
         c.deps.sort_unstable();
         c.cfg.sort_unstable();
     }
@@ -268,20 +243,18 @@ pub fn crate_list<'w, P: Packages<'w>>(
 }
 
 /// The roles the list's own crates need of the target's toolchain beyond core and alloc: Rust's
-/// std for a crate given it, bstd for a blaze-edition crate, and `proc_macro` for a proc macro
+/// std for a crate given it, and `proc_macro` for a proc macro
 /// (a dependency's names the target's). The toolchain crates' needs are their rows' edges
 /// (blaze-scope units.rs `toolchain_crates` seeds the same: `rust_std`, `blaze`).
 pub fn needs(list: &UnitCrates<'_>) -> Needs {
     let mut n = Needs {
         std: false,
-        bstd: false,
         proc_macro: false,
         test: list.crates.iter().take(list.toolchain).any(|c| c.name == "test"),
     };
     for c in list.crates.iter().filter(|c| matches!(c.origin, ListOrigin::Unit(_))) {
         let rust_std = matches!(c.implicit.std, StdIs::Rust);
         n.std |= rust_std;
-        n.bstd |= matches!(c.implicit.std, StdIs::Bstd(_));
         n.proc_macro |= rust_std || c.implicit.proc_macro;
     }
     n
@@ -334,7 +307,6 @@ fn world_sysroot<'w, B: AsRef<[u8]>>(toolchain: &Toolchain<'w, B>) -> Result<Sys
         alloc: role(toolchain.alloc())?,
         std: role(toolchain.std())?,
         proc_macro: role(toolchain.proc_macro())?,
-        bstd: role(toolchain.bstd())?,
     })
 }
 
@@ -392,37 +364,7 @@ struct Pending<'w> {
     units: u32,
 }
 
-const FOUNDATIONAL_PROVIDERS: [(&str, &str); 3] = [
-    ("blaze-own", "blaze_own"),
-    ("blaze-machine", "blaze_machine"),
-    ("blaze-std", "bstd"),
-];
 
-/// Check uniqueness before compatibility so a version or cfg mismatch cannot
-/// hide a second shelf definition.
-fn sysroot_provider(
-    tc: &[crate::ToolchainCrate<'_>],
-    unit: &Unit<'_>,
-    c: &UnitCrate<'_>,
-    side: Side,
-    cfg: &[(&str, Option<&str>)],
-) -> Option<usize> {
-    if side != Side::Target || unit.kind != UnitKind::Lib || unit.build_script.is_some()
-        || !FOUNDATIONAL_PROVIDERS.contains(&(unit.name.as_str(), c.name))
-    {
-        return None;
-    }
-    let mut candidates = tc.iter().enumerate().filter(|(_, row)| row.name == c.name && !row.proc_macro);
-    let (at, row) = candidates.next()?;
-    if candidates.next().is_some() || row.edition != c.edition || row.implicit != c.implicit
-        || row.version != unit.version.as_str()
-        || !c.features.iter().all(|feature| row.features.binary_search(feature).is_ok())
-        || !cfg.iter().filter(|atom| atom.0 != "feature").eq(row.cfg.iter().filter(|atom| atom.0 != "feature"))
-    {
-        return None;
-    }
-    Some(at)
-}
 
 #[derive(Clone, Copy)]
 enum Placed {
@@ -624,13 +566,6 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                 } else {
                     None
                 };
-                let is_member = matches!(member, Some((true, _)));
-                if !is_member {
-                    if let Some(provider) = sysroot_provider(tc, unit, c, side, cfg) {
-                        *crate_of.get_mut(at).ok_or_else(missing)? = Some(Placed::Toolchain(world_index(provider, "toolchain")?));
-                        continue;
-                    }
-                }
                 let implicit_extern = implicit_key(toolchain, c.implicit)?;
                 let triple = match side {
                     Side::Target => listed.manifest.triple,

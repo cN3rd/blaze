@@ -130,14 +130,13 @@ pub enum Front2Refusal {
     /// The root's `fn main` is the input of an attribute call that wrote no `main` (Class P: a
     /// written `#[bstd::main]` whose path does not resolve, a refused call, or one that expanded
     /// and declares no `main`; [`blaze_scope::main_call::MainCall`]) (rule 19).
-    MainTakenBy { call: LibKey, path: Box<str>, implicit: bool, why: blaze_scope::main_call::MainCallWhy },
+    MainTakenBy { call: LibKey, path: Box<str>, why: blaze_scope::main_call::MainCallWhy },
     /// The root's `main` is missing because the macro call that would have written it failed:
-    /// under D104 the implicit `#[::std::main]` whose input is the written `fn main` (or a
-    /// written attribute macro on it). The parts of blaze-scope's
+    /// a written attribute macro on it. The parts of blaze-scope's
     /// [`blaze_scope::failed_call::FailedCall`]: the call and its module by key, the macro's
-    /// path, whether it is the implicit call, and the matcher's typed reason (`diagnostic`, its
+    /// path and the matcher's typed reason (`diagnostic`, its
     /// texts ranges of `notes`; [`blaze_expand::Failed::from_parts`]) (rule 19).
-    MainNotWritten { call: LibKey, module: LibKey, path: Box<str>, implicit: bool, diagnostic: blaze_expand::Diagnostic, notes: Box<[u8]> },
+    MainNotWritten { call: LibKey, module: LibKey, path: Box<str>, diagnostic: blaze_expand::Diagnostic, notes: Box<[u8]> },
     /// `main`'s body did not lower.
     Lower(BodyError),
     /// `main`'s names could not be spelled back from its lowering.
@@ -208,10 +207,6 @@ pub enum Front2Refusal {
     /// The Rust start refuses `item` (the root's `main`, or two `#[lang = "start"]` items):
     /// `what` says which rule (start.rs [`super::start::rust_start`]).
     Start { item: Box<str>, what: &'static str },
-    /// A blaze-edition program crate exports no hosted entry (run_entry.rs
-    /// [`run_entry::HostedStartMissing`], the record walk's `EntryRefusal::NoHostedStart`):
-    /// never started at its `main` directly.
-    NoHostedStart,
     /// The names source did not answer a fact the start rule reads (over records: the error is
     /// in the source's log): `what` names the question, `krate` the crate it was asked of.
     StartFact { krate: usize, what: &'static str },
@@ -255,17 +250,16 @@ impl core::fmt::Display for Front2Refusal {
             Front2Refusal::NoRowPath(e) => write!(f, "{e}"),
             Front2Refusal::ItemMacro { name, error, .. } => write!(f, "front2: item macro `{name}`: {error}"),
             Front2Refusal::NoMain => write!(f, "front2: the crate root has no `main`"),
-            Front2Refusal::MainTakenBy { call, path, implicit, why } => {
-                let taken = blaze_scope::main_call::MainCall { call: *call, path: &**path, implicit: *implicit, at: None, why: *why };
+            Front2Refusal::MainTakenBy { call, path, why } => {
+                let taken = blaze_scope::main_call::MainCall { call: *call, path: &**path, at: None, why: *why };
                 write!(f, "front2: the crate root's {taken}")
             }
-            Front2Refusal::MainNotWritten { call, module, path, implicit, diagnostic, notes } => {
+            Front2Refusal::MainNotWritten { call, module, path, diagnostic, notes } => {
                 let failed = blaze_scope::failed_call::FailedCall {
                     name: "main",
                     call: *call,
                     module: *module,
                     path: &**path,
-                    implicit: *implicit,
                     at: None,
                     failed: blaze_expand::Failed::from_parts(*diagnostic, &**notes),
                 };
@@ -315,7 +309,6 @@ impl core::fmt::Display for Front2Refusal {
             }
             Front2Refusal::NoLangStart { shelf } => write!(f, "the shelf has no `#[lang = \"start\"]` item: {shelf}"),
             Front2Refusal::Start { item, what } => write!(f, "front2: the Rust start: `{item}` {what}"),
-            Front2Refusal::NoHostedStart => write!(f, "front2: the program's start: {}", run_entry::HostedStartMissing),
             Front2Refusal::StartFact { krate, what } => {
                 write!(f, "front2: the program's start: the names source did not answer {what} of crate {krate} (the start rule reads it: program.rs `start_of`)")
             }
@@ -899,8 +892,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         self.tests = match starts {
             Starts::Main => {
                 let written = Written { kind: PathKind::Plain, segments: &["main"] };
-                // A miss behind a failed call (D104's implicit `::std::main` that took no arm)
-                // names that call and why (blaze-scope failed_call.rs), never "no `main`"; one
+                // A miss behind a failed call names that call and why (blaze-scope failed_call.rs), never "no `main`"; one
                 // behind an attribute call that wrote no `main` names that call (main_call.rs).
                 let root = names.try_root(0).ok_or(Front2Refusal::StartFact { krate: 0, what: "its root module" })?;
                 let found = names::path(names, root, Namespace::Values, written, alloc).map_err(|error| {
@@ -909,12 +901,11 @@ impl<'a, 'n> MakeState<'a, 'n> {
                             call: failed.call,
                             module: failed.module,
                             path: failed.path.into(),
-                            implicit: failed.implicit,
                             diagnostic: failed.failed.diagnostic,
                             notes: failed.failed.notes().into(),
                         },
                         None => match blaze_scope::main_call::MainCall::of(names, 0) {
-                            Some(taken) => Front2Refusal::MainTakenBy { call: taken.call, path: taken.path.into(), implicit: taken.implicit, why: taken.why },
+                            Some(taken) => Front2Refusal::MainTakenBy { call: taken.call, path: taken.path.into(), why: taken.why },
                             None => Front2Refusal::NoMain,
                         },
                     }
@@ -1607,23 +1598,6 @@ impl<'n> Front2Program<'n> {
             Starts::Tests(keys) | Starts::Within { roots: keys, .. } => super::linked::Linked::of_keys(names, keys, alloc),
         }
         .map_err(|e| Front2Refusal::Front(super::FrontError::Roots(e)))?;
-        // A rejected item expansion leaves no invocation for reachability to visit.
-        // Include test roots and dependencies, but exclude unrelated workspace crates.
-        use blaze_scope::resolve::{ExpandNote, NamesNote};
-        for krate in linked.crates() {
-            for note in names.notes(krate) {
-                if let NamesNote::Expand {
-                    call,
-                    note: ExpandNote::Expand {
-                        macro_name,
-                        error: error @ blaze_expand::ExpandError::MacrosForbiddenInBlazeEdition { .. },
-                    },
-                    ..
-                } = note {
-                    return Err(Front2Refusal::ItemMacro { call: *call, name: (*macro_name).into(), error: *error });
-                }
-            }
-        }
         let mut front = Front2::for_program_in(names, frame, user, &linked, alloc).map_err(Front2Refusal::Front)?;
         // Made before the roots: a Rust program's start reads `main`'s head (start.rs).
         let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
@@ -1759,7 +1733,7 @@ pub enum StartOf {
 
 /// THE START RULE (one home): an exported entry ([`exported_entry`]); else the root's start
 /// ([`run_entry::RootStart`], from crate 0's `Implicit::std` and root attributes: a
-/// blaze-edition root with no export is refused, [`Front2Refusal::NoHostedStart`]), refined by
+/// the root's start choice), refined by
 /// what is linked (start.rs `linked_lang_start`: a `#![no_std]` root's `extern crate std`, a
 /// shelf-less program), which `RootStart` does not read. Reads crate 0's items and the linked
 /// crates' lang rows; no head, no body. [`Front2Program`]'s walk and `blaze run`'s choice of
@@ -1779,8 +1753,8 @@ pub fn start_of<'n, S: super::source::NamesSource<'n>>(names: S, alloc: Alloc<'n
         return Err(Front2Refusal::NoMain);
     }
     let start = run_entry::RootStart::of_names(names).ok_or(Front2Refusal::StartFact { krate: 0, what: "its `Implicit::std` and its root's `#![no_core]`/`#![no_std]`" })?;
-    match start.unexported().map_err(|run_entry::HostedStartMissing| Front2Refusal::NoHostedStart)? {
-        run_entry::Unhosted::LangStart | run_entry::Unhosted::Direct => match super::start::linked_lang_start(names, alloc)? {
+    match start {
+        run_entry::RootStart::LangStart | run_entry::RootStart::Direct => match super::start::linked_lang_start(names, alloc)? {
             Some(lang_start) => Ok(StartOf::LangStart(lang_start)),
             None => Ok(StartOf::Direct),
         },
@@ -3245,7 +3219,6 @@ pub fn anchor() {}
                 std: StdIs::Rust,
                 prelude: Prelude::Rust(edition::Edition::Edition2021),
                 proc_macro: false,
-                entry: false,
             },
             root,
             shown_from: "/",

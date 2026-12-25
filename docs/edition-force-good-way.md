@@ -133,7 +133,7 @@ Use native records for test setup, typed functions for assertions, grants, envir
 
 **Formatting is separate.** `format_in!` lives in `crates/blaze-own/src/macros.rs` (L170), re-exported through `blaze-mem` and `bstd::mem`. Its 1,464 explicit calls span 176 files / 29 packages (692 non-test, 772 test). Leaders are `blaze-cli` 684, `blaze-std` 242, `blaze-remote` 92, `blaze-unit-graph` 62, `blaze-http` 49, `blaze-toml` 41, `blaze-ecs` 36, `blaze-semver` 30 and `blaze-ladder` 26.
 
-Migrate to `bstd::fmt::format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A) -> Result<cap::String, FmtError> using alloc: Alloc<'_>` in `crates/blaze-std/src/fmt.rs` (L541–554). Keep Stage-1 and lower layers free of an upward dependency. Share capability formatting in `blaze-own` or decouple test-only callers (`blaze-own` 2, `blaze-mem` 3). Rewrite all six generated-source sites in `crates/blaze-bstd-convert/src/sm_compiler/emit.rs` (L598, L601, L612, L614, L783) and `crates/blaze-bstd-convert/src/rewrite/rules.rs` (L1037) before deleting `format_in!` and its re-exports.
+Migrate to `bstd::fmt::format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A) -> Result<cap::String, FmtError> using alloc: Alloc<'_>` in `crates/blaze-std/src/fmt.rs` (L541–554). Keep Stage-1 and lower layers free of an upward dependency. Share capability formatting in `blaze-own` or decouple test-only callers (`blaze-own` 2, `blaze-mem` 3) before deleting `format_in!` and its re-exports.
 
 ### Track 5 — Split `blaze-cli` along dependency boundaries
 

@@ -644,7 +644,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             Ok(lock) => lock,
             Err(err) => panic!("lock: {err:?}"),
         };
-        let edition = edition::PackageEdition { syntax: edition::Edition::Edition2021, blaze: None };
+        let edition = edition::PackageEdition { syntax: edition::Edition::Edition2021 };
         let graph = fixture_graph([
             unit(&lock, "pm", UnitKind::ProcMacro, false, edition, &[], None),
             unit(&lock, "pm", UnitKind::ProcMacro, true, edition, &[], Some(99)),

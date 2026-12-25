@@ -74,10 +74,10 @@ fn workspace(base: &Path) -> std::path::PathBuf {
     );
     write(
         &ws.join("app/Cargo.toml"),
-        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n\n[dependencies]\nutil = { path = \"../util\" }\n",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nutil = { path = \"../util\" }\n",
     );
     write(&ws.join("app/src/main.rs"), MAIN);
-    write(&ws.join("util/Cargo.toml"), "[package]\nname = \"util\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n");
+    write(&ws.join("util/Cargo.toml"), "[package]\nname = \"util\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&ws.join("util/src/lib.rs"), LIB);
     write(&ws.join("util/src/m.rs"), TWICE);
     ws

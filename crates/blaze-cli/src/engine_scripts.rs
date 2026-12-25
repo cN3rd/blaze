@@ -3367,7 +3367,7 @@ fn complete_macro_elisions<'s>(
             && lock.entry("multiversion_no_op 1.0.0") == Some(unit.package)
             && blaze_proc_macro::comptime_patch::total_macro_archive(unit.name.as_str(), unit.version.as_str(), sum.as_str())
             && unit.for_host && unit.links.is_none() && unit.crate_name == unit.name
-            && unit.edition.syntax == edition::Edition::Edition2021 && !unit.edition.is_blaze()
+            && unit.edition.syntax == edition::Edition::Edition2021
             && unit.features.is_empty() && unit.deps.is_empty() && unit.build_script.is_none()
             && unit.root.as_str() == "src/lib.rs"
             && !handles.members.map_or(false, |members| members.iter().any(|entry| entry.id == unit.package))

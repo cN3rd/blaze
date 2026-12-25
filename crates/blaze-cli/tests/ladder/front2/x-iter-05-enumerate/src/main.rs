@@ -10,7 +10,7 @@
 //! 4. enumerate after skip(1): indices restart at 0: [(0, 7), (1, 9)]: 0 * 7 + 1 * 9 = 9.
 //! A wrong builder that starts counting at 1 exits 1 (5 + 14 + 27 = 46).
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let v = [5u32, 7, 9];
     let one: usize = v.iter().enumerate().map(|(i, x)| i * *x as usize).sum();
     let first_big = v.iter().enumerate().find(|(_, x)| **x > 6).map(|(i, _)| i);
@@ -32,5 +32,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

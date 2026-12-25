@@ -25,17 +25,7 @@ pub struct Classification {
     pub message: &'static str,
 }
 
-const CLASSES: [Classification; 6] = [
-    Classification {
-        code: DiagCode::BlazeEditionForget,
-        kind: FindingKind::Lint(Rule::BlazeEditionForget),
-        message: "Blaze editions require explicit consumption instead of `mem::forget`",
-    },
-    Classification {
-        code: DiagCode::BlazeEditionAsyncDenied,
-        kind: FindingKind::EditionError,
-        message: "Use the suspend effect and .do in place of async and .await.",
-    },
+const CLASSES: [Classification; 4] = [
     Classification {
         code: DiagCode::ConstBlockRuntimeLocal,
         kind: FindingKind::TypeError,
@@ -138,18 +128,6 @@ mod tests {
     use blaze_lint::Rule;
     use blaze_own::TextHead;
     use blaze_typeck::DiagCode;
-
-    #[test]
-    fn stored_codes_recover_the_same_classification() {
-        for class in CLASSES {
-            assert_eq!(classify(class.code), Some(class));
-            assert_eq!(classify_code(class.code.code()), Some(class));
-        }
-        assert_eq!(classify(DiagCode::BlazeEditionAsyncDenied).map(|d| d.kind), Some(FindingKind::EditionError));
-        assert_eq!(classify_code("blaze-edition-async-denied").map(|d| d.kind), Some(FindingKind::EditionError));
-        assert_eq!(classify(DiagCode::BlazeEditionForget).map(|d| d.kind), Some(FindingKind::Lint(Rule::BlazeEditionForget)));
-        assert_eq!(classify_code("E0308"), None);
-    }
 
     fn check(witness: Witness<'_>, expected: &str) {
         let shown = TextHead::<255>::shown(&witness);
