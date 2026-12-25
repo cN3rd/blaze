@@ -68,7 +68,7 @@ impl StdPaths {
             return Err(StdImageError::Invalid("std shard home must be absolute"));
         }
         let pin = blaze_toolchain::PINNED;
-        let target = ContentId::of("blaze target triple 1", triple.as_bytes());
+        let target = ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, triple.as_bytes());
         let scope = blaze_world::ToolchainCrate::shard_scope(pin, target, compiler);
         let name = format!("std-{}-{triple}-{}.bzex01", const_hex::display(&compiler.0), pin.hex().as_str());
         Ok(Self { local: home.map(|dir| dir.join("toolchain").join(name)), scope })

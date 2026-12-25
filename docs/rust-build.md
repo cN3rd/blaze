@@ -28,6 +28,8 @@ Use this only from a clean `smoke-local` path you own; `rm -rf` deletes it. Keep
 ## Development scripts
 
 Development scripts live in the `xtask` crate and run through a Cargo alias:
-`cargo xtask <smoke|layouts|domains|sys_imports|changed|toolchain_pins|clang_answers|lint_ratchet|lint_table|corpus|perfladder> [args]`.
-`cargo xtask --help` lists them; `cargo test -p xtask` runs their tests. `smoke`, `corpus` and
-`perfladder` take a built `blaze` (default `target/release/blaze`).
+`cargo +nightly xtask <smoke|layouts|domains|sys_imports|changed|toolchain_pins|clang_answers|lint_ratchet|lint_table|corpus|perfladder> [args]`.
+`cargo +nightly xtask --help` lists them; `cargo +nightly test -p xtask` runs their tests.
+`sys_imports` takes a JSON argument naming the target, built `blaze-sys` rlib, the target's
+`compiler_builtins` rlib and `llvm-nm`; see `xtask/src/sys_imports.rs` for the exact schema.
+`smoke`, `corpus` and `perfladder` take a built `blaze` (default `target/release/blaze`).

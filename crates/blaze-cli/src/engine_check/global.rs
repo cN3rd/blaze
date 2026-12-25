@@ -229,12 +229,14 @@ fn verify_extent(
     Ok(())
 }
 
+const NAMES_SHARD_ROW_DOMAIN: &str = "blaze Names shard row 1";
+
 fn exports_row() -> ContentId {
-    ContentId::of("blaze Names shard row 1", b"public BZCS")
+    ContentId::of(NAMES_SHARD_ROW_DOMAIN, b"public BZCS")
 }
 
 fn generation_row() -> ContentId {
-    ContentId::of("blaze Names shard row 1", b"private generation")
+    ContentId::of(NAMES_SHARD_ROW_DOMAIN, b"private generation")
 }
 
 fn public_exports(bytes: &[u8]) -> Result<PublicApiSlice<'_>, &'static str> {
@@ -515,7 +517,7 @@ fn payload_hash(bytes: &[u8]) -> u128 {
 impl Globals {
     pub(crate) fn new(target: &str, tool: Tool, heap: &'static Heap) -> Self {
         Self {
-            target: ContentId::of("blaze target triple 1", target.as_bytes()), tool, heap,
+            target: ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, target.as_bytes()), tool, heap,
             triple: target.into(), std_cache: None,
             units: Arc::new_in(BTreeMap::new_in(heap.shared()), heap.shared()),
         }

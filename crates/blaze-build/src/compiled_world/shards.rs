@@ -1064,7 +1064,7 @@ impl GlobalShardKey {
 }
 
 pub fn target_triple_hash(triple: &str) -> u128 {
-    ContentId::of("blaze target triple 1", triple.as_bytes()).fingerprint().0
+    ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, triple.as_bytes()).fingerprint().0
 }
 
 /// Export ordinal within one shard or relocatable world.

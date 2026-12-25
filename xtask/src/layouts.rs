@@ -1398,11 +1398,11 @@ fn selftest() {
     let key = |path: &str, name: &str| (path.to_owned(), name.to_owned());
     let launcher = "crates/blaze-cli-source/src/launcher_stub.rs";
     let inventory = parse_rows(include_str!("../layouts.txt")).unwrap_or_else(|e| fail(SCRIPT, &e));
-    let slug = "crates/blaze-ui/src/slug.rs";
+    let shard = "crates/blaze-cli/src/run_ids.rs";
     expect(
-        inventory.get(&key(slug, "BZG1_MAGIC")) == Some(&Verdict::Untested)
-            && inventory.get(&key(slug, "BZG1_VERSION")) == Some(&Verdict::Untested),
-        "the persisted glyph table decoder checks both BZG1 header fields",
+        inventory.get(&key(shard, "SHARD_MAGIC")) == Some(&Verdict::Untested)
+            && inventory.get(&key(shard, "SHARD_VERSION")) == Some(&Verdict::Untested),
+        "the persisted shard header lists both its magic and version",
     );
     expect(
         inventory.get(&key(launcher, "GEOM_MAGIC")) == Some(&Verdict::Untested)

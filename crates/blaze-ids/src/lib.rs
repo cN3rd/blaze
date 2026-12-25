@@ -55,6 +55,8 @@ pub mod key;
 pub mod keyed;
 pub mod lthash;
 pub use lthash::{LtHash16, LtHashMap, LtHashSet};
+/// Domain shared by target triple identities across compiler and CLI.
+pub const TARGET_TRIPLE_DOMAIN: &str = "blaze target triple 1";
 #[cfg(feature = "radix")]
 mod many;
 #[cfg(feature = "radix")]

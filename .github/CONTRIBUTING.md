@@ -6,7 +6,14 @@ Blaze is written in standard Rust 2024 with nightly features. Use an installed `
 cargo +nightly check --workspace --all-targets
 cargo +nightly test --workspace --lib --bins
 (cd apps && cargo +nightly test --workspace)
+cargo +nightly xtask layouts
+cargo +nightly xtask domains
+cargo +nightly xtask lint_table
+cargo +nightly xtask toolchain_pins
 ```
+
+For the built-rlib `cargo +nightly xtask sys_imports` invocation, see
+[development scripts](../docs/rust-build.md).
 
 Some tests still fail; describe exact failures rather than claiming a clean suite. For a CLI change, build the CLI and launcher and smoke a hello crate as in [building from source](../docs/rust-build.md). The active CI is [rustc.yaml](workflows/rustc.yaml).
 

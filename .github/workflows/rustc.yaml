@@ -41,17 +41,31 @@ jobs:
       - name: toolchain
         run: |
           set -euo pipefail
-          rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy
+          rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy --component llvm-tools
           rustup override set "$TOOLCHAIN"
           rustc -vV
       - name: check libraries and binaries
         run: cargo check --workspace --lib --bins --locked --keep-going
       - name: xtask fast checks
         run: |
-          cargo xtask --help
-          cargo xtask lint_table
-          cargo xtask toolchain_pins
-          cargo test -p xtask --locked
+          set -euo pipefail
+          cargo +"$TOOLCHAIN" xtask --help
+          cargo +"$TOOLCHAIN" xtask layouts
+          cargo +"$TOOLCHAIN" xtask domains
+          cargo +"$TOOLCHAIN" xtask lint_table
+          cargo +"$TOOLCHAIN" xtask toolchain_pins
+          rlib="$(cargo +"$TOOLCHAIN" build -p blaze-sys --locked --message-format=json |
+            jq -r 'select(.reason == "compiler-artifact" and .target.name == "blaze_sys") |
+              .filenames[] | select(endswith(".rlib"))')"
+          sysroot="$(rustc --print sysroot)"
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          builtins="$(find "$sysroot/lib/rustlib/$host/lib" -name 'libcompiler_builtins-*.rlib' -print -quit)"
+          nm="$sysroot/lib/rustlib/$host/bin/llvm-nm"
+          test -n "$rlib" && test -n "$builtins" && test -x "$nm"
+          args="$(jq -nc --arg object "$rlib" --arg builtins "$builtins" --arg nm "$nm" \
+            '{command:"check",target:"linux",objects:[$object],builtins:$builtins,nm:$nm}')"
+          cargo +"$TOOLCHAIN" xtask sys_imports "$args"
+          cargo +"$TOOLCHAIN" test -p xtask --locked
       # Report only until three stale tests are rewritten by their owners: blaze-cas
       # phase_commit_tests (`Sim::fail_syncs` now lasts until a crash), blaze-cli
       # engine_check/global (an `ExtentLend` no longer lets a test replace its proved bytes),
