@@ -506,24 +506,6 @@ unsafe extern "system" {
     ///
     /// replaces windows_sys::Win32::System::Threading::OpenProcess
     pub fn OpenProcess(dwdesiredaccess: PROCESS_ACCESS_RIGHTS, binherithandle: Bool, dwprocessid: u32) -> Handle;
-    /// `GetProcessTimes` (processthreadsapi.h): creation, exit, kernel, and user times in 100 ns ticks.
-    ///
-    /// replaces windows_sys::Win32::System::Threading::GetProcessTimes
-    pub fn GetProcessTimes(
-        hprocess: Handle,
-        lpcreationtime: *mut super::foundation::FILETIME,
-        lpexittime: *mut super::foundation::FILETIME,
-        lpkerneltime: *mut super::foundation::FILETIME,
-        lpusertime: *mut super::foundation::FILETIME,
-    ) -> Bool;
-    /// `GetSystemTimes` (processthreadsapi.h): aggregate system idle, kernel (includes idle), and user times.
-    ///
-    /// replaces windows_sys::Win32::System::Threading::GetSystemTimes
-    pub fn GetSystemTimes(
-        lpidletime: *mut super::foundation::FILETIME,
-        lpkerneltime: *mut super::foundation::FILETIME,
-        lpusertime: *mut super::foundation::FILETIME,
-    ) -> Bool;
     /// `GetCurrentThreadStackLimits` (processthreadsapi.h): low and high bounds of the calling thread's stack.
     ///
     /// replaces windows_sys::Win32::System::Threading::GetCurrentThreadStackLimits
@@ -1036,68 +1018,4 @@ pub fn numa_highest_node() -> Result<u32, WinError> {
     // SAFETY: `highest` is a live `u32` the call writes; it keeps no pointer.
     unsafe { GetNumaHighestNodeNumber(core::ptr::addr_of_mut!(highest)) }.ok()?;
     Ok(highest)
-}
-
-/// Cumulative CPU times of a process in 100-nanosecond ticks (`GetProcessTimes`).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct ProcessTimes {
-    pub creation_100ns: u64,
-    pub exit_100ns: u64,
-    pub kernel_100ns: u64,
-    pub user_100ns: u64,
-}
-
-/// Cumulative aggregate CPU times of the system in 100-nanosecond ticks (`GetSystemTimes`).
-/// Note: Win32 `kernel_100ns` INCLUDES `idle_100ns`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct SystemTimes {
-    pub idle_100ns: u64,
-    pub kernel_100ns: u64,
-    pub user_100ns: u64,
-}
-
-/// `GetProcessTimes`: queries creation, exit, kernel, and user times for `process`.
-// #[blaze::noalloc]
-// #[blaze::nopanic]
-pub fn get_process_times(process: Handle) -> Result<ProcessTimes, WinError> {
-    let zero = super::foundation::FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let mut creation = zero;
-    let mut exit = zero;
-    let mut kernel = zero;
-    let mut user = zero;
-    // SAFETY: all four `FILETIME` pointers are live stack outputs written by `GetProcessTimes`.
-    super::foundation::check_bool(unsafe {
-        GetProcessTimes(
-            process,
-            core::ptr::addr_of_mut!(creation),
-            core::ptr::addr_of_mut!(exit),
-            core::ptr::addr_of_mut!(kernel),
-            core::ptr::addr_of_mut!(user),
-        )
-    })?;
-    Ok(ProcessTimes {
-        creation_100ns: crate::win_pure::filetime_to_u64(creation.dwLowDateTime, creation.dwHighDateTime),
-        exit_100ns: crate::win_pure::filetime_to_u64(exit.dwLowDateTime, exit.dwHighDateTime),
-        kernel_100ns: crate::win_pure::filetime_to_u64(kernel.dwLowDateTime, kernel.dwHighDateTime),
-        user_100ns: crate::win_pure::filetime_to_u64(user.dwLowDateTime, user.dwHighDateTime),
-    })
-}
-
-/// `GetSystemTimes`: queries aggregate system idle, kernel (including idle), and user times.
-// #[blaze::noalloc]
-// #[blaze::nopanic]
-pub fn get_system_times() -> Result<SystemTimes, WinError> {
-    let zero = super::foundation::FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let mut idle = zero;
-    let mut kernel = zero;
-    let mut user = zero;
-    // SAFETY: all three `FILETIME` pointers are live stack outputs written by `GetSystemTimes`.
-    super::foundation::check_bool(unsafe {
-        GetSystemTimes(core::ptr::addr_of_mut!(idle), core::ptr::addr_of_mut!(kernel), core::ptr::addr_of_mut!(user))
-    })?;
-    Ok(SystemTimes {
-        idle_100ns: crate::win_pure::filetime_to_u64(idle.dwLowDateTime, idle.dwHighDateTime),
-        kernel_100ns: crate::win_pure::filetime_to_u64(kernel.dwLowDateTime, kernel.dwHighDateTime),
-        user_100ns: crate::win_pure::filetime_to_u64(user.dwLowDateTime, user.dwHighDateTime),
-    })
 }

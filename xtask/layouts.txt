@@ -408,15 +408,12 @@ crates/blaze-surface/src/module_scope.rs	SCHEMA	none
 crates/blaze-surface/src/path.rs	SCHEMA	none
 crates/blaze-sys/src/facts.rs	PROC_SUPER_MAGIC	not persisted: Linux procfs filesystem type
 crates/blaze-sys/src/facts.rs	VERSION	none
-crates/blaze-sys/src/hv_linux_kvm.rs	KVM_API_VERSION	not persisted: Linux KVM ABI version
-crates/blaze-sys/src/hv_linux_kvm.rs	KVM_GET_API_VERSION	not persisted: Linux KVM ioctl request
 crates/blaze-sys/src/linux/confine.rs	LINUX_CAPABILITY_VERSION_3	not persisted: Linux capset ABI constant
 crates/blaze-sys/src/linux/counters.rs	FORMAT_GROUP	none
 crates/blaze-sys/src/linux/fs.rs	NO_MAGICLINKS	not persisted: Linux openat2 path resolution flag
 crates/blaze-sys/src/linux/landlock.rs	CREATE_RULESET_VERSION	none
 crates/blaze-sys/src/linux/notify.rs	FAN_METADATA_VERSION	none
 crates/blaze-sys/src/linux/probe.rs	VERSION	none
-crates/blaze-sys/src/macos_facts.rs	PRODUCT_VERSION	not persisted: macOS product version sysctl name
 crates/blaze-sys/src/windows/fs.rs	FILE_MODE_INFORMATION	not persisted: Windows file information class
 crates/blaze-sys/src/windows/io.rs	FSCTL_GET_INTEGRITY_INFORMATION	none
 crates/blaze-sys/src/windows/io.rs	FSCTL_SET_INTEGRITY_INFORMATION	none

@@ -41,7 +41,7 @@
 //! operation with several forms is a slot in `linux::slot` whose form is chosen from those
 //! facts, or refused by name when no form exists. The probe table, the slot table and the
 //! honest floor (today set by blaze-core's wait ring, not by blaze-sys) are in
-//! `linux::probe`'s docs. macOS has the same shape in `macos_facts::MacFacts`.
+//! `linux::probe`'s docs.
 
 #![no_std]
 // `openat` and `ioctl` of macOS's table of calls found at first use are defined here (variadic).
@@ -107,17 +107,10 @@ pub const CONFINEMENT_SOURCE: &[&[u8]] = &[
     include_bytes!("linux_net_abi.rs"),
     include_bytes!("seatbelt.rs"),
     include_bytes!("macos.rs"),
-    include_bytes!("macos_kernel.rs"),
     include_bytes!("macos_proc.rs"),
     include_bytes!("windows.rs"),
     include_bytes!("windows/confine.rs"),
     include_bytes!("win_pure.rs"),
-    include_bytes!("hv_pure.rs"),
-    include_bytes!("hv_guest_ram.rs"),
-    include_bytes!("hv_macos.rs"),
-    include_bytes!("power.rs"),
-    include_bytes!("hv_linux_kvm.rs"),
-    include_bytes!("hv_windows_whpx.rs"),
 ];
 
 // Validate literals at compile time on Stage-0. An interior NUL rejects the
@@ -133,28 +126,13 @@ const fn cstr_from_nul(bytes: &[u8]) -> &core::ffi::CStr {
 mod errno;
 mod flags;
 pub mod bulk_io;
-pub mod cpu;
 pub mod fs_watch;
-pub mod hv_pure;
 pub mod linux_net_abi;
-pub mod live_proc;
-pub mod per_core;
-pub mod proc_telemetry;
 pub mod tty;
 mod types;
 pub mod win_pure;
 
-pub use cpu::{CpuError, CpuFeatures};
 pub use errno::Errno;
-pub use live_proc::{
-    HostMemTelemetry, current_pid_ppid, display_clock_hms, parse_linux_proc_meminfo,
-    parse_linux_proc_pid_start_ns, process_identity_matches, process_is_alive,
-    process_start_time_ns, sample_host_mem, sample_load_avg_x100, wall_clock_ms,
-};
-pub use per_core::{CoreTicks, MAX_CORES, compute_per_core_pct, parse_linux_proc_stat, sample_per_core_ticks};
-pub use proc_telemetry::{
-    ProcRates, ProcTelemetry, compute_proc_cpu_x10, compute_proc_rates, sample_proc_telemetry,
-};
 pub use types::{Fd, Path, Timespec, WindowSize};
 #[cfg(unix)]
 pub(crate) use types::overflow;
@@ -165,16 +143,9 @@ pub mod linux;
 
 #[cfg(target_os = "macos")]
 pub mod macos;
-/// The measured experiment of rule 45 (2026-11-20): libsystem_kernel's own entries and the raw
-/// trap as strategies beside libSystem's public calls, one seam; the default stays `Public`.
-#[cfg(target_os = "macos")]
-pub mod macos_kernel;
 /// D182: a block device's facts on macOS (`DKIOC*`), preallocation and hole punching.
 #[cfg(target_os = "macos")]
 pub mod macos_block;
-/// macOS's facts, probed once (D185): the OS version and which private entries exist.
-#[cfg(target_os = "macos")]
-pub mod macos_facts;
 /// macOS host telemetry and process inspection: Mach CPU/VM counters, libproc process queries,
 /// `KERN_PROCARGS2` sysctl, and `kill(2)`.
 #[cfg(target_os = "macos")]
@@ -182,9 +153,6 @@ pub mod macos_proc;
 
 #[cfg(unix)]
 pub mod posix;
-
-pub mod power;
-pub use power::{PowerSource, performance_cores, power_source};
 
 /// The process's facts (page size, clock ticks, capability words, the vDSO's address): one
 /// value handed in, with one source per kind of process (D185).
@@ -206,18 +174,6 @@ pub mod backtrace;
 /// The Mach thread calls of bstd's sampler (D178).
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod macos_sample;
-
-/// Thin Apple Silicon `Hypervisor.framework` driver with SPTM-safe `AnonymousPrivateGuestRam`.
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub mod hv_macos;
-
-/// Thin Linux ARM64 `/dev/kvm` driver with `AnonymousPrivateGuestRam`.
-#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-pub mod hv_linux_kvm;
-
-/// Thin Windows Hypervisor Platform (`WHPX`) normalized driver over `windows::whpx`.
-#[cfg(target_os = "windows")]
-pub mod hv_windows_whpx;
 
 #[cfg(windows)]
 pub mod windows;

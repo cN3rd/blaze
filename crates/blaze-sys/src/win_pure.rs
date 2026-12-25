@@ -3,16 +3,13 @@
 //! Compiled on every host target (macOS, Linux, Windows) so path-confinement invariants,
 //! Win32-to-`Errno` conversions, `FILETIME`/QPC clock arithmetic, `ReadDirectoryChangesW`
 //! (`FILE_NOTIFY_INFORMATION`) record decoding, UTF-16-to-UTF-8 buffer encoding, PE32/PE32+
-//! CodeView `RSDS` / header identity parsing, and WHPX guest-RAM bounds checks are unit-tested
+//! CodeView `RSDS` / header identity parsing are unit-tested
 //! on every host (Rule 14, Rule 25, Rule 73).
 
 use core::mem::size_of;
 
 use crate::fs_watch::{WatchEvent, WatchEventKind, WatchToken};
-use crate::{CoreTicks, Errno, Timespec, u32_to_usize, u128_from_u64, usize_to_u64};
-
-/// 4 KiB page size used for WHPX guest-physical address and host RAM alignment.
-pub const WHPX_PAGE_SIZE: u64 = 4096;
+use crate::{Errno, Timespec, u32_to_usize, u128_from_u64};
 
 /// Seconds between the Windows `FILETIME` epoch (1601-01-01T00:00:00Z) and the Unix epoch
 /// (1970-01-01T00:00:00Z).
@@ -215,25 +212,6 @@ pub const fn qpc_to_timespec(ticks: i64, freq: i64) -> Option<Timespec> {
     Some(Timespec { sec, nsec })
 }
 
-/// Converts Win32 `GetSystemTimes` 100 ns counters into [`CoreTicks`].
-///
-/// On Windows, `lpKernelTime` INCLUDES `lpIdleTime` (processthreadsapi.h), so `system` is
-/// `kernel_100ns.saturating_sub(idle_100ns)`.
-// #[blaze::noalloc]
-// #[blaze::nopanic]
-pub const fn windows_times_to_core_ticks(
-    idle_100ns: u64,
-    kernel_100ns: u64,
-    user_100ns: u64,
-) -> CoreTicks {
-    CoreTicks {
-        user: user_100ns,
-        system: kernel_100ns.saturating_sub(idle_100ns),
-        idle: idle_100ns,
-        nice: 0,
-    }
-}
-
 /// Maps a Win32 `FILE_NOTIFY_INFORMATION::Action` code (`FILE_ACTION_*`) into a
 /// `(WatchEventKind, needs_rearm)` pair.
 // #[blaze::noalloc]
@@ -310,48 +288,6 @@ pub fn parse_windows_notify_buffer(
     }
 
     written
-}
-
-/// Why a WHPX guest-physical memory mapping request was rejected before calling `WHvMapGpaRange`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum WhvMapRangeError {
-    /// Requested mapping length is zero.
-    EmptyRange,
-    /// `host_offset`, `guest_address`, or `size_in_bytes` is not 4 KiB page-aligned.
-    Unaligned,
-    /// Either range overflows or the host range exceeds the backing `AnonymousPrivateGuestRam`.
-    OutOfBounds,
-}
-
-/// Validates that a guest-physical mapping lies strictly within a 4 KiB-aligned slice of an
-/// `AnonymousPrivateGuestRam` allocation (Rule 73, `hvbox.md` host safety).
-// #[blaze::noalloc]
-// #[blaze::nopanic]
-pub const fn whpx_validate_gpa_mapping(
-    ram_len: usize,
-    host_offset: usize,
-    guest_address: u64,
-    size_in_bytes: u64,
-) -> Result<(), WhvMapRangeError> {
-    if size_in_bytes == 0 {
-        return Err(WhvMapRangeError::EmptyRange);
-    }
-    let page_mask = WHPX_PAGE_SIZE.wrapping_sub(1);
-    let host_off_u64 = usize_to_u64(host_offset);
-    if (host_off_u64 & page_mask) != 0
-        || (guest_address & page_mask) != 0
-        || (size_in_bytes & page_mask) != 0
-    {
-        return Err(WhvMapRangeError::Unaligned);
-    }
-    let ram_len_u64 = usize_to_u64(ram_len);
-    let Some(end) = host_off_u64.checked_add(size_in_bytes) else {
-        return Err(WhvMapRangeError::OutOfBounds);
-    };
-    if end > ram_len_u64 || guest_address.checked_add(size_in_bytes).is_none() {
-        return Err(WhvMapRangeError::OutOfBounds);
-    }
-    Ok(())
 }
 
 // ---- UTF-16 to UTF-8 (zero-alloc, nopanic) ---------------------------------------------------
@@ -906,13 +842,12 @@ pub fn parse_pe_file_build_id(file: &[u8]) -> Option<PeBuildId> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CODEVIEW_RSDS_SIGNATURE, CoreTicks, Errno, FILETIME_TICKS_PER_SEC, IMAGE_DEBUG_TYPE_CODEVIEW,
+        CODEVIEW_RSDS_SIGNATURE, Errno, FILETIME_TICKS_PER_SEC, IMAGE_DEBUG_TYPE_CODEVIEW,
         IMAGE_SCN_MEM_READ, PE32_OPT_SIGNATURE, PE32PLUS_OPT_SIGNATURE, PE_DOS_SIGNATURE,
         PE_HEADER_ID_LEN, PE_NT_SIGNATURE, PeBuildId, Timespec, Utf16DecodeError,
         WINDOWS_TO_UNIX_EPOCH_SECS, WatchEvent, WatchEventKind, WatchToken, filetime_to_unix_timespec,
         parse_pe_build_id, parse_pe_file_build_id, parse_pe_header_info, parse_windows_notify_buffer,
-        qpc_to_timespec, utf16_to_utf8, validate_beneath_relative_utf16, whpx_validate_gpa_mapping,
-        win32_error_to_errno, windows_times_to_core_ticks,
+        qpc_to_timespec, utf16_to_utf8, validate_beneath_relative_utf16, win32_error_to_errno,
     };
     use crate::test_support::some;
 
@@ -966,13 +901,6 @@ mod tests {
     }
 
     #[test]
-    fn windows_system_times_subtracts_idle_from_kernel() {
-        // Win32 GetSystemTimes reports kernel = idle + actual_kernel.
-        let ticks = windows_times_to_core_ticks(800, 1050, 250);
-        assert_eq!(ticks, CoreTicks { user: 250, system: 250, idle: 800, nice: 0 });
-    }
-
-    #[test]
     fn parse_windows_notify_buffer_decodes_chain_and_bounds_malformed_input() {
         // Build two FILE_NOTIFY_INFORMATION records:
         // Record 0: NextEntryOffset=20, Action=3 (MODIFIED), FileNameLength=4 ("a.rs" -> 2 u16s)
@@ -999,17 +927,6 @@ mod tests {
         buf[0..4].copy_from_slice(&4u32.to_le_bytes());
         let n2 = parse_windows_notify_buffer(&buf, WatchToken(1), &mut out);
         assert_eq!(n2, 1);
-    }
-
-    #[test]
-    fn whpx_gpa_mapping_enforces_alignment_and_ram_bounds() {
-        assert!(whpx_validate_gpa_mapping(65_536, 0, 0x1000, 4096).is_ok());
-        assert!(whpx_validate_gpa_mapping(65_536, 4096, 0x2000, 61_440).is_ok());
-        assert!(whpx_validate_gpa_mapping(65_536, 0, 0x1000, 0).is_err());
-        assert!(whpx_validate_gpa_mapping(65_536, 1, 0x1000, 4096).is_err());
-        assert!(whpx_validate_gpa_mapping(65_536, 0, 0x1001, 4096).is_err());
-        assert!(whpx_validate_gpa_mapping(65_536, 0, 0x1000, 4095).is_err());
-        assert!(whpx_validate_gpa_mapping(65_536, 4096, 0x1000, 65_536).is_err());
     }
 
     #[test]

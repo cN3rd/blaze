@@ -10,7 +10,7 @@
 //!
 //! - The declarations, by area, under the Win32 names and with the documented prototypes (the
 //!   Win32 API reference; each says so): [`confine`], [`console`], [`diagnostics`], [`foundation`],
-//!   [`fs`], [`io`], [`memory`], [`net`], [`security`], [`system`], [`threading`], [`whpx`]. A
+//!   [`fs`], [`io`], [`memory`], [`net`], [`security`], [`system`], [`threading`]. A
 //!   handle is a [`Handle`], a `BOOL` a [`Bool`], a socket a [`Socket`]: none is an integer
 //!   (rule 76). Each item says what it replaces (`/// replaces windows_sys::Win32::...`), so a
 //!   port greps for it.
@@ -63,7 +63,6 @@ pub mod net;
 pub mod security;
 pub mod system;
 pub mod threading;
-pub mod whpx;
 
 /// A kernel object's handle: a file, a port, a process, a job, an event. Not an integer and not
 /// a pointer to anything the program may read (rule 76); [`Handle::NULL`] and
