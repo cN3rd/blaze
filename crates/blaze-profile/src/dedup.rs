@@ -14,7 +14,7 @@
 //!   atomically during GC.
 //! - The branded store supplies the allocator capability for its slabs and manifests.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;

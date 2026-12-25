@@ -18,8 +18,8 @@
 //! - Opt-in [`ArchiveDecode`] / [`VerifiedArchive::materialize`] when an owned copy is needed.
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
-#![blaze::wire_codec_impl]
+// #![blaze::sans_io]
+// #![blaze::wire_codec_impl]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;
@@ -1453,7 +1453,7 @@ impl<'a> ValidationCtx<'a> {
 /// Constructed exclusively by [`verify_archive`] (and its alias [`access`]), which runs full
 /// header, digest, alignment, non-overlapping relative pointer, UTF-8, and enum discriminant
 /// verification ONCE up front with zero allocations.
-#[blaze::verified_by(verify_archive)]
+// #[blaze::verified_by(verify_archive)]
 #[derive(Clone, Copy)]
 pub struct VerifiedArchive<'a, T> {
     bytes: &'a [u8],

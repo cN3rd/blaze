@@ -8,15 +8,13 @@
 //!   (D165, rule 78).
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
 #![deny(unsafe_code)]
-#![blaze::trust(
-    unsafe,
-    reason = "FixedVec and IntoIter track initialized slots explicitly; Brand::of_arena_borrow requires a live arena"
-)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "FixedVec and IntoIter track initialized slots explicitly; Brand::of_arena_borrow requires a live arena"
+// )]
 
 pub mod brand;
 pub mod fixed;

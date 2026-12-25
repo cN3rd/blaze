@@ -32,7 +32,7 @@
 //! consume a demand receipt. The absolute deadline covers lookup, admission to a worker,
 //! build, producer settlement, ordered delivery, and the children themselves.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;

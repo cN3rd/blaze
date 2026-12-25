@@ -8,8 +8,8 @@
 //! segment constants ([`HEADER`], [`FOOTER`], [`ENTRY`], [`ALIGN`]), [`SegmentId`] and
 //! [`StoreError`] from `store`, [`RecordRef`] from `exec`.
 
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::VecCompat;
 use std::alloc::Global;
@@ -1691,7 +1691,7 @@ impl Manifest {
     /// it through, in a store whose segments are at most `most` bytes: a row the open would
     /// refuse is [`StoreError::Row`] here, naming the segment, its row's byte and why, and no
     /// byte of the manifest is handed on.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     pub(crate) fn encode(&self, most: u64) -> Result<Vec<u8>, StoreError> {
         let mut out = Vec::with_capacity_in(self.uncompressed_len()?, Global);
         self.encode_into(most, &mut out)?;

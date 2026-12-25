@@ -18,9 +18,7 @@
 //! sans-IO.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use core::fmt::{self, Write as _};
 use std::process::ExitCode;

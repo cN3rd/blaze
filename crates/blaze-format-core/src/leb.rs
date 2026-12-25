@@ -16,7 +16,7 @@
 //! one 8-byte store. docs/plan/design/bottom.md section 13 gives the bound.
 //!
 //! The writers append to the caller's capability vector using the same allocator as teardown.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use blaze_own::{Alloc, blaze_int::idx, cap::Vec};

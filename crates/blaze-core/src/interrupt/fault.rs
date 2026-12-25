@@ -358,10 +358,10 @@ impl FaultGlobal {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[expect(
-    blaze::process_static,
-    reason = "single process-wide async-signal-safe fault-report guard; POSIX signal handlers take no user pointer"
-)]
+// #[expect(
+//     blaze::process_static,
+//     reason = "single process-wide async-signal-safe fault-report guard; POSIX signal handlers take no user pointer"
+// )]
 static FAULT: FaultGlobal = FaultGlobal::new();
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

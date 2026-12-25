@@ -1,4 +1,4 @@
-#![blaze::host_glue]
+// #![blaze::host_glue]
 //! D112 interim, brief N7 (main's ruling 2026-11-16): a native build script's machine probes
 //! are answered from the command's fact pins by the multi-call fact shim
 //! ([`blaze_build_script::fact_shim`]), the same pins the wasm path answers from

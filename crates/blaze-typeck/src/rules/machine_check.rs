@@ -18,7 +18,7 @@
 //! Pure `#![no_std]`, `#![blaze::sans_io]`, zero heap allocation, zero `core::fmt`, zero `as`
 //! casts, strictly bounded by [`MAX_GRAPH_STATES`] and [`MAX_MINIMIZE_EDGES`] (Rule 18).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_machine::{
     BuchiError, EdgeKind, FairnessRule, FixedVec, GraphEdge, GraphError, HandleOp, HandleSlot,

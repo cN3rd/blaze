@@ -15,8 +15,8 @@
 //! system call, so no descriptor says it advanced: the tick is the one way to see it, and it
 //! runs only while someone looks.
 
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::VecCompat;
 use core::time::Duration;

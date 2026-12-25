@@ -7,8 +7,6 @@
 )]
 #![deny(unsafe_code)]
 #![feature(allocator_api)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 #[cfg(test)]
 #[global_allocator]

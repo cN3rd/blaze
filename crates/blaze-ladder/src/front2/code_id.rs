@@ -27,7 +27,7 @@
 //!   `#![forbid(unsafe_code)]`, iterative worklist with explicit `blaze_own::Alloc<'_>`, fallible
 //!   allocation returning [`CodeIdError::Alloc`], and hard cap [`MAX_REACHABLE_NODES`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;

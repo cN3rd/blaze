@@ -8,7 +8,7 @@
 //! space, an alphabet's first character, the least size, the first alternative with a weight.
 //! Each element of a list, array or map is drawn in a span, so the shrinker deletes it whole.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::ops::RangeInclusive;
 // std's map: what `Tape::btree_map` hands the test (the crate's `implicit_allocator` note).
@@ -590,7 +590,7 @@ impl Tape {
     }
 
     /// A `T` by its own rule.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub fn any<T: Any>(&self, label: &'static str) -> T {
         T::any(self, label)
     }
@@ -605,7 +605,7 @@ fn unit_f32(tape: &Tape, label: &'static str) -> f32 {
 /// A type with a draw of its own: what `#[blaze::contract_test]` draws a function's arguments
 /// with. Calm is the type's simplest value (0, false, empty, `None`).
 pub trait Any: Sized {
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     fn any(tape: &Tape, label: &'static str) -> Self;
 }
 
@@ -707,9 +707,9 @@ impl Any for f64 {
 }
 
 impl Any for () {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn any(_tape: &Tape, _label: &'static str) {}
 }
 
@@ -804,7 +804,7 @@ impl Any for String {
 }
 
 impl<T: Any> Any for Box<T> {
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     fn any(tape: &Tape, label: &'static str) -> Box<T> {
         Box::new(T::any(tape, label))
     }

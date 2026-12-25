@@ -149,7 +149,7 @@
 //! wave arithmetic. `file`'s `phase` argument goes with them; `judge`, `decide`, `standing`,
 //! `wanted` and `merge_results` stay as the engine's interface.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
@@ -1197,7 +1197,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
 
     /// Bitmask of stages that an owed grower in `to_grow` grows into (`1u8 << into.index()`).
     #[inline]
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn grow_into_mask(&self) -> u8 {
         let mut mask = 0u8;
         // complexity-proof: fixed 7-stage array (`STAGES = 7`).
@@ -1214,7 +1214,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     /// merge a grower or make one a candidate). Deciding a task of `stage` would pass the phase
     /// the growth lands in (engine.rs invariant 11, `GrownLate`).
     #[inline]
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn gated(&self, stage: Stage) -> bool {
         let Some(upto) = self.kinds.grower_stage(stage) else { return false };
         let (live_or_held, _) = self.unsettled_masks();
@@ -1226,7 +1226,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     /// Bitmasks `(live_or_held, all_unsettled)` of stages holding live/held and live/held/dormant
     /// tasks, computed in O(1) from incremental per-stage counters.
     #[inline]
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn unsettled_masks(&self) -> (u8, u8) {
         let mut live_or_held = 0u8;
         let mut all = 0u8;

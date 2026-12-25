@@ -142,7 +142,7 @@ pub enum Read {
 }
 
 impl Read {
-    #[blaze::pure]
+    // #[blaze::pure]
     const fn wire_byte(self) -> u8 {
         match self {
             Self::SelectLink => 1,

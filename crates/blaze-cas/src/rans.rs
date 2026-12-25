@@ -1,7 +1,7 @@
 //! Four interleaved rANS states with a shared 12-bit model. The caller supplies
 //! the exact decoded length via the output slice. All multibyte fields are LE.
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_int::{Int, Narrowed};
 use blaze_own::{Alloc, AllocFailure, cap::Vec};

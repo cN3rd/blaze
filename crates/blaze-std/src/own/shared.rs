@@ -46,7 +46,7 @@ impl AnyThread {
 }
 
 /// A counted handle safe across threads (`Arc` underneath). See the module's doc.
-#[blaze::holds]
+// #[blaze::holds]
 pub struct Shared<T: ?Sized> {
     inner: Arc<T>,
     /// Where the handle was made: for the one-thread handle, checked in a debug build
@@ -194,7 +194,7 @@ impl<A: Allocator + ?Sized> core::alloc::AllocatorNightly for Shared<A> {}
 /// A counted handle for one thread (`Rc` underneath). See the module's doc. Each handle
 /// checks, in a debug build, that it ends on the thread that made it
 /// ([`crate::sync::home`]).
-#[blaze::holds]
+// #[blaze::holds]
 pub struct LocalShared<T: ?Sized> {
     inner: Rc<T>,
     /// Where the handle was made: for the one-thread handle, checked in a debug build

@@ -3,7 +3,7 @@
 //! Every test runs under [`blaze_own::testing::Counting`] inside [`BrandedAlloc::scope`] and
 //! asserts zero leaked allocations (`erased.inner().assert_empty()`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::testing::{Counting, TestHeap};
 use blaze_own::{Alloc, BrandedAlloc, Erased, FixedString};

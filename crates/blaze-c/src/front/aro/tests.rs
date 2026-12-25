@@ -1,7 +1,7 @@
 //! Unit tests, zero-stored-allocator layout proofs, leak-checked `Counting::assert_empty()`
 //! runs, and `blaze-sim` property tests for `front::aro`.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::mem::size_of;
 

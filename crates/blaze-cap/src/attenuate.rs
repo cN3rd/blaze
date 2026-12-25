@@ -3,7 +3,7 @@
 //! Rule-74 unforgeable [`CapGrant`] tokens, and zero-`core::fmt` actionable denial formatting
 //! (`write_cap_denied` via `blaze_text::Put`/`Show`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
@@ -25,7 +25,7 @@ use crate::policy::{
 };
 
 /// Dense typed crate identifier passed from Lean-4 SFI `x23` PAL hostcalls.
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(transparent)]
 pub struct CrateId(pub u32);
@@ -165,7 +165,7 @@ impl Show for DenyReason {
 /// Actionable structured capability denial returned by [`CapabilityBroker`].
 ///
 /// Formats with zero `core::fmt` via [`write_cap_denied`] or [`Show`].
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CapDenied {
     pub crate_id: CrateId,

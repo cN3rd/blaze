@@ -22,8 +22,6 @@
 //! /target/debug/build/lz4-sys-0123456789abcdef/out/include; the virtual path passed through:
 //! 'lz4.h' file not found".
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use std::{path::Path, sync::Arc, time::Duration};
 

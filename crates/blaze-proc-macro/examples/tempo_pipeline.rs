@@ -19,9 +19,7 @@
 //! proc macro there is counted apart and never matched by name to another crate's. A
 //! single-segment attribute the language defines (`test`, `inline`, ..) is the language's.
 
-#![feature(register_tool)]
 #![forbid(unsafe_code)]
-#![register_tool(blaze)]
 
 mod common;
 #[path = "tempo_pipeline/uses.rs"]

@@ -10,7 +10,7 @@
 //! heavy ecosystem proc macros & C build scripts), this eliminates WebAssembly completely from
 //! Blaze's long-term compile-time execution architecture.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use core::time::Duration;
 

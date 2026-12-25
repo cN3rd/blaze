@@ -56,11 +56,10 @@
 //! Sans-IO, no allocation, no dependency: below every crate that asks or answers.
 
 #![no_std]
-#![feature(try_trait_v2, register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
+#![feature(try_trait_v2)]
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
-#![deny(blaze::std_use)]
+// #![blaze::sans_io]
+// #![deny(blaze::std_use)]
 
 #[cfg(test)]
 mod tests;

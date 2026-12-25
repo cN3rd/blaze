@@ -12,8 +12,7 @@
 //! `COST_ONLY=<name>`: that row alone, run 20 times longer (for a profiler to attach).
 
 #![forbid(unsafe_code)]
-#![feature(macro_attr, register_tool)]
-#![register_tool(blaze)]
+#![feature(macro_attr)]
 
 use core::time::Duration;
 

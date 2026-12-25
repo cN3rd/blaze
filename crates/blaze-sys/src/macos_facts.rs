@@ -44,8 +44,8 @@ pub struct OsVersion {
 impl OsVersion {
     /// The version `text` spells (`"27.2.1"`, `"26.1"`, `"15"`): one to three dot-separated
     /// decimal numbers, each fitting a `u16`; `None` for anything else.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn parse(text: &[u8]) -> Option<OsVersion> {
         let mut parts = [0u16; 3];
         let mut at = 0usize;
@@ -128,8 +128,8 @@ pub struct MacFacts {
 impl MacFacts {
     /// The probe: one `sysctlbyname`, one `mach_timebase_info` and one `dlsym` per entry. Made
     /// once at start; never redone mid-run.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn probe() -> Result<MacFacts, FactsError> {
         const PRODUCT_VERSION: &core::ffi::CStr = crate::cstr_from_nul(b"kern.osproductversion\0");
         let mut text = [0u8; 32];
@@ -172,15 +172,15 @@ impl MacFacts {
     }
 
     /// Whether `entry` is exported on this Mac.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn has(&self, entry: Entry) -> bool {
         entry.select(self.present)
     }
 
     /// How many of [`KERNEL_ENTRIES`] are exported.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn kernel_entries(&self) -> usize {
         let mut count = 0usize;
         let mut i = 0usize;

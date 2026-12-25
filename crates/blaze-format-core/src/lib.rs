@@ -48,8 +48,6 @@
 #![feature(type_info, const_cmp, const_trait_impl)]
 #![feature(thread_local, cfg_target_thread_local)]
 // `register_tool` for `#[blaze::args]` (writer.rs) and each module's `#![blaze::sans_io]`.
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 // No `#![blaze::trust(unsafe, ..)]` and no `#![blaze::sans_io]` here, though the crate holds
 // `unsafe` (`raw.rs`, the impls of `Record` here and in `declared.rs`) and is a sans-IO core:
 // rustc treats a crate whose root carries a tool inner attribute as macro-expanded, and then
@@ -57,7 +55,7 @@
 // (`macro_expanded_macro_exports_accessed_by_absolute_paths`, rust-lang/rust#52234). The lint
 // that asks for the first, `blaze::workspace_unsafe`, is allow; the second is on each module that
 // defines no exported macro (as blaze-sim does).
-#![deny(blaze::sans_io_core)]
+// #![deny(blaze::sans_io_core)]
 
 // Only `alloc`'s `Vec<u8, A>` as a writer's buffer and the deprecated global-heap `Aligned`.
 #[cfg(feature = "alloc")]
@@ -1004,7 +1002,7 @@ impl core::error::Error for FormatError {}
 /// A walk shares proofs only while a guard keeps the same bytes borrowed. Recursive
 /// Record::check calls carry just the buffer, so locate its active walk by address and length.
 mod check_ctx {
-    #![blaze::sans_io]
+    // #![blaze::sans_io]
 
     use core::{
         any::TypeId,

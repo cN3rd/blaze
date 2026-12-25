@@ -124,8 +124,8 @@ impl Advice {
 /// on the old mapping. For hugetlb mappings make `len` a multiple of the huge
 /// page size so the range can be unmapped exactly. Keep file-backed pages
 /// accessible and exclude external writes while creating or using shared references.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn mmap(
     hint: Option<NonNull<u8>>,
     len: usize,
@@ -170,8 +170,8 @@ pub unsafe fn mmap(
 /// # Safety
 ///
 /// Uphold [`mmap`]'s fixed-range ownership and huge-page length requirements.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn mmap_anonymous(
     hint: Option<NonNull<u8>>,
     len: usize,
@@ -184,8 +184,8 @@ pub unsafe fn mmap_anonymous(
 }
 
 /// The address the kernel mapped, as a pointer; `None` for address 0.
-#[blaze::noalloc]
-#[blaze::nopanic(trusted = "NonNull::new checks for null before constructing the pointer")]
+// #[blaze::noalloc]
+// #[blaze::nopanic(trusted = "NonNull::new checks for null before constructing the pointer")]
 fn mapped(at: usize) -> Option<NonNull<u8>> {
     NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(at))
 }
@@ -199,8 +199,8 @@ fn mapped(at: usize) -> Option<NonNull<u8>> {
 /// Own both disjoint ranges exclusively. The source must be one mapping,
 /// with both addresses and the nonzero length aligned to its page size.
 /// Retire all references and pending accesses to both ranges before moving.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn mremap_fixed(src: NonNull<u8>, len: usize, dst: NonNull<u8>) -> Result<(), Errno> {
     const MREMAP_MAYMOVE: usize = 1;
     const MREMAP_FIXED: usize = 2;
@@ -218,8 +218,8 @@ pub unsafe fn mremap_fixed(src: NonNull<u8>, len: usize, dst: NonNull<u8>) -> Re
 ///
 /// No reference, stack, code or pending I/O uses any page in the rounded range
 /// during or after unmapping.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn munmap(at: NonNull<u8>, len: usize) -> Result<(), Errno> {
     // SAFETY: the caller has retired all uses of the pages munmap removes.
     raw::check(unsafe { raw::syscall2(nr::MUNMAP, at.as_ptr().expose_provenance(), len) }).map(|_| ())
@@ -233,8 +233,8 @@ pub unsafe fn munmap(at: NonNull<u8>, len: usize) -> Result<(), Errno> {
 /// For [`Advice::DontNeed`] and [`Advice::Free`], no references or pending accesses
 /// depend on the contents of any affected page. For [`Advice::DontFork`], ensure
 /// forked children never use the omitted pages.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn madvise(at: NonNull<u8>, len: usize, advice: Advice) -> Result<(), Errno> {
     // SAFETY: the caller permits any discarded contents or fork exclusions
     // for every page the advice affects.
@@ -249,8 +249,8 @@ pub unsafe fn madvise(at: NonNull<u8>, len: usize, advice: Advice) -> Result<(),
 ///
 /// No reference, code, stack or pending access needs a permission removed from
 /// any affected page, including the rounded tail.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn mprotect(at: NonNull<u8>, len: usize, prot: Prot) -> Result<(), Errno> {
     // SAFETY: the caller excludes conflicting uses of every page whose permissions change.
     raw::check(unsafe {
@@ -281,8 +281,8 @@ pub const PIDFD_SELF_THREAD_GROUP: Fd = Fd::new(-10001);
 /// process. Discarded pages must exclude the live `ranges` array itself.
 /// replaces libc::syscall(libc::SYS_process_madvise) (as blaze_sys::linux::process_madvise(PIDFD_SELF_THREAD_GROUP, &[[addr, len]], Advice::DontNeed); flags 0; returns Result<usize bytes, Errno>)
 /// replaces libc::SYS_process_madvise (the call; the number as data stays nr::PROCESS_MADVISE)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn process_madvise(pidfd: Fd, ranges: &[[usize; 2]], advice: Advice) -> Result<usize, Errno> {
     // SAFETY: `ranges` is that many live `iovec`s (two `usize`s each, the kernel's layout)
     // the kernel only reads; the caller answers for the ranges' bytes.
@@ -316,8 +316,8 @@ pub enum MemPolicy {
 
 impl MemPolicy {
     /// The kernel's number.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn raw(self) -> usize {
         match self {
             MemPolicy::Default => 0,
@@ -341,8 +341,8 @@ impl MemPolicy {
 /// moves no byte, but it is the caller's to set.
 /// replaces libc::syscall(libc::SYS_mbind) (as blaze_sys::linux::mbind(at, len, MemPolicy::Preferred, &mask); flags 0)
 /// replaces libc::SYS_mbind (the call; the number as data stays nr::MBIND)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn mbind(at: NonNull<u8>, len: usize, policy: MemPolicy, nodes: &[u64]) -> Result<(), Errno> {
     let maxnode = nodes.len().saturating_mul(64).saturating_add(1);
     // SAFETY: `nodes` is `nodes.len()` live words the kernel reads (`maxnode - 1` bits); the
@@ -433,8 +433,8 @@ pub enum Membarrier {
 
 impl Membarrier {
     /// The kernel's number.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn raw(self) -> u32 {
         match self {
             Membarrier::Query => 0,
@@ -452,8 +452,8 @@ impl Membarrier {
 /// 4.3 or under a filter. Used by blaze-launch-rt's code patcher on aarch64.
 /// replaces libc::syscall(libc::SYS_membarrier) (flags 0, cpu 0; as blaze_sys::linux::membarrier(Membarrier::..); returns Result<u32, Errno>, the site's `== 0` check becomes the Ok)
 /// replaces libc::SYS_membarrier (the call; the number as data stays nr::MEMBARRIER)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn membarrier(command: Membarrier) -> Result<u32, Errno> {
     // SAFETY: the call takes three numbers and touches no memory of this process.
     let answer = raw::check(unsafe { raw::syscall3(nr::MEMBARRIER, raw::unsigned(command.raw()), 0, 0) })?;

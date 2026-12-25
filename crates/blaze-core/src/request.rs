@@ -267,7 +267,7 @@ pub enum LockOutcome<'io> {
 // ---------------------------------------------------------------------------
 
 /// Options for opening a file under a directory handle.
-#[blaze::args]
+// #[blaze::args]
 pub struct OpenOpts {
     pub path: FileName,
     pub create: bool,
@@ -275,28 +275,28 @@ pub struct OpenOpts {
 }
 
 /// Options for a capped lent-slice read.
-#[blaze::args]
+// #[blaze::args]
 pub struct ReadOpts {
     pub at: ByteOffset,
     pub len: ByteLen,
 }
 
 /// Options for an owned-buffer positional read.
-#[blaze::args]
+// #[blaze::args]
 pub struct ReadIntoOpts<'a> {
     pub at: ByteOffset,
     pub buf: DmaBuf<'a>,
 }
 
 /// Options for an owned-buffer positional write.
-#[blaze::args]
+// #[blaze::args]
 pub struct WriteFromOpts<'a> {
     pub at: ByteOffset,
     pub buf: DmaBuf<'a>,
 }
 
 /// Options for reading a whole file into a caller buffer with an explicit byte cap.
-#[blaze::args]
+// #[blaze::args]
 pub struct ReadAllOpts<'a> {
     pub path: FileName,
     pub max: MaxBytes,
@@ -304,60 +304,60 @@ pub struct ReadAllOpts<'a> {
 }
 
 /// Options for renaming a file whose bytes have already been durably flushed.
-#[blaze::args]
+// #[blaze::args]
 pub struct RenameFlushedOpts {
     pub flushed: FlushedProof,
     pub to: FileName,
 }
 
 /// Options for an explicitly unsynced rename (named for its risk, rule 73 & 92).
-#[blaze::args]
+// #[blaze::args]
 pub struct RenameUnsyncedOpts {
     pub from: FileName,
     pub to: FileName,
 }
 
 /// Options for listing direct entries of a directory (`Effect::Entries`).
-#[blaze::args]
+// #[blaze::args]
 pub struct ListOpts {
     pub dir: DirName,
 }
 
 /// Options for truncating an open writable file to `len` bytes.
-#[blaze::args]
+// #[blaze::args]
 pub struct TruncateOpts {
     pub len: ByteOffset,
 }
 
 /// Options for acquiring a non-blocking advisory file lock (`Effect::Lock`).
-#[blaze::args]
+// #[blaze::args]
 pub struct LockOpts {
     pub path: FileName,
     pub mode: LockMode,
 }
 
 /// Options for kernel-level sparse data copy (`Effect::CopyData`).
-#[blaze::args]
+// #[blaze::args]
 pub struct CopyDataOpts {
     pub from: FileName,
     pub to: FileName,
 }
 
 /// Options for a durable atomic whole-file write (`Effect::Write`).
-#[blaze::args]
+// #[blaze::args]
 pub struct WriteDurableOpts<'a> {
     pub path: FileName,
     pub buf: DmaBuf<'a>,
 }
 
 /// Options for sleeping on the driver's monotonic/virtual clock (`Effect::Timer`).
-#[blaze::args]
+// #[blaze::args]
 pub struct SleepOpts {
     pub after: Duration,
 }
 
 /// Options for filling a caller-owned DMA buffer with secure random bytes (`Effect::Random`).
-#[blaze::args]
+// #[blaze::args]
 pub struct FillRandomOpts<'a> {
     pub buf: DmaBuf<'a>,
 }

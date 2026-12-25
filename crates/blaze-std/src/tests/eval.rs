@@ -47,12 +47,12 @@ fn sum_of(a: u64, b: u64) -> u64 {
     a.wrapping_add(b.wrapping_mul(1_000_003)).wrapping_add(11)
 }
 
-#[blaze::memo]
+// #[blaze::memo]
 fn mix(_: &mut Nested<'_>, (a, b): (u64, u64)) -> u64 {
     mix_of(a, b)
 }
 
-#[blaze::memo]
+// #[blaze::memo]
 fn sum(_: &mut Nested<'_>, (a, b): (u64, u64)) -> u64 {
     sum_of(a, b)
 }
@@ -270,12 +270,12 @@ fn top_of(shape: u64) -> u64 {
     (0..4).filter(|&row| wants(shape, 4, row)).fold(0, |total, row| total.wrapping_add(mid_of(shape, row)))
 }
 
-#[blaze::memo]
+// #[blaze::memo]
 fn leaf(_: &mut Nested<'_>, (x,): (u64,)) -> u64 {
     leaf_of(x)
 }
 
-#[blaze::memo]
+// #[blaze::memo]
 fn mid(points: &mut Nested<'_>, (shape, row): (u64, u64)) -> u64 {
     let mut total = row;
     for col in 0..4 {
@@ -286,7 +286,7 @@ fn mid(points: &mut Nested<'_>, (shape, row): (u64, u64)) -> u64 {
     total
 }
 
-#[blaze::memo]
+// #[blaze::memo]
 fn top(points: &mut Nested<'_>, (shape,): (u64,)) -> u64 {
     let mut total = 0u64;
     for row in 0..4 {

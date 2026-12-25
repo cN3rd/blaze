@@ -6,7 +6,7 @@
 //!
 //! Tarjan's explicit stack pauses at the exact edge that needs another record. Within a cycle,
 //! each word and each parameter mode propagates only to calls that depend on it.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;

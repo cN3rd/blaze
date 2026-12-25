@@ -46,8 +46,8 @@ pub struct DiskCounts {
 }
 
 /// The directory `name` is in: everything before its last `/`, or the root's empty name.
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub(crate) fn dir_of(name: &FileName) -> &str {
     let text = name.as_str();
     let bytes = text.as_bytes();
@@ -73,7 +73,7 @@ pub(crate) struct Disk {
 }
 
 impl Disk {
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub(crate) fn new() -> Disk {
         Disk {
             counts: DiskCounts::default(),
@@ -86,16 +86,16 @@ impl Disk {
         }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn counts(&self) -> DiskCounts {
         self.counts
     }
 
     /// A caller waited for the device: a flush or a name sync it did not return before.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn waited(&mut self) {
         self.counts.device_waits = self.counts.device_waits.saturating_add(1);
     }
@@ -228,7 +228,7 @@ impl Disk {
     }
 
     /// `completion` was polled, for its waiter or for none.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub(crate) fn completed(&mut self, completion: &Completion) {
         let tag = completion.tag;
         if let Some(at) = self.flushing.iter().position(|(it, _, _)| *it == tag) {
@@ -257,8 +257,8 @@ impl Disk {
     }
 
     /// A directory's names synced: counted.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn names_synced(&mut self) {
         self.counts.name_syncs = self.counts.name_syncs.saturating_add(1);
     }

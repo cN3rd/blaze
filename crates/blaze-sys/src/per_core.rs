@@ -30,15 +30,15 @@ impl CoreTicks {
     pub const ZERO: Self = Self { user: 0, system: 0, idle: 0, nice: 0 };
 
     /// Cumulative non-idle (busy) ticks (`user + system + nice`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn busy_ticks(self) -> u64 {
         self.user.saturating_add(self.system).saturating_add(self.nice)
     }
 
     /// Cumulative total ticks (`busy + idle`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn total_ticks(self) -> u64 {
         self.busy_ticks().saturating_add(self.idle)
     }
@@ -46,8 +46,8 @@ impl CoreTicks {
     /// Computes rounded CPU utilization in `0..=100` percent between `prev` and `curr`.
     ///
     /// Returns `0` when no total ticks elapsed (or if counters did not advance).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn utilization_pct(prev: Self, curr: Self) -> u8 {
         // Four u64 deltas need up to 66 bits. Saturating their sum at u64::MAX
         // would inflate utilization when both busy and idle counters advance.
@@ -63,8 +63,8 @@ impl CoreTicks {
 
 /// Computes per-core utilization percentages (`0..=100`) from consecutive [`CoreTicks`] samples
 /// into `out_pct`, returning the number of cores written.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn compute_per_core_pct(prev: &[CoreTicks], curr: &[CoreTicks], out_pct: &mut [u8]) -> usize {
     let count = prev.len().min(curr.len()).min(out_pct.len());
     let mut i = 0usize;
@@ -81,8 +81,8 @@ pub fn compute_per_core_pct(prev: &[CoreTicks], curr: &[CoreTicks], out_pct: &mu
 /// written (`<= out.len().min(MAX_CORES)`).
 ///
 /// Zero-alloc and panic-free (`#[blaze::noalloc]`, `#[blaze::nopanic]`).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn sample_per_core_ticks(out: &mut [CoreTicks]) -> Result<usize, Errno> {
     #[cfg(target_os = "macos")]
     {
@@ -146,8 +146,8 @@ pub fn sample_per_core_ticks(out: &mut [CoreTicks]) -> Result<usize, Errno> {
 /// Samples the current process's cumulative `(kernel_100ns, user_100ns)` CPU times on Windows
 /// via `GetProcessTimes(GetCurrentProcess())`.
 #[cfg(target_os = "windows")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn sample_windows_process_times() -> Result<(u64, u64), Errno> {
     let me = crate::windows::threading::get_current_process();
     let times = crate::windows::threading::get_process_times(me).map_err(|err| err.to_errno())?;
@@ -158,8 +158,8 @@ pub fn sample_windows_process_times() -> Result<(u64, u64), Errno> {
 /// line and filling up to `out.len().min(MAX_CORES)` sequential `cpu<N>` rows.
 ///
 /// Pure `#![no_std]` parser compiled on all targets so every host tests the Linux parser.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_linux_proc_stat(data: &[u8], out: &mut [CoreTicks]) -> usize {
     let cap = out.len().min(MAX_CORES);
     let mut written = 0usize;

@@ -129,8 +129,8 @@ impl From<AuxvError> for AuxError {
 }
 
 /// [`AuxError::Invalid`] unless `page_size` is a power of two and `clock_ticks` is not 0.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn checked(page_size: u64, clock_ticks: u64) -> Result<(usize, u64), AuxError> {
     let Ok(page_size) = usize::try_from(page_size) else {
         return Err(AuxError::Invalid { field: "page_size" });
@@ -154,8 +154,8 @@ impl Aux {
     /// `table` is this process's own vector, as the kernel wrote it at exec: its addresses
     /// (`AT_RANDOM`'s 16 bytes, `AT_SYSINFO_EHDR`'s image) are this process's mappings.
     #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     unsafe fn from_own_table(table: &Auxv) -> Result<Aux, AuxError> {
         let page_size = table.get(AT_PAGESZ).ok_or(AuxError::Missing { key: "AT_PAGESZ" })?;
         let clock_ticks = table.get(AT_CLKTCK).ok_or(AuxError::Missing { key: "AT_CLKTCK" })?;
@@ -198,8 +198,8 @@ impl Aux {
     /// exec (`argc`, `argv[]`, null, `envp[]`, null, the vector), aligned to 8, and none of it
     /// has been written since.
     #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub unsafe fn from_entry(stack: *const u64) -> Result<Aux, AuxError> {
         /// The most environment entries walked: far past the kernel's `ARG_MAX` of strings
         /// that fit (each at least two bytes in 2 MiB by default).
@@ -231,8 +231,8 @@ impl Aux {
     /// opened or read, [`AuxError::TooLong`] where it fills the buffer. No other source is
     /// tried. Only that process calls it: a child blaze starts is told by [`Aux::from_parent`].
     #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn from_proc() -> Result<Aux, AuxError> {
         use crate::linux::auxv::ROOM;
         use crate::linux::{CWD, OpenFlags, OpenHow, Resolve, fstatfs, openat, openat2, read, retry_intr, task};
@@ -292,8 +292,8 @@ impl Aux {
     /// [`AuxError::TooLong`] where its saved vector is larger than the buffer. No other source
     /// is tried: [`Aux::for_top_level`] calls it only where `KernelFacts::get_auxv` is true.
     #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn from_prctl() -> Result<Aux, AuxError> {
         use crate::linux::auxv::{ROOM, prctl_get_auxv};
         let mut room = [0u8; ROOM];
@@ -311,8 +311,8 @@ impl Aux {
     /// `true` calls [`Aux::from_prctl`] only, `false` [`Aux::from_proc`] only: a selection
     /// made before any call, never a second try after a failure, whose error names its source.
     #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn for_top_level(get_auxv: bool) -> Result<Aux, AuxError> {
         if get_auxv { Aux::from_prctl() } else { Aux::from_proc() }
     }
@@ -323,8 +323,8 @@ impl Aux {
     /// words (macOS states the CPU's features by sysctl: `cpu.rs`), no vDSO, no vector.
     /// [`AuxError::Invalid`] where `sysconf` answers no power of two.
     #[cfg(target_os = "macos")]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn from_system() -> Result<Aux, AuxError> {
         /// `CLK_TCK` (sys/time.h, macOS): 100.
         const CLK_TCK: u64 = 100;
@@ -341,8 +341,8 @@ impl Aux {
     /// own, at new addresses), so [`Aux::vdso`] is `None` and the child's clock reads are the
     /// system call. [`AuxError::Length`], [`AuxError::Version`] or [`AuxError::Invalid`] for
     /// a message that is not this build's.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn from_parent(bytes: &[u8]) -> Result<Aux, AuxError> {
         let Ok(message) = <&[u8; ENCODED]>::try_from(bytes) else {
             return Err(AuxError::Length { found: bytes.len() });
@@ -375,8 +375,8 @@ impl Aux {
     /// The values a child is told ([`Aux::from_parent`] reads them): the version byte, then
     /// the page size, the clock ticks, `hwcap` and `hwcap2` as little-endian `u64`s. No
     /// address is written.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn to_bytes(&self, out: &mut [u8; ENCODED]) {
         let [a0, a1, a2, a3, a4, a5, a6, a7] = crate::usize_to_u64(self.page_size).to_le_bytes();
         let [b0, b1, b2, b3, b4, b5, b6, b7] = self.clock_ticks.to_le_bytes();
@@ -395,8 +395,8 @@ impl Aux {
     /// replaces libc::sysconf(libc::_SC_PAGESIZE) and libc::getauxval(libc::AT_PAGESZ)
     /// (needs the runtime's `Aux` handed to the site; not for the port's first pass: leave the
     /// site and list it with the parameter it should take)
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn page_size(&self) -> usize {
         self.page_size
     }
@@ -405,24 +405,24 @@ impl Aux {
     /// replaces libc::sysconf(libc::_SC_CLK_TCK) and libc::getauxval(libc::AT_CLKTCK)
     /// (needs the runtime's `Aux` handed to the site; not for the port's first pass: leave the
     /// site and list it with the parameter it should take)
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn clock_ticks(&self) -> u64 {
         self.clock_ticks
     }
 
     /// `AT_HWCAP`: the kernel's hardware capability word; 0 on macOS.
     /// replaces libc::getauxval(libc::AT_HWCAP)
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn hwcap(&self) -> u64 {
         self.hwcap
     }
 
     /// `AT_HWCAP2`: the second capability word; 0 on macOS.
     /// replaces libc::getauxval(libc::AT_HWCAP2)
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn hwcap2(&self) -> u64 {
         self.hwcap2
     }
@@ -431,8 +431,8 @@ impl Aux {
     /// `linux::vdso::Vdso::find` parses; `None` for a kernel without one, a child told by its
     /// parent, and macOS.
     /// replaces libc::getauxval(libc::AT_SYSINFO_EHDR)
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn vdso(&self) -> Option<usize> {
         self.vdso
     }
@@ -440,8 +440,8 @@ impl Aux {
     /// `AT_PHDR` and `AT_PHNUM`: the address and count of this program's program headers;
     /// `None` where not read from this process's own vector.
     /// replaces libc::getauxval(libc::AT_PHDR) and libc::getauxval(libc::AT_PHNUM)
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn program_headers(&self) -> Option<(usize, usize)> {
         self.phdr
     }
@@ -450,8 +450,8 @@ impl Aux {
     /// [`Aux::program_headers`]; `None` when not from this process's own ELF auxiliary vector or
     /// when the executable has no `PT_TLS` segment or its headers cannot be copied.
     /// If Linux denies self-reads, the executable's original headers must remain mapped.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn pt_tls(&self) -> Option<(u64, u64)> {
         #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
         {
@@ -495,8 +495,8 @@ impl Aux {
 
     /// The 16 random bytes the kernel wrote at `AT_RANDOM`, copied; `None` likewise.
     /// replaces libc::getauxval(libc::AT_RANDOM) (and the read of its bytes)
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn random(&self) -> Option<[u8; 16]> {
         self.random
     }
@@ -504,8 +504,8 @@ impl Aux {
 
 /// Parses little-endian 64-bit ELF program headers (`Elf64_Phdr`, 56 bytes each) and returns
 /// `(p_memsz, p_align)` of the first `PT_TLS` (`p_type == 7`) entry, if present.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_elf64_pt_tls(mut phdrs: &[u8]) -> Option<(u64, u64)> {
     const ELF64_PHDR_SIZE: usize = 56;
     const PT_TLS: u32 = 7;

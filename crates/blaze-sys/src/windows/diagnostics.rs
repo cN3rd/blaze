@@ -788,8 +788,8 @@ unsafe extern "system" {
 /// `process` is a valid process handle (or `GetCurrentProcess()`) and `[base, base + bytes)`
 /// names a valid mapped code range (or `base` is null with `bytes == 0` to flush the entire
 /// process cache).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn flush_instruction_cache(
     process: Handle,
     base: *const c_void,
@@ -804,8 +804,8 @@ pub unsafe fn flush_instruction_cache(
 /// # Safety
 ///
 /// `[base, base + bytes)` names a valid mapped code range in this process (or null with 0).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn flush_current_instruction_cache(
     base: *const c_void,
     bytes: usize,
@@ -823,8 +823,8 @@ pub unsafe fn flush_current_instruction_cache(
 /// The table must describe the actual code and valid unwind data relative to `base_address`.
 /// Keep all three stable and readable until successful removal and completion of all readers.
 #[cfg(target_arch = "x86_64")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn add_function_table(
     entries: *mut IMAGE_RUNTIME_FUNCTION_ENTRY,
     entry_count: u32,
@@ -847,8 +847,8 @@ pub unsafe fn add_function_table(
 /// lookup and unwind and retiring all frames that depend on this table. Failure keeps the
 /// registration lifetime obligations in force.
 #[cfg(target_arch = "x86_64")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn delete_function_table(
     entries: *mut IMAGE_RUNTIME_FUNCTION_ENTRY,
 ) -> Result<(), super::WinError> {
@@ -869,8 +869,8 @@ pub unsafe fn delete_function_table(
 /// The table must describe the actual code and valid unwind data relative to `base_address`.
 /// Keep all three stable and readable until successful removal and completion of all readers.
 #[cfg(target_arch = "aarch64")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn add_function_table(
     entries: *mut IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY,
     entry_count: u32,
@@ -893,8 +893,8 @@ pub unsafe fn add_function_table(
 /// lookup and unwind and retiring all frames that depend on this table. Failure keeps the
 /// registration lifetime obligations in force.
 #[cfg(target_arch = "aarch64")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn delete_function_table(
     entries: *mut IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY,
 ) -> Result<(), super::WinError> {

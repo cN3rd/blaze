@@ -82,10 +82,10 @@ pub(crate) struct Finish {
 /// The children `start` made that [`reap`] has not reaped, in the order they started: a few
 /// hundred at most (the spawns in flight), each a field update under the lock, which no wait
 /// is made under.
-#[expect(
-    blaze::process_static,
-    reason = "the unreaped children of this process, removed as each is reaped: bounded by the spawns in flight"
-)]
+// #[expect(
+//     blaze::process_static,
+//     reason = "the unreaped children of this process, removed as each is reaped: bounded by the spawns in flight"
+// )]
 static CHILDREN: Mutex<Vec<Child>> = Mutex::new(Vec::new());
 
 /// A child as [`CHILDREN`] lists it.

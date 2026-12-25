@@ -5,7 +5,7 @@
 //! `WarmBootImage` (`BZEX01`). Encoding sorts and deduplicates every section so identical policies
 //! produce byte-identical manifests regardless of rule insertion order (Rule 25).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;

@@ -181,7 +181,7 @@ impl LenIdx for usize {
 ///   allocated.
 /// - Otherwise `ptr` points to a block allocated by the matching branded allocator/arena for
 ///   `Layout::array::<T>(cap.to_usize())`, `len <= cap`, and slots `0..len` hold initialized `T`s.
-#[blaze::covariant(T)]
+// #[blaze::covariant(T)]
 pub(crate) struct RawParts<T, I: LenIdx> {
     // A projection I::Ptr<T> is invariant in T. Only the owning PhantomData<T>
     // should constrain T here, so shared reads can shorten element lifetimes.
@@ -676,7 +676,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     }
 
     /// Removes and returns the last element, or `None` if empty.
-    #[blaze::cost(O(1))]
+    // #[blaze::cost(O(1))]
     #[inline]
     pub fn pop( &mut self) -> Option<T> {
         self.raw.pop()
@@ -821,7 +821,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     }
 
     /// Appends `value`, returning `Err(Refused { value, why })` if growing fails.
-    #[blaze::cost(amortized O(1))]
+    // #[blaze::cost(amortized O(1))]
     #[inline]
     pub fn try_push<A: Allocator>(
          &mut self,
@@ -839,7 +839,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     }
 
     /// Appends `value`; panics with [`AllocFailure`], naming the allocator, on overflow or OOM.
-    #[blaze::cost(amortized O(1))]
+    // #[blaze::cost(amortized O(1))]
     #[inline]
     #[track_caller]
     pub fn push<A: Allocator>(

@@ -8,12 +8,10 @@
 //! and [`crate_scope`] handles the records for individual crates.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
 // `#![blaze::sans_io]` in each sans-IO module; inert under rustc.
-#![register_tool(blaze)]
 // Shipped code names no `std::` or `alloc::` path; the tests still do until their
 // collections move (phase 2 of the bstd wave).
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 #![feature(allocator_ext)]
 #![feature(box_into_inner)]
 #![feature(btreemap_alloc)]

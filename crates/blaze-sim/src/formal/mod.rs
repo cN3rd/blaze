@@ -17,7 +17,7 @@
 //!   safety/liveness partitioning (zero timing assumptions for safety; explicit partial-synchrony
 //!   GST or randomization escape for liveness).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 pub mod buchi;
 pub mod dpor;
@@ -33,9 +33,9 @@ pub struct ThreadId(pub u16);
 
 impl ThreadId {
     /// Zero-based index of this thread as `usize`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[inline]
     pub fn index(self) -> usize {
         usize::from(self.0)

@@ -1,6 +1,6 @@
 //! Local lock and version cache reads and atomic sibling-tool file replacements.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use bstd::Cx;
 use bstd::env::Env;

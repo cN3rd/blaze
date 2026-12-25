@@ -7,10 +7,10 @@
 //! Run: `LANECHECK_WAIT=540 bash /Volumes/Projects/blaze-int-1112-notes/lanecheck.sh blaze-sim
 //! test edge_text` with and without the feature `edge-first`.
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 #[cfg(feature = "edge-first")]
 use blaze_own::{DropWith, testing};

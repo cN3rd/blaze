@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "GPU kernel attribute, thread coordinate, and barrier spellings checked by the token-level raw-thread-math lint"]
+// #![blaze::spelling_table = "GPU kernel attribute, thread coordinate, and barrier spellings checked by the token-level raw-thread-math lint"]
 //! `raw-thread-math` (`blaze::raw_thread_math`): inside functions annotated with `#[gpu::kernel]`
 //! or taking a `Thread` parameter, warns on raw thread-index stride arithmetic
 //! (`global().x * ... + ...`, `global().y * ... + ...`, `local().x * ... + ...`,

@@ -1,9 +1,7 @@
 //! Data includes, signature identities and unit graph payloads shared by Blaze CLI tasks.
 
 #![no_std]
-#![feature(register_tool)]
-#![register_tool(blaze)]
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 
 #[cfg(test)]

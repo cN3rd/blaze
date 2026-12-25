@@ -25,8 +25,6 @@
 //! Run: `cargo test -p blaze-cli --test run_dependency_macro_use`.
 
 #![cfg(target_os = "macos")]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 
 pub mod support;
 

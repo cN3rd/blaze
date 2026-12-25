@@ -11,7 +11,7 @@
 //!   lies in already-flushed pages of a memory-mapped file) and [`Frame`]-allocated
 //!   [`AlignedMut::in_frame`] reads for `O_DIRECT` / simulated devices.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_core::planted::{NoPlant, Planted};
 use blaze_mem::Frame;
@@ -27,9 +27,9 @@ pub struct SlabOffset(pub u64);
 impl SlabOffset {
     /// Absolute byte offset on the backing device given `config`.
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub const fn device_byte_offset(self, config: SlabConfig) -> Option<u64> {
         match config.base_lba.offset(BlockSize::PAGE) {
             Some(base) => base.checked_add(self.0),
@@ -50,9 +50,9 @@ pub struct SlabConfig {
 impl SlabConfig {
     /// Maximum byte length of the slab region.
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub const fn max_bytes(self) -> Option<u64> {
         self.max_blocks.0.checked_mul(BlockSize::PAGE.bytes())
     }
@@ -138,27 +138,27 @@ impl<P: Planted<StoragePlant>> AppendSlab<P> {
 
     /// Slab geometry.
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub const fn config(&self) -> SlabConfig {
         self.config
     }
 
     /// Current monotonic 8-byte-aligned write cursor (bytes from `base_lba`).
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub const fn cursor(&self) -> u64 {
         self.write_cursor
     }
 
     /// Whether the buffered 4 KiB tail page has unflushed bytes.
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub const fn has_dirty_tail(&self) -> bool {
         self.tail_dirty
     }

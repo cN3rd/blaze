@@ -136,8 +136,8 @@ const RULE_NET_PORT: usize = 2;
 /// it (rule 9: where no sandbox can be made, blaze stops).
 /// replaces libc::syscall(libc::SYS_landlock_create_ruleset) (the probe: null attr, size 0, LANDLOCK_CREATE_RULESET_VERSION; as blaze_sys::linux::landlock_abi(); returns Result<u32 ABI, Errno>)
 /// replaces libc::SYS_landlock_create_ruleset
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn landlock_abi() -> Result<u32, Errno> {
     // SAFETY: a null attribute of size 0 with the version flag reads no memory.
     let abi = raw::check(unsafe { raw::syscall3(nr::LANDLOCK_CREATE_RULESET, 0, 0, CREATE_RULESET_VERSION) })?;
@@ -148,8 +148,8 @@ pub fn landlock_abi() -> Result<u32, Errno> {
 /// the kernel's ABI lacks, which the caller has refused before by [`landlock_abi`].
 /// replaces libc::syscall(libc::SYS_landlock_create_ruleset) (a ruleset: as blaze_sys::linux::landlock_create_ruleset(&RulesetAttr); the size is passed for you; returns Result<OwnedFd, Errno>)
 /// replaces libc::SYS_landlock_create_ruleset
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn landlock_create_ruleset(attr: &RulesetAttr) -> Result<OwnedFd, Errno> {
     // SAFETY: `attr` is a live `struct landlock_ruleset_attr` of the size passed, which the
     // kernel reads and does not keep.
@@ -166,8 +166,8 @@ pub fn landlock_create_ruleset(attr: &RulesetAttr) -> Result<OwnedFd, Errno> {
 /// `landlock_add_rule(LANDLOCK_RULE_PATH_BENEATH)`: `rule.allowed_access` granted beneath
 /// `rule.parent_fd`. A file (not a directory) takes only a file's rights, others are
 /// [`Errno::Inval`].
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn landlock_add_rule_path(ruleset: Fd, rule: &PathBeneath) -> Result<(), Errno> {
     // SAFETY: `rule` is a live packed `struct landlock_path_beneath_attr` the kernel reads and
     // does not keep.
@@ -185,8 +185,8 @@ pub fn landlock_add_rule_path(ruleset: Fd, rule: &PathBeneath) -> Result<(), Err
 
 /// `landlock_add_rule(LANDLOCK_RULE_NET_PORT)`: `rule.allowed_access` granted on one port
 /// (ABI 4).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn landlock_add_rule_port(ruleset: Fd, rule: &NetPort) -> Result<(), Errno> {
     // SAFETY: `rule` is a live `struct landlock_net_port_attr` the kernel reads and does not
     // keep.
@@ -205,8 +205,8 @@ pub fn landlock_add_rule_port(ruleset: Fd, rule: &NetPort) -> Result<(), Errno> 
 /// `landlock_restrict_self`: this thread (and what it starts after) confined to the ruleset,
 /// for good. Needs `prctl(NoNewPrivs)` first ([`Errno::Perm`] without it). Called in the child
 /// between `clone3` and `execveat`, where only system calls run.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn landlock_restrict_self(ruleset: Fd) -> Result<(), Errno> {
     // SAFETY: the call takes numbers and no memory.
     raw::check(unsafe { raw::syscall2(nr::LANDLOCK_RESTRICT_SELF, arg(ruleset), 0) }).map(|_| ())

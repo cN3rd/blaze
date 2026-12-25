@@ -15,7 +15,7 @@
 //! times is worth one background compile whenever the calls came, and that compile never takes
 //! the worker kept for a thread's own function.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{Alloc, AllocFailure, blaze_int::idx};
 

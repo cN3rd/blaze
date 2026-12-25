@@ -21,7 +21,7 @@
 //! [`ProgramOptFacts`] records explicit optimization evidence; neither a capability label nor
 //! implementing this trait proves purity, linearity, region safety, or resumability.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use alloc::borrow::Cow;

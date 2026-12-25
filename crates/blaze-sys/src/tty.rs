@@ -149,8 +149,8 @@ impl Termios {
         target_os = "windows",
         all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
     ))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn to_raw(self, mode: RawMode) -> Termios {
         #[cfg(target_os = "windows")]
         {
@@ -250,8 +250,8 @@ pub struct TermiosGuard {
 impl TermiosGuard {
     /// Saves `fd`'s current `termios` and applies raw mode (`mode`). Fails loudly if `fd` is not
     /// a TTY or the kernel refuses the ioctl.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn enter_raw(fd: Fd, mode: RawMode) -> Result<TermiosGuard, TtyError> {
         let saved = get_termios(fd)?;
         #[cfg(any(
@@ -276,23 +276,23 @@ impl TermiosGuard {
     }
 
     /// The descriptor guarded by this handle.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn fd(&self) -> Fd {
         self.fd
     }
 
     /// The saved original `termios` snapshot (for emergency / signal-handler restore paths).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn saved(&self) -> &Termios {
         &self.saved
     }
 
     /// Restores the saved settings immediately, retrying one interrupted ioctl.
     /// Subsequent calls and Drop are no-ops.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn restore(&mut self) -> Result<(), TtyError> {
         if self.restored {
             return Ok(());
@@ -317,15 +317,15 @@ impl Drop for TermiosGuard {
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 )))]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn unsupported(operation: &'static str) -> TtyError {
     TtyError::Unsupported(Unbuilt { operation, target: "non-unix" })
 }
 
 #[cfg(target_os = "windows")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn win_std_handle(fd: Fd) -> Result<crate::windows::Handle, TtyError> {
     let stream = match fd.raw() {
         0 => crate::windows::console::StdStream::Input,
@@ -342,8 +342,8 @@ fn win_std_handle(fd: Fd) -> Result<crate::windows::Handle, TtyError> {
 
 /// Reads the terminal window size of `fd` (`ioctl(TIOCGWINSZ)` on Unix,
 /// `GetConsoleScreenBufferInfo` on Windows).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn get_winsize(fd: Fd) -> Result<WindowSize, TtyError> {
     #[cfg(target_os = "macos")]
     {
@@ -380,8 +380,8 @@ pub fn get_winsize(fd: Fd) -> Result<WindowSize, TtyError> {
 
 /// Updates the terminal / PTY window size of `fd` (`ioctl(TIOCSWINSZ)`), causing the kernel to
 /// deliver `SIGWINCH` to the PTY's foreground process group when dimensions change.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn set_winsize(fd: Fd, size: WindowSize) -> Result<(), TtyError> {
     #[cfg(target_os = "macos")]
     {
@@ -426,8 +426,8 @@ pub fn set_winsize(fd: Fd, size: WindowSize) -> Result<(), TtyError> {
 }
 
 /// Reads the current `termios` state of `fd`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn get_termios(fd: Fd) -> Result<Termios, TtyError> {
     #[cfg(target_os = "macos")]
     {
@@ -483,8 +483,8 @@ pub fn get_termios(fd: Fd) -> Result<Termios, TtyError> {
 
 /// Applies `termios` immediately to `fd` (`TCSANOW` on Unix, `SetConsoleMode` on Windows).
 /// On macOS, warm `crate::macos::cold::ioctl()` before using this in a signal handler.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn set_termios(fd: Fd, termios: &Termios) -> Result<(), TtyError> {
     #[cfg(target_os = "macos")]
     {
@@ -533,8 +533,8 @@ pub fn set_termios(fd: Fd, termios: &Termios) -> Result<(), TtyError> {
 
 /// Allocates a new master/slave pseudo-terminal pair with `O_CLOEXEC` on both ends,
 /// `O_NONBLOCK` on `master`, and `initial` window dimensions set via `TIOCSWINSZ`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn openpty(initial: WindowSize) -> Result<PtyPair, TtyError> {
     #[cfg(target_os = "macos")]
     {

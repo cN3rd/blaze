@@ -11,7 +11,7 @@
 //! Types are the caller's ([`Types`]): a written type becomes a portable one only by
 //! resolving its paths, which is blaze-scope's work, not this crate's.
 
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};

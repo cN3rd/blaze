@@ -63,10 +63,10 @@ pub enum Collect {
 
 impl Collect {
     /// The stream a linked start is asked for.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     const fn output(self) -> Output {
         match self {
             Collect::Keep { .. } => Output::Pipe,
@@ -76,10 +76,10 @@ impl Collect {
     }
 
     /// The most kept bytes: none for a stream that is not kept.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     const fn most(self) -> Option<usize> {
         match self {
             Collect::Keep { most } => Some(most),
@@ -163,10 +163,10 @@ pub enum OutStream {
 }
 
 impl OutStream {
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     const fn at(self) -> usize {
         match self {
             OutStream::Stdout => 0,
@@ -174,10 +174,10 @@ impl OutStream {
         }
     }
 
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     const fn name(self) -> &'static str {
         match self {
             OutStream::Stdout => "standard output",
@@ -274,18 +274,18 @@ pub struct Collected {
 }
 
 /// `part` refused for `why`.
-#[blaze::pure]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 const fn part(part: Part, why: PartFault) -> OutputFault {
     OutputFault::Part { part, why }
 }
 
-#[blaze::pure]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn has_byte(bytes: &[u8], needle: u8) -> bool {
     let mut i = 0usize;
     while let Some(&b) = bytes.get(i) {
@@ -298,10 +298,10 @@ fn has_byte(bytes: &[u8], needle: u8) -> bool {
 }
 
 /// `bytes` holds no NUL.
-#[blaze::pure]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn no_nul(bytes: &[u8], at: Part) -> Result<(), OutputFault> {
     if has_byte(bytes, 0) {
         Err(part(at, PartFault::Nul))
@@ -314,9 +314,9 @@ impl<'a> OutputSpec<'a> {
     /// The spec, checked once: the program non-empty, no NUL in any part, each environment
     /// name non-empty and without `=`. One pass over the spec's bytes; allocates nothing. A
     /// refusal names the part ([`OutputFault::Part`]).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn new(opts: OutputOpts<'a>) -> Result<OutputSpec<'a>, OutputError<'a>> {
         let refuse = |fault| OutputError { program: opts.program, fault };
         let program = opts.program.as_bytes();
@@ -362,29 +362,29 @@ impl<'a> OutputSpec<'a> {
     }
 
     /// The program it runs.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn program(&self) -> &'a HostPath {
         self.program
     }
 
     /// The streams a linked start is asked for.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn streams(&self) -> Streams {
         Streams { stdin: self.stdin, stdout: self.stdout.output(), stderr: self.stderr.output() }
     }
 }
 
 /// `text` as UTF-8, or the part refused.
-#[blaze::pure]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn text(text: &OsStr, at: Part) -> Result<&str, OutputFault> {
     text.to_str().map_err(|why| part(at, PartFault::NotText { valid_up_to: why.valid_up_to }))
 }
@@ -448,9 +448,9 @@ pub struct Collector<P = NoPlant> {
 impl<P: Planted<CollectPlant>> Collector<P> {
     /// A collector of a child whose streams are `stdout` and `stderr`, leading its own group
     /// where `own_group`. No cost beyond its few words.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn new(stdout: Collect, stderr: Collect, own_group: bool, plant: P) -> Collector<P> {
         Collector {
             open: [stdout.most().is_some(), stderr.most().is_some()],
@@ -465,9 +465,9 @@ impl<P: Planted<CollectPlant>> Collector<P> {
     }
 
     /// The next step. Pure: asking twice gives the same answer.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn next(&self) -> Step {
         let [out_open, err_open] = self.open;
         let any_open = out_open || err_open;
@@ -491,9 +491,9 @@ impl<P: Planted<CollectPlant>> Collector<P> {
 
     /// The first open stream from turn `turn` (0 or 1) on; stdout when both are closed (never
     /// asked so: `next` reads only while one is open).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn open_from(&self, turn: u8) -> OutStream {
         match (turn, self.open) {
             (1, [_, true]) | (0, [false, true]) | (2, [false, true]) => OutStream::Stderr,
@@ -502,9 +502,9 @@ impl<P: Planted<CollectPlant>> Collector<P> {
     }
 
     /// The turn after a read of `stream`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn after_read(&mut self, stream: OutStream) {
         let [_, err_open] = self.open;
         self.turn = match (stream, err_open) {
@@ -515,9 +515,9 @@ impl<P: Planted<CollectPlant>> Collector<P> {
 
     /// What the read of `stream` asked for gave. More than its most is
     /// [`OutputFault::TooMuch`]: the driver drops the child (killed) and returns it.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn read(&mut self, stream: OutStream, got: Got) -> Result<(), OutputFault> {
         let at = stream.at();
         match got {
@@ -549,9 +549,9 @@ impl<P: Planted<CollectPlant>> Collector<P> {
 
     /// What a [`Step::Look`] or [`Step::Wait`] found: the child ended so (`None`: still
     /// running, after a look).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn ended(&mut self, exit: Option<Exit>) {
         if exit.is_some() {
             self.exit = exit;
@@ -560,17 +560,17 @@ impl<P: Planted<CollectPlant>> Collector<P> {
     }
 
     /// The [`Step::KillGroup`] was done.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn killed(&mut self) {
         self.killed = true;
     }
 
     /// The bytes kept of `stream` so far.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn kept(&self, stream: OutStream) -> usize {
         let [out, err] = self.kept;
         match stream {

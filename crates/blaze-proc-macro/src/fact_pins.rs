@@ -1,4 +1,4 @@
-#![blaze::host_glue]
+// #![blaze::host_glue]
 //! The derived facts' pins at the command's edge, and a fact read answered again now (brief P,
 //! port27/tempo-deps NOTES).
 //!

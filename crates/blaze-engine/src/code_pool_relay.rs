@@ -36,7 +36,7 @@
 //! is its driver's (blaze-cli test_drive.rs `CodeRefusal`, its words capped there); there is one
 //! a key, and the keys are bounded by [`Options::asks`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;

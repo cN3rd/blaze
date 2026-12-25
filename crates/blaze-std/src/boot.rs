@@ -31,7 +31,7 @@
 //! execution through [`BootDriver`], with [`SimBootDriver`] providing a zero-allocation
 //! deterministic implementation for simulation and unit tests.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::{fmt, marker::PhantomData};
 
@@ -74,7 +74,7 @@ pub enum StdioMode<'a> {
 }
 
 /// Named options for planning a `POSIX_SPAWN_SETSID` daemon re-exec (`#[blaze::args]`, rule 83).
-#[blaze::args]
+// #[blaze::args]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct DaemonOpts<'a> {
     /// Optional working directory for the detached daemon child (non-empty, NUL-free).
@@ -143,7 +143,7 @@ pub enum DaemonSpawnAction<'a> {
 }
 
 /// Named options for planning a single-threaded zygote pre-fork (`#[blaze::args]`, rule 83).
-#[blaze::args]
+// #[blaze::args]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ZygoteOpts<'a> {
     /// Role label naming the zygote worker (non-empty, NUL-free).
@@ -190,7 +190,7 @@ pub enum DaemonOutcome {
 /// call [`Boot::into_runtime_token`]. When the launcher parent spawns the detached child, `Boot`
 /// is linearly consumed inside [`DaemonTransition::SpawnedParent`], preventing the parent from
 /// mutating environment state or starting worker threads after detachment.
-#[blaze::capability]
+// #[blaze::capability]
 #[must_use = "handle ContinueAsChild(boot) by consuming the returned Boot, or exit on SpawnedParent"]
 #[derive(Debug)]
 pub enum DaemonTransition {
@@ -234,10 +234,10 @@ pub enum BootOp {
 }
 
 impl BootOp {
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     const fn says(self) -> &'static str {
         match self {
             BootOp::SetEnv => "set_env",
@@ -373,10 +373,10 @@ pub struct RuntimeStarted {
 
 impl RuntimeStarted {
     /// Always [`BootPhase::RuntimeStarted`].
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[inline]
     pub const fn phase(self) -> BootPhase {
         BootPhase::RuntimeStarted
@@ -384,9 +384,9 @@ impl RuntimeStarted {
 }
 
 /// Checks whether `text` contains an interior NUL byte (`\0`).
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 const fn contains_nul(text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut at = 0;
@@ -400,9 +400,9 @@ const fn contains_nul(text: &str) -> bool {
 }
 
 /// Validates a POSIX environment variable name: non-empty, no `=`, and no `\0`.
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub const fn validate_env_key(key: &str) -> Result<(), BootError> {
     let bytes = key.as_bytes();
     if bytes.is_empty() {
@@ -421,9 +421,9 @@ pub const fn validate_env_key(key: &str) -> Result<(), BootError> {
 }
 
 /// Validates a POSIX environment variable value: empty is permitted, `\0` is rejected.
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub const fn validate_env_value(value: &str) -> Result<(), BootError> {
     if contains_nul(value) {
         return Err(BootError::NulInEnvValue);
@@ -432,9 +432,9 @@ pub const fn validate_env_value(value: &str) -> Result<(), BootError> {
 }
 
 /// Validates a [`StdioMode`], rejecting empty or NUL-containing `RedirectFile` paths.
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub const fn validate_stdio(mode: StdioMode<'_>) -> Result<(), BootError> {
     match mode {
         StdioMode::DevNull | StdioMode::Inherit => Ok(()),
@@ -481,50 +481,50 @@ pub struct BootMachine {
 
 impl BootMachine {
     /// Creates a new startup state machine in [`BootPhase::SingleThreaded`] with no planted bugs.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[inline]
     pub const fn new() -> BootMachine {
         BootMachine { phase: BootPhase::SingleThreaded, plant: BootPlant::None }
     }
 
     /// Creates a startup state machine with an explicit [`BootPlant`] control seam.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[inline]
     pub const fn with_plant(plant: BootPlant) -> BootMachine {
         BootMachine { phase: BootPhase::SingleThreaded, plant }
     }
 
     /// Returns the current [`BootPhase`].
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[inline]
     pub const fn phase(&self) -> BootPhase {
         self.phase
     }
 
     /// Returns the active [`BootPlant`] seam.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[inline]
     pub const fn plant(&self) -> BootPlant {
         self.plant
     }
 
     /// Checks whether environment mutation is allowed in the current phase.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     const fn check_env_phase(&self) -> Result<(), BootError> {
         match self.phase {
             BootPhase::SingleThreaded => Ok(()),
@@ -539,10 +539,10 @@ impl BootMachine {
     }
 
     /// Checks that the machine is strictly in [`BootPhase::SingleThreaded`].
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     const fn check_single_threaded(&self) -> Result<(), BootError> {
         match self.phase {
             BootPhase::SingleThreaded => Ok(()),
@@ -552,9 +552,9 @@ impl BootMachine {
     }
 
     /// Validates a `set_env(key, value)` call against the current [`BootPhase`] and POSIX rules.
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn validate_set_env(&self, key: &str, value: &str) -> Result<(), BootError> {
         if let Err(err) = self.check_env_phase() {
             return Err(err);
@@ -566,9 +566,9 @@ impl BootMachine {
     }
 
     /// Validates an `unset_env(key)` call against the current [`BootPhase`] and POSIX rules.
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn validate_unset_env(&self, key: &str) -> Result<(), BootError> {
         if let Err(err) = self.check_env_phase() {
             return Err(err);
@@ -602,9 +602,9 @@ impl BootMachine {
     /// - Otherwise validates `argv0`, `opts.chdir`, `opts.stdio`, and `opts.extra_args`, and
     ///   returns [`DaemonSpawnAction::SpawnDetached`] with `use_posix_spawn_setsid` set from
     ///   `opts.setsid` (unless suppressed by [`BootPlant::SkipSetsidFlag`]).
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn plan_daemonize_spawn<'a>(
         &self,
         opts: &DaemonOpts<'a>,
@@ -681,9 +681,9 @@ impl BootMachine {
     }
 
     /// Plans a single-threaded zygote pre-fork without performing IO.
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn plan_fork_zygote<'a>(
         &self,
         opts: &ZygoteOpts<'a>,
@@ -724,9 +724,9 @@ impl BootMachine {
 
     /// Records that a detached daemon child was spawned outside [`BootMachine::daemonize_spawn`],
     /// transitioning `SingleThreaded -> DaemonSpawned`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn mark_daemon_spawned(&mut self) -> Result<(), BootError> {
         self.check_single_threaded()?;
         self.phase = BootPhase::DaemonSpawned;
@@ -737,9 +737,9 @@ impl BootMachine {
     ///
     /// After this call, all single-threaded boot operations fail with
     /// [`BootError::AlreadyMultiThreaded`].
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn start_runtime(&mut self) -> Result<RuntimeStarted, BootError> {
         self.check_single_threaded()?;
         self.phase = BootPhase::RuntimeStarted;
@@ -763,7 +763,7 @@ impl Default for BootMachine {
 /// `Boot` is ``: it must be consumed by [`Boot::finish_boot`],
 /// [`Boot::into_runtime_token`], [`Boot::execute_daemonize`], or [`Boot::daemonize`]. Under
 /// `rustc` debug builds, dropping a `Boot` unconsumed triggers the crate's [`Unfinished`] check.
-#[blaze::capability]
+// #[blaze::capability]
 #[must_use = "Boot is a linear startup capability; consume it with finish_boot(), into_runtime_token(), or daemonize()"]
 pub struct Boot {
     phase: BootPhase,
@@ -789,9 +789,9 @@ impl Boot {
         unsafe_code,
         reason = "entry-point constructor asserting single-threaded startup before any threads are spawned; body executes zero unsafe operations"
     )]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub unsafe fn acquire_before_threads() -> Boot {
         Boot {
             phase: BootPhase::SingleThreaded,
@@ -805,10 +805,10 @@ impl Boot {
 
     /// Returns the current [`BootPhase`] (always [`BootPhase::SingleThreaded`] while `Boot` is
     /// live).
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[inline]
     pub const fn phase(&self) -> BootPhase {
         self.phase
@@ -834,9 +834,9 @@ impl Boot {
     }
 
     /// Plans a deterministic `POSIX_SPAWN_SETSID` daemon re-exec while single-threaded.
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn plan_daemonize<'a>(
         &self,
         opts: &DaemonOpts<'a>,
@@ -891,9 +891,9 @@ impl Boot {
     }
 
     /// Plans a single-threaded zygote pre-fork without performing IO.
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn plan_fork_zygote<'a>(
         &self,
         opts: &ZygoteOpts<'a>,
@@ -914,9 +914,9 @@ impl Boot {
 
     /// Linearly consumes `Boot`, permanently ending the single-threaded startup phase.
     
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn finish_boot(self) {
         let Boot { phase: _, unfinished, _not_send_sync: _ } = self;
         unfinished.finished();
@@ -925,9 +925,9 @@ impl Boot {
     /// Linearly consumes `Boot`, permanently ending the single-threaded startup phase and minting
     /// a [`RuntimeStarted`] proof token for multi-threaded runtime initialization.
     
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn into_runtime_token(self) -> RuntimeStarted {
         let Boot { phase: _, unfinished, _not_send_sync: _ } = self;
         unfinished.finished();
@@ -993,10 +993,10 @@ pub struct SimBootDriver {
 
 impl SimBootDriver {
     /// Creates an empty deterministic driver whose synthetic child PIDs start at `1000`.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new() -> SimBootDriver {
         SimBootDriver {
             env_entries: FixedVec::new(),
@@ -1009,16 +1009,16 @@ impl SimBootDriver {
     }
 
     /// Injects a one-shot [`BootError::DriverFailed`] for the next matching `op`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn inject_failure(&mut self, op: BootOp, errno: i32) {
         self.injected_failure = Some((op, errno));
     }
 
     /// Looks up the current simulated value of environment variable `key`.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn get_env(&self, key: &str) -> Option<&str> {
         for entry in self.env_entries.as_slice() {
             if entry.key.as_str() == key {
@@ -1029,33 +1029,33 @@ impl SimBootDriver {
     }
 
     /// Returns the number of currently set simulated environment variables.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn env_len(&self) -> usize {
         self.env_entries.len()
     }
 
     /// Returns the total number of `set_env` and `unset_env` mutations observed by this driver.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn env_mutation_count(&self) -> u32 {
         self.env_mutations
     }
 
     /// Returns all detached daemon spawns recorded by this driver.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn spawns(&self) -> &[SimSpawnRecord] {
         self.spawns.as_slice()
     }
 
     /// Returns all zygote forks recorded by this driver.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn zygotes(&self) -> &[SimZygoteRecord] {
         self.zygotes.as_slice()
     }

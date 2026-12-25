@@ -1,7 +1,7 @@
 //! Canonical `BLZENV01` lockfile codec, Rule-74 [`VerifiedEnvLock`] proof type, and strict
 //! Git-repository lockfile enforcement (`validate_repo_env`, Rule 3: zero silent drift).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{Arena, LinearGuard, cap::String};
 use blaze_text::{Put, Writes};

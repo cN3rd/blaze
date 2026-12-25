@@ -1,7 +1,7 @@
 //! [`RelPath`]: a path beneath one root, in its one canonical spelling (lib.rs, "Paths are
 //! checked UTF-8"), and [`normalize_into`], which makes one from a spelling a run used.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;

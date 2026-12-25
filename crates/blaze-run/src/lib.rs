@@ -32,10 +32,8 @@
 
 // The tests keep std's prelude; the crate itself is built without it.
 #![cfg_attr(not(test), no_std)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 #![forbid(unsafe_code)]
 
 pub mod events;

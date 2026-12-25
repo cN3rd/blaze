@@ -30,7 +30,7 @@
 //! later span's copy whole, and the later element is drawn from it as before. Nothing in the
 //! later element refers to the earlier one once it is recorded.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 #[cfg(feature = "edge-first")]
 use core::cell::Cell;
@@ -68,9 +68,9 @@ const REPLAY: &str = "vec: replay an earlier element";
 /// `earlier`, and the form equal one time in two, up and down one in four each. 0 when there is
 /// no earlier element.
 #[cfg(feature = "edge-first")]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn replay_part(raw: u64, earlier: u64) -> u64 {
     let high = raw >> 32;
     if earlier == 0 || high % REPLAY_ONE_IN != 0 {
@@ -188,8 +188,8 @@ impl Drop for Shaping {
 #[cfg(feature = "edge-first")]
 impl Shaping {
     /// Empty, allocating nothing.
-    #[blaze::nopanic]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::nonblocking]
     pub(crate) fn new() -> Shaping {
         Shaping {
             taken: CapVec::new(),
@@ -278,9 +278,9 @@ enum Last {
 /// `choice`'s value moved as `last` says, kept in `0..=most`; a choice whose `most` is 0 has
 /// no neighbour and stays.
 #[cfg(feature = "edge-first")]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn nudged(choice: Choice, last: Last) -> u64 {
     match last {
         Last::Same => choice.value,
@@ -442,17 +442,17 @@ pub struct Swarm {
 #[cfg(feature = "edge-first")]
 impl Swarm {
     /// Whether kind `kind` is on this case (false past the kinds).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_on(&self, kind: usize) -> bool {
         kind < self.kinds && self.on & (1u64 << kind) != 0
     }
 
     /// How many kinds are on: at least one.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn on_count(&self) -> usize {
         self.count
     }

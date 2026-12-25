@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "verified_by attribute and Verified* proof-token constructor spellings checked by verified-by-construction"]
+// #![blaze::spelling_table = "verified_by attribute and Verified* proof-token constructor spellings checked by verified-by-construction"]
 //! `verified-by-construction` (`blaze::verified_by_construction`, deny-by-default, Rule 74):
 //! enforces `#[blaze::verified_by(verifier_fn)]` proof-token invariants at item grain:
 //!

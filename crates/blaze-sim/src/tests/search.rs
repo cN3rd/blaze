@@ -1,10 +1,10 @@
 //! The search and the shrinker, tested with the engine itself: a test draws its parameters with
 //! `crate::check`, runs `crate::search` over an inner body and judges the verdict.
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 use blaze_int::splitmix::SplitMixExt;
 use std::cell::Cell;

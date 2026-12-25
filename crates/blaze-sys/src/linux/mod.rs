@@ -127,8 +127,8 @@ pub use wait::{
 pub use wait::{futex_wait_bitset_shared, futex_wait_shared, futex_wake_shared};
 
 /// Read a fixed-width field from a possibly unaligned kernel record.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn take<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
     let field = bytes.get(at..at.checked_add(N)?)?;
     match field.try_into() {

@@ -11,7 +11,7 @@
 //! Every accepted rewrite emits a BLAKE3-sealed [`ValidatedTransformProof`] so optimizer passes
 //! leave the trusted computing base (TCB).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;

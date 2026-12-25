@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "flat container type names checked by the token-level pointer-chasing-collection lint"]
+// #![blaze::spelling_table = "flat container type names checked by the token-level pointer-chasing-collection lint"]
 //! `pointer-chasing-collection` (`blaze::pointer_chasing_collection`): warns by default on
 //! cache-hostile pointer-chasing collections (`LinkedList` and `Vec<Box<dyn ...>>`) that incur
 //! pointer misses and defeat NEON vectorization and inlining, suggesting flat `Vec`/`VecDeque`,

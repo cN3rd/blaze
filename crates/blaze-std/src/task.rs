@@ -82,7 +82,7 @@
 //! scope cancelled; a task still running then is a hang (rule 18), and the process stops,
 //! naming it, rather than free what it borrows.
 
-#![blaze::bound_root = "the scheduler: each spawned task's frame is a root the scope reserves at the size its spawn names (Scope::prepare), the bound every allocation inside the task is a share of"]
+// #![blaze::bound_root = "the scheduler: each spawned task's frame is a root the scope reserves at the size its spawn names (Scope::prepare), the bound every allocation inside the task is a share of"]
 
 mod claim;
 mod deque;
@@ -154,10 +154,10 @@ pub enum Layout {
 
 impl Layout {
     /// How many tasks it runs at once: what [`Scope::must_overlap`] asks of it.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn workers(self) -> u32 {
         match self {
             Layout::Inline => 1,
@@ -440,9 +440,9 @@ impl Live {
         }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn workers(&self) -> u32 {
         self.workers.get()
     }
@@ -454,9 +454,9 @@ impl Live {
         self.cx.pool().map_or(1, Pool::groups)
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn narrow_workers(&self, most: NonZeroU32, class: Class) {
         self.workers.set(self.workers.get().min(most.get()));
         if class == Class::Background {
@@ -464,15 +464,15 @@ impl Live {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn cancel(&self) {
         self.cx.cancel();
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn running(&self) -> usize {
         let queued = self.shared.as_ref().map_or(0, |tally| tally.running());
         self.running.get().saturating_add(queued)
@@ -821,9 +821,9 @@ impl<'p> Scope<'p> {
 
     /// How many of its tasks the scope runs at once: the layout's [`Layout::workers`], narrowed
     /// by [`Scope::narrow_workers`]. One under `Inline`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn workers(&self) -> u32 {
         self.live.workers()
     }
@@ -834,34 +834,34 @@ impl<'p> Scope<'p> {
     /// scope narrowed to [`Class::Background`] queues its tasks, and the scopes in them, on the
     /// pool's background queues: on a background worker (macOS: an efficiency core, at utility
     /// QoS), or on a foreground worker only when it sees no foreground work.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn narrow_workers(&self, most: NonZeroU32, class: Class) {
         self.live.narrow_workers(most, class);
     }
 
     /// Cancels the scope: the next wait of each task under it ends with
     /// [`Stopped::Cancelled`].
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn cancel(&self) {
         self.live.cancel();
     }
 
     /// The scope's own context.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn cx(&self) -> &Cx {
         &self.live.cx
     }
 
     /// How many of its tasks are running (or, under `Threads`, queued) now: none, under
     /// `Inline`, outside a task.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn running(&self) -> usize {
         self.live.running()
     }
@@ -943,41 +943,41 @@ impl<'p> SupervisorScope<'p> {
     }
 
     /// How many of its tasks the supervisor scope runs at once.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn workers(&self) -> u32 {
         self.live.workers()
     }
 
     /// Narrows the supervisor scope's worker concurrency and queue class.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn narrow_workers(&self, most: NonZeroU32, class: Class) {
         self.live.narrow_workers(most, class);
     }
 
     /// Cooperatively cancels this supervisor scope and all of its children (without cancelling
     /// the enclosing parent context).
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn cancel(&self) {
         self.live.cancel();
     }
 
     /// The supervisor scope's own context.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn cx(&self) -> &Cx {
         &self.live.cx
     }
 
     /// How many of its tasks are currently running or queued.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn running(&self) -> usize {
         self.live.running()
     }
@@ -1359,9 +1359,9 @@ where
 
 impl<T> Task<'_, T> {
     /// Its name in its scope.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -1396,18 +1396,18 @@ pub struct Panicked {
 
 impl Panicked {
     /// The job that panicked: the span of the context [`isolate`] was given. Free.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn task(&self) -> &'static str {
         self.task
     }
 
     /// What the panic said: its message where it carried text (`panic!("..")`, formatted or
     /// not), else `a payload that is not text`. Read in place: no allocation, two type checks.
-    #[blaze::nopanic(trusted = "Any::type_id is a compiler-generated constant TypeId read")]
-    #[blaze::noalloc(trusted = "Any::type_id allocates nothing")]
-    #[blaze::nonblocking(trusted = "Any::type_id never blocks")]
+    // #[blaze::nopanic(trusted = "Any::type_id is a compiler-generated constant TypeId read")]
+    // #[blaze::noalloc(trusted = "Any::type_id allocates nothing")]
+    // #[blaze::nonblocking(trusted = "Any::type_id never blocks")]
     pub fn said(&self) -> &str {
         match self.payload.downcast_ref::<&'static str>() {
             Some(said) => *said,

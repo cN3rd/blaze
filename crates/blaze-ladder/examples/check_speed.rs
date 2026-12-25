@@ -18,9 +18,7 @@
 //! the sums. Fills per round (the records front2 makes between rounds) are not counted.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};

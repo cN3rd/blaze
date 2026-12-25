@@ -27,9 +27,9 @@ use crate::posix::types::{gid_t, pid_t, size_t, uid_t};
 /// table's `getpid` on macOS. Cannot fail.
 ///
 /// replaces libc::getpid
-#[blaze::noalloc]
-#[blaze::nopanic]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
+// #[blaze::nonblocking]
 pub fn getpid() -> pid_t {
     #[cfg(target_os = "linux")]
     {
@@ -46,8 +46,8 @@ pub fn getpid() -> pid_t {
 ///
 /// replaces libc::geteuid
 #[cfg(target_os = "macos")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn geteuid() -> uid_t {
     // SAFETY: `uid_t geteuid(void)`: no arguments, no memory, cannot fail.
     unsafe { crate::macos::cold::geteuid() }
@@ -68,17 +68,17 @@ unsafe extern "C" {
     /// has exited). Cannot fail.
     ///
     /// replaces libc::getppid
-    #[blaze::noalloc(trusted = "POSIX getppid C syscall")]
-    #[blaze::nopanic(trusted = "POSIX getppid C syscall")]
-    #[blaze::nonblocking(trusted = "POSIX getppid never blocks")]
+    // #[blaze::noalloc(trusted = "POSIX getppid C syscall")]
+    // #[blaze::nopanic(trusted = "POSIX getppid C syscall")]
+    // #[blaze::nonblocking(trusted = "POSIX getppid never blocks")]
     pub safe fn getppid() -> pid_t;
 
     /// `getuid` (unistd.h): this process's real user id. Cannot fail.
     ///
     /// replaces libc::getuid
-    #[blaze::noalloc(trusted = "POSIX getuid C syscall")]
-    #[blaze::nopanic(trusted = "POSIX getuid C syscall")]
-    #[blaze::nonblocking(trusted = "POSIX getuid never blocks")]
+    // #[blaze::noalloc(trusted = "POSIX getuid C syscall")]
+    // #[blaze::nopanic(trusted = "POSIX getuid C syscall")]
+    // #[blaze::nonblocking(trusted = "POSIX getuid never blocks")]
     pub safe fn getuid() -> uid_t;
 
     /// `setpgid` (unistd.h): process `pid` (0: this one) moved to the group `group` (0: a new
@@ -86,8 +86,8 @@ unsafe extern "C" {
     /// [`crate::linux::host::setpgid`], typed.
     ///
     /// replaces libc::setpgid
-    #[blaze::noalloc(trusted = "POSIX setpgid C syscall")]
-    #[blaze::nopanic(trusted = "POSIX setpgid C syscall")]
+    // #[blaze::noalloc(trusted = "POSIX setpgid C syscall")]
+    // #[blaze::nopanic(trusted = "POSIX setpgid C syscall")]
     pub safe fn setpgid(pid: pid_t, group: pid_t) -> c_int;
 
     /// `setsid` (unistd.h): a new session and group led by this process, with no controlling
@@ -95,8 +95,8 @@ unsafe extern "C" {
     /// [`crate::linux::host::setsid`], typed.
     ///
     /// replaces libc::setsid
-    #[blaze::noalloc(trusted = "POSIX setsid C syscall")]
-    #[blaze::nopanic(trusted = "POSIX setsid C syscall")]
+    // #[blaze::noalloc(trusted = "POSIX setsid C syscall")]
+    // #[blaze::nopanic(trusted = "POSIX setsid C syscall")]
     pub safe fn setsid() -> pid_t;
 
     /// `sysconf` (unistd.h): a value of the system's configuration (`_SC_*`); -1 for a name
@@ -107,8 +107,8 @@ unsafe extern "C" {
     /// replaces libc::sysconf (macOS only; for `_SC_PAGESIZE` and `_SC_CLK_TCK` the replacement
     /// is `crate::facts::Aux`'s `page_size()` / `clock_ticks()`, which needs the runtime's `Aux`
     /// at the site: not for the port's first pass, leave such a site and list it)
-    #[blaze::noalloc(trusted = "POSIX sysconf C call")]
-    #[blaze::nopanic(trusted = "POSIX sysconf C call")]
+    // #[blaze::noalloc(trusted = "POSIX sysconf C call")]
+    // #[blaze::nopanic(trusted = "POSIX sysconf C call")]
     pub safe fn sysconf(name: c_int) -> c_long;
 }
 
@@ -118,8 +118,8 @@ unsafe extern "C" {
 /// on itself, the parent too, whichever runs first). A system call on Linux.
 ///
 /// replaces libc::setpgid (the typed form)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn set_process_group(pid: pid_t, group: pid_t) -> Result<(), Errno> {
     #[cfg(target_os = "linux")]
     {
@@ -136,8 +136,8 @@ pub fn set_process_group(pid: pid_t, group: pid_t) -> Result<(), Errno> {
 /// reads only `errno`.
 ///
 /// replaces libc::setsid (the typed form)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn new_session() -> Result<pid_t, Errno> {
     #[cfg(target_os = "linux")]
     {
@@ -155,8 +155,8 @@ pub fn new_session() -> Result<pid_t, Errno> {
 /// through [`crate::macos::cold::getsid`] on macOS.
 ///
 /// replaces libc::getsid
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn getsid(pid: pid_t) -> Result<pid_t, Errno> {
     #[cfg(target_os = "linux")]
     {
@@ -189,8 +189,8 @@ unsafe extern "C" {
     /// no C-library symbol on Linux).
     ///
     /// replaces libc::sysconf
-    #[blaze::noalloc(trusted = "POSIX sysconf C call")]
-    #[blaze::nopanic(trusted = "POSIX sysconf C call")]
+    // #[blaze::noalloc(trusted = "POSIX sysconf C call")]
+    // #[blaze::nopanic(trusted = "POSIX sysconf C call")]
     pub safe fn sysconf(name: c_int) -> c_long;
 }
 
@@ -254,8 +254,8 @@ pub use crate::macos::cold::sysctlbyname;
 ///
 /// replaces libc::sysctlbyname (the typed form)
 #[cfg(target_os = "macos")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn sysctl_bytes(name: &core::ffi::CStr, into: &mut [u8]) -> Result<Option<usize>, Errno> {
     let mut len = into.len();
     // SAFETY: `name` is a live NUL-terminated string; `into` is live memory of `len` bytes the
@@ -320,8 +320,8 @@ unsafe extern "C" {
     /// macOS only: Linux's is [`crate::linux::host::uname`], typed.
     ///
     /// replaces libc::uname
-    #[blaze::noalloc(trusted = "POSIX uname C syscall")]
-    #[blaze::nopanic(trusted = "POSIX uname C syscall")]
+    // #[blaze::noalloc(trusted = "POSIX uname C syscall")]
+    // #[blaze::nopanic(trusted = "POSIX uname C syscall")]
     pub fn uname(name: *mut utsname) -> c_int;
 }
 
@@ -329,8 +329,8 @@ unsafe extern "C" {
 /// Linux. Used by the facts a proc-macro pin and the allocator's huge-page check read.
 ///
 /// replaces libc::uname (the typed form)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn system_name() -> Result<utsname, Errno> {
     #[cfg(target_os = "linux")]
     {
@@ -406,8 +406,8 @@ unsafe extern "C" {
     /// no C-library symbol on Linux).
     ///
     /// replaces libc::getpwuid_r
-    #[blaze::noalloc(trusted = "POSIX getpwuid_r C call")]
-    #[blaze::nopanic(trusted = "POSIX getpwuid_r C call")]
+    // #[blaze::noalloc(trusted = "POSIX getpwuid_r C call")]
+    // #[blaze::nopanic(trusted = "POSIX getpwuid_r C call")]
     pub fn getpwuid_r(
         uid: uid_t,
         entry: *mut passwd,
@@ -473,8 +473,8 @@ unsafe extern "C" {
     /// the error's number returned (`ERANGE`: a larger buffer is needed).
     ///
     /// replaces libc::getpwuid_r
-    #[blaze::noalloc(trusted = "POSIX getpwuid_r C call")]
-    #[blaze::nopanic(trusted = "POSIX getpwuid_r C call")]
+    // #[blaze::noalloc(trusted = "POSIX getpwuid_r C call")]
+    // #[blaze::nopanic(trusted = "POSIX getpwuid_r C call")]
     pub fn getpwuid_r(uid: uid_t, entry: *mut passwd, buffer: *mut c_char, len: size_t, found: *mut *mut passwd) -> c_int;
 
     /// `getpwuid` (pwd.h): the entry for `uid` in the library's own static storage, valid
@@ -482,8 +482,8 @@ unsafe extern "C" {
     /// [`getpwuid_r`].
     ///
     /// replaces libc::getpwuid
-    #[blaze::noalloc(trusted = "POSIX getpwuid C call")]
-    #[blaze::nopanic(trusted = "POSIX getpwuid C call")]
+    // #[blaze::noalloc(trusted = "POSIX getpwuid C call")]
+    // #[blaze::nopanic(trusted = "POSIX getpwuid C call")]
     pub fn getpwuid(uid: uid_t) -> *mut passwd;
 }
 
@@ -556,8 +556,8 @@ pub const RLIM_INFINITY: rlim_t = 0x7fff_ffff_ffff_ffff;
 ///
 /// replaces libc::getrlimit
 #[cfg(target_os = "macos")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn getrlimit(resource: c_int, limit: *mut rlimit) -> c_int {
     // SAFETY: the caller supplies writable rlimit storage. The void pointer preserves its layout and provenance.
     unsafe { crate::macos::cold::getrlimit(resource, limit.cast()) }
@@ -569,8 +569,8 @@ pub unsafe fn getrlimit(resource: c_int, limit: *mut rlimit) -> c_int {
 ///
 /// replaces libc::getrlimit (the typed form)
 /// replaces libc::prlimit (blaze_sys::linux::host::prlimit64(pid, Resource, Option<&Rlimit>) on Linux, which this calls; macOS has no prlimit)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn resource_limit(resource: c_int) -> Result<rlimit, Errno> {
     #[cfg(target_os = "linux")]
     {
@@ -612,8 +612,8 @@ pub type rusage = crate::macos::Rusage;
 /// system call on Linux ([`crate::linux::getrusage`]) and through the cold table on macOS.
 ///
 /// replaces libc::getrusage(libc::RUSAGE_SELF, ..) (the typed form)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn process_rusage() -> Result<rusage, Errno> {
     #[cfg(target_os = "linux")]
     {
@@ -653,8 +653,8 @@ pub type cpu_set_t = crate::linux::host::CpuSet;
 ///
 /// replaces libc::CPU_SET
 #[cfg(target_os = "linux")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn CPU_SET(cpu: usize, set: &mut cpu_set_t) {
     set.insert(cpu);
 }
@@ -665,8 +665,8 @@ pub fn CPU_SET(cpu: usize, set: &mut cpu_set_t) {
 ///
 /// replaces libc::sched_setaffinity (the typed form)
 #[cfg(target_os = "linux")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn set_affinity(set: &cpu_set_t) -> Result<(), Errno> {
     crate::linux::host::sched_setaffinity(0, set)
 }
@@ -677,8 +677,8 @@ pub fn set_affinity(set: &cpu_set_t) -> Result<(), Errno> {
 ///
 /// replaces libc::sched_getaffinity (the typed form)
 #[cfg(target_os = "linux")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn affinity() -> Result<cpu_set_t, Errno> {
     crate::linux::host::sched_getaffinity(0)
 }

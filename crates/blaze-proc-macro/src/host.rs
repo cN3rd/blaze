@@ -1,4 +1,4 @@
-#![blaze::host_glue]
+// #![blaze::host_glue]
 //! Direct in-process native ARM64/host proc-macro execution: `blaze-sys` `dlopen` + `dlsym`
 //! once per module key, invoking `blaze_proc_macro_expand` directly on the calling worker thread
 //! with [`BlazePmHostCallbacks`] (~2 ns call overhead, zero Wasmtime, zero Cranelift, zero child

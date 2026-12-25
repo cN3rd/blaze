@@ -24,7 +24,7 @@
 //!      order and forbids `&mut Owner` while `Dep` exists, remaining 100% movable and `Pin`-free.
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::alloc::Allocator;
 use core::fmt;

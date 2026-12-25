@@ -93,8 +93,8 @@ const _: () = {
 };
 
 impl Sqe {
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn open_direct(dir: Fd, path: *const u8, direct_slot: u16) -> Self {
         Self {
             opcode: OP_OPENAT,
@@ -108,8 +108,8 @@ impl Sqe {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn read_fixed(
         direct_slot: u16,
         buf_index: u16,
@@ -129,8 +129,8 @@ impl Sqe {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn read_probe_1b(direct_slot: u16, addr: *mut u8, offset: u64) -> Self {
         Self {
             opcode: OP_READ,
@@ -143,8 +143,8 @@ impl Sqe {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn close_direct(direct_slot: u16) -> Self {
         Self {
             opcode: OP_CLOSE,
@@ -153,8 +153,8 @@ impl Sqe {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn write_fixed(
         direct_slot: u16,
         buf_index: u16,
@@ -175,28 +175,28 @@ impl Sqe {
     }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn os(op: BulkOp, errno: Errno) -> BulkError {
     BulkError::Os { op, errno }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn registration_error(errno: Errno) -> BulkError {
     os(BulkOp::RingRegister, errno)
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn invalid(op: BulkOp, what: &'static str) -> BulkError {
     BulkError::InvalidArg { op, what }
 }
 
 // Each io_uring field has a fixed ABI width. TryFromIntError carries no
 // payload, so identify the operation and field that overflowed.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn ring_field<T>(
     value: Result<T, core::num::TryFromIntError>,
     op: BulkOp,
@@ -208,8 +208,8 @@ fn ring_field<T>(
     Ok(value)
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn completion(res: i32) -> Result<usize, Errno> {
     if res < 0 {
         let code = u16::try_from(res.unsigned_abs()).map_err(crate::overflow)?;
@@ -219,8 +219,8 @@ fn completion(res: i32) -> Result<usize, Errno> {
     }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn retryable(errno: Errno) -> bool {
     matches!(errno, Errno::Intr | Errno::Again)
 }
@@ -231,7 +231,7 @@ struct Mapping {
 }
 
 impl Mapping {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn new(fd: Fd, len: usize, offset: u64) -> Result<Self, BulkError> {
         // SAFETY: kernel-chosen address, live ring fd and checked queue length. Only atomic
         // cursors and raw volatile entries access the shared mapping.
@@ -241,8 +241,8 @@ impl Mapping {
         Ok(Self { ptr, len })
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn at<T>(&self, offset: u32) -> *mut T {
         self.ptr.as_ptr().wrapping_add(crate::u32_to_usize(offset)).cast()
     }
@@ -257,8 +257,8 @@ impl Drop for Mapping {
     }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn queue_len<T>(start: u32, entries: u32) -> Result<usize, BulkError> {
     crate::u32_to_usize(entries)
         .checked_mul(size_of::<T>())
@@ -293,12 +293,12 @@ unsafe impl Send for LinuxBulkRing {}
 
 impl LinuxBulkRing {
     /// Creates a per-core `io_uring` ring and installs a sparse direct file table.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new() -> Result<Self, BulkError> {
         Self::with_flags(SetupFlags::SINGLE_ISSUER | SetupFlags::COOP_TASKRUN | SetupFlags::SUBMIT_ALL)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn with_flags(flags: SetupFlags) -> Result<Self, BulkError> {
         // Error recovery can retract unconsumed work only with no polling submitter.
         if flags.bits() & SetupFlags::SQ_POLL.bits() != 0 {
@@ -350,8 +350,8 @@ impl LinuxBulkRing {
         Ok(Self { fd: Ok(fd), sq, cq, sqes, registered: None, params })
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn fd(&self) -> Result<Fd, Errno> {
         match &self.fd {
             Ok(fd) => Ok(fd.fd()),
@@ -359,7 +359,7 @@ impl LinuxBulkRing {
         }
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn set_file(&mut self, slot: u32, fd: i32) -> Result<(), Errno> {
         let ring_fd = self.fd()?;
         let update = RsrcUpdate2 {
@@ -372,14 +372,14 @@ impl LinuxBulkRing {
         unsafe { io_uring_register(ring_fd, Register::FilesUpdate2(&update)) }
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn clear_file(&mut self, slot: u32) {
         if let Err(errno) = self.set_file(slot, -1) {
             self.fd = Err(errno);
         }
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn register_pool(&mut self, pool: &FixedSlabPool) -> Result<(), BulkError> {
         let fd = self.fd().map_err(registration_error)?;
         let key = RegisteredPool {
@@ -419,7 +419,7 @@ impl LinuxBulkRing {
     ///
     /// Each SQE must produce exactly one CQE. Keep input paths and write sources readable
     /// and unchanged and read destinations disjoint and exclusive until return.
-    #[blaze::noalloc(trusted = "io_uring submission/completion ring uses only stack arrays and pre-registered slabs")]
+    // #[blaze::noalloc(trusted = "io_uring submission/completion ring uses only stack arrays and pre-registered slabs")]
     unsafe fn run(
         &mut self,
         sqes: &[Sqe],
@@ -537,8 +537,8 @@ enum RingRef<'a> {
 }
 
 impl RingRef<'_> {
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn get_mut(&mut self) -> &mut LinuxBulkRing {
         match self {
             Self::Owned(ring) => ring,
@@ -557,13 +557,13 @@ pub struct LinuxBulkReader<'a> {
 
 impl LinuxBulkReader<'static> {
     /// Creates a per-core `io_uring` bulk reader anchored at the current working directory.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new() -> Result<Self, BulkError> {
         Self::new_at(CWD)
     }
 
     /// Creates a per-core `io_uring` bulk reader anchored at directory descriptor `dir`.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new_at(dir: Fd) -> Result<Self, BulkError> {
         let ring = LinuxBulkRing::new()?;
         Ok(Self {
@@ -575,7 +575,7 @@ impl LinuxBulkReader<'static> {
 }
 
 impl LinuxBulkReader<'_> {
-    #[blaze::noalloc(trusted = "io_uring read batch uses only stack arrays and pre-registered slabs")]
+    // #[blaze::noalloc(trusted = "io_uring read batch uses only stack arrays and pre-registered slabs")]
     fn read_chunk(
         &mut self,
         base_index: usize,
@@ -801,7 +801,7 @@ impl LinuxBulkReader<'_> {
 }
 
 impl BulkReader for LinuxBulkReader<'_> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn read_batch_into_slab(
         &mut self,
         requests: &[BatchReadReq<'_>],
@@ -857,7 +857,7 @@ impl BulkReader for LinuxBulkReader<'_> {
         Ok(total_ok)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn read_file_into_slot(
         &mut self,
         path: &[u8],
@@ -872,8 +872,8 @@ impl BulkReader for LinuxBulkReader<'_> {
         result
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn stats(&self) -> BulkStats {
         self.stats.get()
     }
@@ -887,7 +887,7 @@ pub struct LinuxSliceWriter<'a> {
     stats: Stats<'a>,
 }
 
-#[blaze::noalloc]
+// #[blaze::noalloc]
 fn open_output_linux(dir: Fd, path: &[u8], flags: OpenFlags) -> Result<OwnedFd, BulkError> {
     let mut buffer = [0u8; UNIX_PATH_BYTES];
     let path = unix_path(path, &mut buffer, 0)?;
@@ -897,14 +897,14 @@ fn open_output_linux(dir: Fd, path: &[u8], flags: OpenFlags) -> Result<OwnedFd, 
 
 impl LinuxSliceWriter<'static> {
     /// Opens an existing output file relative to `dir` for disjoint fixed-buffer writes.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn open_at(dir: Fd, path: &[u8]) -> Result<Self, BulkError> {
         let file = open_output_linux(dir, path, OpenFlags::NONE)?;
         Self::from_owned_fd(file)
     }
 
     /// Creates or truncates an output file relative to `dir` for disjoint fixed-buffer writes.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn create_at(dir: Fd, path: &[u8]) -> Result<Self, BulkError> {
         let file = open_output_linux(dir, path, OpenFlags::CREATE | OpenFlags::TRUNCATE)?;
         Self::from_owned_fd(file)
@@ -912,19 +912,19 @@ impl LinuxSliceWriter<'static> {
 
     /// Takes ownership of an already-open writable descriptor and binds it into slot 0 of a ring.
     /// Refuses `O_APPEND` descriptors since Linux `WRITE_FIXED` ignores explicit offsets on them.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn from_owned_fd(file: OwnedFd) -> Result<Self, BulkError> {
         Self::bind(file, SetupFlags::SINGLE_ISSUER | SetupFlags::COOP_TASKRUN | SetupFlags::SUBMIT_ALL)
     }
 
     /// Binds an output descriptor to a ring that can be used by different workers in turn.
     /// The caller still needs exclusive access for each submission.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn from_owned_fd_worker_pool(file: OwnedFd) -> Result<Self, BulkError> {
         Self::bind(file, SetupFlags::SUBMIT_ALL)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn bind(file: OwnedFd, flags: SetupFlags) -> Result<Self, BulkError> {
         let open_flags = crate::linux::fdctl::status_flags(file.fd())
             .map_err(|errno| os(BulkOp::Open, errno))?;
@@ -962,7 +962,7 @@ struct PendingWrite {
 
 impl LinuxSliceWriter<'_> {
     /// Sizes an open output before assigning disjoint slices to worker rings.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn prepare_file(fd: Fd, total_bytes: u64) -> Result<(), BulkError> {
         if total_bytes > u64::from_ne_bytes(i64::MAX.to_ne_bytes()) {
             return Err(invalid(BulkOp::Preallocate, "output length exceeds signed file offset"));
@@ -976,7 +976,7 @@ impl LinuxSliceWriter<'_> {
         ftruncate(fd, total_bytes).map_err(|errno| os(BulkOp::Preallocate, errno))
     }
 
-    #[blaze::noalloc(trusted = "io_uring fixed-write batch uses only stack arrays and pre-registered slabs")]
+    // #[blaze::noalloc(trusted = "io_uring fixed-write batch uses only stack arrays and pre-registered slabs")]
     fn submit_fixed_chunk(
         &mut self,
         pool: &FixedSlabPool,
@@ -1100,12 +1100,12 @@ impl LinuxSliceWriter<'_> {
 }
 
 impl SliceWriter for LinuxSliceWriter<'_> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn prepare_output(&mut self, total_bytes: u64) -> Result<(), BulkError> {
         Self::prepare_file(self.file.fd(), total_bytes)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn write_disjoint_slices(
         &mut self,
         pool: &mut FixedSlabPool,
@@ -1152,7 +1152,7 @@ impl SliceWriter for LinuxSliceWriter<'_> {
         Ok(total)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn write_fixed_slices(
         &mut self,
         pool: &FixedSlabPool,
@@ -1170,20 +1170,20 @@ impl SliceWriter for LinuxSliceWriter<'_> {
         Ok(total)
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn sync_data(&mut self) -> Result<(), BulkError> {
         fdatasync(self.file.fd()).map_err(|errno| os(BulkOp::SyncData, errno))
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn sync_full(&mut self) -> Result<(), BulkError> {
         fsync(self.file.fd()).map_err(|errno| os(BulkOp::SyncFull, errno))
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn stats(&self) -> BulkStats {
         self.stats.get()
     }
@@ -1200,13 +1200,13 @@ pub struct LinuxBulkIo {
 
 impl LinuxBulkIo {
     /// Creates a per-core Linux bulk I/O context anchored at the current working directory.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new() -> Result<Self, BulkError> {
         Self::new_at(CWD)
     }
 
     /// Creates a per-core Linux bulk I/O context anchored at directory descriptor `dir`.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new_at(dir: Fd) -> Result<Self, BulkError> {
         Ok(Self { dir, ring: LinuxBulkRing::new()?, stats: BulkStats::default() })
     }
@@ -1217,8 +1217,8 @@ impl BulkIo for LinuxBulkIo {
     type Writer<'a> = LinuxSliceWriter<'a>;
     type RoMap = SealedRoMap;
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn reader(&mut self) -> Self::Reader<'_> {
         LinuxBulkReader {
             dir: self.dir,
@@ -1227,7 +1227,7 @@ impl BulkIo for LinuxBulkIo {
         }
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn open_writer(&mut self, path: &[u8], total_bytes: u64) -> Result<Self::Writer<'_>, BulkError> {
         if total_bytes > u64::from_ne_bytes(i64::MAX.to_ne_bytes()) {
             return Err(invalid(BulkOp::Preallocate, "output length exceeds signed file offset"));
@@ -1245,7 +1245,7 @@ impl BulkIo for LinuxBulkIo {
         Ok(writer)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     unsafe fn open_ro_map(&mut self, path: &[u8]) -> Result<Self::RoMap, BulkError> {
         let mut buffer = [0u8; UNIX_PATH_BYTES];
         let path = unix_path(path, &mut buffer, 0)?;
@@ -1253,8 +1253,8 @@ impl BulkIo for LinuxBulkIo {
         unsafe { SealedRoMap::open_at(self.dir, path, &mut self.stats) }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn stats(&self) -> BulkStats {
         self.stats
     }

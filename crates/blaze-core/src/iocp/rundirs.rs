@@ -67,10 +67,10 @@ impl RunDirs {
     }
 
     /// The directory of the run of serial `n`, made empty.
-    #[expect(
-        blaze::retry,
-        reason = "the make is redone at most twice, each after a repair (a stale tree removed, the root made); making the root up front and removing stale trees at start would leave one try"
-    )]
+    // #[expect(
+//         blaze::retry,
+//         reason = "the make is redone at most twice, each after a repair (a stale tree removed, the root made); making the root up front and removing stale trees at start would leave one try"
+//     )]
     pub(super) fn make(&mut self, n: u64) -> io::Result<PathBuf> {
         let mut name = [0u8; 48];
         let name = name_of(std::process::id(), n, &mut name);

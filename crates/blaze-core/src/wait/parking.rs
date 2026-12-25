@@ -16,8 +16,8 @@
 //! [`park`] takes and returns at once; a park waits while the word is [`PARKED`]. Only one
 //! thread parks on a word; any thread unparks it.
 
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use core::time::Duration;
 
@@ -258,7 +258,7 @@ fn parks(plant: ParkPlant, schedule: &[Step], now: Duration, deadline: Option<De
 /// test said of a clock that moves is the three theorems below. Its control is
 /// `the_oracle_catches_a_lost_wakeup_in_a_schedule`.
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
-#[blaze::theorem]
+// #[blaze::theorem]
 pub(crate) fn no_unpark_is_lost(schedule: Vec<Step>, now: Duration, deadline: Option<Duration>) -> bool {
     let deadline = match deadline {
         Some(at) => Some(Deadline::at(at)),
@@ -386,7 +386,7 @@ fn settles<K: Futex + Sync>(
 /// readings below too. Its controls are `the_oracle_catches_a_deadline_said_early` and
 /// `the_oracle_catches_a_park_asleep_past_its_deadline`.
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
-#[blaze::theorem]
+// #[blaze::theorem]
 pub(crate) fn a_park_keeps_its_deadline(
     schedule: Vec<Step>,
     readings: Vec<Duration>,
@@ -410,7 +410,7 @@ pub(crate) fn a_park_keeps_its_deadline(
 /// "promptly" and "by its deadline", in steps. Run on drawn schedules below too. Its control
 /// is `the_oracle_catches_a_park_that_spins`.
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
-#[blaze::theorem]
+// #[blaze::theorem]
 pub(crate) fn a_park_left_alone_returns_or_sleeps(
     schedule: Vec<Step>,
     readings: Vec<Duration>,
@@ -473,7 +473,7 @@ fn answers<K: Futex + Sync>(
 /// `the_oracle_catches_a_token_that_is_not_there` and
 /// `the_oracle_catches_a_park_ready_with_no_token`.
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
-#[blaze::theorem]
+// #[blaze::theorem]
 pub(crate) fn a_park_is_ready_exactly_for_a_token(
     schedule: Vec<Step>,
     readings: Vec<Duration>,

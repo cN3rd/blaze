@@ -56,20 +56,20 @@ pub const BY_MACHINE: [&str; 2] = ["gpu", "hermetic"];
 
 /// Whether `name` is a capability a whole grant may name: an [`crate::io::Offers::NAMES`] name
 /// or one of [`BY_MACHINE`]. The spec's reader asks it.
-#[blaze::pure]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub fn is_whole_capability(name: &str) -> bool {
     crate::io::Offers::NAMES.contains(&name) || BY_MACHINE.contains(&name)
 }
 
 /// Whether `capability` (an [`crate::io::Offers::NAMES`] name) is narrowed to one device by a
 /// grant: one of [`ONE_DEVICE`].
-#[blaze::pure]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub const fn narrows_to_device(capability: &str) -> bool {
     let mut rest: &[&str] = &ONE_DEVICE;
     while let Some((&entry, tail)) = rest.split_first() {

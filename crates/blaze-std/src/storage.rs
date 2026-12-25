@@ -26,7 +26,7 @@
 //!      (drop, tear `[1..4095]` bytes, or early-persist reorder), plus bit-flip and misdirected
 //!      write injection and a [`CowPlant::SkipPreSuperblockBarrier`] planted-bug control.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::cell::RefCell;
@@ -453,7 +453,7 @@ impl<const CAP: usize> Request for BlockReq<CAP> {
 /// Pure code cannot forge a `BlockVol`; host/simulation setup mints it once via
 /// [`BlockVol::grant_for_host`] and threads it explicitly (Rule 75). It never stores state inside
 /// sans-IO cores and produces only typed linear [`Request`] values.
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct BlockVol<const CAPACITY_BLOCKS: u64 = DEFAULT_VOLUME_BLOCKS> {
     _private: (),

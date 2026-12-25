@@ -32,7 +32,7 @@
 //! [`UnitCrates::join_scripts`] is given the script's outputs record; a unit with a build
 //! script and no record joined is counted apart ([`UnitCrates::build_scripts`]).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;

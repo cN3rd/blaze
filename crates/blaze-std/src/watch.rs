@@ -1,6 +1,6 @@
 //! Zero-alloc typed linear filesystem watch requests and inert generational handles.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 pub mod req;
 

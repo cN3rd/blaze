@@ -31,7 +31,7 @@
 //!   from a [`Seed`] made by its spawner (std.md, "A `Seed`"): what of a context may cross,
 //!   grown into the task's `Cx` on the thread that runs it.
 
-#![blaze::bound_root = "the task's context: a task's lazy frame and a `Cx::scratch` frame are roots made at the size the task's scheduler or its caller names, the bound each allocation of the task is a share of"]
+// #![blaze::bound_root = "the task's context: a task's lazy frame and a `Cx::scratch` frame are roots made at the size the task's scheduler or its caller names, the bound each allocation of the task is a share of"]
 
 use alloc::{rc::Rc, sync::Arc};
 use core::{
@@ -129,7 +129,7 @@ impl LocalCancel {
 /// has no cancellation (nothing can cancel it), and a task's frame is made at its first use.
 /// A hosted run's root context is no allocation and no atomic: its placement is held by the
 /// run ([`Placement::HostedRoot`]).
-#[blaze::capability]
+// #[blaze::capability]
 pub struct Cx {
     /// `None`: never; no wait or check under it reads the clock for it.
     deadline: Option<Deadline>,
@@ -304,8 +304,8 @@ impl Placed {
     }
 
     /// The task's frame, made now if this is its first use.
-    #[blaze::noalloc(trusted = "Frame::with_reserve stores scratch as a limit and initializes inline cells; no blocks are reserved until the first allocation")]
-    #[blaze::nonblocking(trusted = "core::cell::OnceCell is unsynchronized; Frame::empty fills inline cells and the frame ID is claimed by atomic compare-exchange")]
+    // #[blaze::noalloc(trusted = "Frame::with_reserve stores scratch as a limit and initializes inline cells; no blocks are reserved until the first allocation")]
+    // #[blaze::nonblocking(trusted = "core::cell::OnceCell is unsynchronized; Frame::empty fills inline cells and the frame ID is claimed by atomic compare-exchange")]
     fn frame(&self) -> &Frame {
         self.frame.get_or_init(|| match Frame::with_reserve(self.scratch, blaze_mem::Tag::Frames) {
             Ok(frame) => frame,
@@ -486,8 +486,8 @@ impl blaze_own::Share for Canceller {}
 
 impl Canceller {
     /// Cancels the scope: as [`Cx::cancel`].
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn cancel(&self) {
         self.0.set.store(true, Ordering::Release);
     }
@@ -523,8 +523,8 @@ impl Cancel {
         Arc::new(Cancel { set: AtomicBool::new(false), outer, linked })
     }
 
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn is_set(&self) -> bool {
         // Fast path: check this node once with a single Acquire load.
         if self.set.load(Ordering::Acquire) {
@@ -639,15 +639,15 @@ impl CancelSource {
     }
 
     /// Cooperatively cancels this source, its [`CancelToken`], and all descendant tokens/scopes.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn cancel(&self) {
         self.cancel.set.store(true, Ordering::Release);
     }
 
     /// Returns `true` if this source or any ancestor in its tree has been cancelled.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_cancelled(&self) -> bool {
         self.cancel.is_set()
     }
@@ -679,17 +679,17 @@ impl blaze_own::Share for CancelToken {}
 
 impl CancelToken {
     /// A zero-allocation token that is never cancelled.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn never() -> Self {
         Self { cancel: None }
     }
 
     /// Returns `true` once this token's source or any ancestor source has been cancelled.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_cancelled(&self) -> bool {
         match &self.cancel {
             Some(cancel) => cancel.is_set(),
@@ -698,8 +698,8 @@ impl CancelToken {
     }
 
     /// Returns [`Stopped::Cancelled`] naming `span` once this token is cancelled.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn check(&self, span: &'static str) -> Result<(), Stopped> {
         if self.is_cancelled() {
             Err(Stopped::Cancelled { span })
@@ -759,10 +759,10 @@ pub enum TimeoutError {
 impl TimeoutError {
     /// Maps a [`Stopped`] stop into [`TimeoutError`], turning [`Stopped::Deadline`] into
     /// [`TimeoutError::Elapsed`] and preserving every other variant losslessly.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn from_stopped(
         stopped: Stopped,
         requested: core::time::Duration,
@@ -779,10 +779,10 @@ impl TimeoutError {
     }
 
     /// Returns `true` when this error is [`TimeoutError::Elapsed`].
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn is_elapsed(&self) -> bool {
         matches!(self, Self::Elapsed { .. })
     }
@@ -978,9 +978,9 @@ impl Cx {
     }
 
     /// The deadline every wait under it ends by.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn deadline(&self) -> Deadline {
         match self.deadline {
             Some(deadline) => deadline,
@@ -989,16 +989,16 @@ impl Cx {
     }
 
     /// The span's name.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn name(&self) -> &'static str {
         self.span
     }
 
     /// Whether its scope, or a scope it is inside, was cancelled.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn cancelled(&self) -> bool {
         match &self.cancel {
             Some(cancel) => cancel.is_set(),
@@ -1007,16 +1007,16 @@ impl Cx {
     }
 
     /// Whether this context belongs to a cancellable scope (a root context has none).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn cancellable(&self) -> bool {
         self.cancel.is_some()
     }
 
     /// [`Stopped::Cancelled`] once its scope was cancelled: the line a long computation calls.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn check(&self) -> Result<(), Stopped> {
         match self.cancelled() {
             true => Err(Stopped::Cancelled { span: self.span }),
@@ -1026,15 +1026,15 @@ impl Cx {
 
     /// The task's frame, for `Vec::new_in(cx.frame())`: freed when the task ends. A root's is
     /// made at this first ask (it reserves nothing until it hands out bytes).
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn frame(&self) -> &Frame {
         self.placed().frame()
     }
 
     /// Empty bytes in the task's frame, named by the span when they run out of room.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn bytes(&self) -> Bytes<'_> {
         Bytes::new_in(self.placed().frame(), self.span)
     }
@@ -1067,17 +1067,17 @@ impl Cx {
         Ok(f(&child))
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn plant(&self) -> Plant {
         self.plant
     }
 
     /// The world it came from.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn io(&self) -> &Io {
         self.placed.io()
     }
@@ -1089,9 +1089,9 @@ impl Cx {
     }
 
     /// Whether this context's world is simulated (no real host OS/filesystem).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_simulated(&self) -> bool {
         self.io().is_sim()
     }
@@ -1489,33 +1489,33 @@ impl Cx {
     }
 
     /// The worker this context's task was placed on at its start, which it keeps.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn worker(&self) -> u32 {
         self.placed().worker.get()
     }
 
     /// Takes the task's lock-order token: `false` when it is out already.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn take_order(&self) -> bool {
         let was_out = self.placed().order_out.replace(true);
         !was_out || self.plant == Plant::OrderTokenTwice
     }
 
     /// Gives the task's lock-order token back.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn give_order(&self) {
         self.placed().order_out.set(false);
     }
 
     /// Whether this context stopped already at `now`: then a call asks nothing of the driver.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn stopped_by(&self, now: core::time::Duration) -> Result<(), Stopped> {
         if self.plant != Plant::WaitIgnoresCancel {
             self.check()?;
@@ -1530,8 +1530,8 @@ impl Cx {
 
     /// [`Cx::stopped_by`] at `io`'s now, read only when there is a deadline to compare it
     /// with: a context with none (a hello's root) asks the clock nothing.
-    #[blaze::noalloc(trusted = "Io::now reads the monotonic clock without allocating")]
-    #[blaze::nonblocking(trusted = "Io::now reads the monotonic clock without blocking")]
+    // #[blaze::noalloc(trusted = "Io::now reads the monotonic clock without allocating")]
+    // #[blaze::nonblocking(trusted = "Io::now reads the monotonic clock without blocking")]
     pub(crate) fn stopped(&self, io: &Io) -> Result<(), Stopped> {
         match self.deadline {
             Some(_) => self.stopped_by(io.now()),
@@ -1579,17 +1579,17 @@ impl Cx {
     }
 
     /// The pool its tasks are spawned on: none under `Inline`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn pool(&self) -> Option<&Pool> {
         self.placed().pool.as_ref()
     }
 
     /// Where the code holding this context runs, as its pool knows it.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn here(&self) -> Here {
         self.placed().here
     }
@@ -1599,9 +1599,9 @@ impl Cx {
     /// (the entry's thread, an `Inline` root and what is under it, a joiner that runs a task
     /// itself) it is [`crate::task::NotAWorker::Outside`] naming the span, never a made-up
     /// index. Free: one read of the task's placement.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn worker_id(&self) -> Result<crate::task::PoolWorker, crate::task::NotAWorker> {
         match self.here() {
             Here::Worker(at) => Ok(crate::task::PoolWorker::new(at)),
@@ -1616,9 +1616,9 @@ impl Cx {
     }
 
     /// The class of the scope this context is in.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn class(&self) -> Class {
         self.class
     }
@@ -1655,8 +1655,8 @@ impl Cx {
 
     /// Cancels the scope this context's cancellation is: every context sharing it, and every
     /// scope inside it.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn cancel(&self) {
         self.cancellation().set.store(true, Ordering::Release);
     }
@@ -1737,9 +1737,9 @@ impl CxSpawn {
     }
 
     /// Whether the underlying world is simulated.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_simulated(&self) -> bool {
         self.world.is_sim()
     }

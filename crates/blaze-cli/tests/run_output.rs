@@ -9,8 +9,6 @@
 //!   stdout, exit status, and executable permissions.
 
 #![cfg(unix)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 pub mod support;
 

@@ -15,8 +15,7 @@
 //! random three-literal cubes).
 
 #![forbid(unsafe_code)]
-#![feature(macro_attr, register_tool)]
-#![register_tool(blaze)]
+#![feature(macro_attr)]
 
 use core::{hint::black_box, time::Duration};
 

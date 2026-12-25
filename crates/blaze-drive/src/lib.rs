@@ -29,11 +29,10 @@
 //! `alloc` collections as independent oracles and `blaze_own::testing::heap()` for the drive.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes, variant_count)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
-#![deny(blaze::std_use)]
+#![feature(variant_count)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
+// #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 

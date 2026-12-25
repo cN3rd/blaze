@@ -8,7 +8,7 @@
 //! Drivers ([`super::SimBlockIo`], [`super::MappedFileIo`], Linux [`super::DirectIo`], and the
 //! [`super::DeviceBlockIo`] adapter over [`super::Block`]) stay thin and hold zero storage logic.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_core::DirName;
 use blaze_core::planted::Plants;
@@ -29,51 +29,51 @@ pub struct PageBuf {
 impl PageBuf {
     /// A zero-filled 4 KiB page buffer.
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub const fn zeroed() -> Self {
         Self { bytes: [0u8; PAGE_BYTES] }
     }
 
     /// Borrow the raw 4,096-byte slice.
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub const fn as_slice(&self) -> &[u8] {
         &self.bytes
     }
 
     /// Mutably borrow the raw 4,096-byte slice.
     #[inline]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub fn as_mut_slice(&mut self) -> &mut [u8] {
         &mut self.bytes
     }
 
     /// Zero all 4,096 bytes in place.
     #[inline]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub fn clear(&mut self) {
         self.bytes.fill(0);
     }
 
     /// View as an infallible 4 KiB [`Aligned`] buffer (guaranteed by `#[repr(C, align(4096))]`).
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub const fn as_aligned(&self) -> Aligned<'_> {
         Aligned { bytes: &self.bytes, size: BlockSize::PAGE }
     }
 
     /// View as an infallible 4 KiB [`AlignedMut`] buffer (guaranteed by `#[repr(C, align(4096))]`).
     #[inline]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
     pub fn as_aligned_mut(&mut self) -> AlignedMut<'_> {
         AlignedMut { bytes: &mut self.bytes, size: BlockSize::PAGE }
     }

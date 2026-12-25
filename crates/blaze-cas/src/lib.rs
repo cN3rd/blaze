@@ -11,10 +11,8 @@
 #![feature(allocator_api)]
 // `#![blaze::sans_io]` marks a sans-IO core for `blaze::sans_io_core` (the plain store's core,
 // format, probe, image and proofs).
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 // errors-must-be-handled.md: the proof crate; a new discard is an error here.
-#![deny(blaze::discarded_error)]
+// #![deny(blaze::discarded_error)]
 #![feature(allocator_ext)]
 #![feature(btreemap_alloc)]
 

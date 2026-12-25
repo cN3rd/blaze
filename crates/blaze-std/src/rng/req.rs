@@ -1,7 +1,7 @@
 //! Zero-alloc typed linear randomness requests (`blaze_core::request::FillRandom`) over
 //! caller-owned [`DmaBuf`] buffers.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 pub use blaze_core::request::{
     BufError, ByteLen, DmaBuf, FillRandom, FillRandomOpts, FsError,

@@ -13,7 +13,7 @@
 //!   emitting a sealed [`ProofCert`] on success and a self-verified concrete counterexample on
 //!   mismatch.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::brand::Brand;

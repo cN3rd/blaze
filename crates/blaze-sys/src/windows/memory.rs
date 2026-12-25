@@ -419,8 +419,8 @@ pub enum Protect {
 
 impl Protect {
     /// The `PAGE_*` value.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn bits(self) -> PAGE_PROTECTION_FLAGS {
         match self {
             Protect::NoAccess => PAGE_NOACCESS,
@@ -452,8 +452,8 @@ const CURRENT_PROCESS: Handle = Handle::INVALID;
 ///
 /// `address` is null, or the caller controls the entire page-rounded range and
 /// ensures no outstanding accesses or references conflict with its new state.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn virtual_alloc(
     address: *mut c_void,
     bytes: usize,
@@ -468,8 +468,8 @@ pub unsafe fn virtual_alloc(
 
 /// `VirtualAllocExNuma` in this process, at an address the system chooses: a new range whose
 /// pages come from NUMA node `node` when first touched.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn virtual_alloc_numa(bytes: usize, kind: Allocation, protect: Protect, node: u32) -> Result<NonNull<c_void>, WinError> {
     // SAFETY: a null address makes a new range nothing else refers to, so no reference can be
     // affected; the process is this one (its pseudo-handle).
@@ -486,8 +486,8 @@ pub fn virtual_alloc_numa(bytes: usize, kind: Allocation, protect: Protect, node
 /// The caller owns the entire page-rounded decommit range or, for [`MemFree::Release`],
 /// the entire reservation starting at `address`. No references or pending accesses
 /// may survive to affected pages, including accesses by other threads and devices.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn virtual_free(address: NonNull<c_void>, how: MemFree) -> Result<(), WinError> {
     let (bytes, kind) = match how {
         // At the reservation base, zero asks Windows to decommit the entire reservation.
@@ -508,8 +508,8 @@ pub unsafe fn virtual_free(address: NonNull<c_void>, how: MemFree) -> Result<(),
 /// The caller owns every committed page touched by `[address, address + bytes)`
 /// within one reservation. No references or pending accesses on any of those
 /// pages may violate the new protection.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn virtual_protect(
     address: NonNull<c_void>,
     bytes: usize,
@@ -524,8 +524,8 @@ pub unsafe fn virtual_protect(
 
 /// `CreateFileMappingW`: creates an anonymous read-only file mapping covering the full file.
 /// The caller owns the returned handle and must close it with `foundation::close_handle`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn create_file_mapping_read_only(file: Handle) -> Result<Handle, WinError> {
     // SAFETY: null security attributes and null name create an unnamed mapping over `file` with
     // size 0 (the file's current length).
@@ -537,8 +537,8 @@ pub fn create_file_mapping_read_only(file: Handle) -> Result<Handle, WinError> {
 
 /// `MapViewOfFile`: maps a read-only view of `mapping` starting at `offset` (`bytes == 0` maps to
 /// the end of the mapping). `offset` must be a multiple of the system allocation granularity.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn map_view_read_only(
     mapping: Handle,
     offset: u64,
@@ -553,8 +553,8 @@ pub fn map_view_read_only(
 ///
 /// The caller owns the live view at the exact base returned by `MapViewOfFile`.
 /// End all borrows and outstanding accesses before unmapping it exactly once.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn unmap_view(base: NonNull<c_void>) -> Result<(), WinError> {
     // SAFETY: caller surrenders the original base of a live, idle view.
     unsafe { UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: base.as_ptr() }) }.ok()
@@ -562,8 +562,8 @@ pub unsafe fn unmap_view(base: NonNull<c_void>) -> Result<(), WinError> {
 
 /// `CreateFileMappingW`: creates an anonymous pagefile-backed section of `bytes` with maximum
 /// protection `protect` (`SEC_COMMIT`). Used for dual-view W^X code mappings.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn create_pagefile_mapping(bytes: usize, protect: Protect) -> Result<Handle, WinError> {
     let Ok(size) = u64::try_from(bytes) else {
         return Err(WinError(super::foundation::ERROR_INVALID_PARAMETER));
@@ -579,8 +579,8 @@ pub fn create_pagefile_mapping(bytes: usize, protect: Protect) -> Result<Handle,
 }
 
 /// `MapViewOfFile`: maps a view of `mapping` starting at `offset` with `access` flags.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn map_view_with_access(
     mapping: Handle,
     access: FILE_MAP,

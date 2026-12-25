@@ -40,8 +40,6 @@
 //! Run: `cargo test -p blaze-cli --test run_dependency_env`.
 
 #![cfg(target_os = "macos")]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 
 pub mod support;
 

@@ -36,7 +36,7 @@ use crate::{
 ///     (*a).clone()
 /// }
 /// ```
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Debug)]
 pub struct BrandedAlloc<'id, A> {
     alloc: A,
@@ -127,8 +127,8 @@ impl<'a, 'id, 'b> Provide<'a, Alloc<'b>> for BrandedAlloc<'id, Alloc<'b>> {
 /// borrow, since `'id` was free of it; that constructor is gone.) Marked `#[blaze::capability]`
 /// so `#![blaze::sans_io]` ADTs cannot store it as a field and must accept `&BrandedBump<'id, A>`
 /// as a method argument instead.
-#[blaze::capability]
-#[blaze::bump_alloc]
+// #[blaze::capability]
+// #[blaze::bump_alloc]
 #[derive(Clone, Copy, Debug)]
 pub struct BrandedBump<'id, A> {
     alloc: A,
@@ -180,7 +180,7 @@ impl<'id, A> BrandedBump<'id, A> {
 /// one live, unborrowed binding of type `C` is in scope. That elaboration is not built yet: the
 /// linearity check refuses a linear value left at its scope's end, so call `drop_with` (or the
 /// type's own `free`) explicitly.
-#[blaze::drop_with]
+// #[blaze::drop_with]
 pub trait DropWith<C>: Sized {
         fn drop_with(self, cx: C);
 }

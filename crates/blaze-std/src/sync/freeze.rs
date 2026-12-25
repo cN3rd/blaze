@@ -48,9 +48,9 @@ pub struct Frozen<T, A: Allocator> {
 
 impl<T, A: AllocatorClone> Building<T, A> {
     /// `value`, to be built in place and frozen into `alloc`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn new_in(value: T, alloc: A) -> Building<T, A> {
         Building { value, alloc, plant: Plant::None }
     }

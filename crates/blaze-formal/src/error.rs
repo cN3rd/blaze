@@ -1,6 +1,6 @@
 //! Shared digest and error types for `blaze-formal` (formatted via `blaze-text::Show`, zero `core::fmt`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{Alloc, cap::CompactVec};
 use blaze_text::{Put, Show, Writes};

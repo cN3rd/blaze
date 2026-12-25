@@ -216,8 +216,8 @@ pub use wait::{wait4, wait_usage, waitid};
 /// A C call's `int` result: [`Errno`] (read from `errno`) where it is -1, the value otherwise.
 /// macOS: on Linux nothing here calls the C library, so there is no `errno` to read.
 #[cfg(target_os = "macos")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn said(result: c_int) -> Result<c_int, Errno> {
     if result == -1 { Err(crate::posix::signal::errno()) } else { Ok(result) }
 }

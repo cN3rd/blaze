@@ -63,10 +63,10 @@ pub struct Grain {
 }
 
 impl Grain {
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(items: NonZeroUsize, scratch: usize) -> Grain {
         Grain { items, scratch }
     }

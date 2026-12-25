@@ -5,8 +5,6 @@
 //! the grammar saw them. Each test states what the text says by the Rust Reference, and that
 //! leaving bodies unparsed gives the rows a parse of every body gives.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use blaze_surface::{Edition, ErrorOrigin, Item, ItemDetail, ItemFlags, Range};
 use blaze_zir::file_items::{Bodies, Outline, OutlineScratch, TokenColumns, TokensRefused};

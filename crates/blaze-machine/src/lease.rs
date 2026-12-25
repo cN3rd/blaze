@@ -53,7 +53,7 @@ pub struct RingBufId(pub u16);
 ///
 /// Compact (`12` bytes), `#[blaze::handle]`, ``, with NO `Drop`: must be returned
 /// to its originating ring via [`ReturnBuf`].
-#[blaze::handle]
+// #[blaze::handle]
 #[derive(Debug, PartialEq, Eq)]
 pub struct LeasedBuf<'io> {
     ring_id: u32,

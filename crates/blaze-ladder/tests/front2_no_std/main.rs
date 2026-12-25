@@ -1,8 +1,6 @@
 //! Consolidated `#![no_std]` integration tests for `blaze-ladder`.
 
 #![no_std]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 mod front2_body_head_capability;
 mod front2_eb7_projections;

@@ -8,7 +8,7 @@
 //! frames serves both; the caps are this protocol's own, since a file answer or a macro's
 //! output is far past the launcher's 16 MiB.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use minicbor::{Decoder, Encoder};
 use blaze_own::{Alloc, cap::Vec};

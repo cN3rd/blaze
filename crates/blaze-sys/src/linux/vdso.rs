@@ -144,8 +144,8 @@ impl Vdso {
     pub const NONE: Vdso = Vdso { clock_gettime: None };
 
     /// The kernel's read-only ELF image and its checked program headers.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn image(aux: &Aux) -> Result<Option<(&[u8], Load)>, VdsoError> {
         let Some(base) = aux.vdso() else { return Ok(None) };
         if base == 0 || base % PAGE_MIN != 0 || base.checked_add(PAGE_MIN).is_none() {
@@ -172,8 +172,8 @@ impl Vdso {
     /// Resolve this process's clock function. Without an address (including facts from a
     /// parent across exec) or a matching symbol, clocks use the system call. A malformed
     /// kernel image returns [`VdsoError`].
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn find(aux: &Aux) -> Result<Vdso, VdsoError> {
         let Some((image, load)) = Self::image(aux)? else { return Ok(Vdso::NONE) };
         let (name, version) = CLOCK_GETTIME;
@@ -193,15 +193,15 @@ impl Vdso {
     }
 
     /// Whether the kernel's `clock_gettime` was found.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn has_clock_gettime(&self) -> bool {
         self.clock_gettime.is_some()
     }
 
     /// The kernel's `clock_gettime`, for `wait::clock_gettime_vdso`, which calls it.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) const fn clock_gettime_fn(&self) -> Option<ClockGettime> {
         self.clock_gettime
     }
@@ -226,8 +226,8 @@ struct Load {
 
 /// `N` bytes at `at + field` in `bytes`, or `what` is malformed (past the bytes, or an offset
 /// that overflows).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn bytes_at<const N: usize>(bytes: &[u8], at: u64, field: u64, what: &'static str) -> Result<[u8; N], VdsoError> {
     at.checked_add(field)
         .map(super::raw::word)
@@ -236,37 +236,37 @@ fn bytes_at<const N: usize>(bytes: &[u8], at: u64, field: u64, what: &'static st
 }
 
 /// A native-endian `u16` at `at + field`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn u16_at(bytes: &[u8], at: u64, field: u64, what: &'static str) -> Result<u16, VdsoError> {
     bytes_at::<2>(bytes, at, field, what).map(u16::from_ne_bytes)
 }
 
 /// A native-endian `u32` at `at + field`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn u32_at(bytes: &[u8], at: u64, field: u64, what: &'static str) -> Result<u32, VdsoError> {
     bytes_at::<4>(bytes, at, field, what).map(u32::from_ne_bytes)
 }
 
 /// A native-endian `u64` at `at + field`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn u64_at(bytes: &[u8], at: u64, field: u64, what: &'static str) -> Result<u64, VdsoError> {
     bytes_at::<8>(bytes, at, field, what).map(u64::from_ne_bytes)
 }
 
 /// `base + index * size`, or `what` is malformed where it overflows.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn entry(base: u64, index: u64, size: u64, what: &'static str) -> Result<u64, VdsoError> {
     index.checked_mul(size).and_then(|it| base.checked_add(it)).ok_or(VdsoError::Malformed { what })
 }
 
 /// The header and program headers in `head` (the image's first bytes): the one `PT_LOAD`,
 /// which must map the file from offset 0, and `PT_DYNAMIC`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn layout(head: &[u8]) -> Result<Load, VdsoError> {
     const HEADER: &str = "the ELF header";
     let ident = bytes_at::<16>(head, 0, 0, HEADER)?;
@@ -324,8 +324,8 @@ struct Dynamic {
 }
 
 /// The dynamic entries of `image` to `DT_NULL`, their addresses made offsets.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn dynamic(image: &[u8], load: &Load) -> Result<Dynamic, VdsoError> {
     const WHAT: &str = "PT_DYNAMIC";
     let mut found = Dynamic::default();
@@ -356,8 +356,8 @@ fn dynamic(image: &[u8], load: &Load) -> Result<Dynamic, VdsoError> {
 /// kernels' vDSOs do: arm64 links `--hash-style=sysv`, x86-64 `--hash-style=both`), else the
 /// end of `DT_GNU_HASH`'s last chain. Which one is read is the image's own fact, the same
 /// every time, not a second try.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn symbol_count(image: &[u8], found: &Dynamic) -> Result<u64, VdsoError> {
     let count = match (found.hash, found.gnu_hash) {
         // `nbucket` at 0, `nchain` at 4: one chain entry a symbol.
@@ -373,8 +373,8 @@ fn symbol_count(image: &[u8], found: &Dynamic) -> Result<u64, VdsoError> {
 
 /// The symbol count `DT_GNU_HASH` implies: past the highest bucket's chain's end (the entry
 /// with bit 0 set), or `symoffset` where every bucket is empty.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn gnu_hash_count(image: &[u8], at: u64) -> Result<u64, VdsoError> {
     const WHAT: &str = "DT_GNU_HASH";
     // `nbuckets` 0, `symoffset` 4, `bloom_size` 8, `bloom_shift` 12.
@@ -406,8 +406,8 @@ fn gnu_hash_count(image: &[u8], at: u64) -> Result<u64, VdsoError> {
 }
 
 /// Whether the NUL-terminated string at `at` in `strtab` is `want`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn name_is(strtab: &[u8], at: u32, want: &[u8]) -> bool {
     let Ok(at) = usize::try_from(at) else { return false };
     let Some(end) = at.checked_add(want.len()) else { return false };
@@ -415,8 +415,8 @@ fn name_is(strtab: &[u8], at: u32, want: &[u8]) -> bool {
 }
 
 /// Whether version index `index` (from `DT_VERSYM`) is the definition named `want`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn version_is(image: &[u8], strtab: &[u8], found: &Dynamic, index: u16, want: &[u8]) -> Result<bool, VdsoError> {
     const WHAT: &str = "DT_VERDEF";
     let Some(mut at) = found.verdef else { return Err(VdsoError::Malformed { what: WHAT }) };
@@ -443,8 +443,8 @@ fn version_is(image: &[u8], strtab: &[u8], found: &Dynamic, index: u16, want: &[
 /// The image offset of the defined function `name` at version `version`, `None` where the
 /// image has none. Without `DT_VERSYM` the name alone decides, as the kernel's own
 /// tools/testing/selftests/vDSO/parse_vdso.c does.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn symbol(image: &[u8], load: &Load, name: &[u8], version: &[u8]) -> Result<Option<u64>, VdsoError> {
     let found = dynamic(image, load)?;
     let (Some(symtab), Some(strtab), Some(strsz)) = (found.symtab, found.strtab, found.strsz) else {

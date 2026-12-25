@@ -17,7 +17,7 @@ pub trait IntNarrowExt: Copy {
     fn sat_u32(self) -> u32;
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn exact<T>(value: Result<T, Narrowed>) -> Option<T> {
     match value {
         Ok(n) => Some(n),
@@ -26,54 +26,54 @@ fn exact<T>(value: Result<T, Narrowed>) -> Option<T> {
 }
 
 impl IntNarrowExt for u64 {
-    #[blaze::pure]
+    // #[blaze::pure]
     fn try_u32(self) -> Option<u32> {
         exact(Narrow::<u32>::narrowed(self))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn try_u16(self) -> Option<u16> {
         exact(Narrow::<u16>::narrowed(self))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn try_u8(self) -> Option<u8> {
         exact(Narrow::<u8>::narrowed(self))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn trunc_u32(self) -> u32 {
         self.truncated()
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn sat_u32(self) -> u32 {
         self.saturated()
     }
 }
 
 impl IntNarrowExt for usize {
-    #[blaze::pure]
+    // #[blaze::pure]
     fn try_u32(self) -> Option<u32> {
         exact(Narrow::<u32>::narrowed(self))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn try_u16(self) -> Option<u16> {
         exact(Narrow::<u16>::narrowed(self))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn try_u8(self) -> Option<u8> {
         exact(Narrow::<u8>::narrowed(self))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn trunc_u32(self) -> u32 {
         self.truncated()
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn sat_u32(self) -> u32 {
         self.saturated()
     }

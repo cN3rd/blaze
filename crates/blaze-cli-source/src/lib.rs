@@ -1,7 +1,5 @@
 //! Workspace files, launcher stubs, toolchain shelves and SDK discovery for Blaze.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
 #![feature(allocator_ext)]

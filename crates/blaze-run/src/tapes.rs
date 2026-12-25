@@ -50,7 +50,7 @@
 //! most [`MOST_CORPUS`]; a searched record at most one entry, whose 16 bytes are the searched
 //! seed range (`first`, `end`: two u64, `first < end`) rather than tape text.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

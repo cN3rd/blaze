@@ -25,8 +25,8 @@
 //! that checks a [`Verified`]: only [`Verified::scrub_into`], the caller's explicit ask, evaluates
 //! the per-record CRCs, to name a record whose bytes changed on the disk since.
 
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use core::alloc::Allocator;
 

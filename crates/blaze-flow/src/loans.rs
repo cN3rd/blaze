@@ -4,7 +4,7 @@
 //! Tier two implements the point-sensitive rules of the Polonius book (rules/loans).
 //! Tier one drops the point and `loan_killed_at`, so every
 //! fact of tier two is a fact of tier one, and tier one accepting a body means tier two does.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 mod components;
 mod filter;

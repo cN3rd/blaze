@@ -2,10 +2,10 @@
 //! [`crate::StorageFault`], and [`crate::StorageFaultPoint`] against a compact segmented durable
 //! store with crash/restart recovery, GC cycles, and planted-bug controls.
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the verdict or fault state as it is"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the verdict or fault state as it is"
+// )]
 
 use core::fmt;
 

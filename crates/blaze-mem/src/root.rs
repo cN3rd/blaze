@@ -2773,7 +2773,7 @@ impl fmt::Debug for Root {
 /// Thread-safe bump-style arena backed by a [`Root`] with [`LiveAtDrop::Freed`].
 /// Heap-allocate in a [`blaze_own::Box`] before calling [`blaze_own::Bump::of`] so its
 /// [`Header`] stays at a fixed address and never occupies a worker stack.
-#[blaze::bump_alloc]
+// #[blaze::bump_alloc]
 #[repr(C)]
 pub struct SharedBump {
     header: Header,

@@ -199,10 +199,10 @@ mod tests {
 
     /// A shell running `script`, by its pid: a driver holds a process by its pid and reaps it
     /// ([`end`]), so no `Child` is kept.
-    #[expect(
-        blaze::untied_child,
-        reason = "reaped by pid through `crate::process::reap`, as a driver reaps; a guard's kill on drop would signal a pid already reaped"
-    )]
+    // #[expect(
+//         blaze::untied_child,
+//         reason = "reaped by pid through `crate::process::reap`, as a driver reaps; a guard's kill on drop would signal a pid already reaped"
+//     )]
     fn spawn(script: &str) -> pid_t {
         let mut command = std::process::Command::new("/bin/sh");
         command.args(["-c", script]).env_clear().stdout(std::process::Stdio::piped());

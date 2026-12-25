@@ -350,7 +350,7 @@ impl<'a> CapturePlaces<'a> {
         &self.widened
     }
 
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn result(&self, owner: ExprId) -> Option<Result<Precise, CaptureGap>> {
         self.done.get(&owner).copied()
     }
@@ -555,7 +555,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// refuses a mentioned binding with no row (blaze-build coroutine.rs); [`Self::places_tuple`]
     /// counts it when that row moves it. Answers whether every row is exactly one whole-binding
     /// place in the row's mode.
-    #[blaze::max_complexity(O(N log N))]
+    // #[blaze::max_complexity(O(N log N))]
     pub(crate) fn rows_from_places(&mut self, cp: &CapturePlaces<'a>, owner: ExprId, first: usize, p: Precise) -> Result<bool, CheckError> {
         let places = cp.places(p);
         let alloc = self.alloc;

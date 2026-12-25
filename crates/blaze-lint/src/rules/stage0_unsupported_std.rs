@@ -1,5 +1,5 @@
 //! Recognize calls by their final path segment, including explicit generic arguments.
-#![blaze::spelling_table = "standard library calls unavailable to Stage-0 mblaze"]
+// #![blaze::spelling_table = "standard library calls unavailable to Stage-0 mblaze"]
 
 use super::{Kind, Module, View, scope_track::{is_locally_allowed, matching_angle_close}};
 use crate::{Rule, Template, TestBits};

@@ -1,7 +1,7 @@
 // adapted from makepad/relax (MIT), libs/relax/base/src/git/unpack.rs
 //! Checked pack entry headers, zlib streams, and deltas for local git object reads.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use std::io::Read as _;
 use blaze_own::{AllocFailure, Int};

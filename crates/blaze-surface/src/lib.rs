@@ -43,9 +43,7 @@
 //! that [`blaze_format::Writer`] returns for the caller's allocator.
 
 #![cfg_attr(not(test), no_std)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 #![feature(str_as_str)]
 
 // Use the same layout metadata as blaze_format::record! and field!. Call

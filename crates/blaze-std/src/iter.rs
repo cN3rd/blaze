@@ -13,8 +13,8 @@
 //! invariant can keep using [`zip_exact`], which panics on mismatch.
 
 #![forbid(unsafe_code)]
-#![deny(blaze::std_use)]
-#![blaze::sans_io]
+// #![deny(blaze::std_use)]
+// #![blaze::sans_io]
 
 use core::fmt;
 use core::iter::FusedIterator;

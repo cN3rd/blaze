@@ -36,7 +36,7 @@
 //! call part's start u32 from the blob's start and its length u32: 0 when the text keeps no
 //! origins); then the blob, the call parts in row order. A function of the crate's expansions
 //! only. Sans-IO: the caller puts the records and reads them back.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, ItemKey};

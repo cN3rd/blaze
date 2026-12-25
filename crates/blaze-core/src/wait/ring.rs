@@ -84,7 +84,7 @@ const LETTING_GO: Duration = Duration::from_secs(5);
 const REGION: usize = 4096;
 const MASK_AT: usize = 64;
 
-#[expect(blaze::unwired, reason = "wired: a kernel ABI layout whose fields the kernel reads, not Rust")]
+// #[expect(blaze::unwired, reason = "wired: a kernel ABI layout whose fields the kernel reads, not Rust")]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct Sqe {
@@ -104,7 +104,7 @@ struct Sqe {
     pad: u64,
 }
 
-#[expect(blaze::unwired, reason = "wired: a kernel ABI layout whose fields the kernel reads, not Rust")]
+// #[expect(blaze::unwired, reason = "wired: a kernel ABI layout whose fields the kernel reads, not Rust")]
 #[repr(C)]
 struct Cqe {
     user_data: u64,

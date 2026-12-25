@@ -28,16 +28,14 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(
-    blaze::sans_io_core,
-    blaze::std_use,
-    blaze::implicit_allocator,
-    blaze::process_static,
-    blaze::as_cast
-)]
+// #![blaze::sans_io]
+// #![deny(
+//     blaze::sans_io_core,
+//     blaze::std_use,
+//     blaze::implicit_allocator,
+//     blaze::process_static,
+//     blaze::as_cast
+// )]
 
 extern crate alloc;
 

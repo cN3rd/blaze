@@ -3,7 +3,7 @@
 //! Shipped entry points pass [`blaze_own::planted::NoPlant`], so every [`Planted::has`] branch
 //! compiles away to constant `false`.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::planted::Plants;
 

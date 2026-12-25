@@ -4,10 +4,10 @@
 //! with its control. Also: a cap that no case reaches fails the run by the point's name, and a
 //! draw that never varies fails a simulation by its label.
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the verdict it judged as it is"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the verdict it judged as it is"
+// )]
 
 use core::fmt;
 use std::panic::catch_unwind;

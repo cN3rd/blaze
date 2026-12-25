@@ -37,8 +37,6 @@
 #![deny(unsafe_code)]
 #![feature(allocator_ext)]
 // `#![blaze::sans_io]` marks a sans-IO core for `blaze::sans_io_core`; inert under rustc.
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 // The system's random source (`std::random`): [`Effect::Random`] on every target.
 #![feature(random)]
 
@@ -1459,7 +1457,7 @@ impl EffectKind {
 
 /// Chunks needed to hold `len`, including a final partial chunk. Zero width yields zero for empty
 /// input and saturates for nonempty input, which no finite number of chunks can hold.
-#[blaze::pure]
+// #[blaze::pure]
 #[inline]
 pub const fn chunks_for(len: usize, chunk: usize) -> usize {
     if len == 0 {
@@ -1472,7 +1470,7 @@ pub const fn chunks_for(len: usize, chunk: usize) -> usize {
 }
 
 /// Widen a native byte count or address into a driver word.
-#[blaze::pure]
+// #[blaze::pure]
 #[inline]
 const fn wide_len(n: usize) -> u64 {
     blaze_own::blaze_int::Cast::<usize, u64>::widen(n)

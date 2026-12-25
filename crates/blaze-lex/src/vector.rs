@@ -40,7 +40,7 @@ impl Avx2 {
     /// # Safety
     ///
     /// Every use of this value and its copies requires CPU and OS support for AVX2.
-    #[expect(blaze::forbid_unsafe_by_default, reason = "Only an AVX2-capable caller can construct this proof")]
+    // #[expect(blaze::forbid_unsafe_by_default, reason = "Only an AVX2-capable caller can construct this proof")]
     // SAFETY: the field is private so only this constructor can mint the proof.
     pub(crate) const unsafe fn new_unchecked() -> Avx2 {
         Avx2(())
@@ -50,7 +50,7 @@ impl Avx2 {
 #[cfg(target_arch = "x86_64")]
 impl Lookup<32> for Avx2 {
     #[inline(always)]
-    #[expect(blaze::forbid_unsafe_by_default, reason = "The Avx2 receiver proves the shuffle instruction is supported")]
+    // #[expect(blaze::forbid_unsafe_by_default, reason = "The Avx2 receiver proves the shuffle instruction is supported")]
     fn lookup(self, table: Simd<u8, 32>, idx: Simd<u8, 32>) -> Simd<u8, 32> {
         use core::arch::x86_64::{__m256i, _mm256_shuffle_epi8};
         let table: __m256i = table.into();

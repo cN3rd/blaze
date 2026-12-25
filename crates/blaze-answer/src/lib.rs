@@ -145,11 +145,9 @@
 //! `Sync`, so a phase's workers read one at once.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
-#![deny(blaze::std_use)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
+// #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
 

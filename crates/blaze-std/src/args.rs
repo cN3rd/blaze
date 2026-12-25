@@ -48,9 +48,9 @@ impl ArgList {
         ArgList(Source::Process { args: &block.args, skip })
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn get(&self, at: usize) -> Option<&str> {
         match &self.0 {
             Source::Process { args, skip } => match at {
@@ -62,9 +62,9 @@ impl ArgList {
         }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn len(&self) -> usize {
         match &self.0 {
             Source::Process { args, skip } => args.len().saturating_sub(*skip),
@@ -81,48 +81,48 @@ pub struct Args {
 }
 
 impl Args {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn new(args: ArgList) -> Args {
         Args { args }
     }
 
     /// Wraps an [`ArgList`] as an [`Args`] capability (e.g. a resident daemon constructing one
     /// from a client request's decoded argv).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn from_list(args: ArgList) -> Args {
         Args { args }
     }
 
     /// The argument at `at`, 0 being the program's name.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn get(&self, at: usize) -> Option<&str> {
         self.args.get(at)
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn len(&self) -> usize {
         self.args.len()
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Each argument, in order.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn each(&self) -> impl Iterator<Item = &str> {
         (0..self.len()).filter_map(|at| self.get(at))
     }

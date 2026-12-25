@@ -312,21 +312,21 @@ mod ffi {
     unsafe extern "C" {
         /// `<mach/mach_init.h>`: allocates a send right for the Mach host port; release with
         /// `mach_port_deallocate`.
-        #[blaze::noalloc(trusted = "Mach C syscall")]
-        #[blaze::nopanic(trusted = "Mach C syscall")]
+        // #[blaze::noalloc(trusted = "Mach C syscall")]
+        // #[blaze::nopanic(trusted = "Mach C syscall")]
         pub(super) fn mach_host_self() -> u32;
         /// `<mach/mach_port.h>`: releases a send right in `task`.
-        #[blaze::noalloc(trusted = "Mach C syscall")]
-        #[blaze::nopanic(trusted = "Mach C syscall")]
+        // #[blaze::noalloc(trusted = "Mach C syscall")]
+        // #[blaze::nopanic(trusted = "Mach C syscall")]
         pub(crate) fn mach_port_deallocate(task: u32, name: u32) -> c_int;
         /// `<mach/mach_host.h>`: reads the host's VM page size in bytes.
-        #[blaze::noalloc(trusted = "Mach C syscall")]
-        #[blaze::nopanic(trusted = "Mach C syscall")]
+        // #[blaze::noalloc(trusted = "Mach C syscall")]
+        // #[blaze::nopanic(trusted = "Mach C syscall")]
         pub(super) fn host_page_size(host: u32, out_page_size: *mut usize) -> c_int;
         /// `<mach/mach_host.h>`: reads per-processor info (`PROCESSOR_CPU_LOAD_INFO`) into a
         /// kernel-allocated VM buffer released via `vm_deallocate`.
-        #[blaze::noalloc(trusted = "Mach C syscall")]
-        #[blaze::nopanic(trusted = "Mach C syscall")]
+        // #[blaze::noalloc(trusted = "Mach C syscall")]
+        // #[blaze::nopanic(trusted = "Mach C syscall")]
         pub(super) fn host_processor_info(
             host: u32,
             flavor: c_int,
@@ -335,8 +335,8 @@ mod ffi {
             out_processor_info_cnt: *mut u32,
         ) -> c_int;
         /// `<mach/mach_host.h>`: reads 64-bit host statistics (`HOST_VM_INFO64`).
-        #[blaze::noalloc(trusted = "Mach C syscall")]
-        #[blaze::nopanic(trusted = "Mach C syscall")]
+        // #[blaze::noalloc(trusted = "Mach C syscall")]
+        // #[blaze::nopanic(trusted = "Mach C syscall")]
         pub(super) fn host_statistics64(
             host: u32,
             flavor: c_int,
@@ -344,20 +344,20 @@ mod ffi {
             host_info_out_cnt: *mut u32,
         ) -> c_int;
         /// `<mach/vm_map.h>`: deallocates a Mach VM region in `target_task`.
-        #[blaze::noalloc(trusted = "Mach C syscall")]
-        #[blaze::nopanic(trusted = "Mach C syscall")]
+        // #[blaze::noalloc(trusted = "Mach C syscall")]
+        // #[blaze::nopanic(trusted = "Mach C syscall")]
         pub(super) fn vm_deallocate(target_task: u32, address: usize, size: usize) -> c_int;
         /// `<libproc.h>`: lists all active PIDs (or returns the current count when `buffer` is null).
-        #[blaze::noalloc(trusted = "libproc C syscall")]
-        #[blaze::nopanic(trusted = "libproc C syscall")]
+        // #[blaze::noalloc(trusted = "libproc C syscall")]
+        // #[blaze::nopanic(trusted = "libproc C syscall")]
         pub(super) fn proc_listallpids(buffer: *mut c_void, buffersize: c_int) -> c_int;
         /// `<libproc.h>`: resolves the executable path of `pid` into `buffer`.
-        #[blaze::noalloc(trusted = "libproc C syscall")]
-        #[blaze::nopanic(trusted = "libproc C syscall")]
+        // #[blaze::noalloc(trusted = "libproc C syscall")]
+        // #[blaze::nopanic(trusted = "libproc C syscall")]
         pub(super) fn proc_pidpath(pid: c_int, buffer: *mut c_void, buffersize: u32) -> c_int;
         /// `<sys/sysctl.h>`: reads or writes a MIB sysctl (`KERN_PROCARGS2`, `KERN_PROC_PID`).
-        #[blaze::noalloc(trusted = "libSystem sysctl C syscall")]
-        #[blaze::nopanic(trusted = "libSystem sysctl C syscall")]
+        // #[blaze::noalloc(trusted = "libSystem sysctl C syscall")]
+        // #[blaze::nopanic(trusted = "libSystem sysctl C syscall")]
         pub(super) fn sysctl(
             name: *mut c_int,
             namelen: u32,
@@ -377,8 +377,8 @@ mod ffi {
 struct MachHostPort(u32);
 
 impl Drop for MachHostPort {
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn drop(&mut self) {
         if self.0 != 0 {
             let task = crate::posix::thread::mach_task_self();
@@ -390,16 +390,16 @@ impl Drop for MachHostPort {
     }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn acquire_host_port() -> Result<MachHostPort, Errno> {
     // SAFETY: `mach_host_self` takes no arguments and returns a host send right (or 0 on failure).
     let raw = unsafe { ffi::mach_host_self() };
     if raw == 0 { Err(Errno::Io) } else { Ok(MachHostPort(raw)) }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn mach_kern_to_errno(kr: c_int) -> Errno {
     match kr {
         KERN_INVALID_ADDRESS => Errno::Fault,
@@ -410,8 +410,8 @@ const fn mach_kern_to_errno(kr: c_int) -> Errno {
     }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn trim_nul(bytes: &[u8]) -> &[u8] {
     let mut len = 0usize;
     while let Some(&b) = bytes.get(len) {
@@ -423,8 +423,8 @@ fn trim_nul(bytes: &[u8]) -> &[u8] {
     bytes.get(..len).unwrap_or(bytes)
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn kinfo_bytes<const OFFSET: usize, const N: usize>(raw: &RawKinfoProc) -> Result<[u8; N], Errno> {
     const { assert!(OFFSET + N <= KINFO_PROC_SIZE) };
     let Some(slice) = raw.0.get(OFFSET..OFFSET.wrapping_add(N)) else {
@@ -445,8 +445,8 @@ enum SysctlOutput<'a> {
     Boot(&'a mut RawTimeval),
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn sysctl_pod(output: SysctlOutput<'_>) -> Result<(), Errno> {
     const MEMORY: &CStr = crate::cstr_from_nul(b"hw.memsize\0");
     const SWAP: &CStr = crate::cstr_from_nul(b"vm.swapusage\0");
@@ -495,8 +495,8 @@ pub struct CpuCoreTicks {
 ///
 /// Copies `min(total_cpus, out.len())` entries into `out`, frees the kernel VM buffer via
 /// `vm_deallocate`, releases the host port via `mach_port_deallocate`, and returns `total_cpus`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn cpu_core_ticks(out: &mut [CpuCoreTicks]) -> Result<usize, Errno> {
     let host = acquire_host_port()?;
     let mut num_cpus: u32 = 0;
@@ -576,8 +576,8 @@ pub struct VmMemInfo {
 
 /// Reads host RAM, VM page statistics (`host_statistics64(HOST_VM_INFO64)`), and swap usage
 /// (`vm.swapusage`).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn vm_mem_info() -> Result<VmMemInfo, Errno> {
     let mut total_bytes = 0;
     sysctl_pod(SysctlOutput::Memory(&mut total_bytes))?;
@@ -637,15 +637,15 @@ pub fn vm_mem_info() -> Result<VmMemInfo, Errno> {
 
 // Integer conversion errors carry no payload. The libproc and sysctl
 // entry points report an unrepresentable size or timestamp as ERANGE.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn range_error(_: core::num::TryFromIntError) -> Errno {
     Errno::Range
 }
 
 /// System boot timestamp as Unix epoch seconds, from `sysctlbyname("kern.boottime")`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn boot_time_secs() -> Result<u64, Errno> {
     let mut boot = RawTimeval::default();
     sysctl_pod(SysctlOutput::Boot(&mut boot))?;
@@ -653,8 +653,8 @@ pub fn boot_time_secs() -> Result<u64, Errno> {
 }
 
 /// System 1-, 5-, and 15-minute load averages from `getloadavg(3)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn load_average() -> Result<[f64; 3], Errno> {
     let mut avg = [0.0f64; 3];
     crate::posix::signal::set_errno(Errno::from_raw(0));
@@ -677,8 +677,8 @@ pub struct MachTimebase {
 }
 
 /// Reads the Mach timebase ratio via `mach_timebase_info`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn mach_timebase() -> Result<MachTimebase, Errno> {
     let mut raw = RawMachTimebaseInfo::default();
     // SAFETY: `raw` is a live 8-byte `mach_timebase_info_data_t`.
@@ -695,8 +695,8 @@ pub fn mach_timebase() -> Result<MachTimebase, Errno> {
 /// Converts Mach absolute ticks to nanoseconds without overflowing the intermediate product.
 ///
 /// Returns `ticks` unchanged if `tb.denom == 0`, and saturates at `u64::MAX` on overflow.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn ticks_to_ns(ticks: u64, tb: MachTimebase) -> u64 {
     let numer = crate::u32_to_u64(tb.numer);
     let denom = crate::u32_to_u64(tb.denom);
@@ -708,8 +708,8 @@ pub const fn ticks_to_ns(ticks: u64, tb: MachTimebase) -> u64 {
 }
 
 /// Returns the estimated number of active processes via `proc_listallpids(NULL, 0)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn count_all_pids() -> Result<usize, Errno> {
     crate::posix::signal::set_errno(Errno::from_raw(0));
     // SAFETY: `proc_listallpids(NULL, 0)` queries the current process count without writing.
@@ -721,8 +721,8 @@ pub fn count_all_pids() -> Result<usize, Errno> {
 }
 
 /// Fills `out` with active process IDs via `proc_listallpids` and returns the count written.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn list_all_pids(out: &mut [i32]) -> Result<usize, Errno> {
     if out.is_empty() {
         return Ok(0);
@@ -754,8 +754,8 @@ pub struct ProcBsdInfo {
 
 impl ProcBsdInfo {
     /// Returns NUL-trimmed `self.name` if non-empty, otherwise NUL-trimmed `self.comm`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn name_bytes(&self) -> &[u8] {
         let name = trim_nul(&self.name);
         if !name.is_empty() { name } else { trim_nul(&self.comm) }
@@ -763,8 +763,8 @@ impl ProcBsdInfo {
 }
 
 /// Reads BSD process metadata for `pid` via `proc_pidinfo(PROC_PIDTBSDINFO = 3)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn proc_bsd_info(pid: i32) -> Result<ProcBsdInfo, Errno> {
     let size = c_int::try_from(size_of::<RawProcBsdInfo>()).map_err(range_error)?;
     let mut raw = RawProcBsdInfo::default();
@@ -805,16 +805,16 @@ pub struct ProcKinfoBasic {
 
 impl ProcKinfoBasic {
     /// Process command name trimmed at the first NUL byte (`kp_proc.p_comm`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn name_bytes(&self) -> &[u8] {
         trim_nul(&self.comm)
     }
 }
 
 /// Reads basic process identity for `pid` via `sysctl([CTL_KERN, KERN_PROC, KERN_PROC_PID, pid])`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn proc_kinfo_basic(pid: i32) -> Result<ProcKinfoBasic, Errno> {
     if pid <= 0 {
         return Err(Errno::Inval);
@@ -866,8 +866,8 @@ pub struct ProcTaskInfo {
 }
 
 /// Reads task counters for `pid` via `proc_pidinfo(PROC_PIDTASKINFO = 4)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn proc_task_info(pid: i32) -> Result<ProcTaskInfo, Errno> {
     let size = c_int::try_from(size_of::<RawProcTaskInfo>()).map_err(range_error)?;
     let mut raw = RawProcTaskInfo::default();
@@ -902,8 +902,8 @@ pub struct ProcRusage {
 }
 
 /// Reads resource usage for `pid` via `proc_pid_rusage(RUSAGE_INFO_V4 = 4)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn proc_rusage_v4(pid: i32) -> Result<ProcRusage, Errno> {
     let mut raw = RawRusageInfoV4::default();
     crate::posix::signal::set_errno(Errno::from_raw(0));
@@ -926,8 +926,8 @@ pub fn proc_rusage_v4(pid: i32) -> Result<ProcRusage, Errno> {
 ///
 /// XNU requires `buf.len() >= 1024` (`PROC_PIDPATHINFO_SIZE`); 4096 (`PROC_PIDPATHINFO_MAXSIZE`)
 /// avoids `ENOMEM` for long paths.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn proc_exe_path(pid: i32, buf: &mut [u8]) -> Result<usize, Errno> {
     if buf.len() < MAXPATHLEN {
         return Err(Errno::NoMem);
@@ -951,8 +951,8 @@ pub fn proc_exe_path(pid: i32, buf: &mut [u8]) -> Result<usize, Errno> {
 /// copies the NUL-trimmed `pvi_cdir.vip_path` into `buf`, and returns its byte length.
 ///
 /// Returns [`Errno::Range`] if `buf` is smaller than the path length.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn proc_cwd(pid: i32, buf: &mut [u8]) -> Result<usize, Errno> {
     let size = c_int::try_from(size_of::<RawProcVnodePathInfo>()).map_err(range_error)?;
     let mut raw = RawProcVnodePathInfo {
@@ -984,8 +984,8 @@ pub fn proc_cwd(pid: i32, buf: &mut [u8]) -> Result<usize, Errno> {
 }
 
 /// Queries the required byte length for `sysctl([CTL_KERN, KERN_PROCARGS2, pid])`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn proc_args2_len(pid: i32) -> Result<usize, Errno> {
     if pid <= 0 {
         return Err(Errno::Inval);
@@ -1012,8 +1012,8 @@ pub fn proc_args2_len(pid: i32) -> Result<usize, Errno> {
 
 /// Reads the raw `KERN_PROCARGS2` buffer for `pid` into `buf` via
 /// `sysctl([CTL_KERN, KERN_PROCARGS2, pid])`, returning the number of bytes written.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn proc_args2(pid: i32, buf: &mut [u8]) -> Result<usize, Errno> {
     if pid <= 0 {
         return Err(Errno::Inval);
@@ -1048,8 +1048,8 @@ pub fn proc_args2(pid: i32, buf: &mut [u8]) -> Result<usize, Errno> {
 ///
 /// Refuses `pid <= 0` with [`Errno::Inval`] so callers cannot accidentally signal the caller's
 /// process group or every process.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn kill_pid(pid: i32, sig: i32) -> Result<(), Errno> {
     if pid <= 0 {
         return Err(Errno::Inval);

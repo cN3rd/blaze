@@ -3,7 +3,7 @@
 //! the branch it takes today. The numbers are the systems' own (macOS `sys/errno.h`; Linux
 //! `asm-generic/errno-base.h` and `errno.h`, which arm64 uses unchanged).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_comptime::SysError;
 

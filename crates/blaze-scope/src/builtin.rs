@@ -3,7 +3,7 @@
 //! binding of the name (`core`'s `pub mod u8` included). `core/src/primitive.rs` imports them
 //! by name (`pub use bool;`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_id::{ContentId, ItemKey};
 use blaze_surface::{Def, DefKind};

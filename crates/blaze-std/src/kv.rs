@@ -61,10 +61,10 @@ pub struct KeyError {
 
 impl KeyError {
     /// `raw` refused for `why`, its start kept inline: no allocation.
-    #[blaze::pure]
-    #[blaze::nopanic(trusted = "str::get(..cut) returns Option and core::str::is_char_boundary's internal check never panics")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic(trusted = "str::get(..cut) returns Option and core::str::is_char_boundary's internal check never panics")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn of(raw: &str, why: KeyWhy) -> KeyError {
         let mut cut = raw.len().min(KEY_MOST);
         while !raw.is_char_boundary(cut) {
@@ -113,9 +113,9 @@ impl fmt::Display for KeyError {
 impl core::error::Error for KeyError {}
 
 /// Why `raw` is no key, if it is not.
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub const fn refused(raw: &str) -> Option<KeyWhy> {
     let bytes = raw.as_bytes();
     if bytes.is_empty() {
@@ -145,8 +145,8 @@ impl Key {
         Ok(key) => !key.as_str().is_empty() && key.as_str().len() <= KEY_MOST,
         Err(_) => true,
     })]
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     pub fn new(raw: &str) -> Result<Key, KeyError> {
         if let Some(why) = refused(raw) {
             return Err(KeyError::of(raw, why));
@@ -154,9 +154,9 @@ impl Key {
         Ok(Key(Path::new(raw).expect("a key is one part of a relative path")))
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
@@ -182,8 +182,8 @@ impl fmt::Debug for Key {
 impl TryFrom<&str> for Key {
     type Error = KeyError;
 
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     fn try_from(raw: &str) -> Result<Key, KeyError> {
         Key::new(raw)
     }
@@ -221,9 +221,9 @@ impl core::error::Error for KvError {}
 
 impl KvError {
     /// The stop, if the wait under it stopped.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn stopped(&self) -> Option<&Stopped> {
         self.under.stopped()
     }

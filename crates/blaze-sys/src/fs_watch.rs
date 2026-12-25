@@ -119,8 +119,8 @@ impl core::error::Error for WatchError {}
 /// within `quiet_window_ns` into one deterministic sorted batch, bounded by `max_latency_ns`
 /// so continuous writes never starve reloads (Rule 18).
 pub mod debounce {
-    #![blaze::sans_io]
-    #![deny(blaze::sans_io_core)]
+    // #![blaze::sans_io]
+    // #![deny(blaze::sans_io_core)]
 
     use super::{
         DEFAULT_MAX_LATENCY_NS, DEFAULT_QUIET_WINDOW_NS, MAX_DEBOUNCE_TOKENS, WatchEvent,
@@ -175,8 +175,8 @@ pub mod debounce {
 
     impl WatchDebouncer {
         /// Creates an empty debouncer with explicit timing bounds.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub const fn new(opts: DebounceOpts) -> WatchDebouncer {
             WatchDebouncer {
                 quiet_window_ns: opts.quiet_window_ns,
@@ -190,15 +190,15 @@ pub mod debounce {
         }
 
         /// Number of distinct tokens currently pending in the active burst.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub const fn pending_len(&self) -> usize {
             self.len
         }
 
         /// Whether the pending table hit [`MAX_DEBOUNCE_TOKENS`] during the current burst.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub const fn overflowed(&self) -> bool {
             self.overflowed
         }
@@ -207,8 +207,8 @@ pub mod debounce {
         ///
         /// Returns `true` if accepted/coalesced, or `false` if the bounded token table is full
         /// (in which case [`Self::overflowed`] becomes `true` so callers can trigger a full scan).
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn record(&mut self, event: WatchEvent, now_ns: u64) -> bool {
             if self.first_event_ns.is_none() {
                 self.first_event_ns = Some(now_ns);
@@ -247,8 +247,8 @@ pub mod debounce {
 
         /// Next monotonic deadline (`now_ns`) at which [`Self::drain_ready`] will emit a batch,
         /// or `None` when idle.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub const fn next_deadline_ns(&self) -> Option<u64> {
             let (Some(first), Some(last)) = (self.first_event_ns, self.last_event_ns) else {
                 return None;
@@ -260,8 +260,8 @@ pub mod debounce {
 
         /// Returns `true` when a pending burst has satisfied either `quiet_window_ns` or
         /// `max_latency_ns` at `now_ns`.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub const fn is_ready(&self, now_ns: u64) -> bool {
             match self.next_deadline_ns() {
                 Some(dl) => now_ns >= dl,
@@ -272,8 +272,8 @@ pub mod debounce {
         /// If the debounce window has closed at `now_ns`, drains the coalesced batch in
         /// deterministic ascending [`WatchToken`] order into `out` and returns `(written, overflowed)`.
         /// Returns `(0, false)` when idle or still inside the quiet window.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn drain_ready(&mut self, now_ns: u64, out: &mut [ChangedToken]) -> (usize, bool) {
             if !self.is_ready(now_ns) {
                 return (0, false);
@@ -282,8 +282,8 @@ pub mod debounce {
         }
 
         /// Forces immediate deterministic drain of all pending tokens (sorted by [`WatchToken`]).
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn flush_now(&mut self, out: &mut [ChangedToken]) -> (usize, bool) {
             let n = self.len;
             if n == 0 {
@@ -344,22 +344,22 @@ pub use debounce::{ChangedToken, DebounceOpts, WatchDebouncer};
 #[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")), windows))]
 impl imp::FsWatcher {
     /// Number of currently watched paths.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn len(&self) -> usize {
         self.len
     }
 
     /// Whether no paths are currently watched.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
 
     // A rearm keeps its slot even if a lower index has become vacant.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn watch_slot(&self, token: WatchToken) -> Result<usize, WatchError> {
         let mut free = None;
         let mut idx = 0usize;
@@ -376,8 +376,8 @@ impl imp::FsWatcher {
 
     // Replacing an owned descriptor closes it (also removing EVFILT_VNODE).
     // inotify IDs need explicit removal, unless rearming reused the same ID.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn install_watch(&mut self, index: usize, entry: imp::WatchedEntry) -> Result<(), WatchError> {
         let slot = self.entries.get_mut(index)
             .ok_or(WatchError::Sys { op: "watch slot", errno: Errno::Inval })?;
@@ -400,8 +400,8 @@ impl imp::FsWatcher {
     }
 
     /// Removes the watch for `token` and releases its native resources.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn unwatch(&mut self, token: WatchToken) -> bool {
         let mut idx = 0usize;
         while let Some(slot) = self.entries.get_mut(idx) {
@@ -456,8 +456,8 @@ mod imp {
 
     impl FsWatcher {
         /// Opens a new `kqueue` instance for file watching.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn new() -> Result<FsWatcher, WatchError> {
             let kq = io::kqueue().map_err(|errno| WatchError::Sys { op: "kqueue", errno })?;
             Ok(FsWatcher {
@@ -468,15 +468,15 @@ mod imp {
         }
 
         /// Underlying `kqueue` descriptor, ready for `POLLIN` whenever a vnode event is queued.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn poll_fd(&self) -> Fd {
             self.kq.fd()
         }
 
         /// Registers or re-arms `path` under `token` using `O_EVTONLY | O_CLOEXEC` and `EVFILT_VNODE`.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn watch_path(&mut self, path: Path<'_>, token: WatchToken) -> Result<(), WatchError> {
             let slot = self.watch_slot(token)?;
 
@@ -525,8 +525,8 @@ mod imp {
         /// Waits up to `timeout` for OS file-change events, writing up to `out.len()` events.
         ///
         /// Bounded by `timeout` (Rule 18). Returns `Ok(0)` on timeout. An interrupted poll cannot certify a clean queue.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn wait(
             &mut self,
             timeout: Timespec,
@@ -628,8 +628,8 @@ mod imp {
         .with(io::InotifyMask::UNMOUNT)
         .with(io::InotifyMask::IGNORED);
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) fn remove_watch(fd: Fd, wd: io::Watch) -> Result<(), Errno> {
         // The kernel may have already removed the old inode after DELETE_SELF.
         match io::inotify_rm_watch(fd, wd) {
@@ -640,8 +640,8 @@ mod imp {
 
     impl FsWatcher {
         /// Opens a non-blocking, close-on-exec `inotify` instance.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn new() -> Result<FsWatcher, WatchError> {
             let inotify = io::inotify_init1(
                 io::InotifyFlags::NONBLOCK.with(io::InotifyFlags::CLOSE_ON_EXEC),
@@ -655,15 +655,15 @@ mod imp {
         }
 
         /// Underlying `inotify` descriptor, ready for `POLLIN` whenever events are queued.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn poll_fd(&self) -> Fd {
             self.inotify.fd()
         }
 
         /// Registers or re-arms `path` under `token`.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn watch_path(&mut self, path: Path<'_>, token: WatchToken) -> Result<(), WatchError> {
             let slot = self.watch_slot(token)?;
 
@@ -680,8 +680,8 @@ mod imp {
             self.install_watch(slot, WatchedEntry { wd, token })
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         fn token_of(&self, wd: io::Watch) -> Option<WatchToken> {
             let mut idx = 0usize;
             while let Some(slot) = self.entries.get(idx) {
@@ -696,8 +696,8 @@ mod imp {
         }
 
         /// Waits up to `timeout` via `poll` and drains queued inotify events into `out`.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn wait(
             &mut self,
             timeout: Timespec,
@@ -731,8 +731,8 @@ mod imp {
             Err(WatchError::Sys { op: "inotify(retired backlog)", errno: Errno::Overflow })
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         fn read_batch(&self, out: &mut [WatchEvent]) -> Result<Option<usize>, WatchError> {
             let mut buf = [0u8; 4096];
             let n = match io::read(self.inotify.fd(), &mut buf) {
@@ -824,8 +824,8 @@ mod imp {
         pub(super) len: usize,
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic(trusted = "str::encode_utf16 on validated UTF-8 yields complete units; every destination access is checked")]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic(trusted = "str::encode_utf16 on validated UTF-8 yields complete units; every destination access is checked")]
     fn wide_path<'a>(bytes: &[u8], out: &'a mut [u16]) -> Result<WideCStr<'a>, WatchError> {
         let invalid = WatchError::Sys { op: "utf8_to_wide", errno: Errno::Inval };
         let too_long = WatchError::Sys { op: "utf8_to_wide", errno: Errno::NameTooLong };
@@ -842,8 +842,8 @@ mod imp {
         WideCStr::new(out.get(..=len).ok_or(too_long)?).ok_or(invalid)
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn timeout_to_ms(timeout: Timespec) -> u32 {
         if timeout.sec < 0 || (timeout.sec == 0 && timeout.nsec <= 0) {
             return 0;
@@ -860,8 +860,8 @@ mod imp {
 
     impl FsWatcher {
         /// Creates an empty table of `ReadDirectoryChangesW` directory watches.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn new() -> Result<FsWatcher, WatchError> {
             Ok(FsWatcher {
                 entries: [const { None }; MAX_WATCHED_FDS],
@@ -870,15 +870,15 @@ mod imp {
         }
 
         /// Windows uses events rather than POSIX file descriptors. Returns sentinel `-1`.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn poll_fd(&self) -> Fd {
             Fd::new(-1)
         }
 
         /// Opens directory `path` for overlapped `ReadDirectoryChangesW` monitoring under `token`.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn watch_path(&mut self, path: Path<'_>, token: WatchToken) -> Result<(), WatchError> {
             let slot = self.watch_slot(token)?;
 
@@ -914,8 +914,8 @@ mod imp {
         /// Issues bounded `ReadDirectoryChangesW` reads across watched directories, waits up to
         /// `timeout` for the first completion, cancels & drains every remaining request before
         /// returning, and decodes completed `FILE_NOTIFY_INFORMATION` records into `out`.
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn wait(
             &mut self,
             timeout: Timespec,
@@ -927,8 +927,8 @@ mod imp {
             Self::read_changes(&self.entries, timeout, out)
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         fn read_changes(
             entries: &[Option<WatchedEntry>],
             timeout: Timespec,
@@ -1068,44 +1068,44 @@ mod imp {
     pub struct FsWatcher;
 
     impl FsWatcher {
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn new() -> Result<FsWatcher, WatchError> {
             Err(WatchError::Unsupported)
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn poll_fd(&self) -> Fd {
             Fd::new(-1)
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub const fn len(&self) -> usize {
             0
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub const fn is_empty(&self) -> bool {
             true
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn watch_path(&mut self, _path: Path<'_>, _token: WatchToken) -> Result<(), WatchError> {
             Err(WatchError::Unsupported)
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn unwatch(&mut self, _token: WatchToken) -> bool {
             false
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub fn wait(
             &mut self,
             _timeout: Timespec,

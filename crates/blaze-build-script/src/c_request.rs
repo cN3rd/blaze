@@ -17,7 +17,7 @@
 //! record" should have mapped it already, and a host path in a key would make the key the
 //! machine's (rule 25).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::ContentId;

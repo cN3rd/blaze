@@ -6,7 +6,7 @@
 //! Decode authenticates the contract and table before allocating, checks the
 //! exact payload bounds, then verifies each record, app and generation root.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;

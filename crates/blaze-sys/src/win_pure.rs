@@ -46,8 +46,8 @@ pub enum BeneathPathError {
 /// Rejects empty paths, embedded NULs, leading `\` or `/`, drive prefixes / NTFS streams (`:`),
 /// `..` parent traversal components, `.` components, empty components (`a\\b` or trailing `\`),
 /// and paths exceeding `UNICODE_STRING`'s `u16` byte-length limit.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn validate_beneath_relative_utf16(rel_utf16: &[u16]) -> Result<(), BeneathPathError> {
     if rel_utf16.is_empty() {
         return Err(BeneathPathError::Empty);
@@ -115,8 +115,8 @@ pub const fn validate_beneath_relative_utf16(rel_utf16: &[u16]) -> Result<(), Be
 ///
 /// Unrecognized Win32 codes map to [`Errno::Unlisted`] (saturating to `u16::MAX` when above 65535)
 /// so no error code is silently turned into success.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn win32_error_to_errno(code: u32) -> Errno {
     match code {
         1 => Errno::OpNotSupp,      // ERROR_INVALID_FUNCTION
@@ -163,8 +163,8 @@ pub const fn win32_error_to_errno(code: u32) -> Errno {
 
 /// Combines Win32 `FILETIME` halves `(dwLowDateTime, dwHighDateTime)` into a 64-bit count of
 /// 100-nanosecond intervals.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn filetime_to_u64(low: u32, high: u32) -> u64 {
     let [l0, l1, l2, l3] = low.to_le_bytes();
     let [h0, h1, h2, h3] = high.to_le_bytes();
@@ -173,8 +173,8 @@ pub const fn filetime_to_u64(low: u32, high: u32) -> u64 {
 
 /// Converts a Win32 UTC `FILETIME` (100-nanosecond intervals since 1601-01-01) into a Unix
 /// [`Timespec`] (seconds and nanoseconds since 1970-01-01).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn filetime_to_unix_timespec(low: u32, high: u32) -> Timespec {
     let ticks = filetime_to_u64(low, high);
     let secs_1601 = ticks / FILETIME_TICKS_PER_SEC;
@@ -188,8 +188,8 @@ pub const fn filetime_to_unix_timespec(low: u32, high: u32) -> Timespec {
 
 /// Converts a `QueryPerformanceCounter` `(ticks, frequency)` pair into a monotonic [`Timespec`]
 /// using overflow-safe 128-bit arithmetic. Returns `None` if `ticks < 0` or `freq <= 0`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn qpc_to_timespec(ticks: i64, freq: i64) -> Option<Timespec> {
     if ticks < 0 || freq <= 0 {
         return None;
@@ -219,8 +219,8 @@ pub const fn qpc_to_timespec(ticks: i64, freq: i64) -> Option<Timespec> {
 ///
 /// On Windows, `lpKernelTime` INCLUDES `lpIdleTime` (processthreadsapi.h), so `system` is
 /// `kernel_100ns.saturating_sub(idle_100ns)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn windows_times_to_core_ticks(
     idle_100ns: u64,
     kernel_100ns: u64,
@@ -236,8 +236,8 @@ pub const fn windows_times_to_core_ticks(
 
 /// Maps a Win32 `FILE_NOTIFY_INFORMATION::Action` code (`FILE_ACTION_*`) into a
 /// `(WatchEventKind, needs_rearm)` pair.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn map_windows_file_action(action: u32) -> (WatchEventKind, bool) {
     match action {
         1 => (WatchEventKind::CREATE, false),            // FILE_ACTION_ADDED
@@ -254,8 +254,8 @@ pub const fn map_windows_file_action(action: u32) -> (WatchEventKind, bool) {
 ///
 /// Bounded by `buf.len() / 12` iterations and `out.len()` (Rule 18). Never panics on malformed or
 /// truncated buffers.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_windows_notify_buffer(
     buf: &[u8],
     token: WatchToken,
@@ -325,8 +325,8 @@ pub enum WhvMapRangeError {
 
 /// Validates that a guest-physical mapping lies strictly within a 4 KiB-aligned slice of an
 /// `AnonymousPrivateGuestRam` allocation (Rule 73, `hvbox.md` host safety).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn whpx_validate_gpa_mapping(
     ram_len: usize,
     host_offset: usize,
@@ -365,15 +365,15 @@ pub enum Utf16DecodeError {
     BufferTooSmall,
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn low_u8_u32(v: u32) -> u8 {
     let [b0, _, _, _] = v.to_le_bytes();
     b0
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn push_utf8_byte(dst: &mut [u8], pos: &mut usize, byte: u8) -> Result<(), Utf16DecodeError> {
     let Some(slot) = dst.get_mut(*pos) else {
         return Err(Utf16DecodeError::BufferTooSmall);
@@ -390,8 +390,8 @@ fn push_utf8_byte(dst: &mut [u8], pos: &mut usize, byte: u8) -> Result<(), Utf16
 ///
 /// Rejects unpaired surrogates ([`Utf16DecodeError::InvalidSurrogate`]) and undersized buffers
 /// ([`Utf16DecodeError::BufferTooSmall`]) without panicking.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn utf16_to_utf8(src: &[u16], dst: &mut [u8]) -> Result<usize, Utf16DecodeError> {
     let mut pos: usize = 0;
     let mut rest = src;
@@ -490,8 +490,8 @@ pub enum PeBuildId {
 impl PeBuildId {
     /// Raw identity bytes (20 bytes for [`PeBuildId::CodeViewRsds`], 32 bytes for
     /// [`PeBuildId::HeaderIdentity`]).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn as_bytes(&self) -> &[u8] {
         match self {
             PeBuildId::CodeViewRsds(bytes) => bytes,
@@ -521,14 +521,14 @@ pub struct PeDebugEntry {
     pub pointer_to_raw_data: u32,
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn pe_u8_at(bytes: &[u8], at: usize) -> Option<u8> {
     bytes.get(at).copied()
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn pe_le_u16_at(bytes: &[u8], at: usize) -> Option<u16> {
     let end = at.checked_add(size_of::<u16>())?;
     let slice = bytes.get(at..end)?;
@@ -536,8 +536,8 @@ fn pe_le_u16_at(bytes: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes([b0, b1]))
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn pe_le_u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     let end = at.checked_add(size_of::<u32>())?;
     let slice = bytes.get(at..end)?;
@@ -545,8 +545,8 @@ fn pe_le_u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes([b0, b1, b2, b3]))
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn pe_le_u64_at(bytes: &[u8], at: usize) -> Option<u64> {
     let end = at.checked_add(size_of::<u64>())?;
     let slice = bytes.get(at..end)?;
@@ -555,8 +555,8 @@ fn pe_le_u64_at(bytes: &[u8], at: usize) -> Option<u64> {
 }
 
 /// Validates the 64-byte DOS header (`MZ` magic and bounded `e_lfanew`) and returns `e_lfanew`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_pe_dos_lfanew(dos: &[u8]) -> Option<usize> {
     if dos.len() < PE_DOS_HEADER_SIZE {
         return None;
@@ -573,8 +573,8 @@ pub fn parse_pe_dos_lfanew(dos: &[u8]) -> Option<usize> {
 
 /// Validates a PE image's DOS + COFF + Optional header common prefix and returns
 /// `(e_lfanew, size_of_headers, size_of_image)` before mapping the full header region.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_pe_header_bounds(prefix: &[u8]) -> Option<(usize, u32, u32)> {
     let pe_off = parse_pe_dos_lfanew(prefix)?;
     if pe_le_u32_at(prefix, pe_off)? != PE_NT_SIGNATURE {
@@ -612,8 +612,8 @@ pub fn parse_pe_header_bounds(prefix: &[u8]) -> Option<(usize, u32, u32)> {
 
 /// Parses and validates PE32 / PE32+ COFF, Optional, Debug DataDirectory, and Section headers
 /// from `headers` (at least `SizeOfHeaders` bytes, or a full image/file slice).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_pe_header_info(headers: &[u8]) -> Option<PeHeaderInfo> {
     let (pe_off, size_of_headers, size_of_image) = parse_pe_header_bounds(headers)?;
     if headers.len() < u32_to_usize(size_of_headers) {
@@ -705,8 +705,8 @@ impl PeHeaderInfo {
     /// Returns `true` when `[rva .. rva + len)` lies strictly within `size_of_image` AND within
     /// either the read-only PE headers (`[0..SizeOfHeaders)`) or a section marked
     /// [`IMAGE_SCN_MEM_READ`].
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn is_readable_rva_range(&self, headers: &[u8], rva: u32, len: u32) -> bool {
         if len == 0 {
             return false;
@@ -751,8 +751,8 @@ impl PeHeaderInfo {
 
     /// Translates an in-image RVA range `[rva .. rva + len)` into a raw file offset using the
     /// section table (`PointerToRawData` / `SizeOfRawData`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn rva_to_file_offset(&self, headers: &[u8], rva: u32, len: u32) -> Option<usize> {
         if len == 0 {
             return None;
@@ -783,8 +783,8 @@ impl PeHeaderInfo {
 }
 
 /// Decodes entry `index` from a slice of `IMAGE_DEBUG_DIRECTORY` records (28 bytes each).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_pe_debug_entry(debug_dir: &[u8], index: usize) -> Option<PeDebugEntry> {
     let off = index.checked_mul(PE_DEBUG_DIRECTORY_SIZE)?;
     let kind = pe_le_u32_at(debug_dir, off.checked_add(12)?)?;
@@ -796,8 +796,8 @@ pub fn parse_pe_debug_entry(debug_dir: &[u8], index: usize) -> Option<PeDebugEnt
 
 /// Extracts the 20-byte CodeView `RSDS` identity (16-byte GUID + 4-byte Age) from the start of
 /// a CodeView debug record.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_codeview_rsds(cv: &[u8]) -> Option<[u8; PE_RSDS_ID_LEN]> {
     if cv.len() < PE_RSDS_PREFIX_SIZE {
         return None;
@@ -824,8 +824,8 @@ pub fn parse_codeview_rsds(cv: &[u8]) -> Option<[u8; PE_RSDS_ID_LEN]> {
 /// - Deterministically returns the 32-byte COFF + Optional + Section header identity for a valid
 ///   stripped PE carrying no `RSDS` entry.
 /// - Returns `None` on corrupt, truncated, or out-of-bounds RVA headers/debug tables.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_pe_build_id(image: &[u8]) -> Option<PeBuildId> {
     let info = parse_pe_header_info(image)?;
     if info.debug_size == 0 {
@@ -870,8 +870,8 @@ pub fn parse_pe_build_id(image: &[u8]) -> Option<PeBuildId> {
 ///
 /// If the PE advertises a debug directory whose records lie past `file.len()` (e.g., a truncated
 /// prefix), returns `None` rather than substituting a mismatched header-only identity.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_pe_file_build_id(file: &[u8]) -> Option<PeBuildId> {
     let info = parse_pe_header_info(file)?;
     if info.debug_size == 0 {

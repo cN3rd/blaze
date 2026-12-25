@@ -22,8 +22,6 @@
 //! evaluator's `func_addr` (LIR EVALUATOR writer 2's program-data piece, wiring
 //! blaze-lir/eval-data-1.md): before that lands the run is refused at the shim's `func_addr`.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use std::alloc::Global;
 

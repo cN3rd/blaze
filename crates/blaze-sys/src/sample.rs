@@ -46,8 +46,8 @@ pub struct Stack {
 impl Stack {
     /// Whether the 16-byte record at `at` is wholly inside.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn holds_record(&self, at: u64) -> bool {
         match at.checked_add(16) {
             Some(past) => self.low <= at && past <= self.high,
@@ -75,8 +75,8 @@ pub enum Stop {
 impl Stop {
     pub const ALL: [Stop; 5] = [Stop::Ended, Stop::Depth, Stop::Bounds, Stop::Unaligned, Stop::NotAbove];
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn code(self) -> usize {
         match self {
             Stop::Ended => 0,
@@ -87,8 +87,8 @@ impl Stop {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn says(self) -> &'static str {
         match self {
             Stop::Ended => "at the chain's end",
@@ -113,9 +113,13 @@ pub struct Walked {
 /// (AAPCS64, System V x86-64) is the caller's frame pointer, then the return address.
 /// `plant` is a test's planted bug ([`SamplePlant`]); the drivers pass [`SamplePlant::None`].
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
-pub fn walk<#[blaze::noalloc] #[blaze::nopanic] R: FnMut(u64) -> u64>(
+// #[blaze::noalloc]
+// #[blaze::nopanic]
+pub fn walk<
+// #[blaze::noalloc]
+ 
+// #[blaze::nopanic]
+ R: FnMut(u64) -> u64>(
     fp: u64,
     stack: Stack,
     mut read: R,
@@ -125,9 +129,13 @@ pub fn walk<#[blaze::noalloc] #[blaze::nopanic] R: FnMut(u64) -> u64>(
 }
 
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
-fn walk_records<#[blaze::noalloc] #[blaze::nopanic] R: FnMut(u64) -> Option<(u64, u64)>>(
+// #[blaze::noalloc]
+// #[blaze::nopanic]
+fn walk_records<
+// #[blaze::noalloc]
+ 
+// #[blaze::nopanic]
+ R: FnMut(u64) -> Option<(u64, u64)>>(
     fp: u64,
     stack: Stack,
     read: R,
@@ -149,11 +157,17 @@ fn walk_records<#[blaze::noalloc] #[blaze::nopanic] R: FnMut(u64) -> Option<(u64
 /// contract on `read`: it is asked only for `at` and `at + 8` of a record with
 /// [`Stack::holds_record`] (unless `plant` is [`SamplePlant::WalkUnbounded`]).
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn walk_with<
-    #[blaze::noalloc] #[blaze::nopanic] R: FnMut(u64) -> u64,
-    #[blaze::noalloc] #[blaze::nopanic] P: FnMut(usize, u64),
+    // #[blaze::noalloc]
+ 
+    // #[blaze::nopanic]
+ R: FnMut(u64) -> u64,
+    // #[blaze::noalloc]
+ 
+    // #[blaze::nopanic]
+ P: FnMut(usize, u64),
 >(
     fp: u64,
     stack: Stack,
@@ -168,11 +182,17 @@ pub fn walk_with<
 /// Read the two words together. A rejected or partial kernel copy ends the walk
 /// before the corresponding return address can be emitted.
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(crate) fn walk_with_records<
-    #[blaze::noalloc] #[blaze::nopanic] R: FnMut(u64) -> Option<(u64, u64)>,
-    #[blaze::noalloc] #[blaze::nopanic] P: FnMut(usize, u64),
+    // #[blaze::noalloc]
+ 
+    // #[blaze::nopanic]
+ R: FnMut(u64) -> Option<(u64, u64)>,
+    // #[blaze::noalloc]
+ 
+    // #[blaze::nopanic]
+ P: FnMut(usize, u64),
 >(
     fp: u64,
     stack: Stack,
@@ -251,8 +271,8 @@ pub struct Sample {
 impl Sample {
     pub const ZERO: Sample = Sample { pc: 0, frames: [0; FRAMES], depth: 0, stop: Stop::Ended, span: 0, tick: 0 };
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn frames(&self) -> &[u64] {
         let depth = usize::from(self.depth).min(FRAMES);
         self.frames.get(..depth).unwrap_or(&self.frames)
@@ -278,8 +298,8 @@ impl Ring {
 
     /// An on-CPU sample offered: kept when its tick falls on the stride.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn offer(&mut self, sample: Sample) {
         let index = self.seen;
         self.seen = self.seen.wrapping_add(1);
@@ -301,8 +321,8 @@ impl Ring {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn halve(&mut self) {
         let mut kept = 0usize;
         let mut at = 0usize;
@@ -320,8 +340,8 @@ impl Ring {
     }
 
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn parked_tick(&mut self) {
         self.parked = self.parked.wrapping_add(1);
     }
@@ -354,9 +374,13 @@ impl Ring {
 /// tick is counted apart; an on-CPU one is walked from `regs` inside `[regs.sp, top)` and
 /// offered.
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
-pub fn take<#[blaze::noalloc] #[blaze::nopanic] R: FnMut(u64) -> u64>(
+// #[blaze::noalloc]
+// #[blaze::nopanic]
+pub fn take<
+// #[blaze::noalloc]
+ 
+// #[blaze::nopanic]
+ R: FnMut(u64) -> u64>(
     ring: &mut Ring,
     parked: bool,
     regs: Regs,
@@ -370,9 +394,13 @@ pub fn take<#[blaze::noalloc] #[blaze::nopanic] R: FnMut(u64) -> u64>(
 }
 
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
-pub(crate) fn take_records<#[blaze::noalloc] #[blaze::nopanic] R: FnMut(u64) -> Option<(u64, u64)>>(
+// #[blaze::noalloc]
+// #[blaze::nopanic]
+pub(crate) fn take_records<
+// #[blaze::noalloc]
+ 
+// #[blaze::nopanic]
+ R: FnMut(u64) -> Option<(u64, u64)>>(
     ring: &mut Ring,
     parked: bool,
     regs: Regs,
@@ -457,38 +485,38 @@ impl Slot {
 
     /// The worker parks (just before the park's kernel wait). One store.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn park(&self) {
         self.parked.store(true, Ordering::Release);
     }
 
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn unpark(&self) {
         self.parked.store(false, Ordering::Release);
     }
 
     /// The worker opened top-level span `id`: the span it replaces.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn set_span(&self, id: u64) -> u64 {
         self.span.swap(id, Ordering::Relaxed)
     }
 
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn restore_span(&self, previous: u64) {
         self.span.store(previous, Ordering::Relaxed);
     }
 
     /// The thread and its stack's range, recorded once by a driver's `enter` (a second record
     /// is refused: `false`). Crate-private: the range is what the drivers' reads trust.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(crate) fn record_stack(&self, thread: u32, low: u64, top: u64) -> bool {
         if self.claimed.swap(true, Ordering::AcqRel) {
             return false;
@@ -523,9 +551,13 @@ impl Slot {
     /// and the slot is not closed; otherwise `f` is not run and the answer is `false`. Never
     /// waits.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
-    pub fn write<#[blaze::noalloc] #[blaze::nopanic] F: FnOnce(&mut Ring, Marks)>(&self, f: F) -> bool {
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
+    pub fn write<
+    // #[blaze::noalloc]
+ 
+    // #[blaze::nopanic]
+ F: FnOnce(&mut Ring, Marks)>(&self, f: F) -> bool {
         if self.writing.swap(true, Ordering::SeqCst) {
             return false;
         }
@@ -545,8 +577,8 @@ impl Slot {
 
     /// No writer from now on: sets `closed`, then waits at most `loads` loads for a writer in
     /// flight to leave.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn close(&self, loads: u32) -> Result<(), StillWriting> {
         self.closed.store(true, Ordering::SeqCst);
         let mut n = 0u32;

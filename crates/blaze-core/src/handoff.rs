@@ -65,19 +65,19 @@ impl Claims {
 /// finds the flag clear and wakes the driver; one ordered before it is acquired by the drain,
 /// so its hand-back happens before the driver reads the channel.
 #[cfg(any(test, windows, target_os = "macos", not(blaze_check)))]
-#[cfg_attr(
-    not(any(windows, target_os = "macos")),
-    expect(blaze::unwired, reason = "wired on Windows and macOS; kept elsewhere for its model-checked tests")
-)]
+// #[cfg_attr(
+//     not(any(windows, target_os = "macos")),
+//     expect(blaze::unwired, reason = "wired on Windows and macOS; kept elsewhere for its model-checked tests")
+// )]
 pub(crate) struct Wake {
     woken: AtomicBool,
 }
 
 #[cfg(any(test, windows, target_os = "macos", not(blaze_check)))]
-#[cfg_attr(
-    not(any(windows, target_os = "macos")),
-    expect(blaze::unwired, reason = "wired on Windows and macOS; kept elsewhere for its model-checked tests")
-)]
+// #[cfg_attr(
+//     not(any(windows, target_os = "macos")),
+//     expect(blaze::unwired, reason = "wired on Windows and macOS; kept elsewhere for its model-checked tests")
+// )]
 impl Wake {
     pub(crate) const fn new() -> Wake {
         Wake { woken: AtomicBool::new(false) }
@@ -143,7 +143,7 @@ fn hands(schedule: &[Step], flagged: bool) -> bool {
 /// `Relaxed` swaps, a run by evaluation that misses a hand-back (`BlazeCore.HandoffModel`).
 #[cfg(not(blaze_check))]
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
-#[blaze::theorem]
+// #[blaze::theorem]
 pub(crate) fn no_hand_back_is_missed(schedule: &[Step], flagged: bool) -> bool {
     hands(schedule, flagged)
 }

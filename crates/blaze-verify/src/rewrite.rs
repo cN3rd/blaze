@@ -1,6 +1,6 @@
 //! Fuel-bounded postorder rewrites over the mixed expression and predicate DAG.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;

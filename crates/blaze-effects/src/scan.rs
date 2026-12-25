@@ -30,7 +30,7 @@
 //! memory (a `Vec`'s or a `Box`'s buffer), not as `state`: Rust gives a raw pointer no
 //! ownership, so a library that shares raw-pointer memory without an `UnsafeCell` is not seen
 //! (effect-check.md, "Not seen").
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;

@@ -10,7 +10,7 @@
 //! Pure `#![no_std]`, `#![blaze::sans_io]`, `#![forbid(unsafe_code)]`, zero external crates,
 //! zero stored allocator fields (`CapVec` / `CapString` + `using alloc: Alloc<'_>` + `DropWith`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;

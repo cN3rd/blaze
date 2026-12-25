@@ -6,7 +6,7 @@
 //! Zero stored allocators: every DBM buffer is a `CompactVec<i128>` paired with
 //! [`DropWith<&BrandedAlloc<'id, A>>`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::CloneIn;
 use blaze_own::cap::VecCompat;

@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "transfer and handle struct name suffixes checked by non-linear-transfer"]
+// #![blaze::spelling_table = "transfer and handle struct name suffixes checked by non-linear-transfer"]
 //! `non-linear-transfer` (`blaze::non_linear_transfer`, deny-by-default): denies raw transfer /
 //! streaming / connection handle `struct` types declared without ``, ensuring
 //! in-flight network/DMA transfers can never be silently dropped instead of committed or cancelled.

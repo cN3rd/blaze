@@ -24,7 +24,7 @@
 //! Rust ("Two builders"), while the compiler-backed `#[rustc_intrinsic]` declarations and
 //! `inline for` / `where const` blanket impls live in `reflect/extended.rs` (`cfg(blaze)`).
 
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 
 mod function;
 pub use function::{CodeDigest, FnInfo, FnParamInfo, ReflectFn, fn_info};

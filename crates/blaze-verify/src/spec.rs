@@ -1,6 +1,6 @@
 //! Branded specification definitions, call-graph checks and finite instantiation.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;

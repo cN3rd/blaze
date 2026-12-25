@@ -367,7 +367,7 @@ unsafe fn extend_top<T: Headed>(header: NonNull<Header>, ptr: NonNull<u8>, old: 
 /// The lifetime `'a` binds the provided handle (`Alloc<'a>`, `Bump<'a>`, `Arena<'a>`) to the
 /// borrow of `self`, so owned regions (`region tmp = Frame::new(..);`) and borrowed capabilities
 /// (`with (alloc = frame)`) both coerce soundly with compile-time lifetime checking.
-#[blaze::provide]
+// #[blaze::provide]
 pub trait Provide<'a, C> {
     /// Extracts capability `C` borrowed from `self` for `'a`.
     fn provide(&'a self) -> C;
@@ -584,14 +584,14 @@ impl fmt::Debug for Alloc<'_> {
 // is passed on unchanged, and every copy of the handle is the same allocator.
 unsafe impl Allocator for Alloc<'_> {
     #[inline]
-    #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
+    // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     fn allocate(&self, layout: Layout) -> Grant {
         // SAFETY: the handle's invariants are the entry's contract.
         unsafe { (self.table().allocate)(self.header, layout) }
     }
 
     #[inline]
-    #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
+    // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     fn allocate_zeroed(&self, layout: Layout) -> Grant {
         // SAFETY: the handle's invariants are the entry's contract.
         unsafe { (self.table().allocate_zeroed)(self.header, layout) }
@@ -600,8 +600,8 @@ unsafe impl Allocator for Alloc<'_> {
     /// # Safety
     /// `ptr` must be a live allocation of this allocator and `layout` must fit it.
     #[inline]
-    #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
-    #[blaze::noalloc(trusted = "erased Allocator::deallocate vtable entry never allocates")]
+    // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
+    // #[blaze::noalloc(trusted = "erased Allocator::deallocate vtable entry never allocates")]
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
         // SAFETY: the handle's invariants, and the caller's contract for `deallocate`.
         unsafe { (self.table().deallocate)(self.header, ptr, layout) }
@@ -610,7 +610,7 @@ unsafe impl Allocator for Alloc<'_> {
     /// # Safety
     /// `ptr` must be live in this allocator, `old` must fit it and `new.size() >= old.size()`.
     #[inline]
-    #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
+    // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     unsafe fn grow(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant {
         // SAFETY: the handle's invariants, and the caller's contract for `grow`.
         unsafe { (self.table().grow)(self.header, ptr, old, new) }
@@ -619,7 +619,7 @@ unsafe impl Allocator for Alloc<'_> {
     /// # Safety
     /// `ptr` must be live in this allocator, `old` must fit it and `new.size() >= old.size()`.
     #[inline]
-    #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
+    // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     unsafe fn grow_zeroed(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant {
         // SAFETY: the handle's invariants, and the caller's contract for `grow_zeroed`.
         unsafe { (self.table().grow_zeroed)(self.header, ptr, old, new) }
@@ -628,7 +628,7 @@ unsafe impl Allocator for Alloc<'_> {
     /// # Safety
     /// `ptr` must be live in this allocator, `old` must fit it and `new.size() <= old.size()`.
     #[inline]
-    #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
+    // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     unsafe fn shrink(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant {
         // SAFETY: the handle's invariants, and the caller's contract for `shrink`.
         unsafe { (self.table().shrink)(self.header, ptr, old, new) }
@@ -641,16 +641,16 @@ impl core::alloc::AllocatorNightly for Alloc<'_> {}
 // notes). The handle's allocator answers through its table.
 impl Describe for Alloc<'_> {
     #[inline]
-    #[blaze::pure(trusted = "erased Describe vtable entry only reads allocator metadata")]
-    #[blaze::noalloc(trusted = "erased Describe vtable entry never allocates")]
+    // #[blaze::pure(trusted = "erased Describe vtable entry only reads allocator metadata")]
+    // #[blaze::noalloc(trusted = "erased Describe vtable entry never allocates")]
     fn refusal(&self) -> Option<Full> {
         // SAFETY: the handle's invariants are the entry's contract.
         unsafe { (self.table().refusal)(self.header) }
     }
 
     #[inline]
-    #[blaze::pure(trusted = "erased Describe vtable entry only reads allocator metadata")]
-    #[blaze::noalloc(trusted = "erased Describe vtable entry never allocates")]
+    // #[blaze::pure(trusted = "erased Describe vtable entry only reads allocator metadata")]
+    // #[blaze::noalloc(trusted = "erased Describe vtable entry never allocates")]
     fn who(&self) -> Option<Who> {
         // SAFETY: the handle's invariants are the entry's contract.
         unsafe { (self.table().who)(self.header) }
@@ -663,7 +663,7 @@ impl ExtendTop for Alloc<'_> {
     /// # Safety
     /// The block and layouts must satisfy [`ExtendTop::extend_top`], even for a foreign arena.
     #[inline]
-    #[blaze::pure(trusted = "erased ExtendTop vtable entry never blocks, suspends, or mutates ambient state")]
+    // #[blaze::pure(trusted = "erased ExtendTop vtable entry never blocks, suspends, or mutates ambient state")]
     unsafe fn extend_top(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Extension {
         // SAFETY: the handle's invariants are the entry's contract; `extend_top`'s own is the
         // caller's.
@@ -811,7 +811,7 @@ unsafe impl AllocatorClone for SharedAlloc<'_> {}
 /// slices/references via [`crate::Vec::into_bump_slice`], [`crate::String::into_bump_str`], and
 /// [`crate::Box::into_bump_ref`] with compile-time proof that memory is reclaimed in bulk when the
 /// arena drops.
-#[blaze::bump_alloc]
+// #[blaze::bump_alloc]
 #[derive(Clone, Copy)]
 pub struct Bump<'a> {
     alloc: Alloc<'a>,

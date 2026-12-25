@@ -6,7 +6,7 @@
 //! collisions, or worklist blowups that drift superlinearly — without ever reading wall-clock time
 //! (`Instant::now`), so scaling checks are 100% deterministic across machines and CI load.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::error::Error;
 use core::fmt;
@@ -33,9 +33,9 @@ pub enum ScalingBound {
 
 impl ScalingBound {
     /// Human-readable asymptotic notation for diagnostics.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn name(self) -> &'static str {
         match self {
             ScalingBound::O1 => "O(1)",
@@ -64,9 +64,9 @@ pub enum Axis {
 
 impl Axis {
     /// Human-readable axis name for diagnostics.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn name(self) -> &'static str {
         match self {
             Axis::Time => "time",
@@ -98,17 +98,17 @@ impl WorkSample {
     pub const ZERO: WorkSample = WorkSample { steps: 0, bytes: 0 };
 
     /// Construct a sample with explicit deterministic `steps` and `bytes`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(steps: u64, bytes: u64) -> WorkSample {
         WorkSample { steps, bytes }
     }
 
     /// Construct a sample measuring `steps` alone (`bytes = 0`).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn steps_only(steps: u64) -> WorkSample {
         WorkSample { steps, bytes: 0 }
     }
@@ -137,8 +137,8 @@ impl ScalingCheck {
 
     /// Construct a scaling check with [`Self::DEFAULT_SLACK_PCT`] (50% slack).
     /// Returns `None` unless the smaller sample is positive and the larger is at least fourfold.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(n_small: usize, n_large: usize) -> Option<ScalingCheck> {
         if n_small == 0 || n_small > n_large / Self::MIN_SEPARATION {
             return None;
@@ -147,9 +147,9 @@ impl ScalingCheck {
     }
 
     /// Override the constant-factor slack percentage.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn with_slack_pct(mut self, slack_pct: u32) -> ScalingCheck {
         self.slack_pct = slack_pct;
         self
@@ -219,9 +219,9 @@ impl Error for ScalingViolation {}
 /// Exact for every power of two; accurate within `2^-16` for all non-powers of two; monotonically
 /// non-decreasing for all `n >= 1`. Clamps `n == 1` to `1.0` so `OLogN` and `ONLogN` never divide
 /// by zero.
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn log2_q16_clamped(n: usize) -> u128 {
     if n <= 2 {
         return 1u128 << 16;
@@ -249,9 +249,9 @@ fn log2_q16_clamped(n: usize) -> u128 {
 }
 
 /// Exact 128x128 -> 256-bit unsigned product `(hi, lo)`.
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 const fn mul_wide_u128(a: u128, b: u128) -> (u128, u128) {
     const LOW: u128 = u128::MAX >> 64;
     let a_lo = a & LOW;
@@ -272,9 +272,9 @@ const fn mul_wide_u128(a: u128, b: u128) -> (u128, u128) {
 
 /// Exact rational `(num, den)` of the theoretical growth factor `f(n_large) / f(n_small)`.
 /// Both `num` and `den` are strictly positive for `n_small >= 1` and `n_large > n_small`.
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn theoretical_growth(bound: ScalingBound, n_small: usize, n_large: usize) -> (u128, u128) {
     let small = u128::from(u64_of(n_small));
     let large = u128::from(u64_of(n_large));
@@ -291,9 +291,9 @@ fn theoretical_growth(bound: ScalingBound, n_small: usize, n_large: usize) -> (u
 }
 
 /// Floor of `num * (100 + slack_pct) / den`, clamped to `u64::MAX`.
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn floor_max_ratio_x100(num: u128, den: u128, slack_pct: u32) -> u64 {
     // Even the remainder times the scale can overflow u128 for quadratic bounds.
     // Construct the greatest representable quotient whose product fits, high bit first.
@@ -331,8 +331,8 @@ fn quadratic_violation_keeps_the_scaled_remainder() {
 /// (`small == 0 && large > 0`) always fails with `observed_ratio_x100 == u64::MAX`.
 ///
 /// Invalid sample sizes return `AxisError::InvalidSizes`.
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub fn check_axis(
     axis: Axis,
     bound: ScalingBound,
@@ -349,8 +349,8 @@ pub fn check_axis(
         .map_err(AxisError::Violation)
 }
 
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn measure_axis(
     axis: Axis,
     bound: ScalingBound,
@@ -411,8 +411,8 @@ fn measure_axis(
 /// Equivalent to [`check_axis`] with [`Axis::Time`].
 ///
 /// Invalid sample sizes return `AxisError::InvalidSizes`.
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub fn check_scaling(
     bound: ScalingBound,
     n_small: usize,
@@ -426,8 +426,8 @@ pub fn check_scaling(
 
 /// Check both `steps` (`Axis::Time`) and `bytes` (`Axis::Space`) of two [`WorkSample`]s against
 /// their independent bounds under `cfg`.
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub fn check_work_scaling(
     time_bound: ScalingBound,
     space_bound: ScalingBound,

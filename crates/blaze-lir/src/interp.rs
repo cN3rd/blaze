@@ -1,6 +1,6 @@
 //! Deterministic reference execution of verified LIR.
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;

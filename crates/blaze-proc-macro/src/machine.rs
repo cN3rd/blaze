@@ -12,7 +12,7 @@
 //! 4. [`Phase::Reaping`] / [`Phase::Done`] — checks the reaped [`ExitCode`], returning
 //!    [`BuildScriptExecOutcome`] on `ExitCode::Code(0)` or a typed [`BuildScriptMachineError`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::fmt;

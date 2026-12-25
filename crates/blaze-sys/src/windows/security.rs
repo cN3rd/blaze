@@ -329,8 +329,8 @@ unsafe extern "system" {
 
 /// `ProcessPrng` over `out`: random bytes from the system's generator. The call is documented
 /// never to fail; a false one is the thread's last error, not ignored.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn process_prng(out: &mut [u8]) -> Result<(), super::WinError> {
     if out.is_empty() {
         return Ok(());

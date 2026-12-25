@@ -52,10 +52,10 @@ pub enum Shape {
 
 impl Shape {
     /// Whether a parameter of `kind` takes this spelling.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn fits(self, kind: Kind) -> bool {
         matches!(
             (self, kind),
@@ -74,10 +74,10 @@ pub struct Spelling {
 }
 
 impl Spelling {
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(name: &'static str, shape: Shape, value: &'static str) -> Spelling {
         Spelling { name, shape, value }
     }

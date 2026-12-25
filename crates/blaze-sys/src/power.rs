@@ -9,8 +9,8 @@ pub enum PowerSource {
 }
 
 /// Physical cores in the highest performance tier, or `None` if the OS cannot report them.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn performance_cores() -> Option<u32> {
     #[cfg(target_os = "macos")]
     {
@@ -24,7 +24,7 @@ pub fn performance_cores() -> Option<u32> {
 }
 
 /// Observes the current power source using the host's public interfaces and stack buffers.
-#[cfg_attr(not(target_os = "macos"), blaze::noalloc, blaze::nopanic)]
+// #[cfg_attr(not(target_os = "macos"), blaze::noalloc, blaze::nopanic)]
 pub fn power_source() -> PowerSource {
     #[cfg(target_os = "macos")]
     {
@@ -153,16 +153,16 @@ fn macos_power_source() -> Option<PowerSource> {
 }
 
 #[cfg(target_os = "linux")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn linux_power_source() -> PowerSource {
     use core::ffi::CStr;
 
     use crate::{Errno, Path};
     use crate::linux::{CWD, OpenFlags, close, openat, read};
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn probe<'a>(path: &CStr, buf: &'a mut [u8; 32]) -> Result<&'a [u8], Errno> {
         let fd = openat(CWD, Path::new(path), OpenFlags::READ.with(OpenFlags::CLOSE_ON_EXEC), 0)?;
         let result = read(fd.fd(), buf);

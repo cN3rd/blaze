@@ -15,7 +15,7 @@
 //!
 //! The item under `alloc` that names `Global` ([`Aligned`]) exists only for callers not yet
 //! ported; it is deprecated in its doc and names [`AlignedIn`] as what replaces it.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
@@ -120,7 +120,7 @@ const MAX_INITIAL_CAPACITY: usize = 1024 * 1024;
 /// written at every use, `Writer::new(WriterOpts { schema, alloc: Own(frame), capacity: None })`.
 ///
 /// A call's named arguments: write it as a literal in the call that takes it (rule 83).
-#[blaze::args]
+// #[blaze::args]
 #[derive(Clone, Copy, Debug)]
 pub struct WriterOpts<P> {
     /// The schema the buffer's header names: its root record's type's (or the [`Persist`]

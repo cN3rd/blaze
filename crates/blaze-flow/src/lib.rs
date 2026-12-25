@@ -18,10 +18,8 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 // Shipped code names no `std::`/`alloc::` path; tests take Rust's std below.
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 #![feature(btreemap_alloc)]
 #![feature(allocator_ext)]
 
@@ -99,7 +97,7 @@ fn guarded<T>(
 /// Keep the original allocator for growth and teardown. Expose only the slice
 /// so a caller cannot exchange buffers across allocators.
 #[doc(hidden)]
-#[blaze::covariant(T, A)]
+// #[blaze::covariant(T, A)]
 pub struct ScratchVec<T, A: Allocator> {
     values: cap::Vec<T>,
     alloc: A,

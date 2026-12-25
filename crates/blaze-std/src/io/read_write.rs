@@ -129,17 +129,17 @@ pub struct FileCursor<'f, P: Rights> {
 
 impl<'f, P: Rights> FileCursor<'f, P> {
     /// A cursor over `file` at byte `at` (std's `seek(SeekFrom::Start(at))`). Free.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn at(file: &'f File<P>, at: u64) -> FileCursor<'f, P> {
         FileCursor { file, at }
     }
 
     /// Where the next read starts.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn position(&self) -> u64 {
         self.at
     }
@@ -167,9 +167,9 @@ pub struct FileAppend<'f> {
 impl<'f> FileAppend<'f> {
     /// Appends to `file`, each with `unsynced` (`Unsynced::No`: nothing asked of the device;
     /// `Unsynced::Started`: write-back begun after each). Free.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn to(file: &'f File<ReadWrite>, unsynced: Unsynced) -> FileAppend<'f> {
         FileAppend { file, unsynced }
     }
@@ -232,7 +232,7 @@ impl Window<'_> {
 }
 
 /// What [`BufReader::try_new`] takes.
-#[blaze::args]
+// #[blaze::args]
 pub struct BufReaderOpts<'b, R> {
     /// The source read from.
     pub inner: R,
@@ -252,7 +252,7 @@ impl Show for EmptyBuffer {
 }
 
 /// The bounds of one [`BufReader::read_until`].
-#[blaze::args]
+// #[blaze::args]
 pub struct Until {
     /// The byte that ends the read; it is appended too.
     pub byte: u8,
@@ -300,9 +300,9 @@ pub struct BufReader<'b, R> {
 
 impl<'b, R: ReadSome> BufReader<'b, R> {
     /// `opts.inner` read through `opts.buf`. Free. An empty buffer is [`EmptyBuffer`].
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn try_new(opts: BufReaderOpts<'b, R>) -> Result<BufReader<'b, R>, EmptyBuffer> {
         let BufReaderOpts { inner, buf } = opts;
         if buf.is_empty() {
@@ -328,8 +328,8 @@ impl<'b, R: ReadSome> BufReader<'b, R> {
     }
 
     /// The bytes held now, read nothing.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn held(&self) -> &[u8] {
         self.window.held()
     }
@@ -374,8 +374,8 @@ impl<'b, R: ReadSome> BufReader<'b, R> {
 
     /// The source back, with the bytes read from it and not taken (std's `into_inner` loses
     /// those; here they are handed over).
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn into_parts(self) -> Unread<'b, R> {
         let BufReader { inner, window } = self;
         let Window { buf, start, end } = window;

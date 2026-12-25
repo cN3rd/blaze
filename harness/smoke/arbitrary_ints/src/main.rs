@@ -4,7 +4,7 @@
 //! checks, so an overflow panics naming the operation and the type; release wraps at the
 //! width) and const eval of the same call gives the same value, so the output is the same in
 //! both. A line that is not `ok` says what each gave.
-#![blaze::arbitrary_ints]
+// #![blaze::arbitrary_ints]
 
 use std::hint::black_box;
 use std::mem::size_of;

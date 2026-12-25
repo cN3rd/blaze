@@ -11,7 +11,7 @@
 //! identity to the tests that entered it, so [`Tests::affected`] is one lookup per changed
 //! identity, never a scan of the tests.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;

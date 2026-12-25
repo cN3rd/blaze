@@ -16,7 +16,7 @@
 //!      `verify-once`) with a BLAKE3 [`ProofDigest`] and zero-cost [`AssumeWitness`] for `Op::Assume`.
 //!    - Non-linear or budget-exceeded obligations ALWAYS return [`Verdict::Unknown`] (Rule 3).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{CompactVec, Vec};

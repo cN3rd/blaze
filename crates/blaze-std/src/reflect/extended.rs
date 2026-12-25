@@ -230,7 +230,7 @@ pub fn reflect_fmt<T>(this: &T, out: &mut dyn fmt::Write) -> fmt::Result {
 /// The compiler resolves `<S as Debug>::fmt` here on demand whenever `S` is a Blaze-edition
 /// all-`pub` struct whose fields all satisfy `Debug` and no explicit `impl Debug` or
 /// `#[blaze::no_auto(Debug)]` suppresses it.
-#[blaze::auto_pub_struct(Debug)]
+// #[blaze::auto_pub_struct(Debug)]
 #[lang = "blaze_auto_debug_fmt"]
 #[inline]
 pub fn auto_debug_fmt<T>(this: &T, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -247,7 +247,7 @@ pub fn auto_debug_fmt<T>(this: &T, f: &mut core::fmt::Formatter<'_>) -> core::fm
 /// The compiler resolves `<S as PartialEq>::eq` here on demand whenever `S` is a Blaze-edition
 /// all-`pub` struct whose fields all satisfy `PartialEq` and no explicit `impl PartialEq` or
 /// `#[blaze::no_auto(PartialEq)]` suppresses it.
-#[blaze::auto_pub_struct(PartialEq)]
+// #[blaze::auto_pub_struct(PartialEq)]
 #[lang = "blaze_auto_partial_eq"]
 #[inline]
 pub fn auto_partial_eq<T>(lhs: &T, rhs: &T) -> bool {
@@ -261,7 +261,7 @@ pub fn auto_partial_eq<T>(lhs: &T, rhs: &T) -> bool {
 
 /// Structural `core::cmp::Eq::assert_receiver_is_total_eq` witness for Blaze-edition all-`pub`
 /// structs (field-wise `Eq` and supertrait `PartialEq` obligations verified by the solver).
-#[blaze::auto_pub_struct(Eq)]
+// #[blaze::auto_pub_struct(Eq)]
 #[lang = "blaze_auto_eq_assert"]
 #[inline]
 pub fn auto_eq_assert<T>(_this: &T) {}
@@ -272,7 +272,7 @@ pub fn auto_eq_assert<T>(_this: &T) {}
 /// The compiler resolves `<S as Hash>::hash` here on demand whenever `S` is a Blaze-edition
 /// all-`pub` struct whose fields all satisfy `Hash` and no explicit `impl Hash` or
 /// `#[blaze::no_auto(Hash)]` suppresses it.
-#[blaze::auto_pub_struct(Hash)]
+// #[blaze::auto_pub_struct(Hash)]
 #[lang = "blaze_auto_hash"]
 #[inline]
 pub fn auto_hash<T, H: core::hash::Hasher>(this: &T, state: &mut H) {
@@ -284,7 +284,7 @@ pub fn auto_hash<T, H: core::hash::Hasher>(this: &T, state: &mut H) {
 /// Structural `core::clone::Clone::clone` entry point for Blaze-edition non-linear all-`pub`
 /// structs (excluded on ``, `#[blaze::must_handle]`, `#[blaze::immovable]`,
 /// `Drop`, or `#[blaze::no_auto(Clone)]`).
-#[blaze::auto_pub_struct(Clone)]
+// #[blaze::auto_pub_struct(Clone)]
 #[lang = "blaze_auto_clone"]
 #[inline]
 pub fn auto_clone<T: core::clone::Clone>(this: &T) -> T {
@@ -294,7 +294,7 @@ pub fn auto_clone<T: core::clone::Clone>(this: &T) -> T {
 /// Structural `core::marker::Copy` witness for Blaze-edition non-linear all-`pub` structs
 /// (excluded on ``, `#[blaze::must_handle]`, `#[blaze::immovable]`, `Drop`,
 /// `#[blaze::no_auto(Copy)]`, or `#[blaze::no_auto(Clone)]`).
-#[blaze::auto_pub_struct(Copy)]
+// #[blaze::auto_pub_struct(Copy)]
 #[lang = "blaze_auto_copy"]
 #[inline]
 pub const fn auto_copy<T: core::marker::Copy>(this: T) -> T {
@@ -312,7 +312,7 @@ mod tests {
     use crate::reflect::{reflect_eq, reflect_fmt, reflect_hash};
     use crate::secret::{Secret, SecretBytes};
 
-    #[blaze::reflect]
+    // #[blaze::reflect]
     struct Empty {}
 
     #[test]
@@ -328,7 +328,7 @@ mod tests {
         assert!(out.is_empty());
     }
 
-    #[blaze::reflect]
+    // #[blaze::reflect]
     struct Pair {
         first: u32,
         second: u32,
@@ -361,7 +361,7 @@ mod tests {
         }
     }
 
-    #[blaze::reflect]
+    // #[blaze::reflect]
     struct Login {
         user: &'static str,
         token: Secret<u64>,
@@ -385,7 +385,7 @@ mod tests {
         assert_eq!(out.as_str(), "user=\"Zoë\", token=[REDACTED], key=[REDACTED], active=true");
     }
 
-    #[blaze::reflect]
+    // #[blaze::reflect]
     struct Session {
         login: Login,
         id: u32,

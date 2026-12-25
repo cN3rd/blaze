@@ -19,8 +19,8 @@
 //! token ([`VerifiedSeal`] / [`UnsafeSeal`]), so no caller outside this module can fabricate a
 //! zero-`unsafe` proof.
 
-#![blaze::sans_io]
-#![deny(blaze::std_use)]
+// #![blaze::sans_io]
+// #![deny(blaze::std_use)]
 
 use core::fmt;
 

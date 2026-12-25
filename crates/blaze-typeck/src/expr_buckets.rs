@@ -6,8 +6,8 @@
 //! homogeneous archetype slice (`Closure`, `Do`, `OutRef`, `Break`, `Struct`, `Record`, `Call`,
 //! `MethodCall`, `Index`, `Missing`, `Lit`, ...) in ascending `ExprId` order with zero branch
 //! mispredictions across unrelated `Expr` variants and `O(1)` empty-archetype fast skips.
-#![blaze::sans_io]
-#![deny(blaze::std_use)]
+// #![blaze::sans_io]
+// #![deny(blaze::std_use)]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;

@@ -9,17 +9,17 @@
 pub struct FileOffset(u32);
 
 impl FileOffset {
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn new(raw: u32) -> Self {
         Self(raw)
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn raw(self) -> u32 {
         self.0
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn checked_add(self, delta: u32) -> Option<Self> {
         match self.0.checked_add(delta) {
             Some(raw) => Some(Self(raw)),
@@ -28,7 +28,7 @@ impl FileOffset {
     }
 
     /// Byte distance from `base`, if this position is at or after it.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn checked_sub(self, base: Self) -> Option<u32> {
         self.0.checked_sub(base.0)
     }
@@ -43,39 +43,39 @@ pub struct RelSpan {
 
 impl RelSpan {
     /// Stores the two components. [`Self::end`] checks that their sum fits.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn new(start: u32, len: u32) -> Self {
         Self { start, len }
     }
 
     /// Convert absolute endpoints, requiring `base <= start <= end`.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn from_relative(base: FileOffset, start: FileOffset, end: FileOffset) -> Option<Self> {
         Some(Self::new(start.checked_sub(base)?, end.checked_sub(start)?))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn start(self) -> u32 {
         self.start
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn len(self) -> u32 {
         self.len
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn is_empty(self) -> bool {
         self.len == 0
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn end(self) -> Option<u32> {
         self.start.checked_add(self.len)
     }
 
     /// Recover the absolute start and exclusive end at the given item position.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn to_absolute(self, base: FileOffset) -> Option<(FileOffset, FileOffset)> {
         let start = base.checked_add(self.start)?;
         Some((start, start.checked_add(self.len)?))

@@ -1,6 +1,6 @@
 //! Opt-in directory children for a single fragment or a whole crate walk.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use hashbrown::HashMap;
 use hashbrown::HashSet;

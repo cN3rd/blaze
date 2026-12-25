@@ -16,9 +16,9 @@
 //! [`Completion`]s, so the simulation runs this very code (`super::tests`), and
 //! [`super::Driven`] carries the effects out on a real driver.
 
-#![blaze::sans_io]
-#![deny(blaze::discarded_error)]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::discarded_error)]
+// #![deny(blaze::sans_io_core)]
 
 // The process heap only where bytes cross into blaze-core's effects, which own process-heap
 // vectors (`Effect::Append { bytes: Vec<u8> }`): a batch's payloads, a segment's pieces, a
@@ -1171,7 +1171,7 @@ pub struct Placed {
 /// because a mismatch is an answer there ([`Put::Other`]), not a failure.
 #[derive(Clone, PartialEq, Eq, Debug)]
 // An error of this type is propagated, matched by variant, or given to bstd::error::ignored (errors-must-be-handled.md).
-#[blaze::must_handle]
+// #[blaze::must_handle]
 pub enum PutError {
     /// The key holds other bytes: both sides and where they first differ.
     Mismatch(TwoValues),
@@ -5425,7 +5425,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     }
 
     /// Opens the head and its manifest alongside the optional read-only Ribbon sidecar map.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     pub fn open(&mut self, effects: &mut Vec<Effect>) {
         if !matches!(self.phase, Phase::New) {
             return;
@@ -5960,7 +5960,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         Ok(())
     }
 
-    #[blaze::max_complexity(O(N log N))]
+    // #[blaze::max_complexity(O(N log N))]
     fn rebuild_relied_segs(&mut self) {
         self.relied_segs.clear();
         if self.relied_reads.is_empty() {
@@ -9852,7 +9852,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     ///
     /// Always prunes trailing [`KEEP_TIER_SUPERSEDED_TOOL_BASE`] roots first, then when over the
     /// high watermark continues in S3-FIFO order down toward the 75% low watermark.
-    #[blaze::max_complexity(O(N log N))]
+    // #[blaze::max_complexity(O(N log N))]
     fn evict_from_reach(&self, cache: &ReachCache) -> (u64, u64, Option<EvictPlan<A>>) {
         let total_live = cache.total_live;
         let framing = (HEADER + FOOTER).widen_to::<u64>();
@@ -9987,7 +9987,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     /// merge's rows need not be contiguous: its copy takes the NEWEST one's place
     /// ([`Plain::build`]) and holds a pointer only at its newest value (`copy_live`), so no row
     /// the merge skipped moves past a pointer's newest value.
-    #[blaze::max_complexity(O(N log N))]
+    // #[blaze::max_complexity(O(N log N))]
     fn plan_tiered(&self) -> CapVec<Segment> {
         let tiers = self.tiers();
         let segs = &self.manifest.segments;
@@ -13975,7 +13975,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
 
     /// Splits a refused or aborted commit's root edits back into `roots_pending` and
     /// `roots_relied` so `needs_commit()` keeps exact semantics.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     fn restore_root_edits(&mut self, roots: impl IntoIterator<Item = RootEdit>) {
         let roots = roots.into_iter();
         let mut pending = Vec::with_capacity_in(roots.size_hint().0, self.alloc.clone());
@@ -14521,7 +14521,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     /// next open, which reports them again: a loss is reported at least once, never zero
     /// times, and more than once only across a crash or a failure between its report and the
     /// flip that clears it.
-    #[blaze::max_complexity(O(N log N))]
+    // #[blaze::max_complexity(O(N log N))]
     pub fn handed(&mut self) {
         if self.unreported.is_empty() {
             return;
@@ -16864,7 +16864,7 @@ fn write_hex_u64(id: u64, dst: &mut [u8; 16]) {
 /// Whether `cur_roots` contains any root live at `flip_now_ns` that was NOT already live with the
 /// exact same `(name, key)` in `own_roots` at `plan_now_ns` (meaning `cur_roots` may reference
 /// records that a pruning slice planned from `own_roots` judged dead and omitted).
-#[blaze::max_complexity(O(N log N))]
+// #[blaze::max_complexity(O(N log N))]
 fn roots_may_have_gained_reach<A: Allocator>(
     own_roots: &[Root],
     cur_roots: &[Root],

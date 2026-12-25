@@ -9,26 +9,26 @@ pub struct CheckedLeb128;
 
 impl CheckedLeb128 {
     /// Read one unsigned value and its byte count. Only 0 and 1 fit in byte ten.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn decode_uleb128(bytes: &[u8]) -> Option<(u64, usize)> {
         decode(bytes, |input| leb128::read::unsigned(input))
     }
 
     /// Read one signed value and its byte count. Byte ten must be 0 or 0x7f.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn decode_sleb128(bytes: &[u8]) -> Option<(i64, usize)> {
         decode(bytes, |input| leb128::read::signed(input))
     }
 
     /// Reject redundant high zero groups.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn decode_uleb128_shortest(bytes: &[u8]) -> Option<(u64, usize)> {
         let (value, len) = Self::decode_uleb128(bytes)?;
         (len == leb128::write::unsigned_len(value)).then_some((value, len))
     }
 
     /// Reject redundant sign extension, retaining a required sign group.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn decode_sleb128_shortest(bytes: &[u8]) -> Option<(i64, usize)> {
         let (value, len) = Self::decode_sleb128(bytes)?;
         (len == leb128::write::signed_len(value)).then_some((value, len))
@@ -51,7 +51,7 @@ impl CheckedLeb128 {
     }
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn decode<T>(bytes: &[u8], read: impl FnOnce(&mut &[u8]) -> Result<T, leb128::read::Error>) -> Option<(T, usize)> {
     let mut input = &bytes[..bytes.len().min(10)];
     let value = read(&mut input).ok()?;
@@ -59,13 +59,13 @@ fn decode<T>(bytes: &[u8], read: impl FnOnce(&mut &[u8]) -> Result<T, leb128::re
 }
 
 /// See [`CheckedLeb128::decode_uleb128`].
-#[blaze::pure]
+// #[blaze::pure]
 pub fn decode_uleb128(bytes: &[u8]) -> Option<(u64, usize)> {
     CheckedLeb128::decode_uleb128(bytes)
 }
 
 /// See [`CheckedLeb128::decode_sleb128`].
-#[blaze::pure]
+// #[blaze::pure]
 pub fn decode_sleb128(bytes: &[u8]) -> Option<(i64, usize)> {
     CheckedLeb128::decode_sleb128(bytes)
 }

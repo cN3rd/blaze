@@ -53,12 +53,10 @@
 // `min_specialization`'s sound subset (blaze-own spec.rs's notes).
 #![feature(min_specialization)]
 // blaze's lints (`blaze::process_static`, ...) name their tool; inert under rustc.
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::trust(
-    unsafe,
-    reason = "blaze's allocators: the kernel's virtual memory (`os`), racy copies of bytes an evictor may drop (`racy`), and the lines of each allocator that turn a committed address into a typed place, each block naming the invariant it relies on"
-)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "blaze's allocators: the kernel's virtual memory (`os`), racy copies of bytes an evictor may drop (`racy`), and the lines of each allocator that turn a committed address into a typed place, each block naming the invariant it relies on"
+// )]
 
 /// Slot numbers are u32 even on hosts with a wider address space.
 #[inline]

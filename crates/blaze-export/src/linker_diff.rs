@@ -1,7 +1,7 @@
 //! Structural inspection and comparison of little-endian 64-bit executable images.
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use crate::par::usize_to_u64;

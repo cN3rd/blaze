@@ -37,12 +37,10 @@
 //! switched off (`own`). Everything else is `core`'s.
 
 // `#[expect(blaze::..)]` names blaze's own lints; inert under rustc.
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::trust(
-    unsafe,
-    reason = "Counting implements GlobalAlloc by forwarding all requests unchanged to System and counting measured allocation requests"
-)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "Counting implements GlobalAlloc by forwarding all requests unchanged to System and counting measured allocation requests"
+// )]
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::{Cell, RefCell};
@@ -67,10 +65,10 @@ pub struct Used {
     pub largest: u64,
 }
 
-#[expect(
-    blaze::process_static,
-    reason = "TRACES retains the last measurement for panic reporting until the next outer measurement"
-)]
+// #[expect(
+//     blaze::process_static,
+//     reason = "TRACES retains the last measurement for panic reporting until the next outer measurement"
+// )]
 thread_local! {
     // Reset, record, snapshot and restoration all run on the same thread.
     // No other thread observes these cells, even when the measured result is

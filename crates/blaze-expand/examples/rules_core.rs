@@ -11,8 +11,6 @@
 //! `examplerun.sh blaze-expand rules_core <rust-src>/library [--reps N] [--show N]
 //! [--check FILE | --record FILE] [--only]`
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 #[path = "rules_compare/compare.rs"]
 mod compare;

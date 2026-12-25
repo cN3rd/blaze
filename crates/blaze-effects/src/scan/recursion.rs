@@ -1,7 +1,7 @@
 //! A recursive argument must decrease relative to the caller's *entry* parameter.
 //! Follow only single definitions rooted in an unchanged parameter, so a value
 //! retained across a back edge still denotes the same expression.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_air::{
     AirBodyView, BinOp, Block, Local, LocalKind, Operand, PortableTy, Proj,

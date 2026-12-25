@@ -8,7 +8,7 @@
 //! Zero stored allocators; every pattern struct is `Copy` and all transient buffers live in the
 //! caller's explicit allocator.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;

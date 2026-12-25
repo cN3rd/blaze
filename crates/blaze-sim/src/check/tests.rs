@@ -1,9 +1,9 @@
 //! The driver: panics caught by place and message, the hook's depth, nesting, and the report.
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 use std::cell::Cell;
 use std::panic::Location;

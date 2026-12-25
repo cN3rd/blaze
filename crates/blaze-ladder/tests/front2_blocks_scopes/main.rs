@@ -1,7 +1,5 @@
 //! Consolidated blocks, scopes, locals, modules, visibility, and path integration tests.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 #[path = "../support/assertions.rs"]
 mod assertions;

@@ -11,8 +11,7 @@
 //! `lint         131.0 MB/s  ratio 3.15  findings 57`
 
 #![forbid(unsafe_code)]
-#![feature(macro_attr, register_tool)]
-#![register_tool(blaze)]
+#![feature(macro_attr)]
 
 use blaze_own::cap::VecCompat;
 use core::hint::black_box;

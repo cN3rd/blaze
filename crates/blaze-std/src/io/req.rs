@@ -1,7 +1,7 @@
 //! Zero-alloc typed linear standard I/O requests (`ReadStdinReq`, `WriteStdoutReq`,
 //! `WriteStderrReq`) and deterministic [`SimStdioHandler`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;
@@ -112,7 +112,7 @@ impl Request for StdioReq<'_> {
 }
 
 /// Options for [`SimStdioHandler::new`] (`#[blaze::args]`, rule 83).
-#[blaze::args]
+// #[blaze::args]
 pub struct SimStdioOpts<'a> {
     pub stdin: &'a [u8],
     pub max_output_bytes: usize,

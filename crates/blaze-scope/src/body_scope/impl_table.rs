@@ -11,7 +11,7 @@
 //! differential needs no dependency's names and runs where the command resolves one crate
 //! against its dependencies' records (crate_scope.rs `block_scopes_differential`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

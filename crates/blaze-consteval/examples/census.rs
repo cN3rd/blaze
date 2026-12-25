@@ -17,8 +17,7 @@
 //! and one location each, and the time.
 
 #![forbid(unsafe_code)]
-#![feature(macro_attr, register_tool)]
-#![register_tool(blaze)]
+#![feature(macro_attr)]
 #![feature(btreemap_alloc)]
 
 use blaze_own::cap::BTreeMapCompat;

@@ -25,7 +25,7 @@
 //! its `links`, its outputs record's id (which names every metadata pair, the `OUT_DIR` text
 //! and every file in it), and for a [`DepMount::Tree`] the served tree's digest. The rewritten
 //! values are a function of those, so nothing else enters the key.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

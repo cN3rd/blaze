@@ -1,5 +1,5 @@
 //! Sparse multiplication over packed Boolean relations and distributive gen/kill transfers.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{Alloc, AllocFailure, LinearGuard, cap::Vec};
 use crate::{Bound, guarded};

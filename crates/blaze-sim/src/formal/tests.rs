@@ -1,7 +1,7 @@
 //! Unit tests, `blaze-sim` deterministic simulation tests (DST), planted-bug controls, and
 //! zero-leak `Counting::assert_empty()` proofs for [`crate::formal`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 

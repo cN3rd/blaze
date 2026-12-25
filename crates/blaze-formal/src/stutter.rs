@@ -15,7 +15,7 @@
 //! Returns either a BLAKE3-sealed [`StutteringRefinementProof`] or a minimal distinguishing
 //! [`StutterCounterexample`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::num::NonZeroU32;

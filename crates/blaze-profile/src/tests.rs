@@ -4,7 +4,7 @@
 //! Every test runs under `blaze_own::testing::Counting` and asserts `counting.assert_empty()` to
 //! guarantee zero leaks, zero double-frees, and zero layout mismatches.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_ids::extent::{

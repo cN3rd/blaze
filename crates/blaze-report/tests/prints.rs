@@ -7,8 +7,6 @@
 //! it never rises, and a crate with no row has none. It reads the sources as text; a ban in
 //! `.clippy.toml` (`disallowed-macros`) takes its place once every row is 0.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use std::{collections::BTreeMap, fs, path::Path};
 

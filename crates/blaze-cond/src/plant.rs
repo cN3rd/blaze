@@ -4,7 +4,7 @@
 //! `PlantedBdd<NoPlant>`, whose every `has` is `false`, so each check compiles away. The
 //! truth-table oracle's controls (tests/mod.rs) make a diagram with a value of this enum.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::planted::Plants;
 

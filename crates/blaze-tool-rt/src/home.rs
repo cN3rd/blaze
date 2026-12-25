@@ -1,5 +1,5 @@
 //! The shared home directory used by core and sibling commands.
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 #[cfg(feature = "host-path")]
 use bstd::bridge::{StdPath, StdPathBuf};

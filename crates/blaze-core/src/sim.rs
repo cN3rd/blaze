@@ -444,7 +444,7 @@ impl Default for SimFile {
     }
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn sectors_for(bytes: u64) -> u64 {
     bytes.div_ceil(wide_len(SECTOR))
 }

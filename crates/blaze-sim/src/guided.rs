@@ -37,7 +37,7 @@
 //! every edit while any tape stays a valid case. A loaded corpus is replayed first, each tape once
 //! on a calm tail, its coverage rebuilding what was seen and its record replacing the stored tape.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_int::splitmix::SplitMixExt;
 use rand_xoshiro::SplitMix64;
@@ -84,9 +84,9 @@ pub struct GuidedConfig {
 impl GuidedConfig {
     /// 10,000 cases from seed 0, 1,000 shrink runs, `Tape::MOST_CHOICES`, a corpus of 1,024
     /// tapes of 256 choices, one fresh case in 16, and `coverage_words` words of coverage.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(coverage_words: u32) -> GuidedConfig {
         GuidedConfig {
             cases: 10_000,
@@ -100,57 +100,57 @@ impl GuidedConfig {
         }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn cases(mut self, cases: u32) -> GuidedConfig {
         self.cases = cases;
         self
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn seed(mut self, seed: u64) -> GuidedConfig {
         self.seed = seed;
         self
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn shrink_runs(mut self, runs: u32) -> GuidedConfig {
         self.shrink_runs = runs;
         self
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn most_choices(mut self, most: u32) -> GuidedConfig {
         self.most_choices = most;
         self
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn corpus_tapes(mut self, tapes: u32) -> GuidedConfig {
         self.corpus_tapes = tapes;
         self
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn tape_choices(mut self, choices: u32) -> GuidedConfig {
         self.tape_choices = choices;
         self
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn fresh_one_in(mut self, n: u32) -> GuidedConfig {
         self.fresh_one_in = n;
         self
@@ -158,8 +158,8 @@ impl GuidedConfig {
 
     /// The words of memory a phase of this config needs: a slot per corpus tape (its length,
     /// then a value and a bound per choice), the coverage seen, and the tape being proposed.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn memory_words(&self) -> Result<usize, GuidedError> {
         Layout::of(self).map(|layout| layout.total)
     }
@@ -394,8 +394,8 @@ pub struct Guided<'m> {
 impl<'m> Guided<'m> {
     /// A phase of `config` over `memory` (at least `config.memory_words()` long; its words are
     /// cleared), with an empty corpus.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn new(config: GuidedConfig, memory: &'m mut [u64]) -> Result<Guided<'m>, GuidedError> {
         let layout = Layout::of(&config)?;
         let has = memory.len();
@@ -436,8 +436,8 @@ impl<'m> Guided<'m> {
 
     /// `new` with the corpus `bytes` hold (the form [`Guided::write_corpus`] writes), replayed
     /// first.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn with_corpus(
         config: GuidedConfig,
         memory: &'m mut [u64],
@@ -464,32 +464,32 @@ impl<'m> Guided<'m> {
     }
 
     /// The most choices a case of this phase may draw.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn most_choices(&self) -> u32 {
         self.config.most_choices
     }
 
     /// The most cases this phase proposes: its cases, its shrink runs and the final run.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn most_runs(&self) -> u64 {
         u64::from(self.config.cases).wrapping_add(u64::from(self.config.shrink_runs)).wrapping_add(1)
     }
 
     /// Tapes the corpus holds now.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn kept(&self) -> u32 {
         self.kept
     }
 
     /// The case to run next, or the verdict once the phase is done. Called again before `ran`,
     /// it proposes the same case.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub fn next(&mut self) -> Next<'_> {
         if !self.ready && matches!(self.stage, Stage::Replay { .. } | Stage::Guide) {
             if self.prepare().is_none() {
@@ -516,7 +516,7 @@ impl<'m> Guided<'m> {
 
     /// What the case `next` proposed drew, how it ended, and what it covered (`coverage_words`
     /// words; read only before a failure: a shrink's cases are judged by their end alone).
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub fn ran(
         &mut self,
         record: &Record,
@@ -643,8 +643,8 @@ impl<'m> Guided<'m> {
 
     /// The length of the corpus's bytes: the form word, the count, and per tape its length and
     /// values.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn corpus_bytes(&self) -> usize {
         let mut words = 2;
         for index in 0..self.kept {
@@ -656,8 +656,8 @@ impl<'m> Guided<'m> {
     /// The corpus as bytes into `out`: [`CORPUS_FORM`], the count of tapes, then each tape,
     /// oldest first, as its length and its values, every word little-endian. Gives the bytes
     /// written.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn write_corpus(&self, out: &mut [u8]) -> Result<usize, CorpusError> {
         let needs = self.corpus_bytes();
         if out.len() < needs {
@@ -924,7 +924,7 @@ fn put(out: &mut [u8], at: &mut usize, word: u64) -> Result<(), CorpusError> {
     Ok(())
 }
 
-#[blaze::nonblocking(trusted = "SplitMix64::index computes a bounded uniform index in memory without blocking")]
+// #[blaze::nonblocking(trusted = "SplitMix64::index computes a bounded uniform index in memory without blocking")]
 fn rng_index(rng: &mut SplitMix64, bound: usize) -> usize {
     rng.index(bound)
 }

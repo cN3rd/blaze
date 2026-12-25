@@ -5,8 +5,6 @@
 //! `read <Cargo.lock> <store folder> [whole=<crate name>]`
 
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use std::time::Instant;
 

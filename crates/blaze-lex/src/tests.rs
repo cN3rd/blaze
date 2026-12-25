@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The widest path this machine runs, detected once here (the crate itself detects nothing).
-#[expect(blaze::forbid_unsafe_by_default, reason = "Runtime AVX2 detection guards the CPU constructor")]
+// #[expect(blaze::forbid_unsafe_by_default, reason = "Runtime AVX2 detection guards the CPU constructor")]
 fn widest() -> Cpu {
     #[cfg(target_arch = "x86_64")]
     {

@@ -342,8 +342,8 @@ impl RdmaDeviceCap {
     /// Returns the detected device name bytes (empty if unnamed).
     #[inline]
     #[must_use]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn name_bytes(&self) -> &[u8] {
         let len = usize::from(self.name_len).min(self.name.len());
         match self.name.get(..len) {
@@ -355,8 +355,8 @@ impl RdmaDeviceCap {
     /// Priority rank for selecting the highest-floor RDMA adapter when multiple devices exist.
     #[inline]
     #[must_use]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn priority_rank(&self) -> u8 {
         match self.kind {
             RdmaDeviceKind::MellanoxConnectX => 3,
@@ -370,8 +370,8 @@ impl RdmaDeviceCap {
 /// Builds default hardware capability metadata for a classified [`RdmaDeviceKind`].
 #[inline]
 #[must_use]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn default_cap_for_kind(kind: RdmaDeviceKind, uverbs_present: bool) -> RdmaDeviceCap {
     let (inline_max_bytes, max_sge, blueflame, srd) = match kind {
         RdmaDeviceKind::MellanoxConnectX => (INLINE_BYTES, 16, true, false),
@@ -393,8 +393,8 @@ pub const fn default_cap_for_kind(kind: RdmaDeviceKind, uverbs_present: bool) ->
 
 /// Parses an ASCII hexadecimal `u16` (with optional `0x`/`0X` prefix and whitespace) such as
 /// `/sys/class/infiniband/<dev>/device/vendor` (`"0x15b3\n"`).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_hex_u16(bytes: &[u8]) -> Option<u16> {
     let mut start = 0usize;
     let mut end = bytes.len();
@@ -438,8 +438,8 @@ pub fn parse_hex_u16(bytes: &[u8]) -> Option<u16> {
     Some(acc)
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn starts_with_bytes(haystack: &[u8], prefix: &[u8]) -> bool {
     if haystack.len() < prefix.len() {
         return false;
@@ -454,8 +454,8 @@ fn starts_with_bytes(haystack: &[u8], prefix: &[u8]) -> bool {
     true
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
     if needle.is_empty() || haystack.len() < needle.len() {
         return false;
@@ -483,8 +483,8 @@ fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
 /// Classifies a Linux `/sys/class/infiniband/<dev_name>` adapter into [`RdmaDeviceKind`] using
 /// its sysfs name, `board_id`, `device/vendor` hex contents, and whether the host runs under
 /// Azure Hyper-V VMBus SR-IOV.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn classify_infiniband_device(
     dev_name: &[u8],
     board_id: &[u8],

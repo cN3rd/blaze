@@ -16,7 +16,7 @@
 //!   and the toolchain's id when the sysroot's units are joined. The driver keys the task by it
 //!   (its key is H(tool, kind, subject, source)); the record is valid by that key.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 mod resolution;

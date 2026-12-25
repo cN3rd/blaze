@@ -2946,7 +2946,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     }
 
     #[inline]
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn enqueue_cell(&mut self, c: CellId) {
         let cell = &mut self.cells[c];
         if !cell.queued {
@@ -2956,7 +2956,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     }
 
     #[inline]
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn pop_cell(&mut self) -> Option<CellId> {
         let c = *self.cell_queue.get(self.cell_queue_head)?;
         self.cell_queue_head += 1;
@@ -2969,18 +2969,18 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     }
 
     #[inline]
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn cell_queue_len(&self) -> usize {
         self.cell_queue.len() - self.cell_queue_head
     }
 
     #[inline]
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn cell_queue_is_empty(&self) -> bool {
         self.cell_queue_head == self.cell_queue.len()
     }
 
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     pub(super) fn clear_cell_queue(&mut self) {
         for &c in self.cell_queue.iter().skip(self.cell_queue_head) {
             self.cells[c].queued = false;

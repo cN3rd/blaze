@@ -1,9 +1,8 @@
 //! A program in the capability style under plain rustc: `main` takes its world, and
 //! `#[bstd::main]` makes the process's `main` that hands it over (bstd::entry).
 
-#![feature(macro_attr, register_tool)]
+#![feature(macro_attr)]
 #![forbid(unsafe_code)]
-#![register_tool(blaze)]
 
 use bstd::{Cx, entry::Error, out::Out};
 

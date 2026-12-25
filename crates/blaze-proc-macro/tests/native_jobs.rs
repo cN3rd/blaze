@@ -13,8 +13,6 @@
 //! --jobserver-auth=fifo:<fifo>, a token taken in the sandbox and returned by count; without a
 //! jobserver NUM_JOBS=1".
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 #[cfg(unix)]
 use std::{io::{ErrorKind, Read}, os::unix::fs::OpenOptionsExt};

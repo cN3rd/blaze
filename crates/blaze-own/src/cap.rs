@@ -602,8 +602,8 @@ impl<const BITS: u32> core::fmt::Debug for SmallTagCol<BITS> {
 /// - [`Vec<T>`] (`I = usize`, `3 * size_of::<usize>()` = 24 B on 64-bit),
 /// - [`CompactVec<T>`] (`I = u32`, 16 B),
 /// - [`SmallVec<T>`] (`I = u16`, 12 B).
-#[blaze::holds]
-#[blaze::covariant(T)]
+// #[blaze::holds]
+// #[blaze::covariant(T)]
 pub struct VecIdx<T, I: LenIdx> {
     raw: RawParts<T, I>,
 }
@@ -1449,8 +1449,8 @@ impl<I: LenIdx> DerefMut for StringIdx<I> {
 }
 
 /// Single owned heap/arena value with **zero stored allocator** (`size_of::<Box<T>>() == size_of::<usize>()`).
-#[blaze::holds]
-#[blaze::covariant(T)]
+// #[blaze::holds]
+// #[blaze::covariant(T)]
 pub struct Box<T> {
     ptr: NonNull<T>,
     _owns: PhantomData<T>,
@@ -1598,7 +1598,7 @@ impl_container_drop!([T] Box<T>);
 /// });
 /// ```
 #[repr(transparent)]
-#[blaze::holds]
+// #[blaze::holds]
 pub struct BrandedBox<'id, T> {
     inner: Box<T>,
     // Invariant in `'id`, like `Brand<'id>`. Stored as `PhantomData` because a foreign
@@ -3559,7 +3559,7 @@ impl<T: Ord> Heap4<T> {
 // =================================================================================================
 
 /// Fixed-count buckets stored consecutively in one allocation.
-#[blaze::holds]
+// #[blaze::holds]
 pub struct Buckets<T, const K: usize> {
     items: CompactVec<T>,
     ends: [u32; K],
@@ -3656,7 +3656,7 @@ impl<T: core::fmt::Debug, const K: usize> core::fmt::Debug for Buckets<T, K> {
 
 
 /// Scatters items directly into the final slots of a fixed set of buckets.
-#[blaze::holds]
+// #[blaze::holds]
 pub struct BucketWriter<T, const K: usize> {
     slots: CompactVec<MaybeUninit<T>>,
     // Initialized prefixes own T even though MaybeUninit suppresses drop glue.
@@ -4516,7 +4516,7 @@ impl<T> Drop for Appender<'_, T> {
 ///
 /// The ends are non-decreasing and never exceed the number of initialized items.
 /// An open row may append items beyond the last committed end.
-#[blaze::holds]
+// #[blaze::holds]
 pub struct Lists<T> {
     items: CompactVec<T>,
     ends: CompactVec<u32>,

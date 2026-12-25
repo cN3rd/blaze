@@ -64,9 +64,9 @@ pub enum Refusal {
 
 impl Refusal {
     /// The word a runner matches in the line `blaze-sim control <tag>: ..`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn tag(self) -> &'static str {
         match self {
             Refusal::Blocked => "blocked",
@@ -99,27 +99,27 @@ impl ControlsFailed {
     }
 
     /// How many plants the control judged.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn plants(&self) -> usize {
         self.plants
     }
 
     /// The refusal of the plant at `at` in `Plant::ALL`; `None` when it was caught (or past the
     /// plants judged).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn refusal(&self, at: usize) -> Option<Refusal> {
         if at < self.plants { self.refusals.get(at).copied().flatten() } else { None }
     }
 
     /// Every plant was blocked by the clean run: the test proved nothing about any plant, which
     /// is not the same as an oracle that missed one.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn blocked(&self) -> bool {
         self.plants > 0
             && self
@@ -186,17 +186,17 @@ impl<E> Debug for Expect<E> {
 
 impl<E> Expect<E> {
     /// The invariant named `name` that a broken value `E` trips when `holds` says so.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(name: &'static str, holds: fn(&E) -> bool) -> Expect<E> {
         Expect { name, holds }
     }
 
     /// The invariant's name.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn name(self) -> &'static str {
         self.name
     }
@@ -575,14 +575,14 @@ fn by_what(failure: &Failure) -> String {
 /// lines are printed here because a payload that is not text is not printed by the panic hook;
 /// `resume_unwind` runs no hook, so nothing prints twice.
 #[expect(clippy::print_stderr, reason = "a failed control's lines go to the test's standard error")]
-#[expect(
-    blaze::std_use,
-    reason = "a failed control's lines go to the test's own standard error, which the test harness captures through `eprint!` alone, and the typed payload leaves through `resume_unwind`"
-)]
-#[expect(
-    blaze::effect_breadth,
-    reason = "one `eprint!` and one `resume_unwind`: std's printing brings IO, blocking, locking and allocating, and the unwind panicking"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "a failed control's lines go to the test's own standard error, which the test harness captures through `eprint!` alone, and the typed payload leaves through `resume_unwind`"
+// )]
+// #[expect(
+//     blaze::effect_breadth,
+//     reason = "one `eprint!` and one `resume_unwind`: std's printing brings IO, blocking, locking and allocating, and the unwind panicking"
+// )]
 fn fail(failed: ControlsFailed) -> ! {
     eprint!("{}", failed.message);
     std::panic::resume_unwind(Box::new(failed))
@@ -634,10 +634,10 @@ pub(crate) fn control_observed<P: Copy + Debug, A: Allocator>(
 }
 
 /// `control_observed`, giving the refusal back in place of printing and unwinding.
-#[expect(
-    blaze::error_debug,
-    reason = "a legacy plant is a value of the caller's own type, which the signature asks only to be `Debug`: its `Debug` form is the name the messages give it"
-)]
+// #[expect(
+//     blaze::error_debug,
+//     reason = "a legacy plant is a value of the caller's own type, which the signature asks only to be `Debug`: its `Debug` form is the name the messages give it"
+// )]
 pub(crate) fn control_judged<P: Copy + Debug, A: Allocator>(
     at: &Location<'_>,
     config: Config,

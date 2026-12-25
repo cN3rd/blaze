@@ -43,7 +43,7 @@
 //!    in a deterministic environment, under one deadline ([`TREE_DEADLINE`]) with capped output
 //!    and the process group killed past either; its files are stored files of the built record.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;

@@ -2,10 +2,10 @@
 //! draw's plain behaviour. Each invariant's check also runs on a planted wrong draw defined
 //! here, since the draws have no state to plant a bug in.
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 use blaze_int::splitmix::SplitMixExt;
 use std::collections::BTreeMap;
@@ -169,10 +169,10 @@ fn every_draw_replays() {
 }
 
 /// A count outside any tape, which the planted mix reads.
-#[expect(
-    blaze::global_state,
-    reason = "the plant for the replay check: a value no tape owns, shared across runs on purpose, is what the oracle must catch"
-)]
+// #[expect(
+//     blaze::global_state,
+//     reason = "the plant for the replay check: a value no tape owns, shared across runs on purpose, is what the oracle must catch"
+// )]
 static OUTSIDE: AtomicU64 = AtomicU64::new(0);
 
 /// `mix` plus a value read from outside the tape: the plant for the replay check.

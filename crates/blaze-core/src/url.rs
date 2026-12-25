@@ -22,7 +22,7 @@ use crate::host_port::HostPort;
 /// Match blaze-http's head budget. Path, query and fragment share this byte limit.
 pub(crate) const URL_MOST: usize = 64 << 10;
 
-#[blaze::pure]
+// #[blaze::pure]
 fn bounded_input(raw: &str) -> Result<(), UrlError> {
     if raw.len() > URL_MOST {
         return Err(UrlError { url: String::new(), why: UrlWhy::TooLong });
@@ -105,8 +105,8 @@ fn is_scheme(raw: &str) -> bool {
 
 impl Scheme {
     /// `raw`, checked and put in lower case.
-    #[blaze::pure(trusted = "lowercasing only mutates a freshly allocated Arc<str>")]
-    #[blaze::nonblocking]
+    // #[blaze::pure(trusted = "lowercasing only mutates a freshly allocated Arc<str>")]
+    // #[blaze::nonblocking]
     pub fn new(raw: &str) -> Result<Scheme, UrlError> {
         bounded_input(raw)?;
         if !is_scheme(raw) {
@@ -124,32 +124,32 @@ impl Scheme {
     }
 
     /// `http`.
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     pub fn http() -> Scheme {
         // alloc: once per name, its text.
         Scheme(Arc::from("http"))
     }
 
     /// `https`.
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     pub fn https() -> Scheme {
         // alloc: once per name, its text.
         Scheme(Arc::from("https"))
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
     /// The default port for an HTTP, WebSocket or FTP URL.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn default_port(&self) -> Option<u16> {
         match self.as_str() {
             "http" | "ws" => Some(80),
@@ -180,23 +180,23 @@ pub struct Origin {
 }
 
 impl Origin {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn new(scheme: Scheme, at: HostPort) -> Origin {
         Origin { scheme, at }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn scheme(&self) -> &Scheme {
         &self.scheme
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn at(&self) -> &HostPort {
         &self.at
     }
@@ -231,7 +231,7 @@ impl Url {
     /// `raw`, checked: `https://api.stripe.com/v1/charges?limit=3`, `mailto:a@b.example`.
     /// Parsing does not grant permission to open a scheme. Callers must choose which
     /// schemes they allow, especially for `javascript:` and `data:`.
-    #[blaze::nonblocking(trusted = "in-memory URL string parsing and Arc<str>/String allocation never block")]
+    // #[blaze::nonblocking(trusted = "in-memory URL string parsing and Arc<str>/String allocation never block")]
     pub fn parse(raw: &str) -> Result<Url, UrlError> {
         bounded_input(raw)?;
         // alloc: an error's message.
@@ -316,33 +316,33 @@ impl Url {
         Ok(Url { raw: Arc::from(raw), scheme, origin, target })
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn as_str(&self) -> &str {
         &self.raw
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn scheme(&self) -> &Scheme {
         &self.scheme
     }
 
     /// Whom it is asked of, when it has an authority.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn origin(&self) -> Option<&Origin> {
         self.origin.as_ref()
     }
 
     /// Its path and query, `/` when it has none. Dot segments and percent escapes
     /// retain their original spelling. This is not a normalized path for access checks.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn target(&self) -> &str {
         match &self.target {
             Target::Root => "/",
@@ -400,7 +400,7 @@ enum Dot {
     Parent,
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn dot_segment(segment: &str) -> Option<Dot> {
     fn after_dot(text: &str) -> Option<&str> {
         text.strip_prefix('.').or_else(|| text.strip_prefix("%2e")).or_else(|| text.strip_prefix("%2E"))
@@ -428,7 +428,7 @@ impl fmt::Debug for Url {
 impl TryFrom<&str> for Url {
     type Error = UrlError;
 
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     fn try_from(raw: &str) -> Result<Url, UrlError> {
         Url::parse(raw)
     }

@@ -49,10 +49,8 @@
 //! the drivers in blaze-launch-rt read and fill them; [`Kept`] and [`KEPT`] stay only for them.
 
 #![cfg_attr(not(test), no_std)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 // Not yet `blaze::std_use`: `extern crate alloc`, `Kept`/`KEPT`, `image::Image`, and the wire/
 // record/frame/place tables stay on `alloc` until callers in `blaze-launch-rt` and `blaze-cli`
 // port to explicit allocators.

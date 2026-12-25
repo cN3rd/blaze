@@ -24,7 +24,7 @@
 //! thread, no allocation after `new_in`. Its tests pass (green b13ac2dcb9,
 //! 2026-11-17).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};

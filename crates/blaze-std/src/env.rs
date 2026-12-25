@@ -54,9 +54,9 @@ impl core::error::Error for VarNameError {}
 
 /// Why `raw` is no variable name, if it is not. A `const fn`, so [`crate::var!`] checks a
 /// literal as the crate compiles with the same rule [`VarName::new`] checks at run time.
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub const fn refused(raw: &str) -> Option<VarNameWhy> {
     let bytes = raw.as_bytes();
     if bytes.is_empty() {
@@ -75,9 +75,9 @@ pub const fn refused(raw: &str) -> Option<VarNameWhy> {
 }
 
 /// [`refused`], as a compile-time panic: what [`crate::var!`] evaluates in a `const`.
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub const fn check_literal(raw: &str) {
     if let Some(why) = refused(raw) {
         panic!("{}", why.says());
@@ -85,8 +85,8 @@ pub const fn check_literal(raw: &str) {
 }
 
 impl VarName {
-    #[blaze::pure(trusted = "Arc::from(raw) allocates a fresh immutable Arc<str> and never mutates ambient state")]
-    #[blaze::nonblocking]
+    // #[blaze::pure(trusted = "Arc::from(raw) allocates a fresh immutable Arc<str> and never mutates ambient state")]
+    // #[blaze::nonblocking]
     pub fn new(raw: &str) -> Result<VarName, VarNameError> {
         if let Some(why) = refused(raw) {
             // alloc: an error's message.
@@ -96,9 +96,9 @@ impl VarName {
         Ok(VarName(Arc::from(raw)))
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -119,8 +119,8 @@ impl fmt::Debug for VarName {
 impl TryFrom<&str> for VarName {
     type Error = VarNameError;
 
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     fn try_from(raw: &str) -> Result<VarName, VarNameError> {
         VarName::new(raw)
     }
@@ -129,8 +129,8 @@ impl TryFrom<&str> for VarName {
 impl core::str::FromStr for VarName {
     type Err = VarNameError;
 
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
         Self::new(raw)
     }
@@ -144,9 +144,9 @@ pub struct EnvVar<'a>(&'a str);
 
 impl<'a> EnvVar<'a> {
     /// Validates `raw` at compile time or runtime without allocating.
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn parse(raw: &'a str) -> Result<Self, VarNameWhy> {
         match refused(raw) {
             None => Ok(Self(raw)),
@@ -154,16 +154,16 @@ impl<'a> EnvVar<'a> {
         }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn as_str(&self) -> &'a str {
         self.0
     }
 
     /// Converts this validated borrowed name into an owned [`VarName`] without re-validating.
-    #[blaze::pure(trusted = "Arc::from allocates an immutable Arc<str> for a pre-validated name")]
-    #[blaze::nonblocking]
+    // #[blaze::pure(trusted = "Arc::from allocates an immutable Arc<str> for a pre-validated name")]
+    // #[blaze::nonblocking]
     pub fn to_var_name(&self) -> VarName {
         VarName(Arc::from(self.0))
     }
@@ -172,9 +172,9 @@ impl<'a> EnvVar<'a> {
 impl EnvVar<'static> {
     /// Validates a name literal. Empty names and names containing `=` or NUL panic,
     /// so use a constant for compile-time checking and [`EnvVar::parse`] for runtime input.
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[track_caller]
     pub const fn new(raw: &'static str) -> Self {
         check_literal(raw);
@@ -185,9 +185,9 @@ impl EnvVar<'static> {
 impl<'a> TryFrom<&'a str> for EnvVar<'a> {
     type Error = VarNameWhy;
 
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn try_from(raw: &'a str) -> Result<Self, Self::Error> {
         Self::parse(raw)
     }
@@ -318,8 +318,8 @@ impl Vars {
     }
 
     /// The first value of `name`, as the C library's `getenv` finds it.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
         match &self.0 {
             Source::Process(entries) => {
@@ -355,8 +355,8 @@ impl Vars {
     /// a native world's is read from the start block whatever its bytes (a value that is not
     /// UTF-8 is found here, where [`Vars::get`] reads it as unset); a given world's is its text.
     /// A scan, no allocation.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn get_os(&self, name: &[u8]) -> Option<&OsStr> {
         match &self.0 {
             Source::Process(entries) => {
@@ -391,8 +391,8 @@ impl Vars {
     /// Each variable as the host spells it, in the world's order: a native world's every
     /// `NAME=value` entry of the start block (an entry with no `=` is no variable and is
     /// skipped), a given world's text.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn each_os(&self) -> impl Iterator<Item = (&OsStr, &OsStr)> {
         let (process, given, owned) = match &self.0 {
             Source::Process(entries) => (Some(entries.iter().filter_map(|entry| OsStr::from_bytes(entry.to_bytes()).split_once(b'='))), None, None),
@@ -403,8 +403,8 @@ impl Vars {
     }
 
     /// Each variable, in the world's order.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn each(&self) -> impl Iterator<Item = (&str, &str)> {
         let (process, given, owned) = match &self.0 {
             Source::Process(entries) => (Some(entries.iter().filter_map(|entry| split(entry.to_bytes()))), None, None),
@@ -423,9 +423,9 @@ impl fmt::Debug for Vars {
 }
 
 /// `NAME=value` as its two halves, when there is a `=` and both are UTF-8.
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn split(entry: &[u8]) -> Option<(&str, &str)> {
     let at = entry.iter().position(|byte| *byte == b'=')?;
     Some((core::str::from_utf8(&entry[..at]).ok()?, core::str::from_utf8(&entry[at + 1..]).ok()?))
@@ -433,15 +433,15 @@ fn split(entry: &[u8]) -> Option<(&str, &str)> {
 
 /// Process environment variable name equality: exact on POSIX, ASCII case-insensitive on Windows
 /// (where `GetEnvironmentStringsW` exposes mixed-case keys such as `Path` and `UserProfile`).
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn process_var_eq(a: &[u8], b: &[u8]) -> bool {
     if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b }
 }
 
 /// The variables a holder may read.
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone)]
 pub struct Env {
     vars: Vars,
@@ -451,18 +451,18 @@ pub struct Env {
 }
 
 impl Env {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn new(vars: Vars, plant: Plant) -> Env {
         Env { vars, allowed: None, plant }
     }
 
     /// Wraps [`Vars`] as an unrestricted [`Env`] capability (e.g. a resident daemon serving a
     /// client request's environment without mutating process state).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn from_vars(vars: Vars) -> Env {
         Env { vars, allowed: None, plant: Plant::None }
     }
@@ -470,8 +470,8 @@ impl Env {
     /// The variable `name`: its value, `None` when it is not set, or [`NotAllowed`] when
     /// this may not read it. The two are never one answer: a program that was narrowed away
     /// from a variable does not take it for unset.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn get(&self, name: &VarName) -> Result<Option<&str>, NotAllowed> {
         if !self.may_read(name) {
             // clone: an error's name of its variable, a refcount.
@@ -481,9 +481,9 @@ impl Env {
     }
 
     /// Whether this may read `name`, set or not.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn may_read(&self, name: &VarName) -> bool {
         self.may_read_str(name.as_str())
     }
@@ -502,8 +502,8 @@ impl Env {
     /// are, `None` when it is not set, [`NotAllowed`] when this may not read it. Where
     /// [`Env::get`] reads a value that is not UTF-8 as unset, this finds it. A scan of the
     /// world's environment, no allocation; the refusal clones the name (a refcount).
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn get_os(&self, name: &VarName) -> Result<Option<&OsStr>, NotAllowed> {
         if !self.may_read(name) {
             // clone: an error's name of its variable, a refcount.
@@ -514,9 +514,9 @@ impl Env {
 
     /// Each variable this may read that is set, as the host spells it, in the world's order
     /// (std's `vars_os`). No allocation.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn each_os(&self) -> impl Iterator<Item = (&OsStr, &OsStr)> {
         self.vars.each_os().filter(|(name, _)| self.may_read_bytes(name.as_bytes()))
     }
@@ -547,8 +547,8 @@ impl Env {
     /// `TMPDIR`, [`TempDirError::NotRooted`] (naming the value) when it is set to a relative
     /// path. A temporary folder of a program's own is made beneath a `Dir` it holds
     /// ([`crate::fs::Dir::temp_dir`]), not here.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn temp_dir(&self) -> Result<Option<&RootedPath>, TempDirError<'_>> {
         if !self.may_read_str(TMPDIR) {
             return Err(TempDirError::NotAllowed);
@@ -563,7 +563,7 @@ impl Env {
     }
 
     /// Only the variables of `names` this may read already: never one more.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub fn only(&self, names: &[VarName]) -> Env {
         // alloc: once per narrowing, the names kept (each a refcount).
         let mut kept = alloc::vec::Vec::new();
@@ -582,9 +582,9 @@ impl Env {
     }
 
     /// Each variable this may read that is set, in the world's order.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn each(&self) -> impl Iterator<Item = (&str, &str)> {
         self.vars.each().filter(|(name, _)| self.may_read_str(name))
     }

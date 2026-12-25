@@ -514,8 +514,8 @@ const _: () = {
 // ---- Typed wrappers --------------------------------------------------------------------------
 
 /// `CreateIoCompletionPort(INVALID, NULL, 0, threads)`: a new port, which the caller closes.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn create_completion_port(threads: u32) -> Result<Handle, WinError> {
     // SAFETY: an invalid file and a null port are the documented form for "make a port"; the
     // call reads no memory.
@@ -525,8 +525,8 @@ pub fn create_completion_port(threads: u32) -> Result<Handle, WinError> {
 
 /// `CreateIoCompletionPort(file, port, key, 0)`: binds `file` (opened overlapped) to `port`,
 /// so its completions arrive there carrying `key`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn associate_completion_port(file: Handle, port: Handle, key: usize) -> Result<(), WinError> {
     // A null port requests creation, which would lose ownership of the returned handle.
     if port.is_null() || port.is_invalid() || file.is_null() || file.is_invalid() {
@@ -539,8 +539,8 @@ pub fn associate_completion_port(file: Handle, port: Handle, key: usize) -> Resu
 }
 
 /// A completed operation cannot report more bytes or entries than it was offered.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(super) fn checked_count(done: u32, requested: u32) -> Result<usize, WinError> {
     if done > requested {
         return Err(WinError(super::foundation::ERROR_INVALID_DATA));
@@ -551,8 +551,8 @@ pub(super) fn checked_count(done: u32, requested: u32) -> Result<usize, WinError
 /// `GetQueuedCompletionStatusEx`, not alertable: fills the front of `entries` and returns how
 /// many it filled; a timeout is `Err(WinError(258))` (`WAIT_TIMEOUT`), as the call reports it.
 /// An empty slice is invalid. More than `u32::MAX` entries are offered as `u32::MAX`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn get_completions(port: Handle, entries: &mut [OVERLAPPED_ENTRY], timeout_ms: u32) -> Result<usize, WinError> {
     if entries.is_empty() {
         return Err(WinError(super::foundation::ERROR_INVALID_PARAMETER));
@@ -568,16 +568,16 @@ pub fn get_completions(port: Handle, entries: &mut [OVERLAPPED_ENTRY], timeout_m
 
 /// `PostQueuedCompletionStatus`: queues a completion of `bytes`, `key` and `overlapped` on
 /// `port`. Treat the received pointer as opaque until independently validated.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn post_completion(port: Handle, bytes: u32, key: usize, overlapped: *const OVERLAPPED) -> Result<(), WinError> {
     // SAFETY: the pointer is carried, not read, by the kernel (ioapiset.h); the rest are numbers.
     unsafe { PostQueuedCompletionStatus(port, bytes, key, overlapped) }.ok()
 }
 
 /// `CreatePipe`: creates a non-inheritable anonymous byte pipe and returns `(read, write)` handles.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn create_pipe(buffer_size: u32) -> Result<(Handle, Handle), WinError> {
     let mut read = Handle::NULL;
     let mut write = Handle::NULL;
@@ -591,8 +591,8 @@ pub fn create_pipe(buffer_size: u32) -> Result<(Handle, Handle), WinError> {
 
 /// Creates an anonymous byte pipe (`CreatePipe`) with explicit per-end child inheritability
 /// controlled via `SetHandleInformation(HANDLE_FLAG_INHERIT)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn create_pipe_pair(
     buffer_size: u32,
     read_inheritable: bool,
@@ -616,8 +616,8 @@ pub fn create_pipe_pair(
 /// `PeekNamedPipe`: returns the number of unread bytes currently buffered in `pipe` without
 /// consuming them or blocking. Returns `Err(WinError(ERROR_BROKEN_PIPE))` once the write end is
 /// closed and all buffered bytes have been drained.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn peek_pipe_available(pipe: Handle) -> Result<u32, WinError> {
     let mut avail = 0u32;
     // SAFETY: `avail` is a live `u32` output; null pointers for the other outputs are documented

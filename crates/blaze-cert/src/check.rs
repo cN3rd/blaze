@@ -1536,7 +1536,7 @@ fn copy_clone<T: Tys>(tys: &T, k: TyKind, out: &mut CapVec<Ty>) -> bool {
 }
 
 /// The pointer case which assembly records as `Certain(Yes)` instead of `Structural(Auto)`.
-#[blaze::pure]
+// #[blaze::pure]
 pub(crate) fn unconditional_unpin(k: TyKind, lang: Option<Lang>) -> bool {
     lang == Some(Lang::Unpin) && matches!(k, TyKind::RawPtr(..) | TyKind::Ref(..) | TyKind::OutRef(..))
 }

@@ -5,7 +5,7 @@
 //! Every list has an exact deterministic order and content-addressed BLAKE3 key (Rule 21: zero
 //! machine state, zero file paths, 100% cacheable across crates).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blake3::Hasher;
 

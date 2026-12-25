@@ -7,8 +7,6 @@
 //! All pure decision logic, lockfile verification, `direnv` delta computation, shell escaping,
 //! freshness checks, and `blazeOS` generation transitions live in `crates/blaze-env` (Rule 14).
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;

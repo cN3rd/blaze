@@ -1,6 +1,4 @@
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 //! `toolchain_cut <json>`: cuts the toolchain from a blaze tree (docs/plan/design/toolchain.md).
 //! A script, not library code: it runs once at install, so it lives here with the repository's

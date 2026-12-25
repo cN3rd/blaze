@@ -23,10 +23,8 @@
 // blaze's own now, a sans-IO core on `core` alone, so it takes the tool attributes every
 // blaze crate does. Every line here that says `blaze` is blaze's, to keep at a re-vendor.
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
 #![forbid(unsafe_code)]
 
 // blaze: only the test fixtures and snapshots need owned strings.

@@ -1,6 +1,6 @@
 //! Homogeneous 128-wide band equations over GF(2), stored in 64-slot blocks.
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_int::{Int, Narrowed};
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, cap::Vec, replace_linear};

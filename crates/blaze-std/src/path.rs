@@ -56,7 +56,7 @@ impl PathWhy {
 
 /// Only the first seven bytes can matter. The caller counts the stem up to the
 /// first dot, omitting spaces immediately before it.
-#[blaze::pure]
+// #[blaze::pure]
 const fn device_stem(part: &[u8], len: usize) -> bool {
     let [a, b, c, ..] = part else {
         return false;
@@ -79,7 +79,7 @@ const fn device_stem(part: &[u8], len: usize) -> bool {
 }
 
 /// Shared lexical scan for native paths and portable extraction names.
-#[blaze::pure]
+// #[blaze::pure]
 pub(crate) const fn validate_relative(raw: &str, portable: bool, parent: bool) -> Result<(), RelPathError> {
     let mut rest = raw.as_bytes();
     if rest.is_empty() {
@@ -168,9 +168,9 @@ const fn refused(raw: &str, parent: bool) -> Option<PathWhy> {
 
 /// [`Path::new`]'s check, as a compile-time panic: what [`crate::path!`] evaluates in a
 /// `const`.
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub const fn check_literal(raw: &str) {
     if let Some(why) = refused(raw, false) {
         panic!("{}", why.says());
@@ -182,9 +182,9 @@ pub const fn check_literal(raw: &str) {
 pub struct CheckedLiteral<'a>(&'a str);
 
 impl<'a> CheckedLiteral<'a> {
-    #[blaze::pure]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(raw: &'a str) -> Self {
         check_literal(raw);
         Self(raw)
@@ -217,22 +217,22 @@ impl RelPath<'_> {
 impl Path {
     /// Converts a compile-time- or runtime-validated [`RelPath`] into an owned [`Path`]
     /// without re-running lexical validation.
-    #[blaze::pure(trusted = "blaze_core::FileName::new only allocates an immutable name for a pre-validated relative path")]
-    #[blaze::nonblocking(trusted = "blaze_core::FileName::new never blocks")]
+    // #[blaze::pure(trusted = "blaze_core::FileName::new only allocates an immutable name for a pre-validated relative path")]
+    // #[blaze::nonblocking(trusted = "blaze_core::FileName::new never blocks")]
     pub fn from_rel(path: RelPath<'_>) -> Path {
         Self::validated(path.as_str())
     }
 
     #[doc(hidden)]
-    #[blaze::pure(trusted = "FileName::new only allocates the validated name")]
-    #[blaze::nonblocking(trusted = "FileName::new never blocks")]
+    // #[blaze::pure(trusted = "FileName::new only allocates the validated name")]
+    // #[blaze::nonblocking(trusted = "FileName::new never blocks")]
     pub fn from_checked_literal(raw: CheckedLiteral<'_>) -> Path {
         Self::validated(raw.0)
     }
 
     /// Portable paths and joins of validated components satisfy the driver's lexical rules.
-    #[blaze::pure(trusted = "FileName::new only allocates the validated name")]
-    #[blaze::nonblocking(trusted = "FileName::new never blocks")]
+    // #[blaze::pure(trusted = "FileName::new only allocates the validated name")]
+    // #[blaze::nonblocking(trusted = "FileName::new never blocks")]
     fn validated(raw: &str) -> Path {
         match FileName::new(raw) {
             Some(name) => Path(name),
@@ -240,8 +240,8 @@ impl Path {
         }
     }
 
-    #[blaze::pure(trusted = "blaze_core::FileName::new only validates UTF-8 bytes and allocates; never blocks, suspends, or mutates ambient state")]
-    #[blaze::nonblocking(trusted = "blaze_core::FileName::new never blocks")]
+    // #[blaze::pure(trusted = "blaze_core::FileName::new only validates UTF-8 bytes and allocates; never blocks, suspends, or mutates ambient state")]
+    // #[blaze::nonblocking(trusted = "blaze_core::FileName::new never blocks")]
     pub fn new(raw: &str) -> Result<Path, PathError> {
         if let Some(why) = refused(raw, false) {
             // alloc: an error's message.
@@ -262,21 +262,21 @@ impl Path {
         }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
 
     /// `self` then `more`: two paths beneath a directory make one beneath it.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub fn join(&self, more: &Path) -> Path {
         self.joined(more.as_str())
     }
 
     /// Both callers supply a validated, nonempty relative suffix.
-    #[blaze::nonblocking(trusted = "formatting into a String and blaze_core::FileName::new never block")]
+    // #[blaze::nonblocking(trusted = "formatting into a String and blaze_core::FileName::new never block")]
     fn joined(&self, more: &str) -> Path {
         // alloc: once per path joined.
         let joined = format!("{}/{more}", self.as_str());
@@ -285,17 +285,17 @@ impl Path {
 
     /// Its `/`-separated parts, in order: each non-empty and none `.` or `..` (what
     /// [`Path::new`] holds), so this is std's `components()` with nothing but normal parts.
-    #[blaze::nopanic(trusted = "char::encode_utf8 uses a 4-byte stack buffer for ASCII '/' and never panics")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic(trusted = "char::encode_utf8 uses a 4-byte stack buffer for ASCII '/' and never panics")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn parts(&self) -> core::str::Split<'_, char> {
         self.as_str().split('/')
     }
 
     /// The last part (std's `file_name`): always there, since a path is never empty.
-    #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn file_name(&self) -> &str {
         let text = self.as_str();
         rfind_byte(text.as_bytes(), b'/')
@@ -308,9 +308,9 @@ impl Path {
     /// a relative path's parent is the directory it is joined to, which is no path. The text
     /// is a path by [`Path::new`]'s rule (a prefix of whole parts), and borrowed, so asking
     /// allocates nothing; `Path::new` of it makes one when a caller must own it.
-    #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn parent_str(&self) -> Option<&str> {
         let text = self.as_str();
         rfind_byte(text.as_bytes(), b'/').and_then(|at| text.get(..at))
@@ -318,9 +318,9 @@ impl Path {
 
     /// The last part's text after its last `.` (std's `extension`): `None` when it has no `.`,
     /// or its only `.` is its first byte (`.profile` is a name, not an extension).
-    #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn extension(&self) -> Option<&str> {
         let name = self.file_name();
         match rfind_byte(name.as_bytes(), b'.') {
@@ -330,9 +330,9 @@ impl Path {
     }
 
     /// The last part without its [`Path::extension`] and that `.` (std's `file_stem`).
-    #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn file_stem(&self) -> &str {
         let name = self.file_name();
         match rfind_byte(name.as_bytes(), b'.') {
@@ -344,9 +344,9 @@ impl Path {
     /// The rest of the path after `base`'s parts, when `base` is its first whole parts (std's
     /// `strip_prefix`): `a/bc` is not beneath `a/b`. `None` when it is not beneath `base`, and
     /// when it is `base` itself (the rest would be empty, which is no path).
-    #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic(trusted = "str::get returns Option and core::str::is_char_boundary's internal check never panics")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn strip_prefix(&self, base: &Path) -> Option<&str> {
         let text = self.as_str();
         let base_bytes = base.as_str().as_bytes();
@@ -363,32 +363,32 @@ impl Path {
 
     /// Whether `base`'s parts are this path's first parts, or all of them (std's
     /// `starts_with`, which compares whole parts too).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn starts_with(&self, base: &Path) -> bool {
         self.as_str() == base.as_str() || self.strip_prefix(base).is_some()
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn name(&self) -> &FileName {
         &self.0
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn of(name: FileName) -> Path {
         Path(name)
     }
 }
 
-#[blaze::pure]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn rfind_byte(bytes: &[u8], needle: u8) -> Option<usize> {
     let mut i = bytes.len();
     while let Some(prev) = i.checked_sub(1) {
@@ -413,8 +413,8 @@ impl fmt::Debug for Path {
 }
 
 impl From<RelPath<'_>> for Path {
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     fn from(path: RelPath<'_>) -> Self {
         Self::from_rel(path)
     }
@@ -423,8 +423,8 @@ impl From<RelPath<'_>> for Path {
 impl core::str::FromStr for Path {
     type Err = PathError;
 
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
         Self::new(raw)
     }
@@ -433,8 +433,8 @@ impl core::str::FromStr for Path {
 impl TryFrom<&str> for Path {
     type Error = PathError;
 
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     fn try_from(raw: &str) -> Result<Path, PathError> {
         Path::new(raw)
     }

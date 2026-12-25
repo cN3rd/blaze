@@ -232,8 +232,8 @@ impl Errno {
     }
 
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     const fn details(self) -> (u16, &'static str, &'static str) {
         match self {
             Self::Perm => (pick(1, 1), "EPERM", "the operation is not permitted"),
@@ -313,29 +313,29 @@ impl Errno {
     }
 
     /// The error's number on this target.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn raw(self) -> u16 {
         self.details().0
     }
 
     /// The error's C name, or `"E?"` for an unlisted number.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn name(self) -> &'static str {
         self.details().1
     }
 
     /// What the error says.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn what(self) -> &'static str {
         self.details().2
     }
 
     /// Decode a target number, preserving unknown numbers for a lossless round trip.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn from_raw(code: u16) -> Errno {
         let mut rest = Self::LISTED;
         while let [(error, _, number), tail @ ..] = rest {

@@ -28,7 +28,7 @@
 //! (blaze-ladder front2 links.rs) reads them by item key and never expands a value again (rule
 //! 77). Each row keeps what its value read (the macros' sources, `env!`'s variables).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt::{self, Write as _};
 

@@ -1,6 +1,6 @@
 //! Plain BLAKE3 digest for files, tree listings, and pack records.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

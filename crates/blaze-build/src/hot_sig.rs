@@ -24,7 +24,7 @@
 //!   `using` context parameter changes [`FnSigHash`] deterministically, guaranteeing the
 //!   hot-patcher refuses ABI-breaking swaps loudly (Rule 3).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;

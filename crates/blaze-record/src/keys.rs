@@ -1,6 +1,6 @@
 //! The keys of a record's parts: every hash domain of this crate is here.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Int;

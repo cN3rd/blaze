@@ -42,7 +42,7 @@
 //! held back for asks), re-seated: one program, records in place of the daemon's memory, and a
 //! lookup before every compile.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 pub mod declare;

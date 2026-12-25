@@ -34,16 +34,16 @@ impl HostMemTelemetry {
     };
 
     /// Used memory percentage (`0..=100`, integer rounded).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn used_pct(self) -> u8 {
         crate::proc_telemetry::percent(crate::u128_from_u64(self.used_bytes), crate::u128_from_u64(self.total_bytes))
     }
 }
 
 /// Returns `(pid, ppid)` for the calling process (`(0, 0)` on unsupported targets).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn current_pid_ppid() -> (u32, u32) {
     #[cfg(any(
         target_os = "macos",
@@ -68,8 +68,8 @@ pub fn current_pid_ppid() -> (u32, u32) {
 
 /// Returns `true` if `pid` currently refers to a live OS process (`kill(pid, 0)` returns `Ok(())`
 /// or `Err(Errno::Perm)`). Always returns `false` for `pid == 0` or `pid > i32::MAX`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn process_is_alive(pid: u32) -> bool {
     let Ok(raw_pid) = i32::try_from(pid) else {
         return false;
@@ -100,8 +100,8 @@ pub fn process_is_alive(pid: u32) -> bool {
 /// field 22 `starttime`). Used as a stable PID-reuse guard inside live slots.
 /// Returns `None` for invalid PIDs and unavailable start times, including when the
 /// process has exited or its metadata is hidden from this user.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn process_start_time_ns(pid: u32) -> Option<u64> {
     let raw_pid = i32::try_from(pid).ok()?;
     if raw_pid <= 0 {
@@ -138,8 +138,8 @@ pub fn process_start_time_ns(pid: u32) -> Option<u64> {
 /// start time for `pid`) its start time matches `expected_start_time_ns`.
 ///
 /// Prevents PID-reuse false positives when reaping stale `<pid>.slot` files.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn process_identity_matches(pid: u32, expected_start_time_ns: u64) -> bool {
     if !process_is_alive(pid) {
         return false;
@@ -155,8 +155,8 @@ pub fn process_identity_matches(pid: u32, expected_start_time_ns: u64) -> bool {
 }
 
 /// Samples host RAM and swap usage without heap allocation.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn sample_host_mem() -> Result<HostMemTelemetry, Errno> {
     #[cfg(target_os = "macos")]
     {
@@ -196,8 +196,8 @@ pub fn sample_host_mem() -> Result<HostMemTelemetry, Errno> {
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn load_x100(value: f64) -> u32 {
     if !value.is_finite() || value <= 0.0 {
         return 0;
@@ -223,8 +223,8 @@ fn load_x100(value: f64) -> u32 {
 }
 
 /// Samples 1-, 5-, and 15-minute host load averages scaled by 100 (e.g. `142` = `1.42`).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn sample_load_avg_x100() -> Option<[u32; 3]> {
     #[cfg(any(
         target_os = "macos",
@@ -244,8 +244,8 @@ pub fn sample_load_avg_x100() -> Option<[u32; 3]> {
 }
 
 /// Returns current wall-clock Unix time in milliseconds (`0` if unavailable).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn wall_clock_ms() -> u64 {
     #[cfg(any(
         target_os = "macos",
@@ -275,8 +275,8 @@ pub fn wall_clock_ms() -> u64 {
 ///
 /// Uses `localtime_r` on macOS and UTC modular arithmetic on Linux (since `blaze-sys` avoids libc
 /// on Linux).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn display_clock_hms(wall_ms: u64) -> (u8, u8, u8) {
     let secs = wall_ms / 1_000;
     #[cfg(target_os = "macos")]
@@ -294,8 +294,8 @@ pub fn display_clock_hms(wall_ms: u64) -> (u8, u8, u8) {
 
 /// Parses Linux `/proc/<pid>/stat` field 22 (`starttime`, 0-based field 19 after the last `')'`)
 /// into nanoseconds since boot. Pure `#![no_std]` parser compiled and tested on all targets.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_linux_proc_pid_start_ns(data: &[u8], clk_tck: u64) -> Option<u64> {
     if clk_tck == 0 {
         return None;
@@ -305,8 +305,8 @@ pub fn parse_linux_proc_pid_start_ns(data: &[u8], clk_tck: u64) -> Option<u64> {
 
 /// Parses Linux `/proc/meminfo` bytes into [`HostMemTelemetry`]. Pure `#![no_std]` parser
 /// compiled and tested on all targets.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_linux_proc_meminfo(data: &[u8]) -> HostMemTelemetry {
     let mut total_kb = 0u64;
     let mut avail_kb = 0u64;

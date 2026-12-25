@@ -1,6 +1,6 @@
 //! A header bound can justify only one arithmetic update or slice trim
 //! per traversal. Further updates need their own checks.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_air::{
     AirBodyView, BinOp, Local, Operand, PlaceId, Proj, Statement, StmtKind, UnOp, Unwind, Value,

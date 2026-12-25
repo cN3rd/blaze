@@ -12,7 +12,7 @@
 //! (unless `#[no_implicit_prelude]` is on the module or an ancestor); for a type, last, the
 //! builtin types. `macro_rules!` written inside a body are the caller's: it resolves those first.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

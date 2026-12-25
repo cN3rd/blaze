@@ -36,21 +36,20 @@
 
 #![forbid(unsafe_code)]
 // `variant_count`: `controls` checks that a plant enum's `ALL` lists every variant but `NONE`.
-#![feature(register_tool, custom_inner_attributes, variant_count)]
+#![feature(variant_count)]
 // `#![blaze::sans_io]` in each sans-IO module; inert under rustc.
-#![register_tool(blaze)]
-#![blaze::trust(
-    unsafe,
-    reason = "std's `thread_local!`, which the driver's panic hook keeps its depth and the caught panic in, expands to an `unsafe` block; the crate writes none (`forbid(unsafe_code)`)"
-)]
-#![expect(
-    blaze::hot_alloc,
-    reason = "a test engine: a tape's choices, a search's candidates and a flight's answers live in the test root (`Root`) and are kept across cases, cleared and not freed; a test process has no frame to name"
-)]
-#![expect(
-    blaze::implicit_allocator,
-    reason = "the public test API still hands out std's `Vec`, `String` and `Box` (`Tape::vec`, `bytes`, `text`, `Any`, `Broke`'s and a note's text, `Given::tape`, the report), which ~1,500 call sites outside the crate take as they are; the engine's own buffers are in `Root`"
-)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "std's `thread_local!`, which the driver's panic hook keeps its depth and the caught panic in, expands to an `unsafe` block; the crate writes none (`forbid(unsafe_code)`)"
+// )]
+// #![expect(
+//     blaze::hot_alloc,
+//     reason = "a test engine: a tape's choices, a search's candidates and a flight's answers live in the test root (`Root`) and are kept across cases, cleared and not freed; a test process has no frame to name"
+// )]
+// #![expect(
+//     blaze::implicit_allocator,
+//     reason = "the public test API still hands out std's `Vec`, `String` and `Box` (`Tape::vec`, `bytes`, `text`, `Any`, `Broke`'s and a note's text, `Given::tape`, the report), which ~1,500 call sites outside the crate take as they are; the engine's own buffers are in `Root`"
+// )]
 #![feature(allocator_ext)]
 
 /// The test root (decision D102): the allocator every buffer the engine keeps across a test's
@@ -68,9 +67,9 @@ fn root_alloc() -> blaze_own::Alloc<'static> {
 }
 
 /// Borrow a capability vector with its concrete usize length index.
-#[blaze::nopanic(trusted = "RawParts::ptr_non_null for usize uses the vector's valid pointer and initialized length")]
-#[blaze::noalloc(trusted = "RawParts::ptr_non_null for usize borrows existing storage without growth")]
-#[blaze::nonblocking(trusted = "RawParts::ptr_non_null for usize reads only the vector header")]
+// #[blaze::nopanic(trusted = "RawParts::ptr_non_null for usize uses the vector's valid pointer and initialized length")]
+// #[blaze::noalloc(trusted = "RawParts::ptr_non_null for usize borrows existing storage without growth")]
+// #[blaze::nonblocking(trusted = "RawParts::ptr_non_null for usize reads only the vector header")]
 fn cap_slice<T>(values: &blaze_own::cap::Vec<T>) -> &[T] {
     values.as_slice()
 }

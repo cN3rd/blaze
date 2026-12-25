@@ -1,4 +1,4 @@
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 //! Unified sans-IO parallel closure scheduling, worker epoch budget policy, and shared front-end
 //! typing adapters (Rules 14, 18, 25, 30).

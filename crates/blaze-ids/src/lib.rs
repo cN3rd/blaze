@@ -10,9 +10,8 @@
 //! - A [`Fingerprint`] is the 128 bits of a result kept for early cutoff (docs/plan/design/bottom.md
 //!   section 3).
 
-#![feature(portable_simd, register_tool, random)]
+#![feature(portable_simd, random)]
 #![cfg_attr(test, feature(hashmap_internals))]
-#![register_tool(blaze)]
 #![deny(unsafe_code)]
 #![feature(btreemap_alloc)]
 #![feature(allocator_ext)]
@@ -243,9 +242,9 @@ fn home(name: &str) -> usize {
 }
 
 /// [`b3::context_key`]`(domain)`, memoized while there is space in its probe window.
-#[blaze::pure(
-    trusted = "DOMAIN_KEYS memoizes b3::context_key of the domain's text: a slot once set never changes, and a lookup compares the text, so the key is the text's whatever the table holds"
-)]
+// #[blaze::pure(
+//     trusted = "DOMAIN_KEYS memoizes b3::context_key of the domain's text: a slot once set never changes, and a lookup compares the text, so the key is the text's whatever the table holds"
+// )]
 fn context_key(domain: &'static str) -> ContextKey {
     context_key_in(&DOMAIN_KEYS, domain)
 }

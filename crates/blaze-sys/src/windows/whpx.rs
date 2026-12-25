@@ -34,8 +34,8 @@ unsafe impl Sync for WHV_PARTITION_HANDLE {}
 impl WHV_PARTITION_HANDLE {
     pub const NULL: WHV_PARTITION_HANDLE = WHV_PARTITION_HANDLE(core::ptr::null_mut());
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn is_null(self) -> bool {
         self.0.is_null()
     }
@@ -270,8 +270,8 @@ pub enum WhvError {
     Os(WinError),
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn check_hr(hr: HRESULT) -> Result<(), WhvError> {
     if hr < 0 { Err(WhvError::HResult(hr)) } else { Ok(()) }
 }
@@ -319,8 +319,8 @@ unsafe impl Sync for AnonymousPrivateGuestRam {}
 impl AnonymousPrivateGuestRam {
     /// Allocates `bytes` (must be non-zero and 4 KiB page-aligned) of zeroed, anonymous,
     /// private, non-executable (`PAGE_READWRITE`) host RAM for a WHPX guest.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn allocate(bytes: usize) -> Result<AnonymousPrivateGuestRam, WhvError> {
         let mask = match usize::try_from(WHPX_PAGE_SIZE.wrapping_sub(1)) {
             Ok(m) => m,
@@ -344,22 +344,22 @@ impl AnonymousPrivateGuestRam {
     }
 
     /// Length of this guest RAM region in bytes (always a positive multiple of 4096).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn len(&self) -> usize {
         self.len
     }
 
     /// Always `false` because empty guest RAM cannot be constructed.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
 
     /// Borrows the host view of guest RAM as read-only bytes.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn as_slice(&self) -> &[u8] {
         // SAFETY: one non-null, zero-initialized allocation of at most isize::MAX
         // bytes lives through this borrow. The mapping contract excludes guest writes.
@@ -367,8 +367,8 @@ impl AnonymousPrivateGuestRam {
     }
 
     /// Borrows the host view of guest RAM as mutable bytes (for copying guest binaries/inputs in).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn as_mut_slice(&mut self) -> &mut [u8] {
         // SAFETY: the exclusive borrow covers the single non-null, initialized
         // allocation (len <= isize::MAX). Mappers must exclude all guest access.
@@ -377,8 +377,8 @@ impl AnonymousPrivateGuestRam {
 
     /// Intentionally leaks the host allocation (used only if partition teardown fails while the
     /// hypervisor might still reference these pages, matching `hvbox.md`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn leak_on_teardown_failure(self) {
         core::mem::forget(self);
     }
@@ -397,8 +397,8 @@ impl Drop for AnonymousPrivateGuestRam {
 // ---- Typed Partition & Virtual Processor wrappers --------------------------------------------
 
 /// Queries `WHvGetCapability(WHvCapabilityCodeHypervisorPresent)` to check whether WHPX is enabled.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn hypervisor_present() -> Result<bool, WhvError> {
     let mut present: u32 = 0;
     let mut written: u32 = 0;
@@ -427,8 +427,8 @@ pub struct WhvPartition(WHV_PARTITION_HANDLE);
 
 impl WhvPartition {
     /// Creates an unconfigured WHPX partition.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn create() -> Result<WhvPartition, WhvError> {
         let mut handle = WHV_PARTITION_HANDLE::NULL;
         // SAFETY: `handle` is a live output pointer written by `WHvCreatePartition`.
@@ -440,8 +440,8 @@ impl WhvPartition {
     }
 
     /// Sets the number of virtual processors for this partition (`WHvPartitionPropertyCodeProcessorCount`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn set_processor_count(&self, count: u32) -> Result<(), WhvError> {
         if count == 0 {
             return Err(WhvError::InvalidArgs);
@@ -462,8 +462,8 @@ impl WhvPartition {
     }
 
     /// Finalizes partition setup (`WHvSetupPartition`) before mapping memory or creating VPs.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn setup(&self) -> Result<(), WhvError> {
         // SAFETY: `self.0` is an owned live WHPX partition handle.
         check_hr(unsafe { WHvSetupPartition(self.0) })
@@ -478,8 +478,8 @@ impl WhvPartition {
     /// deletion, even if the partition is forgotten. Synchronize every VP and
     /// mapping alias with host access. No guest writes may overlap a shared slice,
     /// and no guest access may overlap a mutable slice of the mapped bytes.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub unsafe fn map_gpa_range(
         &self,
         ram: &AnonymousPrivateGuestRam,
@@ -501,8 +501,8 @@ impl WhvPartition {
     }
 
     /// Unmaps `[guest_address .. guest_address + size_in_bytes)` from the partition's GPA space.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn unmap_gpa_range(&self, guest_address: u64, size_in_bytes: u64) -> Result<(), WhvError> {
         let mask = WHPX_PAGE_SIZE.wrapping_sub(1);
         if size_in_bytes == 0 || (guest_address & mask) != 0 || (size_in_bytes & mask) != 0 {
@@ -517,8 +517,8 @@ impl WhvPartition {
     }
 
     /// Creates virtual processor `vp_index` scoped to the lifetime of `&self`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn create_virtual_processor(&self, vp_index: u32) -> Result<WhvVirtualProcessor<'_>, WhvError> {
         // SAFETY: the borrowed partition is live. WHPX validates setup and
         // index availability, and the reserved flags are zero.
@@ -527,8 +527,8 @@ impl WhvPartition {
     }
 
     /// Borrows the raw `WHV_PARTITION_HANDLE`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn raw(&self) -> WHV_PARTITION_HANDLE {
         self.0
     }
@@ -554,8 +554,8 @@ pub struct WhvVirtualProcessor<'p> {
 
 impl WhvVirtualProcessor<'_> {
     /// Runs the virtual processor until the next VM exit, writing the exit details into `exit`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn run(&mut self, exit: &mut WHV_RUN_VP_EXIT_CONTEXT) -> Result<(), WhvError> {
         let size = match u32::try_from(size_of::<WHV_RUN_VP_EXIT_CONTEXT>()) {
             Ok(n) => n,
@@ -575,8 +575,8 @@ impl WhvVirtualProcessor<'_> {
     }
 
     /// Reads the registers named by `names` into `values` (slices must have equal lengths).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn get_registers(
         &self,
         names: &[WHV_REGISTER_NAME],
@@ -606,8 +606,8 @@ impl WhvVirtualProcessor<'_> {
     }
 
     /// Writes `values` into the registers named by `names` (slices must have equal lengths).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn set_registers(
         &mut self,
         names: &[WHV_REGISTER_NAME],
@@ -638,8 +638,8 @@ impl WhvVirtualProcessor<'_> {
     }
 
     /// Virtual processor index within its partition.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn index(&self) -> u32 {
         self.vp_index
     }

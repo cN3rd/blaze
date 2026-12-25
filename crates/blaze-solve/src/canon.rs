@@ -298,7 +298,7 @@ impl<'a> Canon<'a> {
         self.max_universe = 0;
     }
 
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn var(&mut self, v: Var, t: Ty) -> Result<u32, SolveError> {
         if let Some(&c) = self.vars.get(&v.index) {
             return Ok(c);

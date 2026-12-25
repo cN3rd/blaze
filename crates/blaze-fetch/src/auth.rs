@@ -19,7 +19,7 @@
 //! [`Show`] (and test `Debug`), zeroes its bytes on drop, and is never included in store keys,
 //! cache paths, or error messages.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::str::FromStr;

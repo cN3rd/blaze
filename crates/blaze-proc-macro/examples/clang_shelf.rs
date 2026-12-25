@@ -6,9 +6,7 @@
 //! SHA-256s, and atomically unpacks it into `<shelf>/<sha256>/`.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use std::process::ExitCode;
 

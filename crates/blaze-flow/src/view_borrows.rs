@@ -4,7 +4,7 @@
 //! Tracks active partial-borrow view loans per CFG point/scope using a 256-bit zero-alloc
 //! [`FieldMask`]. All logic is `#![no_std]`, `#![forbid(unsafe_code)]`, and sans-IO over an
 //! explicit caller-named allocator.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use crate::ScratchVec;
 use core::alloc::Allocator;

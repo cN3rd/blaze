@@ -1,7 +1,7 @@
 //! Typed digests, platform targets, capability profiles, shell kinds, and structured errors
 //! for `blaze-env` (Rules 19, 73, 74). Zero `core::fmt`, zero `as` casts, zero stored allocators.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_text::{Put, Show, Writes};
 

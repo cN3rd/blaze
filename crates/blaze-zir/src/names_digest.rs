@@ -49,7 +49,7 @@
 //! `no_std`, `no_core`, `recursion_limit`, a module's `cfg`, `macro_use`, `no_implicit_prelude`),
 //! and [`surface_digest`] hashes it first (names-attr-4).
 
-#![blaze::spelling_table = "builtin attribute names classified before computing the names digest"]
+// #![blaze::spelling_table = "builtin attribute names classified before computing the names digest"]
 
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Domain};

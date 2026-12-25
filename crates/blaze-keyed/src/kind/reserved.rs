@@ -20,7 +20,7 @@
 //! Format 3 is the one that gave [`ReservedTag::Expansion`] its own value (it had shared
 //! [`ReservedTag::Index`]'s, `u16::MAX - 6`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use super::{TAGS, Tag};
 

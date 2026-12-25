@@ -1,6 +1,4 @@
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 //! library_archive: archive the small pinned rust-src patch bundle as a deterministic `.tar.xz`,
 //! check/update `toolchain/DIGEST`, and generate release `SHA256SUMS` + `B3SUMS`.

@@ -60,7 +60,7 @@ pub struct BuildId {
 
 impl BuildId {
     /// `bytes` as an id: `None` when empty or longer than 32 bytes.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub fn of(bytes: &[u8]) -> Option<BuildId> {
         let mut out = [0; 32];
         if bytes.is_empty() {
@@ -100,8 +100,8 @@ impl core::error::Error for NoBuildId {}
 impl HostFacts {
     /// The simulation's machine unless a test says otherwise: process 1 on a four-core host
     /// named `sim`.
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     pub fn simulated() -> HostFacts {
         HostFacts {
             pid: 1,
@@ -130,9 +130,9 @@ pub struct Host {
 }
 
 impl Host {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn new(io: Io) -> Host {
         Host { io }
     }

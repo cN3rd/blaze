@@ -1,6 +1,6 @@
 //! Canonical manifest and generation digests and the pure evaluation cache key.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use super::{HomeSpec, PkgSpec, ReadOnlyTree, RepoEnv, ServiceSpec, SystemSpec};
 use crate::types::{Digest32, EvalCacheKey, ManifestDigest, SystemDigest, Target};

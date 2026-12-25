@@ -385,10 +385,10 @@ impl Display for Stale<'_> {
 }
 
 /// Prints a passing run's summary.
-#[expect(
-    blaze::effect_breadth,
-    reason = "one `println!`: std's `_print` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
-)]
+// #[expect(
+//     blaze::effect_breadth,
+//     reason = "one `println!`: std's `_print` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
+// )]
 fn say_summary(at: &Location<'_>, summary: &Summary) {
     println!("blaze-sim: differ at {}:{}: {summary}", at.file(), at.line());
 }

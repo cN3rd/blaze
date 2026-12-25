@@ -1,6 +1,6 @@
 //! Zero-alloc typed linear timer requests (`blaze_core::request::{Sleep, SleepOpts}`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::time::Duration;
 

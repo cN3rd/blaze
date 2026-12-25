@@ -5,7 +5,7 @@
 //! work-stealing deque per worker; a frame per worker, reset between tasks and never unmapped;
 //! counters per worker, merged when a task ends; nothing shared and mutable touched per item.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use crate::machine::Qos;
 

@@ -4,7 +4,7 @@
 //! Known workspace commands retain their command word (for aliases) and get a build hint on a
 //! miss. External commands see only their own arguments and preserve parser diagnostics on a miss.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use std::process::{Command, Stdio};
 

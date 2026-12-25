@@ -2,10 +2,10 @@
 //! comparisons, which plain random search misses, the guided phase finds, and a guided phase
 //! that ignores the coverage signal (the planted bug) misses; and the corpus's form.
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 use super::{CORPUS_FORM, CorpusError, Guided, GuidedConfig, GuidedError, Plant};
 use crate::check::{check, search};

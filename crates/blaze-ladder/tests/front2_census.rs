@@ -16,8 +16,6 @@
 //! every 250 bodies so a killed run leaves its prefix). It needs the installed toolchain under
 //! `$HOME/.blaze/toolchain`, as tests/front2_main.rs does.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]
 pub mod assertions;

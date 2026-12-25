@@ -111,9 +111,9 @@ impl Allowed {
         }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn allows(&self, at: &Addr) -> bool {
         match self {
             Allowed::Any => true,
@@ -221,7 +221,7 @@ impl fmt::Display for NetError {
 
 impl core::error::Error for NetError {}
 
-#[blaze::nonblocking]
+// #[blaze::nonblocking]
 pub(crate) fn error(op: NetOp, addr: &Addr, kind: NetKind) -> NetError {
     // clone: an error's address.
     NetError { op, addr: addr.clone(), kind }
@@ -238,7 +238,7 @@ fn unexpected(op: NetOp, addr: &Addr, done: Done) -> NetError {
 }
 
 /// The network, from [`Io::net`].
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone)]
 pub struct Net {
     io: Io,
@@ -250,9 +250,9 @@ pub struct Net {
 }
 
 impl Net {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn new(io: Io) -> Net {
         Net { io, connect: Allowed::Any, listen: Allowed::Any, bind: Allowed::Any, budget: None }
     }
@@ -302,8 +302,8 @@ impl Net {
     }
 
     /// The bytes its connections may still send and receive; `None` with no limit.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn limit_left(&self) -> Option<u64> {
         self.budget.as_deref().map(Budget::left)
     }
@@ -609,9 +609,9 @@ impl Conn {
         }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn peer(&self) -> &Addr {
         &self.peer
     }

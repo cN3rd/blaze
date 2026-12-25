@@ -90,8 +90,8 @@ impl InotifyMask {
 pub struct Watch(pub i32);
 
 /// `inotify_init1`: a new inotify instance. Used by blaze-core's directory watcher.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn inotify_init1(flags: InotifyFlags) -> Result<OwnedFd, Errno> {
     // SAFETY: the call takes a number and no memory.
     owned(unsafe { raw::syscall1(nr::INOTIFY_INIT1, raw::unsigned(flags.bits())) })
@@ -100,8 +100,8 @@ pub fn inotify_init1(flags: InotifyFlags) -> Result<OwnedFd, Errno> {
 /// `inotify_add_watch`: `path` (from the current directory, or absolute: inotify takes no
 /// directory descriptor) watched for `mask`; the same path again is the same [`Watch`].
 /// [`Errno::NoSpc`] past `max_user_watches`, which is the watcher's refusal to report.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn inotify_add_watch(inotify: Fd, path: Path<'_>, mask: InotifyMask) -> Result<Watch, Errno> {
     // SAFETY: `path` is a live NUL-terminated string the kernel reads and does not keep.
     let watch = raw::check(unsafe {
@@ -116,8 +116,8 @@ pub fn inotify_add_watch(inotify: Fd, path: Path<'_>, mask: InotifyMask) -> Resu
 }
 
 /// `inotify_rm_watch`: the watch removed; an [`InotifyMask::IGNORED`] event follows.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn inotify_rm_watch(inotify: Fd, watch: Watch) -> Result<(), Errno> {
     // SAFETY: the call takes numbers and no memory.
     raw::check(unsafe { raw::syscall2(nr::INOTIFY_RM_WATCH, arg(inotify), raw::signed(watch.0)) })
@@ -148,8 +148,8 @@ pub struct InotifyEvents<'a> {
 
 impl<'a> InotifyEvents<'a> {
     /// The events in `read`, the bytes a [`super::read`] of an inotify descriptor filled.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn new(read: &'a [u8]) -> InotifyEvents<'a> {
         InotifyEvents { left: read }
     }
@@ -352,8 +352,8 @@ impl FanMask {
 /// replaces libc::syscall(libc::SYS_fanotify_init) (as blaze_sys::linux::fanotify_init(FanInit, OpenFlags); returns Result<OwnedFd, Errno>, the site's -1 check becomes the Err)
 /// replaces libc::SYS_fanotify_init
 /// replaces libc::fanotify_init (blaze_sys::linux::fanotify_init(FanInit, OpenFlags) -> Result<OwnedFd, Errno>)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn fanotify_init(flags: FanInit, events: OpenFlags) -> Result<OwnedFd, Errno> {
     // SAFETY: the call takes numbers and no memory.
     owned(unsafe { raw::syscall2(nr::FANOTIFY_INIT, raw::unsigned(flags.bits()), raw::unsigned(events.bits())) })
@@ -364,8 +364,8 @@ pub fn fanotify_init(flags: FanInit, events: OpenFlags) -> Result<OwnedFd, Errno
 /// handles, which the watcher reports by name.
 /// replaces libc::syscall(libc::SYS_fanotify_mark) (as blaze_sys::linux::fanotify_mark(fanotify: Fd, FanMark, FanMask, dir: Fd, Path; Path::EMPTY for a null name); returns Result<(), Errno>)
 /// replaces libc::SYS_fanotify_mark
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn fanotify_mark(fanotify: Fd, flags: FanMark, mask: FanMask, dir: Fd, path: Path<'_>) -> Result<(), Errno> {
     // `Path::EMPTY` is passed as a null pointer: fanotify marks `dir` itself only then.
     let name = if path.bytes().is_empty() { 0 } else { path.as_ptr().expose_provenance() };
@@ -427,8 +427,8 @@ pub struct FanEvents<'a> {
 
 impl<'a> FanEvents<'a> {
     /// The events in `read`, the bytes a [`super::read`] of a fanotify descriptor filled.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn new(read: &'a [u8]) -> FanEvents<'a> {
         FanEvents { left: read, refused: false }
     }
@@ -436,8 +436,8 @@ impl<'a> FanEvents<'a> {
     /// Whether the walk stopped at an event of a version this layout is not
     /// ([`FAN_METADATA_VERSION`]) or whose header or payload is truncated: the reader stops
     /// with an error naming it, never skips it.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn refused(&self) -> bool {
         self.refused
     }

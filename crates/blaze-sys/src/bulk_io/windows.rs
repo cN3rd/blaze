@@ -20,7 +20,7 @@ use crate::windows::{
     },
 };
 
-#[blaze::noalloc]
+// #[blaze::noalloc]
 pub(super) fn wide_path<'a>(
     path: &[u8],
     buffer: &'a mut [u16; 1024],
@@ -44,14 +44,14 @@ pub(super) fn wide_path<'a>(
     WideCStr::new(buffer.get(..=len).ok_or(invalid)?).ok_or(invalid)
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn os_error(op: BulkOp, error: WinError) -> BulkError {
     BulkError::Os { op, errno: error.to_errno() }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn retry(
     stats: &mut BulkStats,
     retries: &mut usize,
@@ -69,7 +69,7 @@ fn retry(
 }
 
 // Synchronous handles let read_at supply an offset without pending I/O at close.
-#[blaze::noalloc]
+// #[blaze::noalloc]
 fn open_input(path: WideCStr<'_>) -> Result<OwnedHandle, BulkError> {
     OwnedHandle::create_file(
         path,
@@ -88,21 +88,21 @@ pub struct WindowsBulkReader<'a> {
 
 impl WindowsBulkReader<'static> {
     /// Reads paths relative to the process working directory when they are not absolute.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new() -> Self {
         Self { stats: Stats::Owned(BulkStats::default()) }
     }
 }
 
 impl Default for WindowsBulkReader<'static> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl WindowsBulkReader<'_> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn read_request(
         &mut self,
         request: &BatchReadReq<'_>,
@@ -151,7 +151,7 @@ impl WindowsBulkReader<'_> {
 }
 
 impl BulkReader for WindowsBulkReader<'_> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn read_batch_into_slab(
         &mut self,
         requests: &[BatchReadReq<'_>],
@@ -174,7 +174,7 @@ impl BulkReader for WindowsBulkReader<'_> {
         Ok(successes)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn read_file_into_slot(
         &mut self,
         path: &[u8],
@@ -189,8 +189,8 @@ impl BulkReader for WindowsBulkReader<'_> {
         )
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn stats(&self) -> BulkStats {
         self.stats.get()
     }
@@ -204,28 +204,28 @@ pub struct WindowsSliceWriter<'a> {
 
 impl WindowsSliceWriter<'static> {
     /// Opens an existing file for writing.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn open(path: &[u8]) -> Result<Self, BulkError> {
         let file = open_output(path, OPEN_EXISTING)?;
         Ok(Self { file, stats: Stats::Owned(BulkStats::default()) })
     }
 
     /// Creates a file, truncating an existing file at that path.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn create(path: &[u8]) -> Result<Self, BulkError> {
         let file = open_output(path, CREATE_ALWAYS)?;
         Ok(Self { file, stats: Stats::Owned(BulkStats::default()) })
     }
 
     /// Creates a new staging file, refusing to open an existing directory entry.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn create_new(path: &[u8]) -> Result<Self, BulkError> {
         let file = open_output(path, CREATE_NEW)?;
         Ok(Self { file, stats: Stats::Owned(BulkStats::default()) })
     }
 }
 
-#[blaze::noalloc]
+// #[blaze::noalloc]
 fn open_output(
     path: &[u8],
     disposition: FILE_CREATION_DISPOSITION,
@@ -243,8 +243,8 @@ fn open_output(
     .map_err(|error| os_error(BulkOp::Open, error))
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn prepare_len(bytes: u64) -> Result<(), BulkError> {
     if bytes > u64::from_ne_bytes(i64::MAX.to_ne_bytes()) {
         return Err(BulkError::InvalidArg {
@@ -255,7 +255,7 @@ fn prepare_len(bytes: u64) -> Result<(), BulkError> {
     Ok(())
 }
 
-#[blaze::noalloc]
+// #[blaze::noalloc]
 fn write_all(
     file: &OwnedHandle,
     offset: u64,
@@ -304,7 +304,7 @@ fn write_all(
 
 impl WindowsSliceWriter<'_> {
     /// Writes a single slice. Concurrent calls may write disjoint ranges of the same file.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn write_positioned_slice(&self, offset: u64, bytes: &[u8]) -> Result<BulkStats, BulkError> {
         validate_disjoint_writes(&[DisjointWrite { file_offset: offset, bytes }])?;
         let mut stats = BulkStats::default();
@@ -313,7 +313,7 @@ impl WindowsSliceWriter<'_> {
     }
 
     /// Reads an exact slice from the staged image for hashing or signing.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn read_positioned_slice(&self, offset: u64, dst: &mut [u8]) -> Result<(), BulkError> {
         let expected = dst.len();
         let end = offset.checked_add(crate::usize_to_u64(expected));
@@ -356,14 +356,14 @@ impl WindowsSliceWriter<'_> {
 }
 
 impl SliceWriter for WindowsSliceWriter<'_> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn prepare_output(&mut self, total_bytes: u64) -> Result<(), BulkError> {
         prepare_len(total_bytes)?;
         set_end_of_file(self.file.handle(), total_bytes)
             .map_err(|error| os_error(BulkOp::Preallocate, error))
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn write_disjoint_slices(
         &mut self,
         _pool: &mut FixedSlabPool,
@@ -376,7 +376,7 @@ impl SliceWriter for WindowsSliceWriter<'_> {
         Ok(total)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn write_fixed_slices(
         &mut self,
         pool: &FixedSlabPool,
@@ -394,22 +394,22 @@ impl SliceWriter for WindowsSliceWriter<'_> {
         Ok(total)
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn sync_data(&mut self) -> Result<(), BulkError> {
         // This handle is overlapped. A native flush could return STATUS_PENDING and
         // retain the wrapper's stack IO_STATUS_BLOCK. Win32 waits for completion.
         flush_file_buffers(self.file.handle()).map_err(|error| os_error(BulkOp::SyncData, error))
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn sync_full(&mut self) -> Result<(), BulkError> {
         flush_file_buffers(self.file.handle()).map_err(|error| os_error(BulkOp::SyncFull, error))
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn stats(&self) -> BulkStats {
         self.stats.get()
     }
@@ -425,7 +425,7 @@ pub struct WindowsBulkIo {
 
 impl WindowsBulkIo {
     /// Starts with empty statistics.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new() -> Self {
         Self::default()
     }
@@ -436,13 +436,13 @@ impl BulkIo for WindowsBulkIo {
     type Writer<'a> = WindowsSliceWriter<'a>;
     type RoMap = SealedRoMap;
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn reader(&mut self) -> Self::Reader<'_> {
         WindowsBulkReader { stats: Stats::Borrowed(&mut self.stats) }
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn open_writer(
         &mut self,
         path: &[u8],
@@ -455,14 +455,14 @@ impl BulkIo for WindowsBulkIo {
         Ok(writer)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     unsafe fn open_ro_map(&mut self, path: &[u8]) -> Result<Self::RoMap, BulkError> {
         // SAFETY: caller upholds `BulkIo::open_ro_map`'s immutable backing contract.
         unsafe { SealedRoMap::open_path(path, &mut self.stats) }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn stats(&self) -> BulkStats {
         self.stats
     }

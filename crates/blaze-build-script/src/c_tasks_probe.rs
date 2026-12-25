@@ -27,7 +27,7 @@
 //! The table is in every script's base key ([`table_id`], `key::base`), so a changed answer
 //! re-runs the scripts and no read is recorded per probe.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

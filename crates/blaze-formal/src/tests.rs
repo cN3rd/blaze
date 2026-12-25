@@ -7,7 +7,7 @@
 //! - Zero memory leaks: every test runs under `Counting::new(TestHeap)` and ends with
 //!   `counting.assert_empty()`.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::mem;
 

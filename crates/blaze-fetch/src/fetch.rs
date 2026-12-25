@@ -37,7 +37,7 @@
 //!    driver), [`Machine::reserved`] writes the record into it, and the driver finishes it at
 //!    the length made. Never the whole record in memory.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::net::{IpAddr, SocketAddr};

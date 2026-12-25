@@ -109,8 +109,8 @@ pub enum StoreLocation {
 }
 
 impl StoreLocation {
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     const fn flag(self) -> u32 {
         match self {
             StoreLocation::CurrentUser => CERT_SYSTEM_STORE_CURRENT_USER,
@@ -130,8 +130,8 @@ unsafe impl Send for CertStore {}
 impl CertStore {
     /// Opens the current user's logical `"ROOT"` system store read-only (`CERT_STORE_PROV_SYSTEM_W`
     /// with `CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG | CERT_STORE_READONLY_FLAG`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn open_system_root_readonly() -> Result<CertStore, WinError> {
         let root_w: [u16; 5] = [u16::from(b'R'), u16::from(b'O'), u16::from(b'O'), u16::from(b'T'), 0];
         let Some(name) = WideCStr::new(&root_w) else {
@@ -141,8 +141,8 @@ impl CertStore {
     }
 
     /// Opens the named Windows system store at `location` read-only (`OPEN_EXISTING | READONLY`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn open_system_readonly(name: WideCStr<'_>, location: StoreLocation) -> Result<CertStore, WinError> {
         let flags = location.flag() | CERT_STORE_OPEN_EXISTING_FLAG | CERT_STORE_READONLY_FLAG;
         // SAFETY: `CERT_STORE_PROV_SYSTEM_W` expects `pvpara` to be a NUL-terminated UTF-16 store
@@ -158,8 +158,8 @@ impl CertStore {
 
     /// Returns a lending cursor that enumerates every certificate in this store with zero
     /// allocations and statically prevents use-after-free across steps.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn cursor(&self) -> CertCursor<'_> {
         CertCursor { store: self, current: core::ptr::null(), done: false }
     }
@@ -188,8 +188,8 @@ pub struct CertCursor<'store> {
 
 impl<'store> CertCursor<'store> {
     /// Advances to the next certificate in the store, or returns `Ok(None)` at the end.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn next_cert(&mut self) -> Result<Option<CertRef<'_>>, WinError> {
         if self.done {
             return Ok(None);
@@ -240,22 +240,22 @@ pub struct CertRef<'a> {
 
 impl<'a> CertRef<'a> {
     /// Raw CryptoAPI encoding type flags (`X509_ASN_ENCODING`, `PKCS_7_ASN_ENCODING`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn encoding_type(&self) -> u32 {
         self.ctx.dwCertEncodingType
     }
 
     /// Whether this certificate carries X.509 ASN.1 DER encoding (`X509_ASN_ENCODING`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn is_x509_asn(&self) -> bool {
         (self.ctx.dwCertEncodingType & X509_ASN_ENCODING) != 0
     }
 
     /// Encoded DER bytes of this certificate, or empty if the context holds none.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn der(&self) -> &'a [u8] {
         let len = u32_to_usize(self.ctx.cbCertEncoded);
         if len == 0 {
@@ -268,8 +268,8 @@ impl<'a> CertRef<'a> {
 
     /// Returns `true` iff the certificate is currently within its `[NotBefore, NotAfter]` validity
     /// window according to `CertVerifyTimeValidity(NULL, pCertInfo)`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn is_time_valid_now(&self) -> bool {
         if self.ctx.pCertInfo.is_null() {
             return false;

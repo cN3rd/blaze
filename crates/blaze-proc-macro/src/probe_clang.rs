@@ -21,7 +21,7 @@
 //!   clang_sha256, sdk_digest)` and the cached canonical answer without hashing any table into
 //!   every script's base key.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use blaze_own::cap::SharedSliceIn;
 use blaze_own::cap::SharedStrIn;

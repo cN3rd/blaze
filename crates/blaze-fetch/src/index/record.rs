@@ -21,7 +21,7 @@
 //!
 //! A span is an offset and a length into the strings; `u32::MAX` as the offset is "none".
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, Int as _, LinearGuard, String};

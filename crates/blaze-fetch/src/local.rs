@@ -20,7 +20,7 @@
 //! The IO (listing cargo's cache, reading one file) is the driver's: this module decides which
 //! file names to read ([`crates_io_folder`], [`archive_name`]) and what the bytes are worth.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{Alloc, Vec};
 use blaze_text::{Put, Show, Writes as _};

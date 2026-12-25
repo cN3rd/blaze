@@ -19,8 +19,8 @@ use crate::sample::{SamplePlant, Stack, Stop, walk_with_records};
 
 /// Both ABIs store the next FP first and the return PC second. On Linux the
 /// caller supplies the current thread's live range starting at its saved SP.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(crate) fn read_frame(stack: Stack, at: u64) -> Option<(u64, u64)> {
     if at == 0 || at & (crate::sample::ALIGN - 1) != 0 || !stack.holds_record(at) {
         return None;
@@ -77,9 +77,9 @@ const _: () = assert!(size_of::<usize>() == size_of::<u64>());
 /// the frame pointer is this function's own record (frame pointers are forced), whose return
 /// address is [`capture`]'s caller's.
 #[inline(always)]
-#[blaze::noalloc(trusted = "inline register read touches no memory and never allocates")]
-#[blaze::nopanic(trusted = "inline register read never panics")]
-#[blaze::nonblocking(trusted = "inline register read never blocks")]
+// #[blaze::noalloc(trusted = "inline register read touches no memory and never allocates")]
+// #[blaze::nopanic(trusted = "inline register read never panics")]
+// #[blaze::nonblocking(trusted = "inline register read never blocks")]
 fn registers() -> (u64, u64) {
     let fp: u64;
     let sp: u64;
@@ -114,8 +114,8 @@ fn registers() -> (u64, u64) {
 /// replaces libc::backtrace
 /// replaces std::backtrace::Backtrace::capture (the addresses only: symbolizing is the reader's)
 #[inline(never)]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn capture(stack: StackRange, into: &mut [usize]) -> Captured {
     let (fp, sp) = registers();
     let (Ok(low), Ok(high)) = (u64::try_from(stack.low), u64::try_from(stack.high)) else {

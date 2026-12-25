@@ -1,4 +1,4 @@
-#![blaze::host_glue]
+// #![blaze::host_glue]
 //! Native build-script runtime: loads and runs compiled native host build-script binaries
 //! confined under `bstd::procs::hermetic` (macOS Seatbelt / Linux Landlock + seccomp) with zero
 //! Wasmtime and zero WASI.

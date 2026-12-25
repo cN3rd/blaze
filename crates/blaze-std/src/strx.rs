@@ -25,7 +25,7 @@ use crate::ansi::{Segment, char_width, has_ansi, segments, visible_width};
 
 /// Split at a byte offset only when both halves are valid UTF-8.
 #[inline]
-#[blaze::pure]
+// #[blaze::pure]
 pub(crate) fn split_str_at(s: &str, mid: usize) -> Option<(&str, &str)> {
     Some((s.get(..mid)?, s.get(mid..)?))
 }

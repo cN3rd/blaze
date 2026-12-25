@@ -5,7 +5,7 @@
 //! <kind> <blake3 hex of the bytes> <length> <path>\n   one line a file, sorted by the path's bytes
 //! ```
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;

@@ -29,12 +29,10 @@
 #![feature(allocator_ext)]
 
 // `#![blaze::trust]` below names blaze's tool; inert under rustc.
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::trust(
-    unsafe,
-    reason = "a parallel scatter: jobs write disjoint ranges of one buffer at once (`Parts`), which the `unsafe trait Workers` promises run exactly once each before `run` returns; and a CSR's items set to their length once every place is written"
-)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "a parallel scatter: jobs write disjoint ranges of one buffer at once (`Parts`), which the `unsafe trait Workers` promises run exactly once each before `run` returns; and a CSR's items set to their length once every place is written"
+// )]
 #![expect(
     unsafe_code,
     reason = "Workers provide disjoint parallel writes and join before scratch publication"

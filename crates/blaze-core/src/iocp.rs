@@ -3098,10 +3098,10 @@ use hashbrown::HashMap as Map;
 
     /// `PING` run in `job` until it ends: its code, or [`crate::exit::Exit::CouldNot`] where it
     /// could not join the job.
-    #[expect(
-        blaze::untied_child,
-        reason = "every path kills or waits for the ping with nothing that panics between; blaze-core is below stdx and cannot name `stdx::JodChild`"
-    )]
+    // #[expect(
+//         blaze::untied_child,
+//         reason = "every path kills or waits for the ping with nothing that panics between; blaze-core is below stdx and cannot name `stdx::JodChild`"
+//     )]
     fn hold(job: &OwnedHandle) -> i32 {
         let could_not = crate::exit::Exit::CouldNot.code();
         let ping = std::process::Command::new(system().join("PING.EXE"))

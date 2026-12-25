@@ -14,9 +14,7 @@
 //! solver's own verdict), its ten largest causes with one example each, the crates the
 //! unresolved paths point into, and the peak footprint. A measurement (rule 82), not a test.
 
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use blaze_own::cap::VecInCompat;
 use std::collections::BTreeMap;

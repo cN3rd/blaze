@@ -1,7 +1,5 @@
 //! Shared host-side services for Blaze command drivers.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
 

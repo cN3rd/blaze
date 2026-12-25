@@ -191,7 +191,7 @@ pub fn profile_lines(root: &HostRoot<'_>, alloc: Alloc<'_>) -> Result<String, Al
 
 /// The folders a profile may name although they hold the machine's tools: the set's own, and
 /// the Apple SDK's (read, as [`crate::FromMachine::AppleSdk`]) when the step reads one.
-#[blaze::args]
+// #[blaze::args]
 #[derive(Clone, Copy, Debug)]
 pub struct ProfileAllows<'p> {
     pub set_root: &'p HostRoot<'p>,

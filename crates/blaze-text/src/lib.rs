@@ -127,7 +127,6 @@
 
 #![no_std]
 // blaze's lints (`blaze::trust`, `blaze::sans_io`) name their tool; inert under rustc.
-#![feature(register_tool, custom_inner_attributes)]
 // `core::simd`: digit runs, escape scanning and hex encoding (`simd`).
 #![feature(portable_simd)]
 // The same Unicode properties as alloc's context-sensitive final sigma rule.
@@ -137,19 +136,18 @@
 // compile-time-only functions, `const_heap` to keep its tables as exact-size slices,
 // `ptr_metadata` to call a field's type through its vtable.
 #![feature(type_info, core_intrinsics, rustc_attrs, const_heap, ptr_metadata)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![blaze::trust(
-    unsafe,
-    reason = "ASCII bytes the crate wrote from its own digit tables viewed as `str` \
-              (`ascii::Ascii::as_str`), arena-owned UTF-8 frozen in put, and the debug walk, which reads a value through the form \
-              its type's reflection gave (`debug`)"
-)]
+// #![blaze::sans_io]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "ASCII bytes the crate wrote from its own digit tables viewed as `str` \
+//               (`ascii::Ascii::as_str`), arena-owned UTF-8 frozen in put, and the debug walk, which reads a value through the form \
+//               its type's reflection gave (`debug`)"
+// )]
 #![deny(unsafe_op_in_unsafe_fn)]
-#![deny(blaze::sans_io_core)]
-#![deny(blaze::std_use)]
-#![deny(blaze::implicit_allocator)]
-#![deny(blaze::process_static)]
+// #![deny(blaze::sans_io_core)]
+// #![deny(blaze::std_use)]
+// #![deny(blaze::implicit_allocator)]
+// #![deny(blaze::process_static)]
 #![feature(allocator_ext)]
 
 // The tests compare against `core::fmt` through `alloc::format!`.

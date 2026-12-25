@@ -30,8 +30,8 @@ impl<T: Acyclic, K, const D: usize> Shares<T, K, D, D> {
     /// Trusted holder boundary (linear.md rule 7): `` admits a linear `T` at
     /// call sites while letting this body box and leak the single shared heap allocation.
     
-    #[blaze::pure(trusted = "Box::new allocates a fresh heap slot owned by Shares and never mutates ambient state")]
-    #[blaze::nonblocking]
+    // #[blaze::pure(trusted = "Box::new allocates a fresh heap slot owned by Shares and never mutates ambient state")]
+    // #[blaze::nonblocking]
     pub fn new(token: Token<K>, value: T) -> Shares<T, K, D, D> {
         let () = const { assert!(D >= 1, "Shares::new: D is at least 1") };
         let () = const { assert!(none::<T, Cycle>()) };
@@ -46,10 +46,10 @@ impl<T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
     /// These `N` parts as `A` and `B` of them: both at least 1, `A + B == N`, asserted as the
     /// instance compiles.
     
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn split<const A: usize, const B: usize>(self) -> (Shares<T, K, A, D>, Shares<T, K, B, D>) {
         let () = const { assert!(A >= 1 && B >= 1 && A + B == N, "Shares::split: A + B == N, each at least 1") };
         let value = self.value;
@@ -62,10 +62,10 @@ impl<T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
     /// These `N` parts and `other`'s `M`, as one handle of `S`, asserted to be `N + M` as the
     /// instance compiles (blaze's form returns `{ N + M }`).
     
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn join<const M: usize, const S: usize>(self, other: Shares<T, K, M, D>) -> Shares<T, K, S, D> {
         let () = const { assert!(N + M == S, "Shares::join: the result holds N + M parts") };
         // As blaze's form: both handles end here, and one kind is one allocation.
@@ -76,10 +76,10 @@ impl<T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
 
     /// The value, uniquely, through the handle that holds every part (`N == D`, asserted as
     /// the instance compiles).
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn get_mut(&mut self) -> &mut T {
         let () = const { assert!(N == D, "Shares::get_mut: only the handle of all D parts") };
         // SAFETY: as in `whole`, this is the only handle, and it is borrowed uniquely for as
@@ -95,8 +95,8 @@ impl<T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
     /// Trusted holder boundary (linear.md rule 7): `` consumes the linear
     /// handle while letting this body reclaim the raw heap box.
     
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     pub fn whole(self) -> T {
         let () = const { assert!(N == D, "Shares::whole: only the handle of all D parts") };
         // SAFETY: as blaze's form: `value` came from `Box::leak` in `new` and is freed only

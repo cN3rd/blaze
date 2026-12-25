@@ -217,12 +217,12 @@ pub fn cannot_clone(directory: &Path) -> Result<Option<String>, std::io::Error> 
 /// user's cache directory (`XDG_CACHE_HOME`, else `.cache` in the user's home,
 /// [`blaze_core::home::user`]). A user with neither has `/tmp` alone: no directory is guessed
 /// (it was a literal `~` under the current directory).
-#[expect(
-    blaze::tmp_path,
-    reason = "the real /tmp is the first base by policy: a work directory outlives this call (removed at exit only when \
-              empty), so no TempDir guard fits, and its short path keeps a daemon home's socket within the socket path \
-              limit that macOS's long TMPDIR can pass"
-)]
+// #[expect(
+//     blaze::tmp_path,
+//     reason = "the real /tmp is the first base by policy: a work directory outlives this call (removed at exit only when \
+//               empty), so no TempDir guard fits, and its short path keeps a daemon home's socket within the socket path \
+//               limit that macOS's long TMPDIR can pass"
+// )]
 pub fn work_bases() -> Vec<PathBuf> {
     let caches = std::env::var_os("XDG_CACHE_HOME")
         .filter(|it| !it.is_empty())

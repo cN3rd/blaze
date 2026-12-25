@@ -5,7 +5,7 @@
 //! exact same deny-by-default profile without duplicating SBPL rules or pulling `bstd`'s full
 //! dependency closure into bootstrap scripts.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::ops::Deref;

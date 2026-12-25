@@ -1111,7 +1111,7 @@ impl<C: Columns, A: Allocator> Soa<C, A> {
         Ok(())
     }
 
-    #[blaze::cost(amortized O(1))]
+    // #[blaze::cost(amortized O(1))]
     pub fn push(&mut self, row: C) {
         if self.len == self.cap {
             self.reserve(1);
@@ -1122,7 +1122,7 @@ impl<C: Columns, A: Allocator> Soa<C, A> {
     }
 
     /// [`Soa::push`], or the row back with the [`AllocFailure`].
-    #[blaze::cost(amortized O(1))]
+    // #[blaze::cost(amortized O(1))]
     pub fn try_push(&mut self, row: C) -> Result<(), Refused<C>> {
         if self.len == self.cap {
             if let Err(why) = self.try_reserve(1) {
@@ -1136,7 +1136,7 @@ impl<C: Columns, A: Allocator> Soa<C, A> {
         Ok(())
     }
 
-    #[blaze::cost(O(1))]
+    // #[blaze::cost(O(1))]
     pub fn pop(&mut self) -> Option<C> {
         if self.len == 0 {
             return None;
@@ -1146,7 +1146,7 @@ impl<C: Columns, A: Allocator> Soa<C, A> {
         Some(unsafe { C::read(self.cols(), self.len) })
     }
 
-    #[blaze::cost(O(1))]
+    // #[blaze::cost(O(1))]
     pub fn get(&self, row: usize) -> Option<C::Ref<'_>> {
         if row >= self.len {
             return None;
@@ -1155,7 +1155,7 @@ impl<C: Columns, A: Allocator> Soa<C, A> {
         Some(unsafe { C::get(self.cols(), row) })
     }
 
-    #[blaze::cost(O(1))]
+    // #[blaze::cost(O(1))]
     pub fn get_mut(&mut self, row: usize) -> Option<C::Mut<'_>> {
         if row >= self.len {
             return None;

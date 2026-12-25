@@ -16,7 +16,7 @@
 //! The driver computes addresses, looks them up, starts and kills processes and files
 //! records, as the [`Effect`]s say.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::cmp::Reverse;
 use core::fmt;

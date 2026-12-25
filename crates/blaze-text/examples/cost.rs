@@ -6,8 +6,6 @@
 //! table indexed by `i & 1023`, so no generator or division runs in the timed loop.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use core::{fmt::Write as _, hint::black_box};
 // The clock is std's: bstd's facade depends on blaze-text, so an example on bstd would link two

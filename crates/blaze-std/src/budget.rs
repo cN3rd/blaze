@@ -40,15 +40,15 @@ pub(crate) struct Budget {
 
 impl Budget {
     /// A budget of `limit` bytes inside `outer`.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub(crate) fn new(limit: u64, outer: Option<Arc<Budget>>) -> Arc<Budget> {
         // alloc: once per limit set.
         Arc::new(Budget { limit, used: AtomicU64::new(0), outer })
     }
 
     /// `bytes` taken from this budget alone, if it has room.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn take_here(&self, bytes: u64) -> Result<(), Over> {
         let took = self.used.try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
             used.checked_add(bytes).filter(|after| *after <= self.limit)
@@ -68,8 +68,8 @@ impl Budget {
         Ok(()) => true,
         Err(over) => over.asked == bytes && over.used <= over.limit,
     })]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn take(&self, bytes: u64) -> Result<(), Over> {
         self.take_here(bytes)?;
         let Some(outer) = &self.outer else { return Ok(()) };
@@ -81,9 +81,9 @@ impl Budget {
     }
 
     /// `bytes` taken before and not used after all, given back here and to each it is inside.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn give_back(&self, bytes: u64) {
         let mut at = Some(self);
         while let Some(budget) = at {
@@ -94,8 +94,8 @@ impl Budget {
 
     /// The most bytes a take could still be given: the least left of this and each it is
     /// inside.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn left(&self) -> u64 {
         let mut left = u64::MAX;
         let mut at = Some(self);
@@ -107,8 +107,8 @@ impl Budget {
     }
 
     /// That this budget has no room for `asked` bytes, as it stands.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn over(&self, asked: u64) -> Over {
         Over { limit: self.limit, used: self.used.load(Ordering::Acquire), asked }
     }

@@ -7,8 +7,8 @@
 //! 16-byte stack pointer alignment).
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_own::Alloc;
 

@@ -1,7 +1,7 @@
 //! Comprehensive unit tests and `blaze-sim` deterministic simulation tests (DST) for `blaze-env`
 //! and `blazeOS`. Pure `#![no_std]`, zero `core::fmt`, zero `as` casts, zero `unsafe`.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_mem::{Frame, Tag};
 use blaze_own::{Arena, LinearGuard, cap::String};

@@ -45,7 +45,7 @@ const CHUNK_BLOCKS: usize = 1 << 16;
 /// Why a [`Lent`] refused, by name (rule 19).
 #[derive(Clone, Debug)]
 // An error of this type is propagated, matched by variant, or given to bstd::error::ignored (errors-must-be-handled.md).
-#[blaze::must_handle]
+// #[blaze::must_handle]
 pub enum LentError {
     /// The plain store stopped while `doing`: its own typed error.
     Store { doing: &'static str, why: StoreError },

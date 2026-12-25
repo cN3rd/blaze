@@ -561,10 +561,10 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        blaze::untied_child,
-        reason = "reaped by pid through `reaping::reap`, which is what is tested: a guard's kill on drop would signal a pid already reaped"
-    )]
+    // #[expect(
+//         blaze::untied_child,
+//         reason = "reaped by pid through `reaping::reap`, which is what is tested: a guard's kill on drop would signal a pid already reaped"
+//     )]
     fn a_childs_exit_waited_for_past_a_deadline_leaves_it_to_be_reaped() {
         let mut running = child("exec sleep 600");
         let pid = ok(i32::try_from(running.id()));
@@ -591,10 +591,10 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        blaze::untied_child,
-        reason = "reaped by pid through `reaping::reap`, which is what is tested: a guard's kill on drop would signal a pid already reaped"
-    )]
+    // #[expect(
+//         blaze::untied_child,
+//         reason = "reaped by pid through `reaping::reap`, which is what is tested: a guard's kill on drop would signal a pid already reaped"
+//     )]
     fn a_child_that_exits_is_reaped_with_its_status() {
         let exiting = child("sleep 0.05; exit 7");
         let pid = ok(i32::try_from(exiting.id()));

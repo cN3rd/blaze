@@ -10,7 +10,7 @@
 //! writer in any order writes equal bytes (rule 25). A reader checks the header, the length, each
 //! tag and the order ONCE, at [`Postings::open`]; a lookup then checks nothing (rule 74).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

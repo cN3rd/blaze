@@ -130,8 +130,8 @@ pub struct BulkStats {
 }
 
 impl BulkStats {
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn saturating_add(self, other: Self) -> Self {
         Self {
             fixed_reads: self.fixed_reads.saturating_add(other.fixed_reads),
@@ -247,8 +247,8 @@ pub struct ReadProgress {
 }
 
 impl ReadProgress {
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn new(max_bytes: usize, expected_len: Option<usize>, max_step: usize) -> Self {
         let minimum = expected_len.unwrap_or(0).min(max_bytes);
         Self {
@@ -266,14 +266,14 @@ impl ReadProgress {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn step_len(&self) -> usize {
         self.max_bytes.saturating_sub(self.transferred).min(self.max_step)
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn next_action(&self) -> ReadAction {
         match self.state {
             ReadState::Reading => ReadAction::Read {
@@ -286,8 +286,8 @@ impl ReadProgress {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn on_read(&mut self, result: Result<usize, Errno>, stats: &mut BulkStats) {
         match self.state {
             ReadState::Reading => {}
@@ -327,8 +327,8 @@ impl ReadProgress {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn on_probe(&mut self, result: Result<usize, Errno>, stats: &mut BulkStats) {
         match self.state {
             ReadState::ProbingCap => {}
@@ -345,8 +345,8 @@ impl ReadProgress {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn try_retry(&mut self, stats: &mut BulkStats) -> bool {
         if self.retries >= MAX_SHORT_IO_RETRIES {
             return false;
@@ -356,8 +356,8 @@ impl ReadProgress {
         true
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn fail_short(&mut self, expected: usize) {
         self.state = ReadState::Failed(BulkError::ShortIoExhausted {
             op: BulkOp::ReadFixed,
@@ -367,8 +367,8 @@ impl ReadProgress {
         });
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn complete(&mut self, truncated: bool, stats: &mut BulkStats) {
         stats.fixed_reads = stats.fixed_reads.saturating_add(1);
         self.state = ReadState::Done(BatchReadOutcome { bytes_read: self.transferred, truncated });
@@ -389,12 +389,12 @@ pub struct FixedSliceWrite {
     pub len: usize,
 }
 
-#[blaze::noalloc]
+// #[blaze::noalloc]
 pub fn validate_disjoint_writes(slices: &[DisjointWrite<'_>]) -> Result<u64, BulkError> {
     validate_write_ranges(WriteRanges::Bytes(slices))
 }
 
-#[blaze::noalloc]
+// #[blaze::noalloc]
 pub fn validate_disjoint_fixed_writes(
     pool: &FixedSlabPool,
     slices: &[FixedSliceWrite],
@@ -426,8 +426,8 @@ enum WriteRanges<'a> {
 }
 
 impl<'a> WriteRanges<'a> {
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn split_first(self) -> Option<(u64, usize, Self)> {
         match self {
             Self::Bytes(slices) => {
@@ -442,7 +442,7 @@ impl<'a> WriteRanges<'a> {
     }
 }
 
-#[blaze::noalloc]
+// #[blaze::noalloc]
 fn validate_write_ranges(slices: WriteRanges<'_>) -> Result<u64, BulkError> {
     let overflow: BulkError =
         BulkError::InvalidArg { op: BulkOp::WriteFixed, what: "file range overflows" };
@@ -675,8 +675,8 @@ const UNIX_PATH_BYTES: usize = 4096;
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn unix_path<'a>(
     path: &[u8],
     buffer: &'a mut [u8],
@@ -708,8 +708,8 @@ mod host {
     }
 
     impl Stats<'_> {
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub(super) fn get(&self) -> BulkStats {
             match self {
                 Self::Owned(stats) => *stats,
@@ -717,8 +717,8 @@ mod host {
             }
         }
 
-        #[blaze::noalloc]
-        #[blaze::nopanic]
+        // #[blaze::noalloc]
+        // #[blaze::nopanic]
         pub(super) fn get_mut(&mut self) -> &mut BulkStats {
             match self {
                 Self::Owned(stats) => stats,

@@ -27,7 +27,7 @@
 //!      ([`SelfRefError::OwnerMutatedWhileBorrowed`]).
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

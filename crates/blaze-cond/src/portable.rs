@@ -14,7 +14,7 @@
 //! row, rows out of the canonical order or unreachable. So a record's bytes are canonical, and
 //! equal conditions are equal bytes.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_int::{Int, idx};
 use alloc::vec::Vec;

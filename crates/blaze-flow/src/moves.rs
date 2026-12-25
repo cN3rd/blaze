@@ -6,7 +6,7 @@
 //! again until it is reinitialized", and "Only the following place expressions may be moved out
 //! of: ... Fields of a place expression which can be moved out of and don't implement `Drop`.
 //! The result of dereferencing an expression with type `Box<T>` ...".
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{DropWith, Erased, LinearGuard, Vec, cap::Soa};
 use core::alloc::Allocator;

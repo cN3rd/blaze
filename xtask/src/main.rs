@@ -6,6 +6,7 @@ mod layouts;
 mod lint_ratchet;
 mod lint_table;
 mod perfladder;
+mod retire_attrs;
 mod smoke;
 mod sys_imports;
 mod toolchain_pins;
@@ -14,9 +15,9 @@ mod util;
 use clap::{Arg, Command};
 use std::process::ExitCode;
 
-const COMMANDS: [&str; 11] = [
+const COMMANDS: [&str; 12] = [
     "smoke", "layouts", "domains", "sys_imports", "changed", "toolchain_pins",
-    "clang_answers", "lint_ratchet", "lint_table", "corpus", "perfladder",
+    "clang_answers", "lint_ratchet", "lint_table", "corpus", "perfladder", "retire_attrs",
 ];
 
 fn main() -> ExitCode {
@@ -47,6 +48,7 @@ fn main() -> ExitCode {
         "lint_table" => lint_table::run(&args),
         "corpus" => corpus::run(&args),
         "perfladder" => perfladder::run(&args),
+        "retire_attrs" => retire_attrs::run(&args),
         _ => return ExitCode::FAILURE,
     }
 }

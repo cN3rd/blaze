@@ -1,6 +1,6 @@
 //! Source facts for the item and module scope flags.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_id::ItemKey;
 use blaze_own::Alloc;

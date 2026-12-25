@@ -21,7 +21,7 @@
 //!   must represent a valid `i32` net delta per distinct key before integration; overflowing or
 //!   negative-weight batches are rejected atomically without mutating state.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;

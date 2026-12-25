@@ -3,8 +3,8 @@
 //! last frame can establish freshness. Older locations still need a matching
 //! full digest in the active manifest before they can be used.
 
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_ids::{
     ContentId,

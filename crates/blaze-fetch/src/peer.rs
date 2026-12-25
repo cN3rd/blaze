@@ -12,7 +12,7 @@
 //! - **`HAS`** (peer -> client unicast, 24 bytes fixed):
 //!   `b"BLZP" | version:u8(1) | kind:u8(2) | tcp_port:u16_le | nonce:u64_le | mask:u32_le | active_transfers:u32_le`
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 

@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "syntax-level core::fmt names and closed-vocabulary target triple tokens"]
+// #![blaze::spelling_table = "syntax-level core::fmt names and closed-vocabulary target triple tokens"]
 //! Pure single-pass token scanners backed by `blaze_lex::tokenize` for workspace-wide checks
 //! (`core_fmt`, binary `magic` header uniqueness, and closed-vocabulary `vocab` literals).
 //!

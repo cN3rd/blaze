@@ -1,5 +1,5 @@
 //! One repr token walk feeds both persisted syntax hints and checked layout arguments.
-#![blaze::spelling_table = "repr arguments read directly from tokens"]
+// #![blaze::spelling_table = "repr arguments read directly from tokens"]
 
 use crate::{ReprMetadata, repr_flags};
 use core::fmt;

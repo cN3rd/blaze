@@ -3,7 +3,7 @@
 //! the shipped [`NoPlant`](blaze_own::planted::NoPlant) instantiation is the table read alone;
 //! the debug walk crosses vtables and takes it as a value.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::planted::Plants;
 

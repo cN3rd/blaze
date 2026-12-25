@@ -364,10 +364,10 @@ impl InterruptGlobal {
     }
 }
 
-#[expect(
-    blaze::process_static,
-    reason = "single process-wide async-signal-safe interrupt state; POSIX signal handlers take no user pointer"
-)]
+// #[expect(
+//     blaze::process_static,
+//     reason = "single process-wide async-signal-safe interrupt state; POSIX signal handlers take no user pointer"
+// )]
 static INTERRUPT: InterruptGlobal = InterruptGlobal::new();
 
 /// RAII registration of a child process group (`-pgid`) or process (`+pid`) in

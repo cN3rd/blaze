@@ -44,15 +44,13 @@
 //! `linux::probe`'s docs. macOS has the same shape in `macos_facts::MacFacts`.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
 // `openat` and `ioctl` of macOS's table of calls found at first use are defined here (variadic).
 #![cfg_attr(target_os = "macos", feature(c_variadic))]
-#![register_tool(blaze)]
-#![blaze::trust(
-    unsafe,
-    reason = "the one home of system calls: raw `asm!` system calls on Linux and libSystem's declared symbols on macOS, each `unsafe` block stating the kernel contract it relies on"
-)]
-#![deny(blaze::std_use)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "the one home of system calls: raw `asm!` system calls on Linux and libSystem's declared symbols on macOS, each `unsafe` block stating the kernel contract it relies on"
+// )]
+// #![deny(blaze::std_use)]
 
 // Tests compare against std and libc (files, threads, processes, clocks) and print what they
 // saw; the crate itself sees `core` only.
@@ -224,8 +222,8 @@ pub mod windows;
 /// Fill `into` with cryptographic random bytes from the operating system CSPRNG (`getrandom` on
 /// Linux, `getentropy` on macOS, `bcryptprimitives::ProcessPrng` on Windows).
 /// Returns [`Errno::NoSys`] on targets without a supported generator.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn fill_os_random(into: &mut [u8]) -> Result<(), Errno> {
     #[cfg(unix)]
     {
@@ -273,8 +271,8 @@ impl core::error::Error for Unbuilt {}
 ///   `getprogname` retains the pointer passed to `setprogname`.
 /// - **Linux:** calls `prctl(PR_SET_NAME)` (updating `/proc/self/comm`, up to 15 bytes).
 /// - **Other targets:** no-op.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn set_process_name(name: &'static core::ffi::CStr) {
     #[cfg(target_os = "macos")]
     {

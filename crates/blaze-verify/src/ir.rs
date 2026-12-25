@@ -6,7 +6,7 @@
 //! every 64-bit signed (`i64`) and unsigned (`u64`) integer fits without wrapping inside the
 //! verifier.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::{fmt, marker::PhantomData};

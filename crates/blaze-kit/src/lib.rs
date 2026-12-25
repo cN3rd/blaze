@@ -49,13 +49,11 @@
 #![no_std]
 #![feature(allocator_ext, core_intrinsics)]
 // blaze's lints (`blaze::trust`) name their tool; inert under rustc.
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![deny(blaze::std_use)]
-#![blaze::trust(
-    unsafe,
-    reason = "InlineVec manages inline slots and heap storage, and ChunkedBitSet manages counted chunk blocks"
-)]
+// #![deny(blaze::std_use)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "InlineVec manages inline slots and heap storage, and ChunkedBitSet manages counted chunk blocks"
+// )]
 #![feature(str_as_str)]
 
 // Tests compare against std's collections and keep the planted bug in a thread-local.

@@ -31,7 +31,7 @@ use crate::{
 };
 
 /// What [`Barrier::new`] takes.
-#[blaze::args]
+// #[blaze::args]
 pub struct BarrierOpts {
     /// The span its waits open and the name its errors give.
     pub name: &'static str,
@@ -169,10 +169,10 @@ pub struct Barrier {
 
 impl Barrier {
     /// No one arrived yet. Allocates nothing.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(opts: BarrierOpts) -> Barrier {
         Barrier::planted(opts, BarrierPlant::None)
     }

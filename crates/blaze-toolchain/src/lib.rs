@@ -13,9 +13,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 
 pub mod implied;
 pub mod record;

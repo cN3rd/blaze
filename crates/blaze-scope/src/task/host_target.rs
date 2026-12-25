@@ -1,8 +1,8 @@
 //! Host target selection for [`Target::host`], isolated from `lower.rs` so the rest of
 //! lowering remains checked by `host-target-fact`.
 
-#![blaze::sans_io]
-#![blaze::host_glue]
+// #![blaze::sans_io]
+// #![blaze::host_glue]
 
 use super::lower::Target;
 

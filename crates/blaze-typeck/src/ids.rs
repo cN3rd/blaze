@@ -1,7 +1,7 @@
 //! The small portable names the driver passes around: item keys, identifiers, node indices,
 //! ranges, and the primitive kinds both type forms share.
 
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 
 use crate::hash::{ContentHash, StableHasher};
 

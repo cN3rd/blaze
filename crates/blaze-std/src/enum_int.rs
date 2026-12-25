@@ -1,8 +1,8 @@
 //! Checked discriminant conversions and little-endian wire encoding for [`crate::archive`].
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
-#![blaze::wire_codec_impl]
+// #![blaze::sans_io]
+// #![blaze::wire_codec_impl]
 
 use core::fmt;
 

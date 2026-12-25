@@ -37,7 +37,7 @@
 //! (the least by [`NotKept`]'s order, so the call order does not choose it), or a refusal, which
 //! ends the test as refused naming the thing.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

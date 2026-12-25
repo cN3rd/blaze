@@ -10,8 +10,6 @@
 //! Without the piece: `read` returns `DescriptorError::ElfNotBuilt` and the test fails at "the
 //! Linux record's descriptor reads"; with the reader's `.data` lookup broken, at `NoData`.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use blaze_own::cap::VecCompat;
 mod common;

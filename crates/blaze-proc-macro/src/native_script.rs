@@ -1,4 +1,4 @@
-#![blaze::host_glue]
+// #![blaze::host_glue]
 //! D65/D69: one native build script run end to end, confined: its environment (cargo's, with
 //! the real folders in place of the key's, and the pinned C toolchain's from
 //! [`blaze_build_script::toolchain::c_env`]), the run a hermetic one (bstd `procs::hermetic`,

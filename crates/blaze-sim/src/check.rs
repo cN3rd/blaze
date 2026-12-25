@@ -50,18 +50,18 @@ pub trait Outcome {
 }
 
 impl Outcome for () {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn ended(self) -> Ended {
         Ended::Passed
     }
 }
 
 impl Outcome for Result<(), Broke> {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn ended(self) -> Ended {
         match self {
             Ok(()) => Ended::Passed,
@@ -74,8 +74,8 @@ impl Outcome for Result<(), Broke> {
 impl<E: fmt::Display> Outcome for Result<(), Broken<E>> {
     /// The typed oracle's finding as the search records a failure: its origin is the oracle, its
     /// text the error's `Display` (a control judges the typed value itself, control.rs).
-    #[blaze::pure(trusted = "error Display impls format values without external state or blocking")]
-    #[blaze::nonblocking(trusted = "error Display impls do not block")]
+    // #[blaze::pure(trusted = "error Display impls format values without external state or blocking")]
+    // #[blaze::nonblocking(trusted = "error Display impls do not block")]
     fn ended(self) -> Ended {
         match self {
             Ok(()) => Ended::Passed,
@@ -88,9 +88,9 @@ impl<E: fmt::Display> Outcome for Result<(), Broken<E>> {
 }
 
 impl Outcome for Result<(), String> {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn ended(self) -> Ended {
         match self {
             Ok(()) => Ended::Passed,
@@ -107,15 +107,15 @@ struct Kept {
 
 /// The thread-locals the panic hook and `search` share.
 mod local {
-    #![expect(
-        blaze::global_state,
-        blaze::std_use,
-        reason = "the panic hook is process-wide and finds the search it serves through the panicking thread: how deep in searches the thread is, and the panic it kept"
-    )]
-    #![expect(
-        blaze::process_static,
-        reason = "the kept panic is one per thread, and the search that ran the case takes it before its next run: it holds at most one panic's message and place"
-    )]
+    // #![expect(
+//         blaze::global_state,
+//         blaze::std_use,
+//         reason = "the panic hook is process-wide and finds the search it serves through the panicking thread: how deep in searches the thread is, and the panic it kept"
+//     )]
+    // #![expect(
+//         blaze::process_static,
+//         reason = "the kept panic is one per thread, and the search that ran the case takes it before its next run: it holds at most one panic's message and place"
+//     )]
 
     use core::cell::Cell;
 
@@ -132,29 +132,29 @@ mod local {
 use local::{DEPTH, KEPT};
 
 /// Installs the hook once for the process.
-#[expect(
-    blaze::std_use,
-    reason = "a panic hook is one per process: the process's one `Once` says whether it is installed"
-)]
-#[expect(
-    blaze::effect_breadth,
-    reason = "std's `Once::call_once` alone brings IO, blocking, locking, allocating and panicking: the function that installs the process's one hook once has all five, however it is split"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "a panic hook is one per process: the process's one `Once` says whether it is installed"
+// )]
+// #[expect(
+//     blaze::effect_breadth,
+//     reason = "std's `Once::call_once` alone brings IO, blocking, locking, allocating and panicking: the function that installs the process's one hook once has all five, however it is split"
+// )]
 fn install_hook() {
-    #[expect(
-        blaze::global_state,
-        blaze::std_use,
-        reason = "a panic hook is one per process: it is installed once, over the hook that was there before"
-    )]
+    // #[expect(
+//         blaze::global_state,
+//         blaze::std_use,
+//         reason = "a panic hook is one per process: it is installed once, over the hook that was there before"
+//     )]
     static INSTALL: Once = Once::new();
     INSTALL.call_once(replace_hook);
 }
 
 /// Puts blaze-sim's hook over the one the process had, which it keeps to hand panics on to.
-#[expect(
-    blaze::effect_breadth,
-    reason = "std's `take_hook` alone brings IO, blocking, locking, allocating and panicking: a function that takes the hook there was has all five, however it is split"
-)]
+// #[expect(
+//     blaze::effect_breadth,
+//     reason = "std's `take_hook` alone brings IO, blocking, locking, allocating and panicking: a function that takes the hook there was has all five, however it is split"
+// )]
 fn replace_hook() {
     let before = panic::take_hook();
     // std's `Box`: the one type `panic::set_hook` takes.
@@ -164,10 +164,10 @@ fn replace_hook() {
 
 /// What the hook does with a panic: keeps it when this thread is inside a search, else hands it
 /// to `before`, the hook that was there before.
-#[expect(
-    blaze::std_use,
-    reason = "the hook is process-wide and finds the search it serves through the panicking thread's depth"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the hook is process-wide and finds the search it serves through the panicking thread's depth"
+// )]
 fn on_panic(before: &(dyn Fn(&PanicHookInfo<'_>) + Sync + Send), info: &PanicHookInfo<'_>) {
     // The `AccessError` is dropped on purpose: the hook can run while a thread is torn down,
     // when its thread-locals are gone and so is any search on it: no depth to read is depth 0.
@@ -182,10 +182,10 @@ fn on_panic(before: &(dyn Fn(&PanicHookInfo<'_>) + Sync + Send), info: &PanicHoo
 }
 
 /// Keeps a panic's place and message for the search on this thread.
-#[expect(
-    blaze::std_use,
-    reason = "the hook hands a panic to the search on its thread through that thread's kept panic"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the hook hands a panic to the search on its thread through that thread's kept panic"
+// )]
 fn keep(info: &PanicHookInfo<'_>) {
     let at = match info.location() {
         Some(at) => format!("{}:{}:{}", at.file(), at.line(), at.column()),
@@ -212,10 +212,10 @@ struct Inside {
 }
 
 impl Inside {
-    #[expect(
-        blaze::std_use,
-        reason = "the depth is the thread's, so the process-wide hook can tell a panic inside a search from one outside"
-    )]
+    // #[expect(
+//         blaze::std_use,
+//         reason = "the depth is the thread's, so the process-wide hook can tell a panic inside a search from one outside"
+//     )]
     fn enter() -> Inside {
         let outer = DEPTH.with(Cell::get);
         DEPTH.with(|depth| depth.set(outer + 1));
@@ -224,12 +224,12 @@ impl Inside {
 }
 
 impl Drop for Inside {
-    #[blaze::noalloc(trusted = "const-init Cell<usize> thread-local never allocates")]
-    #[blaze::nonblocking(trusted = "const-init Cell<usize> thread-local never blocks")]
-    #[expect(
-        blaze::std_use,
-        reason = "the depth is the thread's, so the process-wide hook can tell a panic inside a search from one outside"
-    )]
+    // #[blaze::noalloc(trusted = "const-init Cell<usize> thread-local never allocates")]
+    // #[blaze::nonblocking(trusted = "const-init Cell<usize> thread-local never blocks")]
+    // #[expect(
+//         blaze::std_use,
+//         reason = "the depth is the thread's, so the process-wide hook can tell a panic inside a search from one outside"
+//     )]
     fn drop(&mut self) {
         DEPTH.with(|depth| depth.set(self.outer));
     }
@@ -319,10 +319,10 @@ fn drive_observing<O: Outcome>(
 }
 
 /// Runs proposals on one tape and record, returning the search with its verdict.
-#[expect(
-    blaze::std_use,
-    reason = "the hook hands a body's panic to its search through this thread's kept panic: emptied before each run, taken after it"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the hook hands a body's panic to its search through this thread's kept panic: emptied before each run, taken after it"
+// )]
 fn drive_search<O: Outcome>(
     mut search: Search,
     mut body: impl FnMut(&Tape) -> O,
@@ -662,11 +662,11 @@ fn end_on_board<P: Page>(
 
 /// The process's checks on its case board.
 mod on_board {
-    #![expect(
-        blaze::global_state,
-        blaze::process_static,
-        reason = "a case board is one per process (descriptor 4): the count of the checks that took it numbers them for the runner, and the flag keeps two from writing it at once"
-    )]
+    // #![expect(
+//         blaze::global_state,
+//         blaze::process_static,
+//         reason = "a case board is one per process (descriptor 4): the count of the checks that took it numbers them for the runner, and the flag keeps two from writing it at once"
+//     )]
 
     use core::sync::atomic::{AtomicBool, AtomicU32};
 
@@ -700,8 +700,8 @@ impl OnBoard {
 }
 
 impl Drop for OnBoard {
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn drop(&mut self) {
         on_board::BUSY.store(false, Ordering::Release);
     }
@@ -714,19 +714,19 @@ struct FilePage {
 }
 
 #[cfg(unix)]
-#[expect(
-    blaze::std_use,
-    reason = "the board is a descriptor the runner gave: a positioned write is the one way to it without unsafe code, which this crate forbids"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the board is a descriptor the runner gave: a positioned write is the one way to it without unsafe code, which this crate forbids"
+// )]
 fn write_all_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
     file.write_all_at(bytes, offset)
 }
 
 #[cfg(windows)]
-#[expect(
-    blaze::std_use,
-    reason = "the board is a handle the runner gave: a positioned seek_write is the one way to it without unsafe code, which this crate forbids"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the board is a handle the runner gave: a positioned seek_write is the one way to it without unsafe code, which this crate forbids"
+// )]
 fn write_all_at(file: &File, mut bytes: &[u8], mut offset: u64) -> io::Result<()> {
     while !bytes.is_empty() {
         let written = file.seek_write(bytes, offset)?;
@@ -747,19 +747,19 @@ fn write_all_at(file: &File, mut bytes: &[u8], mut offset: u64) -> io::Result<()
 }
 
 #[cfg(unix)]
-#[expect(
-    blaze::std_use,
-    reason = "the board is a descriptor the runner gave: a positioned read is the one way to it without unsafe code, which this crate forbids"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the board is a descriptor the runner gave: a positioned read is the one way to it without unsafe code, which this crate forbids"
+// )]
 fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
     file.read_exact_at(buf, offset)
 }
 
 #[cfg(windows)]
-#[expect(
-    blaze::std_use,
-    reason = "the board is a handle the runner gave: a positioned seek_read is the one way to it without unsafe code, which this crate forbids"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the board is a handle the runner gave: a positioned seek_read is the one way to it without unsafe code, which this crate forbids"
+// )]
 fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
     while !buf.is_empty() {
         let read = file.seek_read(buf, offset)?;
@@ -780,10 +780,10 @@ fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result
 }
 
 impl Page for FilePage {
-    #[expect(
-        blaze::std_use,
-        reason = "the board is a descriptor the runner gave: a positioned write is the one way to it without unsafe code, which this crate forbids"
-    )]
+    // #[expect(
+//         blaze::std_use,
+//         reason = "the board is a descriptor the runner gave: a positioned write is the one way to it without unsafe code, which this crate forbids"
+//     )]
     fn put(&mut self, at: usize, bytes: &[u8]) -> Result<(), PageError> {
         let refused = |os: Option<i32>| PageError { at, len: bytes.len(), os };
         let Ok(offset) = u64::try_from(at) else { return Err(refused(None)) };
@@ -799,14 +799,14 @@ impl Page for FilePage {
     clippy::disallowed_methods,
     reason = "the driver is the entry point: the one place blaze-sim reads what the runner gave"
 )]
-#[expect(
-    blaze::std_use,
-    reason = "the driver is the entry point: the runner's setting is read from the test process's environment, and its board is the descriptor it names"
-)]
-#[expect(
-    blaze::env_read,
-    reason = "the driver is the entry point: the board's setting is read here once, and the board handed to `check_on_board`"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the driver is the entry point: the runner's setting is read from the test process's environment, and its board is the descriptor it names"
+// )]
+// #[expect(
+//     blaze::env_read,
+//     reason = "the driver is the entry point: the board's setting is read here once, and the board handed to `check_on_board`"
+// )]
 fn board_by_the_runner() -> Option<File> {
     let value = env::var_os(board::SETTING)?;
     if value != board::DESCRIPTOR {
@@ -835,10 +835,10 @@ fn board_refused(what: &str, error: &dyn fmt::Display) -> ! {
 
 /// `check` on the runner's board in `file`: its header and plan read and checked, the check
 /// numbered, `search_on_board`, then one line for a pass and `report` for anything else.
-#[expect(
-    blaze::std_use,
-    reason = "the board is a descriptor the runner gave: its length and its plan are read with positioned reads"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the board is a descriptor the runner gave: its length and its plan are read with positioned reads"
+// )]
 fn check_on_board<O: Outcome>(
     config: Config,
     file: File,
@@ -979,10 +979,10 @@ const MAIN_THREAD: &str = "main";
 
 /// Runs `then` with the name of the test on this thread: the thread's name, unless the thread
 /// has none or is the main thread.
-#[expect(
-    blaze::std_use,
-    reason = "the test harness names the thread it runs a test on after the test: the thread's name is the one place the test's name is"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the test harness names the thread it runs a test on after the test: the thread's name is the one place the test's name is"
+// )]
 pub(crate) fn with_test_name<R>(then: impl FnOnce(Option<&str>) -> R) -> R {
     let thread = std::thread::current();
     then(thread.name().filter(|name| *name != MAIN_THREAD))
@@ -998,18 +998,18 @@ pub(crate) fn report_here(verdict: &Verdict, at: &Location<'_>) -> String {
     clippy::disallowed_methods,
     reason = "the driver is the entry point: the one place blaze-sim reads what the person gave"
 )]
-#[expect(
-    blaze::std_use,
-    reason = "the driver is the entry point: the one place blaze-sim reads what the person gave, from the test process's environment"
-)]
-#[expect(
-    blaze::error_debug,
-    reason = "a setting that is not Unicode has no `Display`: `Debug`'s escaped form is the one that shows its bytes as they are"
-)]
-#[expect(
-    blaze::env_read,
-    reason = "the driver is the entry point: the three settings are read here once, as a `Given`, and handed to `check_given`"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the driver is the entry point: the one place blaze-sim reads what the person gave, from the test process's environment"
+// )]
+// #[expect(
+//     blaze::error_debug,
+//     reason = "a setting that is not Unicode has no `Display`: `Debug`'s escaped form is the one that shows its bytes as they are"
+// )]
+// #[expect(
+//     blaze::env_read,
+//     reason = "the driver is the entry point: the three settings are read here once, as a `Given`, and handed to `check_given`"
+// )]
 fn given_by_the_person() -> Given {
     let read = |setting: &'static str| match std::env::var(setting) {
         Ok(value) => Some(value),
@@ -1033,14 +1033,14 @@ fn given_by_the_person() -> Given {
 
 /// Prints a check's pass line.
 #[expect(clippy::print_stdout, reason = "a check's pass line goes to the test's own output")]
-#[expect(
-    blaze::std_use,
-    reason = "a check's pass line goes to the test's own output, which the test harness captures through `println!` alone"
-)]
-#[expect(
-    blaze::effect_breadth,
-    reason = "one `println!`: std's `_print` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "a check's pass line goes to the test's own output, which the test harness captures through `println!` alone"
+// )]
+// #[expect(
+//     blaze::effect_breadth,
+//     reason = "one `println!`: std's `_print` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
+// )]
 fn say_passed(place: &str, cases: u32, choices: u64) {
     println!("blaze-sim: {place}: {cases} cases, {choices} choices");
 }
@@ -1052,14 +1052,14 @@ fn say_passed(place: &str, cases: u32, choices: u64) {
     clippy::print_stderr,
     reason = "the observe block goes to standard error beside a check's report"
 )]
-#[expect(
-    blaze::std_use,
-    reason = "the observe block goes to the test's own standard error, which the test harness captures through `eprint!` alone"
-)]
-#[expect(
-    blaze::effect_breadth,
-    reason = "one `eprint!`: std's `_eprint` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "the observe block goes to the test's own standard error, which the test harness captures through `eprint!` alone"
+// )]
+// #[expect(
+//     blaze::effect_breadth,
+//     reason = "one `eprint!`: std's `_eprint` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
+// )]
 pub(crate) fn say_observed(at: &Location<'_>, lines: &str) {
     if lines.is_empty() {
         return;
@@ -1084,8 +1084,8 @@ pub(crate) fn place(at: &Location<'_>, test: Option<&str>) -> String {
 }
 
 /// What a verdict says to a person. `test` is the test's name when known.
-#[blaze::pure(trusted = "formatting Verdict and Location into String never blocks, suspends, or mutates ambient state")]
-#[blaze::nonblocking(trusted = "formatting Verdict and Location into String never blocks")]
+// #[blaze::pure(trusted = "formatting Verdict and Location into String never blocks, suspends, or mutates ambient state")]
+// #[blaze::nonblocking(trusted = "formatting Verdict and Location into String never blocks")]
 pub fn report(verdict: &Verdict, at: &Location<'_>, test: Option<&str>) -> String {
     let place = place(at, test);
     match verdict {

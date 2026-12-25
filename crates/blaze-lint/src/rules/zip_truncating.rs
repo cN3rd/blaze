@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "iterator and option method names checked by the token-level zip-truncating lint"]
+// #![blaze::spelling_table = "iterator and option method names checked by the token-level zip-truncating lint"]
 //! `zip-truncating` (`blaze::zip_truncating`): warns by default on `.zip(...)` chained on
 //! `.iter()` / `.iter_mut()` / slices in non-test code (when not already using `zip_exact` /
 //! `try_zip_exact` / `zip_exact_mut` or explicit `.min(` / `.take(` / infinite-iterator

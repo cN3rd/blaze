@@ -1,6 +1,6 @@
 //! Feed a producer's ordered, private BLPS file through the normal payload flip.
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use core::alloc::Allocator;
 

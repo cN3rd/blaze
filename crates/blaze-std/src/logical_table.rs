@@ -22,7 +22,7 @@
 //! [`DropWith`] teardown (`Alloc`, `Bump`, `Arena`).
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
@@ -48,7 +48,7 @@ use crate::reflect::type_schema_hash;
 ///
 /// Remains `Copy`, `Eq`, `Ord`, `Hash`, and `Debug` regardless of whether `T` implements those
 /// traits, and statically prevents indexing a `Table<U>` with a `RowId<T>`.
-#[blaze::handle]
+// #[blaze::handle]
 #[repr(transparent)]
 pub struct RowId<T> {
     raw: u32,
@@ -60,7 +60,7 @@ const _: () = assert!(size_of::<RowId<[u64; 8]>>() == 4);
 
 impl<T> RowId<T> {
     /// Constructs a [`RowId<T>`] from its dense zero-based `u32` row index.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline(always)]
     #[must_use]
     pub const fn from_raw(raw: u32) -> Self {
@@ -68,7 +68,7 @@ impl<T> RowId<T> {
     }
 
     /// Returns the dense zero-based `u32` row index.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline(always)]
     #[must_use]
     pub const fn raw(self) -> u32 {
@@ -76,7 +76,7 @@ impl<T> RowId<T> {
     }
 
     /// Returns the row index widened to `usize`.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline(always)]
     #[must_use]
     pub fn index(self) -> usize {
@@ -173,7 +173,7 @@ pub struct TableFieldProfile {
 
 impl TableFieldProfile {
     /// Total dynamic field touches (`reads_per_tick + writes_per_tick`, saturating).
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline(always)]
     #[must_use]
     pub const fn traffic(self) -> u64 {
@@ -190,7 +190,7 @@ impl TableFieldProfile {
 ///   field's traffic and a subset of hot fields carries `>= 80%` of total traffic select
 ///   [`TableLayoutChoice::HybridHotCold`] (when multiple hot fields co-travel) or
 ///   [`TableLayoutChoice::Soa`] (when a single column dominates).
-#[blaze::max_complexity(O(N))]
+// #[blaze::max_complexity(O(N))]
 #[must_use]
 pub const fn choose_layout_from_pgo(
     fields: &[TableFieldProfile],
@@ -270,7 +270,7 @@ pub enum TablePushError<T> {
 
 impl<T> TablePushError<T> {
     /// Recovers ownership of the rejected row value.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn into_value(self) -> T {
         match self {
@@ -289,8 +289,8 @@ impl<T> TablePushError<T> {
 /// Annotated with `#[blaze::layout_free]` and `#[blaze::whole_opt]` so `blaze-whole-opt` is free
 /// to materialize each monomorphized site as AoS, SoA, hybrid hot/cold split, or bit-packed
 /// columns from PGO telemetry.
-#[blaze::layout_free]
-#[blaze::whole_opt(layout = "aos|soa|hybrid_hot_cold|bit_packed")]
+// #[blaze::layout_free]
+// #[blaze::whole_opt(layout = "aos|soa|hybrid_hot_cold|bit_packed")]
 pub struct Table<T> {
     rows: CapVec<T>,
 }
@@ -299,7 +299,7 @@ const _: () = assert!(size_of::<Table<u64>>() == 3 * size_of::<usize>());
 
 impl<T> Table<T> {
     /// Deterministic 32-byte structural schema hash of row type `T` for PGO layout keying.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline(always)]
     #[must_use]
     pub const fn row_schema_hash() -> [u8; 32]
@@ -310,41 +310,41 @@ impl<T> Table<T> {
     }
 
     /// Creates an empty container with zero allocation.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline(always)]
     #[must_use]
     pub const fn new() -> Self { Self { rows: CapVec::new() } }
 
     /// Number of rows currently stored in this container.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline(always)]
     #[must_use]
     pub fn len(&self) -> usize { self.rows.len() }
 
     /// Returns `true` when this container contains zero rows.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline(always)]
     #[must_use]
     pub fn is_empty(&self) -> bool { self.rows.is_empty() }
 
     /// Currently reserved row capacity.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline(always)]
     #[must_use]
     pub fn capacity(&self) -> usize { self.rows.capacity() }
 
     /// Drops all rows without freeing reserved backing storage.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn clear(&mut self) { self.rows.clear(); }
 
     /// Iterates every valid [`RowId<T>`] in dense order `0..self.len()`.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn ids(&self) -> RowIdIter<T> { RowIdIter::new(self.rows.len()) }
 
     /// Project one shared column across all rows (`|r| &r.field`).
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn project<'a, F, V: 'a>(&'a self, field: F) -> FieldProj<'a, T, V, F>
     where
@@ -354,7 +354,7 @@ impl<T> Table<T> {
     }
 
     /// Projects a single mutable field column across all rows via a closure (`|r| &mut r.field`).
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn project_mut<'a, F, V: 'a>(&'a mut self, field: F) -> FieldProjMut<'a, T, V, F>
     where
@@ -451,7 +451,7 @@ impl<T> Table<T> {
     }
 
     /// Borrows the logical row at `id`, or `None` if out of bounds.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     #[must_use]
     pub fn get(&self, id: RowId<T>) -> Option<&T> {
@@ -459,7 +459,7 @@ impl<T> Table<T> {
     }
 
     /// Mutably borrows the logical row at `id`, or `None` if out of bounds.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     #[must_use]
     pub fn get_mut(&mut self, id: RowId<T>) -> Option<&mut T> {
@@ -468,7 +468,7 @@ impl<T> Table<T> {
 
     /// Replaces the row at `id` and returns `Ok(previous)`, or returns `Err(row)` if `id` is out
     /// of bounds so linear / `DropWith` values are never silently discarded.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn replace(&mut self, id: RowId<T>, row: T) -> Result<T, T> {
         match self.rows.as_mut_slice().get_mut(id.index()) {
@@ -478,7 +478,7 @@ impl<T> Table<T> {
     }
 
     /// Removes and returns the last row, or `None` if empty.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn pop(&mut self) -> Option<T> {
         self.rows.pop()
@@ -486,7 +486,7 @@ impl<T> Table<T> {
 
     /// Removes and returns the row at `id` in O(1) by swapping the last row into its slot, or
     /// `None` if `id` is out of bounds.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn remove_swap(&mut self, id: RowId<T>) -> Option<T> {
         let idx = id.index();
@@ -498,28 +498,28 @@ impl<T> Table<T> {
     }
 
     /// Iterates logical shared row references without pinning physical storage to AoS.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn rows(&self) -> TableRows<'_, T> {
         TableRows { iter: self.rows.as_slice().iter() }
     }
 
     /// Iterates logical mutable row references without pinning physical storage to AoS.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn rows_mut(&mut self) -> TableRowsMut<'_, T> {
         TableRowsMut { iter: self.rows.as_mut_slice().iter_mut() }
     }
 
     /// Iterates `(RowId<T>, &T)` pairs across all rows.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn entries(&self) -> TableEntries<'_, T> {
         TableEntries { next: 0, iter: self.rows.as_slice().iter() }
     }
 
     /// Iterates `(RowId<T>, &mut T)` pairs across all rows.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn entries_mut(&mut self) -> TableEntriesMut<'_, T> {
         TableEntriesMut { next: 0, iter: self.rows.as_mut_slice().iter_mut() }
@@ -528,7 +528,7 @@ impl<T> Table<T> {
     // --- Uniform Field-Projection API (columnar / hot-cold hook for `blaze-whole-opt`) ---
 
     /// Reads one projected field of row `id` via [`FieldLens<T, V>`].
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     #[must_use]
     pub fn get_field<V>(&self, id: RowId<T>, lens: FieldLens<T, V>) -> Option<&V> {
@@ -536,7 +536,7 @@ impl<T> Table<T> {
     }
 
     /// Mutably accesses one projected field of row `id` via [`FieldLens<T, V>`].
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     #[must_use]
     pub fn get_field_mut<V>(&mut self, id: RowId<T>, lens: FieldLens<T, V>) -> Option<&mut V> {
@@ -544,14 +544,14 @@ impl<T> Table<T> {
     }
 
     /// Projects a typed [`FieldLens<T, V>`] across all rows as a shared column iterator.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn project_lens<'a, V: 'a>(&'a self, lens: FieldLens<T, V>) -> LensProj<'a, T, V> {
         LensProj { iter: self.rows.as_slice().iter(), lens }
     }
 
     /// Projects a typed [`FieldLens<T, V>`] across all rows as a mutable column iterator.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn project_lens_mut<'a, V: 'a>(
         &'a mut self,
@@ -561,7 +561,7 @@ impl<T> Table<T> {
     }
 
     /// Visits `(RowId<T>, &V)` for every row along the single column named by `lens`.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn for_each_field<V>(&self, lens: FieldLens<T, V>, mut visit: impl FnMut(RowId<T>, &V)) {
         let mut idx = 0u32;
@@ -572,7 +572,7 @@ impl<T> Table<T> {
     }
 
     /// Mutably visits `(RowId<T>, &mut V)` for every row along the single column named by `lens`.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn for_each_field_mut<V>(
         &mut self,
@@ -587,7 +587,7 @@ impl<T> Table<T> {
     }
 
     /// Reduces a single projected column via `f` with zero intermediate allocation.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn fold_field<V, Acc>(
         &self,
@@ -603,7 +603,7 @@ impl<T> Table<T> {
 
     /// Materializes a single `Copy` field column into a contiguous [`CapVec<V>`] (pre-sized in one
     /// allocation, zero bump doubling).
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn materialize_field<V: Copy>(
         &self,

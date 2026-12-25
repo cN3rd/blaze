@@ -44,10 +44,9 @@
 #![forbid(unsafe_code)]
 #![expect(internal_features, reason = "read repr integer tags with the safe discriminant_value intrinsic")]
 #![feature(core_intrinsics)]
-#![feature(variant_count, register_tool, custom_inner_attributes)]
+#![feature(variant_count)]
 // `#![blaze::spelling_table = ".."]` on rules/path_by_spelling.rs: the module rules' file marks.
-#![register_tool(blaze)]
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 
 use blaze_own::cap::VecCompat;
 mod allowed;

@@ -39,7 +39,7 @@ impl fmt::Display for UrlError {
 impl core::error::Error for UrlError {}
 
 // All delimiters are ASCII, so each cut is also a UTF-8 boundary.
-#[blaze::pure]
+// #[blaze::pure]
 fn split_byte(text: &str, delimiter: u8) -> Option<(&str, &str)> {
     let mut bytes = text.as_bytes();
     while let [byte, tail @ ..] = bytes {
@@ -53,7 +53,7 @@ fn split_byte(text: &str, delimiter: u8) -> Option<(&str, &str)> {
 }
 
 /// Keep the distinction between an absent separator and an empty final field.
-#[blaze::pure]
+// #[blaze::pure]
 fn field(text: &str, delimiter: u8) -> (&str, Option<&str>) {
     match split_byte(text, delimiter) {
         Some((head, tail)) => (head, Some(tail)),
@@ -62,7 +62,7 @@ fn field(text: &str, delimiter: u8) -> (&str, Option<&str>) {
 }
 
 /// A web authority ends at the first path, query or fragment delimiter.
-#[blaze::pure]
+// #[blaze::pure]
 fn authority(web: &str) -> Option<&str> {
     let mut bytes = web.as_bytes();
     while let [byte, tail @ ..] = bytes {
@@ -76,7 +76,7 @@ fn authority(web: &str) -> Option<&str> {
 
 // Decode one scalar from a valid str without going through the generic
 // Iterator::next bound in core's UTF-8 decoder.
-#[blaze::pure]
+// #[blaze::pure]
 fn first_scalar(text: &str) -> Option<(char, &str)> {
     let [lead, bytes @ ..] = text.as_bytes() else { return None };
     let mut tail = bytes;
@@ -95,7 +95,7 @@ fn first_scalar(text: &str) -> Option<(char, &str)> {
     Some((char::from_u32(value)?, text.get(text.len() - tail.len()..)?))
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn decimal(text: &str) -> Option<u16> {
     let mut bytes = text.as_bytes();
     if bytes.is_empty() {
@@ -112,7 +112,7 @@ fn decimal(text: &str) -> Option<u16> {
     Some(value)
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn valid_ipv4(mut address: &str) -> bool {
     let mut octets = 0;
     loop {
@@ -129,7 +129,7 @@ fn valid_ipv4(mut address: &str) -> bool {
     }
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn valid_ipv6(mut address: &str) -> bool {
     // A single :: must replace at least one group. A trailing IPv4 uses two.
     let mut compressed = matches!(address.as_bytes(), [b':', b':', ..]);
@@ -175,7 +175,7 @@ fn valid_ipv6(mut address: &str) -> bool {
     if compressed { groups < 8 } else { groups == 8 }
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn valid_host(host: &str) -> bool {
     let name = if matches!(host.as_bytes(), [.., b'.']) {
         let Some(name) = host.get(..host.len() - 1) else { return false };
@@ -215,7 +215,7 @@ fn valid_host(host: &str) -> bool {
     !hyphen && label_len != 0 && (!numeric || !dotted || valid_ipv4(name))
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn validate_authority(raw: &str) -> Result<(), UrlError> {
     use UrlError::Authority;
 
@@ -257,7 +257,7 @@ fn validate_authority(raw: &str) -> Result<(), UrlError> {
     Ok(())
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn html_reference(mut tail: &[u8]) -> bool {
     if matches!(tail, [b'#', ..]) {
         return true;
@@ -273,7 +273,7 @@ fn html_reference(mut tail: &[u8]) -> bool {
     false
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 fn scheme_is(scheme: &str, mut lowercase: &[u8]) -> bool {
     let mut bytes = scheme.as_bytes();
     while let ([a, rest @ ..], [b, tail @ ..]) = (bytes, lowercase) {
@@ -289,7 +289,7 @@ fn scheme_is(scheme: &str, mut lowercase: &[u8]) -> bool {
 impl<'a> Url<'a> {
     /// Apply the full blaze-site href policy, preserving the original spelling.
     /// A colon after a slash, query marker or fragment marker is ordinary data.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn parse(input: &'a str) -> Result<Self, UrlError> {
         if matches!(input.as_bytes(), [b'/', b'/', ..]) {
             return Err(UrlError::NetworkPath);
@@ -368,7 +368,7 @@ impl<'a> Url<'a> {
         Ok(Self(input))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn as_str(&self) -> &'a str {
         self.0
     }
@@ -383,7 +383,7 @@ impl AsRef<str> for Url<'_> {
 impl<'a> TryFrom<&'a str> for Url<'a> {
     type Error = UrlError;
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn try_from(input: &'a str) -> Result<Self, Self::Error> {
         Self::parse(input)
     }

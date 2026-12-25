@@ -4,7 +4,7 @@
 //! Each test uses [`BrandedAlloc::scope`] with a [`Counting`] allocator and checks for leaks
 //! when the scope ends.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::testing::{Counting, TestHeap};
 use blaze_own::cap::CompactVec;

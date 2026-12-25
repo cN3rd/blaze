@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "keyword and Vec constructor spellings shared by the functional-style lint rules"]
+// #![blaze::spelling_table = "keyword and Vec constructor spellings shared by the functional-style lint rules"]
 //! Shared zero-allocation token-scan helpers for the functional-style lint pack:
 //! `manual_any_all_find`, `manual_map_filter_push`, `manual_fold_reduce`,
 //! `temp_vec_between_loops`, `impure_combinator_capture`, and `manual_option_result_combinator`.

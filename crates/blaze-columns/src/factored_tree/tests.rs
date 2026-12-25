@@ -5,7 +5,7 @@ use blaze_sim::{Config, Tape};
 use core::hint::black_box;
 use std::time::Instant;
 
-#[blaze::reflect]
+// #[blaze::reflect]
 enum Expr {
     Lit(i64),
     Name(u32),
@@ -309,7 +309,7 @@ fn balanced(depth: u32, seed: &mut u64) -> Expr {
 
 #[test]
 fn factored_reflected_boolean_tree() {
-    #[blaze::reflect]
+    // #[blaze::reflect]
     enum Predicate<'a> {
         Const(bool),
         Not(RecursiveChild<'a, Predicate<'a>>),

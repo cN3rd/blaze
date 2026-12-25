@@ -5,7 +5,7 @@
 //! of symbols to pre-warm on Tier-0 workers and flags the hottest subset for Tier-1 opt
 //! promotion. Zero ambient state, zero `unsafe`, explicit allocation (`Alloc<'a>`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::Alloc;
 

@@ -6,7 +6,7 @@
 //! and Linux Landlock ABI v4 path/port plans strictly for Tier-2 binaries that link unverified
 //! native C FFI.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
@@ -266,7 +266,7 @@ fn write_sbpl_escaped<P: Put + ?Sized>(text: &str, out: &mut P) {
 }
 
 /// One Linux Landlock `LANDLOCK_RULE_PATH_BENEATH` rule.
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LandlockPathRule {
     pub path: FixedPath,
@@ -274,7 +274,7 @@ pub struct LandlockPathRule {
 }
 
 /// One Linux Landlock `LANDLOCK_RULE_NET_PORT` rule (ABI v4).
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LandlockNetPortRule {
     pub port: u16,

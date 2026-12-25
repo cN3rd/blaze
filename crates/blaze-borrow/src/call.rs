@@ -13,7 +13,7 @@
 //! Each alias meets normalization through the selected impl during 2 and 3. Nothing here
 //! knows what kind of callee it has beyond what [`instantiate`] reads: there are no per-kind
 //! paths (today's nine in borrow lowering's mod.rs `call_done` are what this replaces).
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::alloc::Allocator;
 

@@ -28,7 +28,7 @@
 //! - Idle expiry (rule 70): exits cleanly once both `active_viewers == 0` and `active_runs == 0`
 //!   continuously for `idle_expiry`.
 
-#![blaze::driver]
+// #![blaze::driver]
 
 use blaze_own::cap::VecCompat;
 use base64::Engine as _;

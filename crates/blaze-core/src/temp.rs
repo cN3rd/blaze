@@ -80,10 +80,10 @@ impl TempDir {
             {
                 use std::sync::atomic::{AtomicU64, Ordering};
 
-                #[expect(
-                    blaze::process_static,
-                    reason = "monotonic per-process temp-dir sequence counter mixed with OS CSPRNG"
-                )]
+                // #[expect(
+//                     blaze::process_static,
+//                     reason = "monotonic per-process temp-dir sequence counter mixed with OS CSPRNG"
+//                 )]
                 static MADE: AtomicU64 = AtomicU64::new(0);
                 let mut bytes = [0; 8];
                 blaze_sys::fill_os_random(&mut bytes)

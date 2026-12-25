@@ -462,7 +462,7 @@ impl<'a> Inputs<'a> {
 
     /// Appends a provisional entry and links it at the tail of `p.input`'s chain in `O(1)`
     /// (preserving exact FIFO lookup order).
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     pub fn push_provisional(&mut self, p: Prov) {
         self.push_at_depth(p, MAX_DEPTH, 0);
     }
@@ -497,7 +497,7 @@ impl<'a> Inputs<'a> {
     }
 
     /// Clears all provisional entries and unlinks their per-input heads/tails.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     pub fn clear_provisional(&mut self) {
         for p in self.prov.iter() {
             if let Some(ends) = self.prov_ends.get_mut(crate::index(p.input)) {

@@ -11,8 +11,6 @@
 //! Prints "native fact shim: sw_vers -productVersion answered 27.0.1 from the pins, read
 //! listed; without pins exit 127, refused by name".
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;

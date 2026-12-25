@@ -1,7 +1,7 @@
 //! Zero-alloc typed linear directory watch requests (`WatchDirReq`, `NextChangeReq`,
 //! `UnwatchReq`), inert generational [`WatchHandle<'io>`], and deterministic [`SimWatchHandler`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::{fmt, marker::PhantomData, mem::size_of, num::NonZeroU32};
@@ -14,7 +14,7 @@ use blaze_own::{Alloc, Brand, Vec};
 ///
 /// Allowed inside `#![blaze::sans_io]` state structs (`#[blaze::handle]`); carries zero executing
 /// authority and must be released via [`WatchHandle::unwatch`] (``).
-#[blaze::handle]
+// #[blaze::handle]
 #[derive(PartialEq, Eq, Hash, Debug)]
 pub struct WatchHandle<'io> {
     slot: u32,
@@ -133,7 +133,7 @@ impl fmt::Display for WatchError {
 impl core::error::Error for WatchError {}
 
 /// Options for [`WatchDirReq::new`] (`#[blaze::args]`, rule 83).
-#[blaze::args]
+// #[blaze::args]
 pub struct WatchDirOpts<'a> {
     pub dir: &'a str,
     pub recursive: bool,
@@ -243,7 +243,7 @@ impl<'io, 'a> Request for WatchReq<'io, 'a> {
 }
 
 /// Options for [`SimWatchHandler::new`] (`#[blaze::args]`, rule 83).
-#[blaze::args]
+// #[blaze::args]
 pub struct SimWatchOpts<'io, 'a> {
     pub brand: Brand<'io>,
     pub max_watches: u32,

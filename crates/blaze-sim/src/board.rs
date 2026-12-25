@@ -56,7 +56,7 @@
 //! is done. Nothing is read while the child runs: the runner opens the board after the child
 //! has ended, so the order of the child's writes is the order the runner sees.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 
@@ -198,9 +198,9 @@ pub struct Shape {
 }
 
 /// A `u32` count as a `usize`.
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub(crate) const fn at(n: u32) -> usize {
     #[cfg(target_pointer_width = "32")]
     {
@@ -214,9 +214,9 @@ pub(crate) const fn at(n: u32) -> usize {
 }
 
 /// A `usize` as a `u64`.
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub(crate) const fn u64_of(n: usize) -> u64 {
     #[cfg(target_pointer_width = "32")]
     {
@@ -230,69 +230,69 @@ pub(crate) const fn u64_of(n: usize) -> u64 {
 }
 
 /// `n` rounded up to a multiple of 8.
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 const fn pad8(n: usize) -> usize {
     n.wrapping_add(7) & !7
 }
 
 impl Shape {
     /// Where the given tapes' values start.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn values_at(&self) -> usize {
         PLAN_AT.wrapping_add(pad8(4usize.wrapping_mul(at(self.given_tapes))))
     }
 
     /// Where the current case's tape starts: the end of the plan.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn tape_at(&self) -> usize {
         self.values_at().wrapping_add(8usize.wrapping_mul(at(self.given_values)))
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn record_at(&self) -> usize {
         self.tape_at().wrapping_add(8usize.wrapping_mul(at(self.record_cap)))
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn spans_at(&self) -> usize {
         self.record_at().wrapping_add(8usize.wrapping_mul(at(self.record_cap)))
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn text_at(&self) -> usize {
         self.spans_at().wrapping_add(8usize.wrapping_mul(at(self.record_cap)))
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn coverage_at(&self) -> usize {
         self.text_at().wrapping_add(TEXT_CAP)
     }
 
     /// The board's length: where its coverage ends.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn end(&self) -> usize {
         self.coverage_at().wrapping_add(at(self.coverage_bytes))
     }
 
     /// The shape of a plan, every count checked against its cap.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn of(spec: &Spec<'_>) -> Result<Shape, BoardError> {
         let given_tapes = capped("given tapes", spec.given.len(), GIVEN_CAP)?;
         let mut values: u64 = 0;
@@ -347,8 +347,8 @@ impl Shape {
 
     /// The shape a page's header says, checked: `head` holds at least the header's bytes (the
     /// page's first [`HEADER`]), and the page is `page_len` bytes long.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn open(head: &[u8], page_len: usize) -> Result<Shape, BoardError> {
         if head.len() < HEADER {
             return Err(BoardError::Short { len: head.len(), need: HEADER });
@@ -415,8 +415,8 @@ fn capped<N: TryInto<u64> + Copy>(what: &'static str, value: N, cap: u32) -> Res
 /// Writes the plan of `spec` on a fresh board in `out` (its first `Shape::end` bytes, the rest
 /// untouched) and gives its shape. The progress, the areas and the coverage are zero: a fresh
 /// board. Allocates nothing.
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub fn encode(spec: &Spec<'_>, out: &mut [u8]) -> Result<Shape, BoardError> {
     let shape = Shape::of(spec)?;
     let end = shape.end();
@@ -469,8 +469,8 @@ impl<'b> Plan<'b> {
     /// The plan of a board of `shape`, from `front`: the board's bytes through the plan's end
     /// (`Shape::tape_at`) at least. Each length is checked against the record capacity and their
     /// sum against the header's before a value is read.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn open(shape: &Shape, front: &'b [u8]) -> Result<Plan<'b>, BoardError> {
         // Shape's fields are public. Bound the offsets even for a hand-built plan.
         shape.check_counts()?;
@@ -510,17 +510,17 @@ impl<'b> Plan<'b> {
     }
 
     /// How many tapes the plan gives.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn tapes_len(&self) -> u32 {
         self.tapes
     }
 
     /// The longest given tape's length: the buffer `GivenTape::copy_into` needs.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn longest(&self) -> usize {
         at(self.longest)
     }
@@ -555,16 +555,16 @@ pub struct GivenTape<'b> {
 }
 
 impl<'b> GivenTape<'b> {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn len(&self) -> usize {
         self.values.len() / 8
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
@@ -574,8 +574,8 @@ impl<'b> GivenTape<'b> {
     }
 
     /// The values into the front of `out`, which is given: refused when `out` is shorter.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn copy_into<'o>(&self, out: &'o mut [u64]) -> Result<&'o [u64], BoardError> {
         let len = self.len();
         let bound = u64_of(out.len());
@@ -612,9 +612,9 @@ pub struct CaseTape<'b> {
 }
 
 impl<'b> CaseTape<'b> {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn prefix_len(&self) -> usize {
         self.prefix.len() / 8
     }
@@ -635,16 +635,16 @@ pub struct CaseRecord<'b> {
 }
 
 impl<'b> CaseRecord<'b> {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn len(&self) -> usize {
         self.values.len() / 8
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
@@ -673,8 +673,8 @@ pub enum CaseOrigin {
 
 impl CaseOrigin {
     /// The origin of a failure the body returned; a panic's is refused by name.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn of(origin: &Origin) -> Result<CaseOrigin, BoardError> {
         match origin {
             Origin::Oracle => Ok(CaseOrigin::Oracle),
@@ -686,9 +686,9 @@ impl CaseOrigin {
     }
 
     /// The search's origin of this one.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn origin(self) -> Origin {
         match self {
             CaseOrigin::Oracle => Origin::Oracle,
@@ -789,8 +789,8 @@ pub struct Board<'b> {
 
 impl<'b> Board<'b> {
     /// Opens the board on `page` (the page may be longer than the board).
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn open(page: &'b [u8]) -> Result<Board<'b>, BoardError> {
         Board::open_with(page, false)
     }
@@ -809,31 +809,31 @@ impl<'b> Board<'b> {
         Ok(Board { shape, plan, progress, coverage: byte_range(board, shape.coverage_at(), board.len())? })
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn shape(&self) -> Shape {
         self.shape
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn plan(&self) -> Plan<'b> {
         self.plan
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn progress(&self) -> Progress<'b> {
         self.progress
     }
 
     /// The coverage bits, `Shape::coverage_bytes` long.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn coverage(&self) -> &'b [u8] {
         self.coverage
     }
@@ -1013,8 +1013,8 @@ pub trait Page {
 pub struct Bytes<'p>(pub &'p mut [u8]);
 
 impl Page for Bytes<'_> {
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn put(&mut self, at: usize, bytes: &[u8]) -> Result<(), PageError> {
         let refused = PageError { at, len: bytes.len(), os: None };
         let Some(end) = at.checked_add(bytes.len()) else { return Err(refused) };
@@ -1075,9 +1075,9 @@ pub struct Writer<P: Page> {
 
 impl<P: Page> Writer<P> {
     /// The writer of a board of `shape` (as `Shape::open` read it) on `page`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(page: P, shape: Shape) -> Writer<P> {
         Writer {
             page,
@@ -1093,9 +1093,9 @@ impl<P: Page> Writer<P> {
         Writer { page, shape, plant }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn shape(&self) -> Shape {
         self.shape
     }
@@ -1388,14 +1388,14 @@ impl fmt::Display for BoardError {
 
 impl core::error::Error for BoardError {}
 
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn byte_range(bytes: &[u8], start: usize, end: usize) -> Result<&[u8], BoardError> {
     bytes.get(start..end).ok_or(BoardError::Short { len: bytes.len(), need: end })
 }
 
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn le32(bytes: &[u8], at: usize) -> Result<u32, BoardError> {
     let need = at.saturating_add(4);
     let Some(&[a, b, c, d]) = bytes.get(at..need) else {
@@ -1404,14 +1404,14 @@ fn le32(bytes: &[u8], at: usize) -> Result<u32, BoardError> {
     Ok(u32::from_le_bytes([a, b, c, d]))
 }
 
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn put32(bytes: &mut [u8], at: usize, value: u32) -> Result<(), BoardError> {
     Bytes(bytes).put(at, &value.to_le_bytes()).map_err(BoardError::Page)
 }
 
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn le64(bytes: &[u8], at: usize) -> Result<u64, BoardError> {
     let need = at.saturating_add(8);
     let Some(&[a, b, c, d, e, f, g, h]) = bytes.get(at..need) else {
@@ -1420,8 +1420,8 @@ fn le64(bytes: &[u8], at: usize) -> Result<u64, BoardError> {
     Ok(u64::from_le_bytes([a, b, c, d, e, f, g, h]))
 }
 
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn put64(bytes: &mut [u8], at: usize, value: u64) -> Result<(), BoardError> {
     Bytes(bytes).put(at, &value.to_le_bytes()).map_err(BoardError::Page)
 }

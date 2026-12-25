@@ -12,7 +12,7 @@
 //!
 //! The columns are std vectors owned by the diagram ([`PlantedBdd::bytes`] counts their capacity).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_int::{Int, idx};
 use alloc::{vec, vec::Vec};

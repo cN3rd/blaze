@@ -180,12 +180,12 @@ fn encode_args(mut h: Hasher, arena: &ComptimeTypeArena, args: &[ComptimeArgVal<
 
 /// Argument-only digest. Invocation records additionally prefix the function bytes.
 /// Only handles from this arena yield portable digests. Evaluation rejects unknown handles.
-#[blaze::pure]
+// #[blaze::pure]
 pub fn hash_comptime_type_args(arena: &ComptimeTypeArena, args: &[ComptimeArgVal<'_>]) -> [u8; 32] {
     encode_args(Hasher::new(COMPTIME_ARGS_HASH_DOMAIN), arena, args)
 }
 
-#[blaze::pure]
+// #[blaze::pure]
 pub fn comptime_invocation_key(
     function: TypeKey, arena: &ComptimeTypeArena, args: &[ComptimeArgVal<'_>],
 ) -> ComptimeTypeKey {

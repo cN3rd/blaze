@@ -17,8 +17,8 @@ use crate::Errno;
 // linux/mod.rs requires LP64. Keep register conversions const for syscall
 // numbers and flags as well as arguments assembled at run time.
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(super) const fn word(value: u64) -> usize {
     usize::from_ne_bytes(value.to_ne_bytes())
 }
@@ -27,8 +27,8 @@ pub(super) use crate::{overflow, u32_to_usize as unsigned, usize_to_u64 as wide}
 
 /// Sign-extend a kernel int, including negative completion errors.
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(super) const fn signed(value: i32) -> usize {
     let [a, b, c, d] = value.to_le_bytes();
     let sign = if value < 0 { 0xff } else { 0 };
@@ -37,8 +37,8 @@ pub(super) const fn signed(value: i32) -> usize {
 
 /// An out-of-range socket or file argument is EINVAL.
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(super) fn invalid(_: core::num::TryFromIntError) -> Errno {
     Errno::Inval
 }
@@ -50,8 +50,8 @@ const LAST_VALUE: usize = usize::MAX - 4095;
 
 /// The call's value, or the error its result names.
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(super) fn check(result: usize) -> Result<usize, Errno> {
     if result > LAST_VALUE {
         // The range check above bounds the negated error to 1..=4095.
@@ -71,8 +71,8 @@ pub(super) fn check(result: usize) -> Result<usize, Errno> {
 /// buffers. Any return must resume with the same stack and Rust execution
 /// context, with no second return into a shared stack.
 #[inline]
-#[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
-#[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
+// #[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
+// #[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
 pub(super) unsafe fn syscall0(nr: usize) -> usize {
     let result: usize;
     // SAFETY: the instruction and registers of this architecture's system call
@@ -110,8 +110,8 @@ pub(super) unsafe fn syscall0(nr: usize) -> usize {
 /// buffers. Any return must resume with the same stack and Rust execution
 /// context, with no second return into a shared stack.
 #[inline]
-#[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
-#[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
+// #[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
+// #[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
 pub(super) unsafe fn syscall1(nr: usize, a: usize) -> usize {
     let result: usize;
     // SAFETY: the instruction and registers of this architecture's system call
@@ -150,8 +150,8 @@ pub(super) unsafe fn syscall1(nr: usize, a: usize) -> usize {
 /// buffers. Any return must resume with the same stack and Rust execution
 /// context, with no second return into a shared stack.
 #[inline]
-#[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
-#[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
+// #[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
+// #[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
 pub(super) unsafe fn syscall2(nr: usize, a: usize, b: usize) -> usize {
     let result: usize;
     // SAFETY: the instruction and registers of this architecture's system call
@@ -192,8 +192,8 @@ pub(super) unsafe fn syscall2(nr: usize, a: usize, b: usize) -> usize {
 /// buffers. Any return must resume with the same stack and Rust execution
 /// context, with no second return into a shared stack.
 #[inline]
-#[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
-#[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
+// #[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
+// #[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
 pub(super) unsafe fn syscall3(nr: usize, a: usize, b: usize, c: usize) -> usize {
     let result: usize;
     // SAFETY: the instruction and registers of this architecture's system call
@@ -236,8 +236,8 @@ pub(super) unsafe fn syscall3(nr: usize, a: usize, b: usize, c: usize) -> usize 
 /// buffers. Any return must resume with the same stack and Rust execution
 /// context, with no second return into a shared stack.
 #[inline]
-#[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
-#[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
+// #[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
+// #[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
 pub(super) unsafe fn syscall4(nr: usize, a: usize, b: usize, c: usize, d: usize) -> usize {
     let result: usize;
     // SAFETY: the instruction and registers of this architecture's system call
@@ -282,8 +282,8 @@ pub(super) unsafe fn syscall4(nr: usize, a: usize, b: usize, c: usize, d: usize)
 /// buffers. Any return must resume with the same stack and Rust execution
 /// context, with no second return into a shared stack.
 #[inline]
-#[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
-#[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
+// #[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
+// #[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
 pub(super) unsafe fn syscall5(nr: usize, a: usize, b: usize, c: usize, d: usize, e: usize) -> usize {
     let result: usize;
     // SAFETY: the instruction and registers of this architecture's system call
@@ -330,8 +330,8 @@ pub(super) unsafe fn syscall5(nr: usize, a: usize, b: usize, c: usize, d: usize,
 /// buffers. Any return must resume with the same stack and Rust execution
 /// context, with no second return into a shared stack.
 #[inline]
-#[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
-#[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
+// #[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
+// #[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
 pub(super) unsafe fn syscall6(nr: usize, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize) -> usize {
     let result: usize;
     // SAFETY: the instruction and registers of this architecture's system call
@@ -378,9 +378,9 @@ pub(super) unsafe fn syscall6(nr: usize, a: usize, b: usize, c: usize, d: usize,
 /// `nr` must name a zero-argument Linux system call that reads kernel state without
 /// sleeping, blocking, or touching user memory.
 #[inline]
-#[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
-#[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
-#[blaze::nonblocking(trusted = "caller-verified non-blocking zero-arg kernel query (getpid/gettid) reads current task fields and never sleeps or blocks")]
+// #[blaze::noalloc(trusted = "one system call instruction: the kernel runs on its own stack and calls no code of this process, so no allocator runs")]
+// #[blaze::nopanic(trusted = "one system call instruction: the kernel runs on its own stack and returns a register value, never unwinding or panicking")]
+// #[blaze::nonblocking(trusted = "caller-verified non-blocking zero-arg kernel query (getpid/gettid) reads current task fields and never sleeps or blocks")]
 pub(super) unsafe fn syscall0_nonblocking(nr: usize) -> usize {
     let result: usize;
     // SAFETY: the instruction and registers of this architecture's system call ABI;

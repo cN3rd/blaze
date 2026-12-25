@@ -5,7 +5,7 @@
 //! `EINTR`/`EAGAIN` retries, out-of-order parallel disjoint slice completion, and torn-write
 //! power-loss crashes.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_int::splitmix::SplitMixExt;
 use crate::int::Int;

@@ -29,7 +29,7 @@
 //! bounds and UTF-8 char boundaries, reserved flags, and non-empty `target` are validated up
 //! front so every subsequent lookup and prefix search is zero-allocation and panic-free.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::alloc::Allocator;

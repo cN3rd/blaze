@@ -15,7 +15,7 @@
 //! - **Explicit coarse keys** (`#[blaze::coarse_key]`): [`CoarseDigest`] marks digests that
 //!   deliberately aggregate inputs coarser than a single item.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::{fmt, marker::PhantomData};
@@ -92,7 +92,7 @@ impl ItemGrain for BodyGrain {}
 impl ItemGrain for MacroGrain {}
 
 /// Explicit opt-in wrapper for a digest that intentionally aggregates inputs coarser than one item.
-#[blaze::coarse_key]
+// #[blaze::coarse_key]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CoarseDigest(ContentId);
 

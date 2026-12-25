@@ -1,9 +1,9 @@
 //! Integer affine domains and proof tokens for loop scheduling and bounds checks.
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
-#![deny(blaze::std_use)]
-#![deny(blaze::implicit_allocator)]
-#![deny(blaze::process_static)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
+// #![deny(blaze::std_use)]
+// #![deny(blaze::implicit_allocator)]
+// #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;

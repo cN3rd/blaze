@@ -33,7 +33,7 @@ use crate::{
 };
 
 /// What [`Dir::remove_dir_all`] takes besides the folder.
-#[blaze::args]
+// #[blaze::args]
 pub struct RemoveAllOpts<'f> {
     /// The bounds of the walk that finds what to remove: no default.
     pub limits: WalkLimits,

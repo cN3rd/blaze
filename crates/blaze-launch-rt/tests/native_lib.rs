@@ -9,8 +9,6 @@
 //! loaded: `RunModeError::NoNativeLibrary { symbol }`"; BNL1 is an old record, refused by tag.
 
 #![cfg(unix)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_launch::Slot;

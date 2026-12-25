@@ -13,10 +13,10 @@
 //! every case, and its plant (`Plant::OpensTorn`, a reader that takes "writing the case's tape"
 //! as running) is caught saying "a torn board opened".
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 use core::fmt::Debug;
 

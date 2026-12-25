@@ -169,7 +169,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
     }
 
     #[inline]
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     fn template_site(&self, hygiene: u64) -> Option<TemplateSite> {
         self.buffers.0.template_sites.get(&hygiene).copied()
     }

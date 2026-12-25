@@ -12,7 +12,7 @@
 //! list's bytes, so of its answers' keys, and never read here. A read's **name** is its
 //! filer's encoding of what was read; this crate compares and hashes it and no more.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;

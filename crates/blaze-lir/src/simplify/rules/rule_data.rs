@@ -4,7 +4,7 @@
 //! `crates/blaze-lir/src/simplify/rules/rules.blzrules` via a zero-dependency, zero-allocation `const fn` parser.
 //! Any syntax error, unbound RHS variable, trapping op, or rule lacking zero-TCB
 //! certification (`LeanVerified` or `ExhaustiveWidth(1..=8)`) fails compilation immediately.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

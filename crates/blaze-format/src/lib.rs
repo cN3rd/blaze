@@ -19,10 +19,8 @@
 // Tests use std's collections and printing; the crate itself sees `std` only under its feature.
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), forbid(unsafe_code))]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::VecCompat;
 #[cfg(all(feature = "std", not(test)))]

@@ -45,10 +45,10 @@ impl OsStr {
     /// one.
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn from_bytes(bytes: &[u8]) -> &OsStr {
         // SAFETY: `OsStr` is `#[repr(transparent)]` over `[u8]`, so a `*const [u8]` and a
         // `*const OsStr` have the same layout and metadata (the length); the borrow's lifetime is
@@ -59,10 +59,10 @@ impl OsStr {
     /// `text`'s bytes as an OS string. Free (a cast).
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn from_text(text: &str) -> &OsStr {
         OsStr::from_bytes(text.as_bytes())
     }
@@ -70,20 +70,20 @@ impl OsStr {
     /// The bytes. Free.
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
     /// The bytes as text when they are UTF-8: one validation pass over them (SIMD in core), no
     /// allocation. Not UTF-8 is a [`NotUtf8`] naming where, never a lossy copy.
-    #[blaze::pure]
-    #[blaze::nopanic(trusted = "core::str::from_utf8 returns Err on invalid UTF-8 and never panics")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic(trusted = "core::str::from_utf8 returns Err on invalid UTF-8 and never panics")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn to_str(&self) -> Result<&str, NotUtf8> {
         str::from_utf8(&self.bytes).map_err(|error| NotUtf8 {
             valid_up_to: error.valid_up_to(),
@@ -99,40 +99,40 @@ impl OsStr {
     /// The bytes in runs of UTF-8 text, each followed by the bytes (possibly none) that broke
     /// it: what a lossy writer walks. Allocates nothing; each step is one validation of the run.
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn utf8_chunks(&self) -> Utf8Chunks<'_> {
         self.bytes.utf8_chunks()
     }
 
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn len(&self) -> usize {
         self.bytes.len()
     }
 
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }
 
     /// The bytes before and after the first `byte`, `None` when there is none: how a
     /// `NAME=value` pair of the environment splits. One byte search.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn split_once(&self, byte: u8) -> Option<(&OsStr, &OsStr)> {
         let at = find_byte(&self.bytes, byte)?;
         let before = self.bytes.get(..at)?;
@@ -141,19 +141,19 @@ impl OsStr {
     }
 
     /// The rest after `prefix`, when the bytes start with it.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn strip_prefix(&self, prefix: &OsStr) -> Option<&OsStr> {
         strip_byte_prefix(&self.bytes, &prefix.bytes).map(OsStr::from_bytes)
     }
 }
 
-#[blaze::pure]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn find_byte(bytes: &[u8], needle: u8) -> Option<usize> {
     let mut i = 0;
     while let Some(&b) = bytes.get(i) {
@@ -166,10 +166,10 @@ fn find_byte(bytes: &[u8], needle: u8) -> Option<usize> {
     None
 }
 
-#[blaze::pure]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn rfind_byte(bytes: &[u8], needle: u8) -> Option<usize> {
     let mut i = bytes.len();
     while let Some(prev) = i.checked_sub(1) {
@@ -181,19 +181,19 @@ fn rfind_byte(bytes: &[u8], needle: u8) -> Option<usize> {
     None
 }
 
-#[blaze::pure(trusted = "slice get returns sub-slices without mutating state")]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure(trusted = "slice get returns sub-slices without mutating state")]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn strip_byte_prefix<'a>(bytes: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
     let head = bytes.get(..prefix.len())?;
     (head == prefix).then_some(bytes.get(prefix.len()..)?)
 }
 
-#[blaze::pure(trusted = "slice get returns sub-slices without mutating state")]
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::pure(trusted = "slice get returns sub-slices without mutating state")]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 fn strip_byte_suffix<'a>(bytes: &'a [u8], suffix: &[u8]) -> Option<&'a [u8]> {
     let cut = bytes.len().checked_sub(suffix.len())?;
     let tail = bytes.get(cut..)?;
@@ -267,10 +267,10 @@ impl HostPath {
     /// `text` read as a path. Free (a cast); refuses nothing.
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn from_os_str(text: &OsStr) -> &HostPath {
         // SAFETY: `HostPath` is `#[repr(transparent)]` over `OsStr`, itself over `[u8]`: the same
         // layout and metadata; the lifetime is carried over.
@@ -280,10 +280,10 @@ impl HostPath {
     /// `bytes` read as a path. Free.
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn from_bytes(bytes: &[u8]) -> &HostPath {
         HostPath::from_os_str(OsStr::from_bytes(bytes))
     }
@@ -291,30 +291,30 @@ impl HostPath {
     /// `text` read as a path. Free.
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn from_text(text: &str) -> &HostPath {
         HostPath::from_bytes(text.as_bytes())
     }
 
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn as_os_str(&self) -> &OsStr {
         &self.text
     }
 
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn as_bytes(&self) -> &[u8] {
         self.text.as_bytes()
     }
@@ -322,40 +322,40 @@ impl HostPath {
     /// Whether the first byte is `/`.
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_rooted(&self) -> bool {
         self.as_bytes().first() == Some(&b'/')
     }
 
     /// The path as a [`RootedPath`], or [`NotRooted`] naming it. One byte read.
     #[inline]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn rooted(&self) -> Result<&RootedPath, NotRooted<'_>> {
         RootedPath::new(self)
     }
 
     /// Its parts between `/`s, empty ones skipped (`a//b/` is `a`, `b`, as std's `components`
     /// reads it); `.` and `..` are given as written. Allocates nothing.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn parts(&self) -> impl Iterator<Item = &OsStr> + '_ {
         self.as_bytes().split(|&byte| byte == b'/').filter(|part| !part.is_empty()).map(OsStr::from_bytes)
     }
 
     /// The last part that is not `.`, `None` when there is none (`/`, `.`, the empty path) or it
     /// is `..` (std's `file_name`, which reads `a/.` as `a`). Trailing `/`s are skipped.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn file_name(&self) -> Option<&OsStr> {
         let mut bytes = self.as_bytes();
         loop {
@@ -381,10 +381,10 @@ impl HostPath {
     /// The path without its last part and the `/`s before it (std's `parent`, by text alone):
     /// `None` for `/` and for the empty path; `""` for a one-part relative path; `/` for a
     /// one-part rooted one.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn parent(&self) -> Option<&HostPath> {
         let mut bytes = self.as_bytes();
         while let Some(trimmed) = strip_byte_suffix(bytes, b"/") {
@@ -409,10 +409,10 @@ impl HostPath {
 
     /// The last part's bytes after its last `.`; `None` without one, or when its only `.` is its
     /// first byte (std's `extension`).
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn extension(&self) -> Option<&OsStr> {
         let name = self.file_name()?.as_bytes();
         match rfind_byte(name, b'.') {
@@ -424,10 +424,10 @@ impl HostPath {
     /// The rest after `base`'s parts, when `base`'s parts are this path's first whole parts
     /// (`/a/bc` is not beneath `/a/b`), skipping the `/`s between; `None` otherwise. The rest
     /// may be empty (the path is `base`).
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn strip_prefix(&self, base: &HostPath) -> Option<&HostPath> {
         let mut base_bytes = base.as_bytes();
         while base_bytes.len() > 1 {
@@ -477,10 +477,10 @@ impl AsRef<OsStr> for HostPath {
 impl RootedPath {
     /// `path` as a rooted path, when its first byte is `/`; else [`NotRooted`] naming it. One
     /// byte read, no allocation.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn new(path: &HostPath) -> Result<&RootedPath, NotRooted<'_>> {
         if !path.is_rooted() {
             return Err(NotRooted { path });
@@ -492,19 +492,19 @@ impl RootedPath {
 
     #[inline]
     #[must_use]
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn as_host_path(&self) -> &HostPath {
         &self.path
     }
 
     /// The parent, which is rooted too (`/` keeps its root); `None` for `/` itself.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn parent(&self) -> Option<&RootedPath> {
         let parent = self.path.parent()?;
         // SAFETY: as in `new`; a rooted path's parent keeps its leading `/` (`HostPath::parent`
@@ -542,10 +542,10 @@ pub struct EnvView<'a> {
 
 impl<'a> EnvView<'a> {
     /// The value of `name`, `None` when the view has no such variable. A scan of `vars`.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn get(&self, name: &OsStr) -> Option<&'a OsStr> {
         let mut i = 0;
         while let Some(&(each, value)) = self.vars.get(i) {
@@ -560,10 +560,10 @@ impl<'a> EnvView<'a> {
 
     /// The value of `name` as text: `Ok(None)` when unset, `Err` naming where it stops being
     /// UTF-8 when it is set to bytes that are not text (never a lossy copy).
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn get_str(&self, name: &OsStr) -> Result<Option<&'a str>, NotUtf8> {
         match self.get(name) {
             None => Ok(None),

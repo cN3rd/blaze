@@ -2,8 +2,7 @@
 //! grants picked by type, for a `main` and for a simulation test (D104, D109), the test under
 //! its default seeds and under one seed.
 
-#![feature(macro_attr, register_tool)]
-#![register_tool(blaze)]
+#![feature(macro_attr)]
 
 use core::time::Duration;
 

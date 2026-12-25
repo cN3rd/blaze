@@ -8,8 +8,6 @@
 //! Reads only; runs nothing.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use std::{path::PathBuf, time::{Duration, Instant}};
 

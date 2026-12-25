@@ -156,14 +156,14 @@ unsafe extern "system" {
 
     /// `QueryPerformanceCounter` (profileapi.h): high-resolution monotonic timestamp counter.
     /// replaces windows_sys::Win32::System::Performance::QueryPerformanceCounter
-    #[blaze::noalloc(trusted = "the counter read writes one timestamp into caller-provided storage")]
-    #[blaze::nopanic(trusted = "the counter read reports failure through BOOL without callbacks")]
+    // #[blaze::noalloc(trusted = "the counter read writes one timestamp into caller-provided storage")]
+    // #[blaze::nopanic(trusted = "the counter read reports failure through BOOL without callbacks")]
     pub fn QueryPerformanceCounter(lpperformancecount: *mut i64) -> Bool;
 
     /// `QueryPerformanceFrequency` (profileapi.h): ticks per second of `QueryPerformanceCounter`.
     /// replaces windows_sys::Win32::System::Performance::QueryPerformanceFrequency
-    #[blaze::noalloc(trusted = "the fixed counter frequency is copied into caller-provided storage")]
-    #[blaze::nopanic(trusted = "the frequency query reports failure through BOOL without callbacks")]
+    // #[blaze::noalloc(trusted = "the fixed counter frequency is copied into caller-provided storage")]
+    // #[blaze::nopanic(trusted = "the frequency query reports failure through BOOL without callbacks")]
     pub fn QueryPerformanceFrequency(lpfrequency: *mut i64) -> Bool;
 
     /// `GetSystemTimePreciseAsFileTime` (sysinfoapi.h): high-resolution UTC wall time in 100 ns ticks.
@@ -206,8 +206,8 @@ pub const PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE: u32 = 64;
 pub const PF_ARM_SHA512_INSTRUCTIONS_AVAILABLE: u32 = 65;
 
 /// `IsProcessorFeaturePresent`: returns `true` when Windows reports feature `pf_code` present.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn is_processor_feature_present(pf_code: u32) -> bool {
     // SAFETY: `IsProcessorFeaturePresent` takes a plain feature index and reads kernel shared data.
     unsafe { IsProcessorFeaturePresent(pf_code) }.is_true()
@@ -216,8 +216,8 @@ pub fn is_processor_feature_present(pf_code: u32) -> bool {
 // ---- Typed wrappers --------------------------------------------------------------------------
 
 /// `GetSystemInfo`: the machine's page size, allocation granularity, processors.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn get_system_info() -> SYSTEM_INFO {
     let mut info = SYSTEM_INFO::default();
     // SAFETY: the call only writes the `SYSTEM_INFO` it is given, which is live for the call,
@@ -232,8 +232,8 @@ pub fn get_system_info() -> SYSTEM_INFO {
 ///
 /// The caller must ensure that executing the resolved DLL and its dependencies is safe,
 /// including their initialization and teardown in this process.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn load_library_w(path_wide_nul: &[u16]) -> Result<HMODULE, WinError> {
     let Some((&0, path)) = path_wide_nul.split_last() else {
         return Err(WinError(super::foundation::ERROR_INVALID_PARAMETER));
@@ -255,8 +255,8 @@ pub unsafe fn load_library_w(path_wide_nul: &[u16]) -> Result<HMODULE, WinError>
 ///
 /// `module` must be a live handle returned by [`load_library_w`] with no remaining live references
 /// or code pointers into the module once its reference count reaches zero.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn free_library(module: HMODULE) -> Result<(), WinError> {
     // SAFETY: caller transfers a live loader reference and excludes use after final unload.
     if unsafe { FreeLibrary(module) }.is_true() {
@@ -267,8 +267,8 @@ pub unsafe fn free_library(module: HMODULE) -> Result<(), WinError> {
 }
 
 /// `QueryPerformanceCounter`: current monotonic counter ticks.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn query_performance_counter() -> Result<i64, WinError> {
     let mut ticks = 0i64;
     // SAFETY: `ticks` is a live `i64` written by `QueryPerformanceCounter`.
@@ -277,8 +277,8 @@ pub fn query_performance_counter() -> Result<i64, WinError> {
 }
 
 /// `QueryPerformanceFrequency`: monotonic counter ticks per second (constant after boot).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn query_performance_frequency() -> Result<i64, WinError> {
     let mut freq = 0i64;
     // SAFETY: `freq` is a live `i64` written by `QueryPerformanceFrequency`.
@@ -288,8 +288,8 @@ pub fn query_performance_frequency() -> Result<i64, WinError> {
 
 /// Monotonic clock reading in nanoseconds derived from `QueryPerformanceCounter` /
 /// `QueryPerformanceFrequency` using overflow-safe `u128` arithmetic.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn monotonic_nanos() -> Result<u64, WinError> {
     let ticks = query_performance_counter()?;
     let freq = query_performance_frequency()?;
@@ -308,8 +308,8 @@ pub fn monotonic_nanos() -> Result<u64, WinError> {
 
 /// `GetSystemTimePreciseAsFileTime`: high-precision UTC wall clock in 100 ns intervals since
 /// 1601-01-01.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn system_time_precise() -> FILETIME {
     let mut ft = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
     // SAFETY: `ft` is a live `FILETIME` written by `GetSystemTimePreciseAsFileTime`.
@@ -320,8 +320,8 @@ pub fn system_time_precise() -> FILETIME {
 /// Resolves an exported symbol across the current process's loaded modules in load order
 /// (`K32EnumProcessModules` + `GetProcAddress`), returning its address or `None`. The address
 /// remains valid for the process lifetime, including for forwarded exports.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn find_process_symbol(name: &core::ffi::CStr) -> Option<usize> {
     const GET_MODULE_HANDLE_EX_FLAG_PIN: u32 = 1;
     const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 4;
@@ -379,8 +379,8 @@ pub fn find_process_symbol(name: &core::ffi::CStr) -> Option<usize> {
 
 /// `GetModuleHandleW(NULL)`: returns the current process executable's mapped PE image base
 /// address (`HMODULE` is the mapped image base on Windows).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn current_module_base() -> Result<*const u8, WinError> {
     // SAFETY: passing a null module name asks kernel32 for the current process's main
     // executable image base (`libloaderapi.h`); takes no reference and cannot invalidate memory.
@@ -395,8 +395,8 @@ pub fn current_module_base() -> Result<*const u8, WinError> {
 /// and returns the number of UTF-16 code units written (excluding the terminating NUL).
 ///
 /// Returns `Err(WinError(ERROR_INSUFFICIENT_BUFFER))` if `buf` is empty or the path was truncated.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn current_exe_path_utf16(buf: &mut [u16]) -> Result<usize, WinError> {
     if buf.is_empty() {
         return Err(WinError(super::foundation::ERROR_INSUFFICIENT_BUFFER));
@@ -416,8 +416,8 @@ pub fn current_exe_path_utf16(buf: &mut [u16]) -> Result<usize, WinError> {
 
 /// Writes the current executable's full path as UTF-8 into `out` via `GetModuleFileNameW(NULL)`
 /// with zero heap allocation, returning the number of UTF-8 bytes written.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn current_exe_path_utf8(out: &mut [u8]) -> Result<usize, WinError> {
     let mut wide = [0u16; 4096];
     let wide_len = current_exe_path_utf16(&mut wide)?;
@@ -441,8 +441,8 @@ pub fn current_exe_path_utf8(out: &mut [u8]) -> Result<usize, WinError> {
 ///   present in `IMAGE_DEBUG_DIRECTORY`.
 /// - Deterministically returns the 32-byte COFF + Optional + Section header identity for a valid
 ///   stripped PE carrying no `RSDS` entry.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn current_image_build_id() -> Option<crate::win_pure::PeBuildId> {
     use super::memory::{MEM_COMMIT, MEM_IMAGE, MEMORY_BASIC_INFORMATION, PAGE_READONLY, VirtualQueryEx};
 

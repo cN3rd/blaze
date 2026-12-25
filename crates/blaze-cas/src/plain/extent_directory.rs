@@ -1,8 +1,8 @@
 //! Generation-local extent locations. The reverse slot is updated on a swap
 //! so moving a key never scans either its old or its new segment.
 
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;

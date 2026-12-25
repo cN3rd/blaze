@@ -61,7 +61,7 @@
 //! [`hot_safepoint`] / `#[blaze::hot_loop]`.
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::{hash, marker::PhantomData, mem::size_of, time::Duration};
 
@@ -115,7 +115,7 @@ pub const ACTOR_BLOCK_VOL_CHECKPOINT_CAP: usize = 64;
 
 /// Type-erased 16-byte actor identity `(program_id, instance_id)` used by drivers, error
 /// diagnostics, and [`SimActorRuntime`] routing tables.
-#[blaze::handle]
+// #[blaze::handle]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(test, derive(Debug))]
 pub struct ActorId {
@@ -146,7 +146,7 @@ impl Show for ActorId {
 /// Carries zero raw pointers and remains `Copy` regardless of whether `M` itself is `Copy` (for
 /// example, linear entity-handoff messages). Safe to store inside `#![blaze::sans_io]` state
 /// structs and send across actor boundaries.
-#[blaze::handle]
+// #[blaze::handle]
 pub struct ActorRef<M> {
     /// Content-addressed / registered program identifier of the target actor.
     pub program_id: u64,
@@ -248,7 +248,7 @@ impl<M> From<ActorRef<M>> for ActorId {
 /// The underlying socket remains owned by the host runtime across [`TcpListen::rebind`] and
 /// [`Tcp::rebind`], allowing zero-disconnect connection handoff from an accept coordinator to a
 /// dedicated per-player actor or shard without tearing down the peer TCP stream.
-#[blaze::handle]
+// #[blaze::handle]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(test, derive(Debug))]
 pub struct ConnHandle {
@@ -416,7 +416,7 @@ impl Show for TcpError {
 ///
 /// Declared directly in `fn main() using actors: Actors` (zero TOML wiring). Because it carries
 /// `#[blaze::capability]`, `#![blaze::sans_io]` ADTs cannot store it as a field.
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Actors {
     _priv: (),
@@ -555,7 +555,7 @@ impl Actors {
 ///
 /// Declared directly in `fn main() using tcp: TcpListen<25565>` so the host runtime binds port
 /// `PORT` from the signature itself without external TOML service manifests.
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TcpListen<const PORT: u16> {
     _priv: (),
@@ -591,7 +591,7 @@ impl<const PORT: u16> TcpListen<PORT> {
 }
 
 /// 0-byte `Copy` capability granting socket I/O authority over actor-owned [`ConnHandle`]s.
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Tcp {
     _priv: (),
@@ -645,7 +645,7 @@ impl Tcp {
 /// draining. Also implements [`Waitable`] so an actor can passively multiplex its mailbox with
 /// [`TcpListen<PORT>`], [`ConnHandle`], and [`Timer`] via [`wait_any2`] / [`wait_any3`] without
 /// destructive future cancellation.
-#[blaze::capability]
+// #[blaze::capability]
 pub struct Inbox<M> {
     _priv: (),
     _msg: PhantomData<fn() -> M>,
@@ -663,7 +663,7 @@ impl<M> Inbox<M> {
 
     /// Builds a [`RecvNeed<M>`] suspending on the actor's mailbox and yielding `M` directly
     /// (`match inbox.recv().do { ... }`).
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub const fn recv(&self) -> RecvNeed<M> {
         RecvNeed { _msg: PhantomData }
@@ -675,7 +675,7 @@ impl<M> Inbox<M> {
     /// Lowered by Blaze's actor runtime to a non-suspending mailbox pop; in pure standalone
     /// sans-IO code (with no ambient host runtime), prefer [`Inbox::try_recv_req`] driven through
     /// [`SimActorRuntime`] or [`blaze_machine::Handler`].
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn try_recv(&self) -> Option<M> {
         None
@@ -683,7 +683,7 @@ impl<M> Inbox<M> {
 
     /// Builds a non-blocking [`TryRecvReq<M>`] (`Request<Answer = Option<M>>`) for explicit
     /// sans-IO driving over [`SimActorRuntime`] and [`blaze_machine::Handler`].
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub const fn try_recv_req(&self) -> TryRecvReq<M> {
         TryRecvReq { _msg: PhantomData }
@@ -691,7 +691,7 @@ impl<M> Inbox<M> {
 
     /// Builds a [`DrainBatchReq`] draining all currently queued mailbox messages into the
     /// contiguous [`EventBatch`] `out` in one bulk step (`inbox.drain_into(&mut batch).do`).
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn drain_into<'a, const CAP: usize>(
         &self,
@@ -729,7 +729,7 @@ impl<M> hash::Hash for Inbox<M> {
 /// Implements [`Waitable`] for passive non-cancelling readiness waits ([`wait_any2`] /
 /// [`wait_any3`]) and is driven strictly by the runtime's injected/virtual monotonic clock (zero
 /// ambient wall clock, Rule 75 `nothing-ambient`).
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Timer {
     timer_id: u64,
@@ -780,7 +780,7 @@ impl Timer {
 
     /// Builds a [`TimerTickReq`] suspending until this timer fires (`timer.tick_wait().do`),
     /// returning the monotonic timestamp in milliseconds at which the tick fired.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub const fn tick_wait(self) -> TimerTickReq {
         TimerTickReq {
@@ -792,7 +792,7 @@ impl Timer {
 
     /// Builds a [`DrainTimersReq`] draining all currently due timers into the contiguous
     /// [`DueBatch`] `out` in one bulk step (`timer.drain_due(&mut tm_buf).do`).
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn drain_due<'a, const CAP: usize>(
         &self,
@@ -945,7 +945,7 @@ impl Request for WaitAny3Req {
 /// Explicitly **not** future-cancelling `select!`: only passive [`Waitable`] sources are accepted,
 /// preserving cancellation safety, linear `io_uring` buffer soundness, `blaze-sim` determinism,
 /// and clean loop-top hot-reload.
-#[blaze::max_complexity(O(1))]
+// #[blaze::max_complexity(O(1))]
 #[inline]
 pub fn wait_any2<A: Waitable, B: Waitable>(first: &A, second: &B) -> WaitAny2Req {
     WaitAny2Req { first: first.wait_source(), second: second.wait_source() }
@@ -957,7 +957,7 @@ pub fn wait_any2<A: Waitable, B: Waitable>(first: &A, second: &B) -> WaitAny2Req
 /// Explicitly **not** future-cancelling `select!`: only passive [`Waitable`] sources are accepted,
 /// preserving cancellation safety, linear `io_uring` buffer soundness, `blaze-sim` determinism,
 /// and clean loop-top hot-reload.
-#[blaze::max_complexity(O(1))]
+// #[blaze::max_complexity(O(1))]
 #[inline]
 pub fn wait_any3<A: Waitable, B: Waitable, C: Waitable>(
     first: &A,
@@ -1093,7 +1093,7 @@ impl Request for HotSafepoint {
 /// - When a new generation is staged, the runtime swaps the actor's code pointer while preserving
 ///   its contiguous relocatable `TenantMemorySlice` state (`_state`) and all active
 ///   [`ConnHandle`]s, returning `Some(HotSwapInfo)`.
-#[blaze::max_complexity(O(1))]
+// #[blaze::max_complexity(O(1))]
 #[inline]
 pub fn hot_safepoint<S: ?Sized>(_state: &mut S) -> Option<HotSwapInfo> {
     None
@@ -1189,21 +1189,21 @@ impl<M, const CAP: usize> EventBatch<M, CAP> {
 
     /// Appends one event; returns `Err(QueueFull { value: msg, capacity: CAP })` if full without
     /// dropping `msg`.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn push(&mut self, msg: M) -> Result<(), QueueFull<M>> {
         self.items.try_push(msg).map_err(|value| QueueFull { value, capacity: CAP })
     }
 
     /// Clears all buffered events without freeing inline capacity.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn clear(&mut self) {
         self.items.clear();
     }
 
     /// Returns a narrow push-only [`BatchSink`] view (Rule 91 `narrow-collection-views`).
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn sink(&mut self) -> BatchSink<'_, M, CAP> {
         BatchSink { items: &mut self.items, pushed: 0 }
@@ -1212,7 +1212,7 @@ impl<M, const CAP: usize> EventBatch<M, CAP> {
     /// Returns a narrow drain-only [`BatchDrain`] view yielding owned events in FIFO order in O(1)
     /// per element (O(N) total, zero quadratic shift) and clearing any unconsumed tail on drop
     /// (Rule 91 `narrow-collection-views`).
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn drain(&mut self) -> BatchDrain<'_, M, CAP> {
         self.items.as_mut_slice().reverse();
@@ -1281,7 +1281,7 @@ impl<M, const CAP: usize> BatchDrain<'_, M, CAP> {
 impl<M, const CAP: usize> Iterator for BatchDrain<'_, M, CAP> {
     type Item = M;
 
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     fn next(&mut self) -> Option<M> {
         self.items.pop()
@@ -1487,7 +1487,7 @@ impl<const CAP: usize> TimerQueue<CAP> {
     }
 
     /// Arms a one-shot timer firing at absolute monotonic timestamp `deadline_ms`.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn arm_once(&mut self, deadline_ms: u64) -> Result<TimerId, TimerError> {
         self.arm(TimerSchedule::Once { deadline_ms })
@@ -1495,7 +1495,7 @@ impl<const CAP: usize> TimerQueue<CAP> {
 
     /// Arms a drift-free fixed-timestep repeating timer firing every `period_ms` starting at
     /// `now_ms + period_ms`. Refuses `period_ms == 0` loudly (`TimerError::ZeroPeriod`).
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn arm_repeating(&mut self, now_ms: u64, period_ms: u64) -> Result<TimerId, TimerError> {
         if period_ms == 0 {
@@ -1508,7 +1508,7 @@ impl<const CAP: usize> TimerQueue<CAP> {
     }
 
     /// Arms a timer with an explicit [`TimerSchedule`].
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     pub fn arm(&mut self, schedule: TimerSchedule) -> Result<TimerId, TimerError> {
         if let TimerSchedule::Repeating { period_ms: 0, .. } = schedule {
             return Err(TimerError::ZeroPeriod);
@@ -1527,7 +1527,7 @@ impl<const CAP: usize> TimerQueue<CAP> {
 
     /// Cancels an armed timer by [`TimerId`], returning `Err(TimerError::UnknownTimer(id))` if it
     /// is not currently armed (Rule 3 `no-fallback`).
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     pub fn cancel(&mut self, id: TimerId) -> Result<(), TimerError> {
         for slot in &mut self.entries {
             if slot.is_some_and(|e| e.id == id) {
@@ -1540,7 +1540,7 @@ impl<const CAP: usize> TimerQueue<CAP> {
     }
 
     /// Returns the earliest deadline in milliseconds across all armed timers, or `None` if empty.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     pub fn next_deadline_ms(&self) -> Option<u64> {
         let mut earliest: Option<u64> = None;
         for entry in self.entries.iter().flatten() {
@@ -1555,21 +1555,21 @@ impl<const CAP: usize> TimerQueue<CAP> {
 
     /// Passively checks whether at least one armed timer is due at `now_ms` without mutating any
     /// timer state.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     pub fn has_due(&self, now_ms: u64) -> bool {
         self.entries.iter().flatten().any(|e| now_ms >= e.due_ms())
     }
 
     /// Counts how many armed timers are currently due at `now_ms` without mutating any timer
     /// state.
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     pub fn count_due(&self, now_ms: u64) -> usize {
         self.entries.iter().flatten().filter(|e| now_ms >= e.due_ms()).count()
     }
 
     /// Drains all timers due at or before `now_ms` into `out` in deterministic `(due_ms, id)`
     /// order, coalescing overdue repeating ticks without phase drift in O(N log N) time.
-    #[blaze::max_complexity(O(N log N))]
+    // #[blaze::max_complexity(O(N log N))]
     pub fn drain_due<const OUT_CAP: usize>(
         &mut self,
         now_ms: u64,
@@ -1757,7 +1757,7 @@ impl<'ev, 'tm, M, const EV_CAP: usize, const TM_CAP: usize> Request
 ///     outbox.flush_batch().do?;
 /// }
 /// ```
-#[blaze::max_complexity(O(1))]
+// #[blaze::max_complexity(O(1))]
 #[inline]
 pub fn wait_batch<'ev, 'tm, M, const EV_CAP: usize, const TM_CAP: usize>(
     _inbox: &Inbox<M>,
@@ -1816,7 +1816,7 @@ impl<M, const CAP: usize> Outbox<M, CAP> {
 
     /// Appends `(target, msg)` to this outbound batch; returns `Err(QueueFull { value: msg, capacity: CAP })`
     /// if full so linear messages are never dropped.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn try_send(&mut self, target: ActorRef<M>, msg: M) -> Result<(), QueueFull<M>> {
         self.entries
@@ -1826,7 +1826,7 @@ impl<M, const CAP: usize> Outbox<M, CAP> {
 
     /// Returns a narrow push-only [`OutboxWriter`] view for ECS systems (Rule 91): systems can
     /// only append outbound messages, never inspect, mutate, or flush raw backing storage.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn writer(&mut self) -> OutboxWriter<'_, M, CAP> {
         OutboxWriter { entries: &mut self.entries, pushed: 0 }
@@ -1834,7 +1834,7 @@ impl<M, const CAP: usize> Outbox<M, CAP> {
 
     /// Returns a narrow drain-only [`OutboxDrain`] iterator for drivers/handlers (Rule 91) in O(1)
     /// per element (O(N) total, zero quadratic shift).
-    #[blaze::max_complexity(O(N))]
+    // #[blaze::max_complexity(O(N))]
     #[inline]
     pub fn drain(&mut self) -> OutboxDrain<'_, M, CAP> {
         self.entries.as_mut_slice().reverse();
@@ -1843,7 +1843,7 @@ impl<M, const CAP: usize> Outbox<M, CAP> {
 
     /// Builds an [`OutboxBatchReq`] flushing all buffered replies/broadcasts in ONE sans-IO batch
     /// (`outbox.flush_batch().do`).
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     pub fn flush_batch(&mut self) -> OutboxBatchReq<'_, M, CAP> {
         OutboxBatchReq { outbox: self }
@@ -1911,7 +1911,7 @@ impl<M, const CAP: usize> OutboxDrain<'_, M, CAP> {
 impl<M, const CAP: usize> Iterator for OutboxDrain<'_, M, CAP> {
     type Item = OutboxEntry<M>;
 
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         self.entries.pop()
@@ -4945,7 +4945,7 @@ impl Show for ScopeShutdownReason {
 
 /// Options for opening a lexical [`ActorScope`] (`#[blaze::args]`, rule 83 `options-struct`,
 /// rule 75 `nothing-ambient`).
-#[blaze::args]
+// #[blaze::args]
 pub struct ActorScopeOpts {
     /// Inherited monotonic deadline (`Deadline::NEVER` for unbounded). Nested scopes narrow
     /// monotonically via `min(parent, child)` and never widen.

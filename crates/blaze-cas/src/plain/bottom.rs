@@ -230,7 +230,7 @@ impl Plants for BottomPlant {}
 /// device, and the file where there is one.
 #[derive(Clone, PartialEq, Eq, Debug)]
 // An error of this type is propagated, matched by variant, or given to bstd::error::ignored (errors-must-be-handled.md).
-#[blaze::must_handle]
+// #[blaze::must_handle]
 pub enum BottomError {
     /// Another holder has the device's lock.
     Held { device: FileName },

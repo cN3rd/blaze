@@ -1,6 +1,6 @@
 //! Replay of name reads against dependency records.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};

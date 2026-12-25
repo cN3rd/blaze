@@ -26,7 +26,7 @@
 //! private layer (D100 point 8; blaze-tier key.rs `OptimizedKeyIn::observed`), which is the
 //! optimizer's to key, not this machine's.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;

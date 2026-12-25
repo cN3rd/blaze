@@ -15,7 +15,7 @@
 //!   shallowest before falling back to `active_gen` — rejecting any path traversal (`..`, `.`,
 //!   NUL, relative paths, or empty segments).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;

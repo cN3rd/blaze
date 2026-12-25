@@ -4351,6 +4351,7 @@ dependencies = [
  "blaze-zir",
  "clap",
  "const-hex",
+ "rustc_lexer",
  "serde_json",
  "sha2",
  "toml",

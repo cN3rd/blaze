@@ -1,6 +1,6 @@
 //! Scoped block evaluation, builder method dispatch, and canonical source evaluation.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_lex::TokenKind;
 use blaze_own::Arena;

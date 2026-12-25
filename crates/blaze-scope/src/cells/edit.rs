@@ -27,7 +27,7 @@
 //! The driver never chooses a whole solve: a caller that solves the crate whole on
 //! `NotIncremental` decides so itself and reports the reason with the run (rule 3).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_id::{ContentId, ItemKey};
 use crate::guarded::GuardedVec;

@@ -17,8 +17,6 @@
 //!
 //! Without the piece: "unresolved import `blaze_export::native_so`".
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use blaze_own::cap::VecCompat;
 mod common;

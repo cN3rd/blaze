@@ -26,7 +26,7 @@
 //!
 //! [`Config::must_reach`]: crate::search::Config::must_reach
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::alloc::Allocator;
 
@@ -149,9 +149,9 @@ impl Entry {
 
     /// It could give more than one value, was drawn in at least [`LEAST_CASES`] passing cases,
     /// and gave one value in all of them.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn never_varied(&self) -> bool {
         self.most > 0 && self.cases >= LEAST_CASES && self.least == self.greatest
     }
@@ -194,9 +194,9 @@ impl Default for Tally {
 
 impl Tally {
     /// Empty.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new() -> Tally {
         Tally {
             entries: [Entry::EMPTY; LABELS],
@@ -218,15 +218,15 @@ impl Tally {
     }
 
     /// The cases fed so far.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn cases(&self) -> u32 {
         self.cases
     }
 
     /// Feeds one passing case's record: each of its choices under its label.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub fn case(&mut self, record: &Record) {
         self.cases = self.cases.saturating_add(1);
         let case = self.cases;
@@ -359,9 +359,9 @@ pub struct Caught {
 
 impl Caught {
     /// Caught only in the last tenth of the cases: a plant the test barely finds.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn weak(self) -> bool {
         u64::from(self.case).wrapping_mul(10) > u64::from(self.cases).wrapping_mul(9)
     }

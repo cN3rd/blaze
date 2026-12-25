@@ -1089,9 +1089,9 @@ pub(crate) fn write_out(stream: crate::out::Stream, parts: &[&[u8]]) -> Result<(
 }
 
 /// The process's id.
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub(crate) fn process_id() -> u32 {
     #[cfg(unix)]
     {
@@ -1118,9 +1118,9 @@ pub(crate) fn exit(status: i32) -> ! {
 pub(crate) type ThreadMark = u64;
 
 /// The calling thread's mark.
-#[blaze::nopanic]
-#[blaze::noalloc]
-#[blaze::nonblocking]
+// #[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nonblocking]
 pub(crate) fn thread_mark() -> ThreadMark {
     #[cfg(unix)]
     {
@@ -1134,9 +1134,9 @@ pub(crate) fn thread_mark() -> ThreadMark {
 
 /// Whether the calling thread is unwinding: a debug check in a destructor says nothing then,
 /// since a second panic would abort the process.
-#[blaze::nopanic(trusted = "std::thread::panicking reads the per-thread panic counter without panicking")]
-#[blaze::noalloc(trusted = "std::thread::panicking reads the per-thread panic counter without allocating")]
-#[blaze::nonblocking(trusted = "std::thread::panicking reads the per-thread panic counter without blocking")]
+// #[blaze::nopanic(trusted = "std::thread::panicking reads the per-thread panic counter without panicking")]
+// #[blaze::noalloc(trusted = "std::thread::panicking reads the per-thread panic counter without allocating")]
+// #[blaze::nonblocking(trusted = "std::thread::panicking reads the per-thread panic counter without blocking")]
 pub(crate) fn panicking() -> bool {
     std::thread::panicking()
 }

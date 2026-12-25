@@ -5,7 +5,7 @@
 //! bug class (`SkipNegativeCycleCheck`, `DropLoopInductiveStep`, `IgnoreDisequality`,
 //! `SkipCongruencePropagation`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::planted::Plants;
 

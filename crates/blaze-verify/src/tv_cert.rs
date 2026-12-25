@@ -12,7 +12,7 @@
 //!   (Rule 74 `verify-once`) into canonical `Op::Assume` proof hints for `blaze_lir::simplify`'s
 //!   bounds-check and dead-branch elimination passes.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt::{self, Write};
 

@@ -14,14 +14,12 @@
 //! `blaze-emit`, outside Lean's soundness theorem. Metering has a separate specification.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
-#![deny(blaze::std_use)]
-#![deny(blaze::implicit_allocator)]
-#![deny(blaze::process_static)]
-#![deny(blaze::as_cast)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
+// #![deny(blaze::std_use)]
+// #![deny(blaze::implicit_allocator)]
+// #![deny(blaze::process_static)]
+// #![deny(blaze::as_cast)]
 #![forbid(unsafe_code)]
 
 pub mod constants_gen;

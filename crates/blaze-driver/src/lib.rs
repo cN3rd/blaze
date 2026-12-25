@@ -1,9 +1,7 @@
 //! Sans-IO front-end services shared by the CLI and embedders.
 //! Function guarantees are resolved from [`world_hooks::FrontFunction`].
 #![no_std]
-#![feature(register_tool)]
-#![register_tool(blaze)]
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 
 pub mod body_batch;

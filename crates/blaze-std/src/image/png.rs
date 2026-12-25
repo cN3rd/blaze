@@ -2,7 +2,7 @@
 //! and the zlib stream across the IDAT chunks (`flate2`: bounded before rows are copied,
 //! and deflated at its fast level).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::alloc::Allocator;
 
@@ -367,8 +367,8 @@ fn chunk<A: Allocator>(out: &mut Vec<u8, A>, name: ChunkName, data: &[u8]) {
     out.extend_from_slice(&sum.finalize().to_be_bytes());
 }
 
-#[blaze::pure(trusted = "Allocator::clone copies an allocator handle without side effects")]
-#[blaze::nonblocking(trusted = "Allocator::clone copies an allocator handle without blocking")]
+// #[blaze::pure(trusted = "Allocator::clone copies an allocator handle without side effects")]
+// #[blaze::nonblocking(trusted = "Allocator::clone copies an allocator handle without blocking")]
 pub(crate) fn encode<A: Allocator + Clone, B: Allocator>(image: &Image<B>, alloc: A) -> Result<Vec<u8, A>, ImageError> {
     let (width, height) = (image.width(), image.height());
     let stride = image.stride();

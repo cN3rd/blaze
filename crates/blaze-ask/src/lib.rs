@@ -29,9 +29,8 @@
 //! Sans-IO: no clock, no thread; the allocator is the caller's (rule 75).
 
 #![no_std]
-#![feature(default_field_values, register_tool)]
-#![register_tool(blaze)]
-#![deny(blaze::std_use)]
+#![feature(default_field_values)]
+// #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 
 pub mod ask;

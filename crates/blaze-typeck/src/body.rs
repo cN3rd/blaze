@@ -6,7 +6,7 @@
 //! every other path is a `BodyPath` the driver resolves through the world. Desugarings (`for`,
 //! `while`, `?`, `async`) arrive as the lowering gives them, in terms of these nodes.
 
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;

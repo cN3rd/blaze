@@ -1,6 +1,6 @@
 //! The point CFG and the solver's bounded, duplicate-free worklist. Facts are seeded
 //! even in disconnected blocks, so reverse postorder covers the whole DFS forest.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::alloc::Allocator;
 

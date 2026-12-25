@@ -1,7 +1,7 @@
 //! The chain of read-lists under a base, the lookup through it and the filing into it: the
 //! rule is in the crate's doc.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;

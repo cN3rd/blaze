@@ -1,7 +1,7 @@
 //! Shared CLI edge helpers (usage text truncation, `--color` choice, and explicit `bstd::env::Env`
 //! reads) shared by lean core `blaze` and sibling tool binaries.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use core::fmt;
 

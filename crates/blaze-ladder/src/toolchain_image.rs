@@ -25,7 +25,7 @@
 //!   `ContentId::of(TOOLCHAIN_IMAGE_CHECKSUM_DOMAIN, &bytes[..bytes.len() - 32])`, verified ONCE
 //!   on [`VerifiedToolchainImage::open`] (Rule 74).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;

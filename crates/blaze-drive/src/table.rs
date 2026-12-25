@@ -27,7 +27,7 @@ pub trait Hashed: Copy + Eq {
 }
 
 /// Select the low pointer-width bits, independent of host byte order.
-#[blaze::pure]
+// #[blaze::pure]
 fn home(hash: u64, mask: usize) -> usize {
     usize::from_le_bytes(crate::key::low_bytes(&hash.to_le_bytes())) & mask
 }

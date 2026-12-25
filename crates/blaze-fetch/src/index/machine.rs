@@ -30,7 +30,7 @@
 //! The answer is plain rows, read in place from the records ([`IndexView`]). No resolver reads
 //! them today: blaze-resolve, which did, was deleted with the cargo layer (2544cddab3).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;

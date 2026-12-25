@@ -3,7 +3,7 @@
 //! short-circuiting (`<0.3 ms` repeated prompt hooks), and zero-injection shell escaping for
 //! `bash`, `zsh`, and `fish`.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{Arena, LinearGuard, cap::String};
 use blaze_text::{Put, Writes};

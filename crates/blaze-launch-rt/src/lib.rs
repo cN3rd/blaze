@@ -55,12 +55,10 @@
 // shadow stack of spans (observe.rs `SHADOW`).
 #![feature(thread_local)]
 // `#![blaze::trust]` below names blaze's tool; inert under rustc.
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::trust(
-    unsafe,
-    reason = "a launcher runs code it placed itself: memory that code runs from (an anonymous write view remapped read+execute at the code address on macOS, a memfd mapped twice on Linux), its own machine code (gates, stubs, the resolver, the observe stubs), slot words, body words and thread-locals the program's threads read, the counter table and mark bitmap they write, `dlsym` and the system's unwinder; the control thread is the only writer of code and of every word, and writes code only where nothing can be running"
-)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "a launcher runs code it placed itself: memory that code runs from (an anonymous write view remapped read+execute at the code address on macOS, a memfd mapped twice on Linux), its own machine code (gates, stubs, the resolver, the observe stubs), slot words, body words and thread-locals the program's threads read, the counter table and mark bitmap they write, `dlsym` and the system's unwinder; the control thread is the only writer of code and of every word, and writes code only where nothing can be running"
+// )]
 #![feature(allocator_ext)]
 
 // Process-owned records, argv and debugger registrations can outlive a run.

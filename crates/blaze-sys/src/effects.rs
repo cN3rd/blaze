@@ -51,72 +51,72 @@ impl DomainMask {
 
     /// Constructs a [`DomainMask`] from its raw 8-bit representation.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn from_bits(bits: u8) -> DomainMask {
         DomainMask(bits)
     }
 
     /// Raw 8-bit mask.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn bits(self) -> u8 {
         self.0
     }
 
     /// Returns `true` iff no domain bits are set.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
     /// Returns `true` iff every bit of `flag` is present in `self`.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn contains(self, flag: DomainMask) -> bool {
         (self.0 & flag.0) == flag.0
     }
 
     /// Set union (`self ∪ other`).
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn union(self, other: DomainMask) -> DomainMask {
         DomainMask(self.0 | other.0)
     }
 
     /// Set intersection (`self ∩ other`).
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn intersection(self, other: DomainMask) -> DomainMask {
         DomainMask(self.0 & other.0)
     }
 
     /// Set difference (`self \ other`).
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn difference(self, other: DomainMask) -> DomainMask {
         DomainMask(self.0 & !other.0)
     }
 
     /// Returns `true` iff `self ⊆ allowed`.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn is_subset_of(self, allowed: DomainMask) -> bool {
         (self.0 & !allowed.0) == 0
     }
 
     /// Returns `true` iff any suspending domain (`FS`, `NET`, `PROC`, `SYNC`) is set.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn requires_suspend(self) -> bool {
         (self.0 & Self::SUSPENDING.0) != 0
     }
@@ -172,8 +172,8 @@ pub enum PolicyPlant {
 }
 
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn apply_plant(allowed: DomainMask, plant: PolicyPlant) -> DomainMask {
     match plant {
         PolicyPlant::None => allowed,
@@ -268,8 +268,8 @@ impl WindowsConfinementPolicy {
     /// Converts this confinement policy into Windows [`crate::windows::confine::JobLimits`]
     /// capped at `job_memory_bytes`.
     #[cfg(target_os = "windows")]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn job_limits(self, job_memory_bytes: usize) -> crate::windows::confine::JobLimits {
         crate::windows::confine::JobLimits {
             kill_on_close: self.kill_on_job_close,
@@ -285,16 +285,16 @@ impl WindowsConfinementPolicy {
 
 /// Synthesizes a minimal Windows Job Object + AppContainer confinement policy permitting only
 /// the kernel domains in `allowed`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn synthesize_windows_policy(allowed: DomainMask) -> WindowsConfinementPolicy {
     synthesize_windows_policy_with(allowed, PolicyPlant::None)
 }
 
 /// Synthesizes a Windows confinement policy with an explicit [`PolicyPlant`] for planted-bug
 /// oracle testing.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn synthesize_windows_policy_with(
     allowed: DomainMask,
     plant: PolicyPlant,
@@ -328,8 +328,8 @@ pub struct LinuxSyscallSpec {
 impl LinuxSyscallSpec {
     /// Returns this syscall's number on `arch`.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn nr(&self, arch: SeccompArch) -> u32 {
         match arch {
             SeccompArch::Aarch64 => self.aarch64,
@@ -408,16 +408,16 @@ impl DeniedSyscalls {
 
     /// Number of denied syscalls.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn len(&self) -> usize {
         self.len
     }
 
     /// Returns `true` iff no classified syscalls are denied.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -443,8 +443,8 @@ impl AsRef<[u32]> for DeniedSyscalls {
 }
 
 /// Looks up the owning [`DomainMask`] of a Linux syscall number on `arch`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn linux_syscall_domain(nr: u32, arch: SeccompArch) -> Option<DomainMask> {
     let mut rest = LINUX_SYSCALL_TABLE;
     while let Some((spec, tail)) = rest.split_first() {
@@ -467,16 +467,16 @@ pub fn linux_syscall_nr(name: &str, arch: SeccompArch) -> Option<u32> {
 }
 
 /// Returns the inline list of classified Linux syscalls denied under `allowed` on `arch`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn denied_linux_syscalls(allowed: DomainMask, arch: SeccompArch) -> DeniedSyscalls {
     denied_linux_syscalls_with(allowed, arch, PolicyPlant::None)
 }
 
 /// Returns the inline list of classified Linux syscalls denied under `allowed` on `arch` with an
 /// explicit [`PolicyPlant`] for planted-bug oracle testing.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn denied_linux_syscalls_with(
     allowed: DomainMask,
     arch: SeccompArch,
@@ -505,16 +505,16 @@ pub const fn denied_linux_syscalls_with(
 /// Returns `true` iff Linux syscall `nr` on `arch` is permitted under `allowed`.
 ///
 /// Unclassified syscalls are denied by default (fail-closed).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn is_linux_syscall_allowed(nr: u32, allowed: DomainMask, arch: SeccompArch) -> bool {
     is_linux_syscall_allowed_with(nr, allowed, arch, PolicyPlant::None)
 }
 
 /// Returns `true` iff Linux syscall `nr` on `arch` is permitted under `allowed`, with an explicit
 /// [`PolicyPlant`] for planted-bug oracle testing.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn is_linux_syscall_allowed_with(
     nr: u32,
     allowed: DomainMask,
@@ -579,8 +579,8 @@ const SECCOMP_EPERM: u32 = 1;
 
 /// Returns the Linux `AUDIT_ARCH_*` word for `arch`.
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn audit_arch(arch: SeccompArch) -> u32 {
     match arch {
         SeccompArch::Aarch64 => AUDIT_ARCH_AARCH64,
@@ -598,24 +598,24 @@ pub struct BpfProgram {
 impl BpfProgram {
     /// Compiled instructions in execution order.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn as_slice(&self) -> &[BpfInsn] {
         self.insns.get(..self.len).unwrap_or_default()
     }
 
     /// Number of instructions in this program.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn len(&self) -> usize {
         self.len
     }
 
     /// Returns `true` iff this program contains zero instructions.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -649,16 +649,16 @@ pub enum BpfVerdict {
 /// 3. For each denied syscall number in [`denied_linux_syscalls`]`(allowed, arch)`:
 ///    `BPF_JMP | BPF_JEQ | BPF_K` -> `SECCOMP_RET_ERRNO | EPERM` (`0x0005_0001`).
 /// 4. Default fallthrough: `SECCOMP_RET_ALLOW` (`0x7fff_0000`).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn compile_seccomp_bpf(allowed: DomainMask, arch: SeccompArch) -> BpfProgram {
     compile_seccomp_bpf_with(allowed, arch, PolicyPlant::None)
 }
 
 /// Compiles a Linux Classic-BPF seccomp filter enforcing `allowed` on `arch` with an explicit
 /// [`PolicyPlant`] for planted-bug oracle testing.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn compile_seccomp_bpf_with(
     allowed: DomainMask,
     arch: SeccompArch,
@@ -732,8 +732,8 @@ pub const fn compile_seccomp_bpf_with(
 }
 
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn insn_at(mut insns: &[BpfInsn], mut index: usize) -> Option<BpfInsn> {
     while let Some((&head, tail)) = insns.split_first() {
         if index == 0 {
@@ -746,8 +746,8 @@ const fn insn_at(mut insns: &[BpfInsn], mut index: usize) -> Option<BpfInsn> {
 }
 
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn u8_to_usize(v: u8) -> usize {
     crate::u32_to_usize(u32::from_le_bytes([v, 0, 0, 0]))
 }
@@ -757,8 +757,8 @@ const fn u8_to_usize(v: u8) -> usize {
 /// Strictly bounded to at most `prog.len()` steps (rule 18); returns
 /// [`BpfVerdict::InvalidProgram`] on empty programs, out-of-bounds jumps, unsupported opcodes or
 /// load offsets, unknown return actions, or falling off the end without returning.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn eval_seccomp_bpf(prog: &BpfProgram, arch_word: u32, nr: u32) -> BpfVerdict {
     let len = prog.len;
     if len == 0 || len > MAX_BPF_INSNS {

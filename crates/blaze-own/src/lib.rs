@@ -101,18 +101,16 @@
 // element by element.
 #![feature(min_specialization, trusted_len, trivial_clone)]
 // blaze's lints (`blaze::trust`) name their tool; inert under rustc.
-#![feature(register_tool, custom_inner_attributes)]
 // Rule 83's defaulted tunables in an options struct.
 #![feature(default_field_values)]
 #![feature(try_reserve_kind)]
 #![feature(btreemap_alloc)]
-#![register_tool(blaze)]
 // The ambient lint reads crate attributes. Outside tests, no_std keeps std scoped to mod host.
-#![expect(blaze::std_use, reason = "the std feature bridges std::alloc::Global, OsStr, and Path in mod host")]
-#![blaze::trust(
-    unsafe,
-    reason = "the owning types themselves: a buffer's allocation and its initialized prefix (`RawBuf`, `soa::RawSoa`), a box's block, a counted block's header and value; each block names the invariant it relies on"
-)]
+// #![expect(blaze::std_use, reason = "the std feature bridges std::alloc::Global, OsStr, and Path in mod host")]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "the owning types themselves: a buffer's allocation and its initialized prefix (`RawBuf`, `soa::RawSoa`), a box's block, a counted block's header and value; each block names the invariant it relies on"
+// )]
 
 // Tests compare against std's types and use its threads.
 #[cfg(test)]

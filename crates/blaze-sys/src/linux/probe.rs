@@ -212,8 +212,8 @@ pub enum Fact {
 }
 
 impl Fact {
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     const fn metadata(self) -> (&'static str, &'static str, &'static str) {
         match self {
             Fact::Ring => ("ring", "5.1", "io_uring_setup(1, {0})"),
@@ -243,22 +243,22 @@ impl Fact {
     }
 
     /// The fact's name, as the profile line prints it.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn name(self) -> &'static str {
         self.metadata().0
     }
 
     /// The kernel the fact's interface came in.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn since(self) -> &'static str {
         self.metadata().1
     }
 
     /// The call its probe makes.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn probe(self) -> &'static str {
         self.metadata().2
     }
@@ -279,8 +279,8 @@ pub enum Presence {
 
 impl Presence {
     /// `yes`, `no` or `denied`, as the profile line prints it.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn name(self) -> &'static str {
         match self {
             Presence::Absent => "no",
@@ -290,8 +290,8 @@ impl Presence {
     }
 
     /// Whether it can be used.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn present(self) -> bool {
         matches!(self, Presence::Present)
     }
@@ -393,8 +393,8 @@ pub enum RingFutex {
 
 impl RingFutex {
     /// `sound`, `lost-wake`, `absent` or `denied`, as the profile line prints it.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn name(self) -> &'static str {
         match self {
             RingFutex::Absent => "absent",
@@ -439,86 +439,86 @@ const OP_WAITID: u8 = 50;
 
 impl RingFacts {
     /// A write from a registered buffer (`IORING_OP_WRITE_FIXED`, 5.1).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn write_fixed(&self) -> bool {
         self.op(OP_WRITE_FIXED)
     }
 
     /// A poll of one descriptor as a request (`IORING_OP_POLL_ADD`, 5.1).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn poll_add(&self) -> bool {
         self.op(OP_POLL_ADD)
     }
 
     /// A timeout as a request (`IORING_OP_TIMEOUT`, 5.4).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn timeout(&self) -> bool {
         self.op(OP_TIMEOUT)
     }
 
     /// A cancel of a request by its `user_data` (`IORING_OP_ASYNC_CANCEL`, 5.5).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn async_cancel(&self) -> bool {
         self.op(OP_ASYNC_CANCEL)
     }
 
     /// Linked timeouts (`IORING_OP_LINK_TIMEOUT`, 5.5).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn link_timeout(&self) -> bool {
         self.op(OP_LINK_TIMEOUT)
     }
 
     /// Updates of the registered file table by request (`IORING_OP_FILES_UPDATE`, 5.6). Opens
     /// straight into the table (5.15) have no operation of their own: the probe cannot say.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn files_update(&self) -> bool {
         self.op(OP_FILES_UPDATE)
     }
 
     /// A direct descriptor installed as a normal one (`IORING_OP_FIXED_FD_INSTALL`, 6.8).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn fixed_fd_install(&self) -> bool {
         self.op(OP_FIXED_FD_INSTALL)
     }
 
     /// The driver passthrough command, NVMe's among them (`IORING_OP_URING_CMD`, 6.0).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn uring_cmd(&self) -> bool {
         self.op(OP_URING_CMD)
     }
 
     /// Zero-copy send (`IORING_OP_SEND_ZC`, 6.0).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn send_zc(&self) -> bool {
         self.op(OP_SEND_ZC)
     }
 
     /// Multishot `recvmsg` (`IORING_OP_RECVMSG`, 6.0, paired with `IORING_RECV_MULTISHOT`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn recvmsg_multishot(&self) -> bool {
         self.op(OP_RECVMSG_MULTISHOT)
     }
 
     /// Hardware zero-copy receive (`IORING_OP_RECV_ZC`, 6.15+).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn recv_zc(&self) -> bool {
         self.op(OP_RECV_ZC)
     }
 
     /// A child's exit as a request (`IORING_OP_WAITID`, 6.7).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn waitid(&self) -> bool {
         self.op(OP_WAITID)
     }
@@ -543,45 +543,45 @@ impl RingFacts {
     }
 
     /// Whether a ring can be made, and if not, why.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn state(&self) -> RingState {
         self.state
     }
 
     /// Whether a ring can be made.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn present(&self) -> bool {
         matches!(self.state, RingState::Present)
     }
 
     /// The features the setup reported (`IORING_FEAT_*`); 0 without a ring.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn features(&self) -> u32 {
         self.features
     }
 
     /// Whether the kernel answered the probe of its operations (5.6). Without it every
     /// operation reads as not supported.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn probed(&self) -> bool {
         self.probed
     }
 
     /// How many operations this kernel numbers.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn known_ops(&self) -> u16 {
         self.known
     }
 
     /// How many of them it supports (some are compiled out, the network ones without
     /// `CONFIG_NET`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn supported_ops(&self) -> u16 {
         let mut count = 0u16;
         for &byte in &self.ops {
@@ -593,23 +593,23 @@ impl RingFacts {
     }
 
     /// Whether operation `op` (`IORING_OP_*`) is supported.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn op(&self, op: u8) -> bool {
         self.ops.get(usize::from(op >> 3)).is_some_and(|byte| byte & 1u8.rotate_left(u32::from(op & 7)) != 0)
     }
 
     /// Futex waits and wakes as requests (`IORING_OP_FUTEX_WAIT` and `_WAKE`, 6.7).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn futex(&self) -> bool {
         self.op(OP_FUTEX_WAIT) && self.op(OP_FUTEX_WAKE)
     }
 
     /// Whether `SUBMIT_ALL | R_DISABLED | SINGLE_ISSUER | DEFER_TASKRUN` (blaze's thread wait
     /// ring, 6.1) are all known to the kernel and allowed.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn wait_ring_flags(&self) -> bool {
         self.wait_ring_flags.present()
     }
@@ -617,8 +617,8 @@ impl RingFacts {
     /// Whether a registered wait region (`IORING_REGISTER_MEM_REGION` with
     /// `IORING_MEM_REGION_REG_WAIT_ARG`, 6.13; with it `IORING_ENTER_EXT_ARG_REG`, 6.13, and
     /// `IORING_ENTER_ABS_TIMER`, 6.12) can be made and is allowed.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn mem_region(&self) -> bool {
         self.mem_region.present()
     }
@@ -682,93 +682,93 @@ pub(super) const CALL_FACTS: [Fact; 13] = [
 
 impl KernelFacts {
     /// `futex_waitv` (5.16).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn futex_waitv(&self) -> bool {
         self.calls & FUTEX_WAITV != 0
     }
 
     /// `close_range` (5.9).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn close_range(&self) -> bool {
         self.calls & CLOSE_RANGE != 0
     }
 
     /// `clone3` (5.3).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn clone3(&self) -> bool {
         self.calls & CLONE3 != 0
     }
 
     /// `openat2` (5.6).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn openat2(&self) -> bool {
         self.calls & OPENAT2 != 0
     }
 
     /// `statx` (4.11).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn statx(&self) -> bool {
         self.calls & STATX != 0
     }
 
     /// `pidfd_open` (5.3).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn pidfd_open(&self) -> bool {
         self.calls & PIDFD_OPEN != 0
     }
 
     /// `pidfd_send_signal` (5.1).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn pidfd_send_signal(&self) -> bool {
         self.calls & PIDFD_SEND_SIGNAL != 0
     }
 
     /// `copy_file_range` (4.5).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn copy_file_range(&self) -> bool {
         self.calls & COPY_FILE_RANGE != 0
     }
 
     /// `memfd_secret` (5.14, and enabled).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn memfd_secret(&self) -> bool {
         self.calls & MEMFD_SECRET != 0
     }
 
     /// `cachestat` (6.5).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn cachestat(&self) -> bool {
         self.calls & CACHESTAT != 0
     }
 
     /// `mseal` (6.10).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn mseal(&self) -> bool {
         self.calls & MSEAL != 0
     }
 
     /// `prctl(PR_GET_AUXV)` (6.4): what `facts::Aux::for_top_level` takes.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn get_auxv(&self) -> bool {
         self.calls & GET_AUXV != 0
     }
 
     /// `prctl(PR_FUTEX_HASH)` (6.16): the kernel gives processes private futex hashes, and
     /// this one may ask for its own (`slot::install_private_hash`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn futex_hash(&self) -> bool {
         self.calls & FUTEX_HASH != 0
     }
@@ -879,7 +879,7 @@ impl UringProbe {
 
 /// `struct io_uring_sqe`, as the probe ring and the tests fill it. The driver's and the wait
 /// ring's rings keep their own (uring.rs's doc: the rings stay the driver's).
-#[expect(blaze::unwired, reason = "wired: a kernel ABI layout whose fields the kernel reads, not Rust")]
+// #[expect(blaze::unwired, reason = "wired: a kernel ABI layout whose fields the kernel reads, not Rust")]
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(super) struct Sqe {
@@ -901,7 +901,7 @@ pub(super) struct Sqe {
 
 /// `struct io_uring_cqe` (without the 32-byte form's tail, which the probe ring does not ask
 /// for).
-#[expect(blaze::unwired, reason = "wired: a kernel ABI layout whose fields the kernel writes, not Rust")]
+// #[expect(blaze::unwired, reason = "wired: a kernel ABI layout whose fields the kernel writes, not Rust")]
 #[derive(Clone, Copy)]
 #[repr(C)]
 struct Cqe {
@@ -953,8 +953,8 @@ impl Sqe {
 
     /// `IORING_OP_FUTEX_WAIT` on `word` (this process's, 32 bits) while it holds `expected`,
     /// woken by a wake of any bit.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) fn futex_wait(word: &AtomicU32, expected: u32, user_data: u64) -> Sqe {
         Sqe {
             opcode: OP_FUTEX_WAIT,
@@ -968,8 +968,8 @@ impl Sqe {
     }
 
     /// `IORING_OP_ASYNC_CANCEL` of the request whose `user_data` is `target`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) fn cancel(target: u64, user_data: u64) -> Sqe {
         Sqe { opcode: OP_ASYNC_CANCEL, addr: target, user_data, ..Sqe::ZERO }
     }
@@ -989,8 +989,8 @@ impl Completion {
     pub(super) const NONE: Completion = Completion { user_data: 0, res: 0 };
 
     /// Sign-extend the CQE so only Linux's negated errno range names an error.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) fn answer(self) -> Answer {
         match raw::check(raw::signed(self.res)) {
             Ok(value) => Answer::Value(value),
@@ -1008,8 +1008,8 @@ struct Mapping {
 impl Mapping {
     /// `len` bytes read-write: of `file` at `offset` (shared, populated), or anonymous and
     /// private for `None`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn new(len: usize, file: Option<Fd>, offset: u64) -> Result<Mapping, Errno> {
         let flags = match file {
             Some(_) => MapFlags::SHARED.with(MapFlags::POPULATE),
@@ -1022,8 +1022,8 @@ impl Mapping {
     }
 
     /// Ordinary exits report munmap errors. Never retry a consumed mapping.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn unmap(self) -> Result<(), Errno> {
         let at = self.at;
         let len = self.len;
@@ -1033,8 +1033,8 @@ impl Mapping {
     }
 
     /// The `u32` at `offset` as an atomic: `None` past the end or misaligned.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn word(&self, offset: u32) -> Option<&AtomicU32> {
         const ALIGN_MASK: usize = align_of::<AtomicU32>() - 1;
         let offset = raw::unsigned(offset);
@@ -1084,8 +1084,8 @@ const OFF_SQ_RING: u64 = 0;
 const OFF_SQES: u64 = 0x1000_0000;
 
 /// The wait ring's setup flags (blaze-core `wait/ring.rs`), enabled at once.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn wait_ring_setup() -> SetupFlags {
     SetupFlags::SUBMIT_ALL.with(SetupFlags::SINGLE_ISSUER).with(SetupFlags::DEFER_TASKRUN)
 }
@@ -1093,8 +1093,8 @@ fn wait_ring_setup() -> SetupFlags {
 impl ProbeRing {
     /// A ring of `entries` with the wait ring's flags, enabled, its queues mapped (one mapping
     /// for both rings: `IORING_FEAT_SINGLE_MMAP`, 5.4, which every kernel with these flags has).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) fn new(entries: u32) -> Result<ProbeRing, Errno> {
         let mut params = UringParams { flags: wait_ring_setup().bits(), ..UringParams::default() };
         let fd = io_uring_setup(entries, &mut params)?;
@@ -1139,8 +1139,8 @@ impl ProbeRing {
     }
 
     /// Writes `sqe` for the next enter to submit: false where the ring is full.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) fn push(&mut self, sqe: Sqe) -> bool {
         let (Some(head), Some(tail)) = (self.rings.word(self.sq_head), self.rings.word(self.sq_tail)) else {
             return false;
@@ -1170,8 +1170,8 @@ impl ProbeRing {
     /// Every futex word must remain live and atomically accessible while the kernel
     /// can read it. These waits compare during submission, then queue by private address
     /// key. Cancellation uses only user_data. Closing a descriptor does not await CQEs.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) unsafe fn enter(&self, to_submit: u32, min: u32, most: Duration) -> Result<u32, Errno> {
         let wait = EnterWait { left: Some(Timespec::from_duration(most)), mask: None };
         let (flags, wait) = if min > 0 { (EnterFlags::GET_EVENTS, Some(&wait)) } else { (EnterFlags::NONE, None) };
@@ -1182,8 +1182,8 @@ impl ProbeRing {
 
     /// Takes every completion posted into `room` (one beyond its room is taken and dropped):
     /// how many were written.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) fn completions(&self, room: &mut [Completion]) -> usize {
         let (Some(head_word), Some(tail_word)) = (self.rings.word(self.cq_head), self.rings.word(self.cq_tail)) else {
             return 0;
@@ -1210,8 +1210,8 @@ impl ProbeRing {
     }
 
     /// Closes the ring, then unmaps its queues.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub(super) fn close(self) -> Result<(), Errno> {
         let ProbeRing { fd, rings, sqes, .. } = self;
         let closed = close(fd);
@@ -1238,8 +1238,8 @@ pub(super) enum HashStep {
 
 /// Gives this process a private futex hash where the kernel makes them and it has none: the
 /// one home of the guard's call, used by the ring futex probe and `slot::install_private_hash`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(super) fn ensure_private_hash() -> Result<HashStep, Errno> {
     // SAFETY: `PR_FUTEX_HASH_GET_SLOTS` reads no memory of the caller's.
     let slots = unsafe { raw::syscall5(nr::PRCTL, PR_FUTEX_HASH, PR_FUTEX_HASH_GET_SLOTS, 0, 0, 0) };
@@ -1260,8 +1260,8 @@ pub(super) fn ensure_private_hash() -> Result<HashStep, Errno> {
 }
 
 /// Whether `errno` is in `list`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn listed(list: &[Errno], errno: Errno) -> bool {
     let mut at = 0usize;
     while let Some(&each) = list.get(at) {
@@ -1275,8 +1275,8 @@ fn listed(list: &[Errno], errno: Errno) -> bool {
 
 /// A system call's probe read: `ENOSYS` absent, `EPERM`/`EACCES` denied, an error of
 /// `present` present, anything else the [`ProbeError`] naming `fact`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn answered(fact: Fact, result: usize, present: &[Errno]) -> Result<Presence, ProbeError> {
     match raw::check(result) {
         Err(Errno::NoSys) => Ok(Presence::Absent),
@@ -1290,8 +1290,8 @@ fn answered(fact: Fact, result: usize, present: &[Errno]) -> Result<Presence, Pr
 /// The ring's facts: one throwaway ring of one entry, probed for its operations and closed,
 /// then one with the wait ring's flags, disabled, on which the wait region is registered,
 /// closed.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn probe_ring() -> Result<RingFacts, ProbeError> {
     let mut params = UringParams::default();
     let ring = match io_uring_setup(1, &mut params) {
@@ -1339,8 +1339,8 @@ pub fn probe_ring() -> Result<RingFacts, ProbeError> {
 /// registered as the wait region (6.13; a disabled ring is the one the kernel takes it on),
 /// then the ring closed and the region unmapped. Without the flags, the region is absent too:
 /// it came later (6.13 against 6.1).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn probe_wait_ring() -> Result<(Presence, Presence), ProbeError> {
     let region_failed = |errno| ProbeError { fact: Fact::RingMemRegion, answer: Answer::Errno(errno) };
     // Made before the ring, so it is unmapped after the ring closes (locals drop in reverse).
@@ -1396,8 +1396,8 @@ fn probe_wait_ring() -> Result<(Presence, Presence), ProbeError> {
 /// the process's first private futex hash installed under it, and a plain wake that counts.
 /// Bounded: every end of the request is taken within [`RING_FUTEX_BOUND`] or is a
 /// [`ProbeError`].
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn probe_ring_futex(ring: &RingFacts) -> Result<RingFutex, ProbeError> {
     match ring.state {
         RingState::Denied(_) => return Ok(RingFutex::Denied),
@@ -1501,8 +1501,8 @@ const CANCEL: u64 = 2;
 
 /// An enter that waited for the request's end: its time running out, or a signal, is the
 /// probe's failure (no retry: the probe runs once, before any thread).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn end_within(entered: Result<u32, Errno>) -> Result<(), Answer> {
     match entered {
         Ok(_) | Err(Errno::Busy) => Ok(()),
@@ -1511,8 +1511,8 @@ fn end_within(entered: Result<u32, Errno>) -> Result<(), Answer> {
 }
 
 /// Every system call probe: the calls present and the calls denied.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn probe_calls() -> Result<(u16, u16), ProbeError> {
     let none = arg(Fd::new(-1));
     let mut calls = 0u16;
@@ -1594,8 +1594,8 @@ fn probe_calls() -> Result<(u16, u16), ProbeError> {
 }
 
 /// Landlock's fact, from [`landlock_abi`].
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn probe_landlock() -> Result<Landlock, ProbeError> {
     match landlock_abi() {
         Ok(abi) => Ok(Landlock::Abi(abi)),
@@ -1608,8 +1608,8 @@ fn probe_landlock() -> Result<Landlock, ProbeError> {
 
 /// `bytes` written into `out` from `at`; what does not fit is not written (the callers'
 /// offsets are constants within [`ENCODED`]).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn put(out: &mut [u8], at: usize, bytes: &[u8]) {
     let mut each = 0usize;
     while let (Some(&byte), Some(slot)) = (bytes.get(each), out.get_mut(at.wrapping_add(each))) {
@@ -1619,8 +1619,8 @@ fn put(out: &mut [u8], at: usize, bytes: &[u8]) {
 }
 
 /// The ring's flags byte: a presence as its two bits (`present` at `at`, `denied` at `at + 1`).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn presence_bits(presence: Presence, at: u32) -> u8 {
     match presence {
         Presence::Absent => 0,
@@ -1630,8 +1630,8 @@ const fn presence_bits(presence: Presence, at: u32) -> u8 {
 }
 
 /// The presence two bits of the ring's flags byte hold; `None` for both set.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn presence_of(flags: u8, at: u32) -> Option<Presence> {
     match flags.wrapping_shr(at) & 0b11 {
         0 => Some(Presence::Absent),
@@ -1654,8 +1654,8 @@ impl KernelFacts {
     /// A child never probes: it takes [`KernelFacts::from_parent`].
     ///
     /// [`ProbeError`] where a probe answers something it should not.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn probe() -> Result<KernelFacts, ProbeError> {
         let ring = probe_ring()?;
         let (calls, denied) = probe_calls()?;
@@ -1665,8 +1665,8 @@ impl KernelFacts {
     }
 
     /// The facts a parent told this child, in [`KernelFacts::to_bytes`]'s encoding.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn from_parent(bytes: &[u8]) -> Result<KernelFacts, FromParentError> {
         if bytes.len() != ENCODED {
             return Err(FromParentError::Length { found: bytes.len() });
@@ -1732,8 +1732,8 @@ impl KernelFacts {
     }
 
     /// What a child is told ([`KernelFacts::from_parent`] reads it).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn to_bytes(&self, out: &mut [u8; ENCODED]) {
         let ring = &self.ring;
         let (state, denial) = match ring.state {
@@ -1767,16 +1767,16 @@ impl KernelFacts {
     }
 
     /// The ring's facts.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn ring(&self) -> &RingFacts {
         &self.ring
     }
 
     /// What the probe of `fact` found. A fact of the ring where the ring is not present is
     /// the ring's own answer; the atomic write, a fact of a file, is absent here.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn presence(&self, fact: Fact) -> Presence {
         let ring = match self.ring.state {
             RingState::Absent => Presence::Absent,
@@ -1826,8 +1826,8 @@ impl KernelFacts {
     }
 
     /// The presence of the call whose bit is `bit`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     const fn call(bit: u16, facts: &KernelFacts) -> Presence {
         if facts.calls & bit != 0 {
             Presence::Present
@@ -1839,15 +1839,15 @@ impl KernelFacts {
     }
 
     /// Both pidfd calls.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn pidfd(&self) -> bool {
         self.pidfd_open() && self.pidfd_send_signal()
     }
 
     /// The ring futex fact (the module doc's section).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn ring_futex(&self) -> RingFutex {
         self.ring_futex
     }
@@ -1859,8 +1859,8 @@ impl KernelFacts {
     /// ring futex read denied; without `processes` it answers `clone3` with `ENOSYS`, so
     /// `clone3` reads absent. Every other fact is the kernel's, which the filter allows.
     /// A test holds this to `build`: each call it refuses is a fact here, or none probes it.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn under(self, filter: super::confine::Filter) -> KernelFacts {
         let mut facts = self;
         facts.ring = RingFacts::without(RingState::Denied(Errno::Perm));
@@ -1873,8 +1873,8 @@ impl KernelFacts {
     }
 
     /// Landlock.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn landlock(&self) -> Landlock {
         self.landlock
     }

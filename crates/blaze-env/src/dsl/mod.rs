@@ -19,7 +19,7 @@
 //! - [`SystemSpec`] (`system.rs`): unified host spec for `DarwinAarch64` (`nix-darwin`),
 //!   `LinuxAarch64` (`NixOS`), and `BlazeOsBareMetalAarch64` (bare-metal `blazeOS`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 mod digest;
 mod eval;

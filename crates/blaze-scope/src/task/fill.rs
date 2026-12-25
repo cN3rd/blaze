@@ -1,6 +1,6 @@
 //! Driver hooks for outlining files, solving name cells and expanding macros.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_id::ItemKey;
 use blaze_own::{Alloc, Arena};

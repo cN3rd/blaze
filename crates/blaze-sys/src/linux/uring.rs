@@ -103,8 +103,8 @@ pub struct UringParams {
 /// Rejects caller-backed ring memory and registered indices with [`Errno::Inval`].
 /// replaces libc::syscall(libc::SYS_io_uring_setup) (as blaze_sys::linux::io_uring_setup(entries, &mut UringParams); returns Result<OwnedFd, Errno>, the site's -1 check becomes the Err; a probe with a null params pointer is blaze_sys::linux::probe_setup_null)
 /// replaces libc::SYS_io_uring_setup
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn io_uring_setup(entries: u32, params: &mut UringParams) -> Result<OwnedFd, Errno> {
     // NO_MMAP keeps user addresses past this borrow. REGISTERED_FD_ONLY
     // returns a table index whose numeric value may name an unrelated fd.
@@ -123,8 +123,8 @@ pub fn io_uring_setup(entries: u32, params: &mut UringParams) -> Result<OwnedFd,
 /// (`Errno::Fault` when `io_uring_setup` is allowed and reached parameter copy, `Errno::NoSys`
 /// when unavailable or blocked by a seccomp filter answering `ENOSYS`, `Errno::Perm` or
 /// `Errno::Acces` when denied).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn probe_setup_null() -> Errno {
     // SAFETY: `params` is null (0); the kernel fails before creating a ring and reads or writes
     // no user memory.
@@ -206,8 +206,8 @@ const _: () = {
 /// notification). An interrupted wait does not cancel submissions.
 /// replaces libc::syscall(libc::SYS_io_uring_enter) (as blaze_sys::linux::io_uring_enter(ring: Fd, to_submit, min_complete, EnterFlags, Option<&EnterWait>); EnterWait builds IORING_ENTER_EXT_ARG's io_uring_getevents_arg for you; returns Result<u32, Errno>; a registered wait region (IORING_ENTER_EXT_ARG_REG) is blaze_sys::linux::io_uring_enter_reg_wait)
 /// replaces libc::SYS_io_uring_enter
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn io_uring_enter(
     ring: Fd,
     to_submit: u32,
@@ -416,8 +416,8 @@ const ENTER_EXT_ARG_REG: u32 = 1 << 6;
 /// region, which the caller initialized and does not write during the call. A nonzero
 /// `sigmask` must point to a readable kernel signal set for the duration of the wait.
 /// replaces libc::syscall(libc::SYS_io_uring_enter) with IORING_ENTER_EXT_ARG_REG (as blaze_sys::linux::io_uring_enter_reg_wait(ring, to_submit, min_complete, EnterFlags::GET_EVENTS | maybe ABS_TIMER, offset); EXT_ARG and EXT_ARG_REG are set here)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn io_uring_enter_reg_wait(
     ring: Fd,
     to_submit: u32,
@@ -569,8 +569,8 @@ const _: () = {
 /// synchronize access with the kernel and device through the queue ownership protocol.
 /// replaces libc::syscall(libc::SYS_io_uring_register) (as blaze_sys::linux::io_uring_register(ring: Fd, Register::...); opcodes 0..=3 (buffers, files), ENABLE_RINGS (12), FILES2 (13), FILES_UPDATE2 (14), PBUF_RING (22), UNREGISTER_PBUF_RING (23), FILE_ALLOC_RANGE (25), ZCRX_IFQ (32), MEM_REGION (34); returns Result<(), Errno>)
 /// replaces libc::SYS_io_uring_register
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub unsafe fn io_uring_register(ring: Fd, request: Register<'_>) -> Result<(), Errno> {
     let mut expected_update = None;
     let (opcode, pointer, count) = match request {

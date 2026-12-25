@@ -16,7 +16,7 @@
 //!   `blaze_state::schema::FieldId::const_from_name` (`SCHEMA_DOMAIN = "blaze v2 schema 1"` with
 //!   length-framed parts `["blaze state field 1", name]`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;

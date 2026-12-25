@@ -1,6 +1,6 @@
 /// Both halves and the power-of-two scale are exact in binary64. Only the final
 /// sum rounds, to the nearest representable value with ties to even.
-#[blaze::pure]
+// #[blaze::pure]
 pub fn metric(value: u64) -> f64 {
     let [a, b, c, d, e, f, g, h] = value.to_le_bytes();
     let low = u32::from_le_bytes([a, b, c, d]);

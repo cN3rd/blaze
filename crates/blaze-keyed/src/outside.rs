@@ -19,7 +19,7 @@
 //! [`proof::hit`] on the address. [`settle`] checks that a run's answers did not move while it
 //! ran; [`Filer`] files a settled run. All three are sans-IO: the caller reads, answers and puts.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 use core::alloc::Allocator;

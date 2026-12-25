@@ -24,7 +24,7 @@
 //! | `10` | the [`FactKind`] byte ([`kind_of`]): whether the owner's surface or one of its bodies makes it |
 //! | `11..32` | the hash of the kind, the subject's stable id and the object ([`fact_id`]) |
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 use core::{alloc::Allocator, fmt, mem::offset_of};

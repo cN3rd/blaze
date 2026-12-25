@@ -10,7 +10,7 @@
 //! - Mandatory linear handle closure: [`Close`] is issued on BOTH the success path AND the
 //!   read-error / cancellation paths so no file handle ever leaks.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::fmt;

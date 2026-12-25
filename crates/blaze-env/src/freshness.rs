@@ -5,7 +5,7 @@
 //! one-command fix (`blaze update` or `blaze env update`) whenever the running binary is behind
 //! or mismatches the active repo pin.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_text::{Put, Writes};
 

@@ -1,6 +1,6 @@
 //! Library feature scanning over scope's crate-indexed source texts and cfg.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::Alloc;
 use crate::GuardedVec;

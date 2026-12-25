@@ -23,13 +23,11 @@
 //! Sans-IO: [`FeatureSources`] lends file contents and [`FeatureCfg`] evaluates predicates.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
-#![deny(blaze::std_use)]
-#![deny(blaze::implicit_allocator)]
-#![deny(blaze::process_static)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
+// #![deny(blaze::std_use)]
+// #![deny(blaze::implicit_allocator)]
+// #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;
@@ -159,7 +157,7 @@ impl<'t, 'a> LibFeatures<'t, 'a> {
 }
 
 /// The containing directory, preserving an absolute root.
-#[blaze::pure]
+// #[blaze::pure]
 fn parent(path: &str) -> &str {
     let mut bytes = path.as_bytes();
     while let Some((&byte, prefix)) = bytes.split_last() {

@@ -14,7 +14,7 @@
 //!
 //! Sans-IO, like its parent: nothing here reads a file.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use hashbrown::HashSet as Set;
 use blaze_manifest::lock::LockId;

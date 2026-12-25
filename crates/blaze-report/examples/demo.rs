@@ -9,8 +9,6 @@
 //! `COLORFGBG` says, as `blaze` reads it.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use blaze_report::Severity;
 use blaze_report::frame::words::{Area, say_into, wording};

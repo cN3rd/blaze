@@ -1,6 +1,6 @@
 //! Dispatch a `#[blaze::test]` from its resolved signature, before planning a run.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use crate::TestId;
 use crate::plan::{Asked, ShouldPanic};

@@ -7,7 +7,7 @@
 //! The record must be placed at a multiple of `blaze_format::ALIGN` (as the store places every
 //! record): each block's scope record is written at such an offset from the record's start.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

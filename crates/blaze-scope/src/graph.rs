@@ -26,7 +26,7 @@
 //! The graph is sans-IO and allocates only in the allocator it is given; the walks are
 //! explicit (no recursion) and bounded by [`MAX_GRAPH_CRATES`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

@@ -4,7 +4,7 @@
 //! Tests using [`run_leak_checked`] run under [`BrandedAlloc::scope`] with a [`Counting`]
 //! allocator and check for leaks when the scope ends.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::planted::NoPlant;
 use blaze_own::testing::{Counting, TestHeap};

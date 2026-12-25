@@ -52,9 +52,9 @@ pub struct TimerId(pub i32);
 /// `gettid`: the calling thread's id.
 /// replaces libc::syscall(libc::SYS_gettid) (as blaze_sys::linux::sample::gettid(); returns i32, cannot fail)
 /// replaces libc::SYS_gettid
-#[blaze::noalloc]
-#[blaze::nopanic]
-#[blaze::nonblocking]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
+// #[blaze::nonblocking]
 pub fn gettid() -> i32 {
     // SAFETY: `gettid` takes nothing, cannot fail, and reads `current->pid` without blocking.
     let word = unsafe { raw::syscall0_nonblocking(numbers::GETTID) };
@@ -86,8 +86,8 @@ const _: () = {
 /// A CPU-time timer of the calling thread that, on each expiry, sends `signal` to thread `tid`
 /// (the calling thread's [`gettid`]) with `value` in its `si_value`. Not armed: see
 /// [`timer_settime`].
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn timer_create_thread_cpu(signal: u32, tid: i32, value: usize) -> Result<TimerId, Errno> {
     let signo = i32::from_ne_bytes(signal.to_ne_bytes());
     if signo < 0 {
@@ -112,8 +112,8 @@ struct ItimerSpec {
 /// `timer_settime(id, 0, every, every)`: expires after `every` of the thread's CPU time and
 /// every `every` after; `Timespec::ZERO` disarms it. Async-signal-safe (one system call): the
 /// handler may call it to lengthen the period.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn timer_settime(id: TimerId, every: Timespec) -> Result<(), Errno> {
     let spec = ItimerSpec { interval: every, value: every };
     // SAFETY: `spec` is a live `itimerspec` the kernel reads; no old value is asked for.
@@ -121,8 +121,8 @@ pub fn timer_settime(id: TimerId, every: Timespec) -> Result<(), Errno> {
 }
 
 /// `timer_delete(id)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn timer_delete(id: TimerId) -> Result<(), Errno> {
     // SAFETY: `timer_delete` reads nothing of this process's memory.
     raw::check(unsafe { raw::syscall1(numbers::TIMER_DELETE, raw::signed(id.0)) }).map(|_| ())
@@ -134,8 +134,8 @@ pub fn timer_delete(id: TimerId) -> Result<(), Errno> {
 /// # Safety
 ///
 /// `info` is the `siginfo_t` the kernel handed a `SA_SIGINFO` handler, for a timer's signal.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 // SAFETY: only called after the handler checked SI_TIMER on the live siginfo.
 unsafe fn siginfo_value(info: *const c_void) -> usize {
     // SAFETY: the caller's: `info` is a live, aligned `siginfo_t` of 128 bytes.
@@ -162,8 +162,8 @@ pub struct Interrupted {
 /// # Safety
 ///
 /// `context` is the `ucontext_t` the kernel handed a `SA_SIGINFO` handler.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 // SAFETY: the SA_SIGINFO handler supplies its kernel-built context before returning.
 unsafe fn interrupted(context: *const c_void) -> Interrupted {
     #[cfg(target_arch = "aarch64")]
@@ -188,8 +188,8 @@ unsafe fn interrupted(context: *const c_void) -> Interrupted {
 /// # Safety
 ///
 /// As [`interrupted`].
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 // SAFETY: the handler lends its live ucontext, including the saved stack_t.
 unsafe fn on_alternate_stack(context: *const c_void) -> bool {
     // SAFETY: the caller's: a live kernel `ucontext_t`; `ss_flags` is an aligned `int`.
@@ -216,8 +216,8 @@ const SI_TIMER: i32 = -2;
 /// Null → reserved → a static slot → null. Only a committed pointer is readable
 /// by the signal handler. Address 1 is deliberately misaligned for Slot.
 #[inline]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn reserved_slot() -> *mut Slot {
     // Stage-0 lowers without_provenance_mut only at runtime.
     core::ptr::without_provenance_mut(1)
@@ -249,8 +249,8 @@ pub enum SampleError {
 
 /// The handler on `SIGPROF`, process-wide. A second call does nothing. `SIGPROF` is the
 /// sampler's from then on: nothing else in blaze installs or sends it.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn install() -> Result<(), SampleError> {
     if INSTALLED.load(Ordering::Acquire) {
         return Ok(());
@@ -276,7 +276,7 @@ pub fn install() -> Result<(), SampleError> {
 /// kernel gives no thread's stack range without libc; for a pthread it is the stack above its
 /// guard page, with the thread's TLS at its top, all mapped while the thread lives), and its
 /// slot's index. `every` of [`Timespec::ZERO`] records the thread and arms nothing.
-#[blaze::noalloc]
+// #[blaze::noalloc]
 pub fn enter(slot: &'static Slot, every: Timespec) -> Result<(), SampleError> {
     if !INSTALLED.load(Ordering::Acquire) {
         return Err(SampleError::NotInstalled);
@@ -289,11 +289,14 @@ pub fn enter(slot: &'static Slot, every: Timespec) -> Result<(), SampleError> {
     register(&REGISTERED, slot, gettid(), (low, high), every, timer_create_thread_cpu, timer_settime, timer_delete)
 }
 
-#[blaze::noalloc]
+// #[blaze::noalloc]
 fn register<
-    #[blaze::noalloc] C: FnOnce(u32, i32, usize) -> Result<TimerId, Errno>,
-    #[blaze::noalloc] A: FnOnce(TimerId, Timespec) -> Result<(), Errno>,
-    #[blaze::noalloc] D: FnOnce(TimerId) -> Result<(), Errno>,
+    // #[blaze::noalloc]
+ C: FnOnce(u32, i32, usize) -> Result<TimerId, Errno>,
+    // #[blaze::noalloc]
+ A: FnOnce(TimerId, Timespec) -> Result<(), Errno>,
+    // #[blaze::noalloc]
+ D: FnOnce(TimerId) -> Result<(), Errno>,
 >(
     registry: &[AtomicPtr<Slot>],
     slot: &'static Slot,
@@ -372,15 +375,19 @@ fn register<
 
 /// The slot's timer deleted: no tick is sent for it from now on (one in flight may still run;
 /// [`Slot::close`] waits it out).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn stop(slot: &Slot) -> Result<(), SampleError> {
     unregister(&REGISTERED, slot, timer_delete)
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
-fn unregister<#[blaze::noalloc] #[blaze::nopanic] D: FnOnce(TimerId) -> Result<(), Errno>>(
+// #[blaze::noalloc]
+// #[blaze::nopanic]
+fn unregister<
+// #[blaze::noalloc]
+ 
+// #[blaze::nopanic]
+ D: FnOnce(TimerId) -> Result<(), Errno>>(
     registry: &[AtomicPtr<Slot>],
     slot: &Slot,
     delete: D,
@@ -410,7 +417,7 @@ fn unregister<#[blaze::noalloc] #[blaze::nopanic] D: FnOnce(TimerId) -> Result<(
 
 /// The readable mapping of `/proc/self/maps` that holds `address`, as `(start, end)`: read
 /// through a 4 KiB buffer, one line's fields parsed as they stream past.
-#[blaze::noalloc]
+// #[blaze::noalloc]
 fn mapping_of(address: u64) -> Result<Option<(u64, u64)>, SampleError> {
     let flags = super::OpenFlags::READ | super::OpenFlags::CLOSE_ON_EXEC;
     let path = Path::new(const { crate::cstr_from_nul(b"/proc/self/maps\0") });

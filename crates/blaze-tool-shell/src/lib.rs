@@ -1,7 +1,5 @@
 //! `blaze completions` and `blaze man`: clap-generated shell scripts and manual pages.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
 

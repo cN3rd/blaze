@@ -19,8 +19,8 @@
 //!   an explicit compile-time ceiling and returns a typed error when exceeded.
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;

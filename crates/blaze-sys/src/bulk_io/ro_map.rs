@@ -32,7 +32,7 @@ impl SealedRoMap {
     /// The caller must guarantee the backing file is immutable/sealed (for example a finalized
     /// content-addressed CAS segment) and will not be modified or truncated while this mapping
     /// exists. Concurrent mutation or truncation of an `mmap`-backed slice is undefined behavior.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub unsafe fn open_path(path: &[u8], stats: &mut BulkStats) -> Result<Self, BulkError> {
         #[cfg(any(
             target_os = "macos",
@@ -100,7 +100,7 @@ impl SealedRoMap {
     /// The caller must guarantee the backing file is immutable/sealed and will not be modified or
     /// truncated while this mapping exists.
     #[cfg(unix)]
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub unsafe fn open_at(dir: Fd, path: Path<'_>, stats: &mut BulkStats) -> Result<Self, BulkError> {
         #[cfg(any(
             target_os = "macos",
@@ -129,7 +129,7 @@ impl SealedRoMap {
     /// The caller must guarantee the backing file is immutable/sealed and will not be modified or
     /// truncated below `len` bytes while this mapping exists.
     #[cfg(unix)]
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub unsafe fn from_fd(fd: Fd, len: usize, stats: &mut BulkStats) -> Result<Self, BulkError> {
         #[cfg(any(
             target_os = "macos",
@@ -182,21 +182,21 @@ impl SealedRoMap {
         Self { base: NonNull::dangling(), len: 0 }
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn as_slice(&self) -> &[u8] {
         // SAFETY: the view stays live through the borrow, has immutable bytes and fits isize.
         // The empty view uses a non-null aligned dangling pointer.
         unsafe { core::slice::from_raw_parts(self.base.as_ptr(), self.len) }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn len(&self) -> usize {
         self.len
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -218,7 +218,7 @@ fn checked_len(size: u64) -> Result<usize, BulkError> {
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
-#[blaze::noalloc]
+// #[blaze::noalloc]
 fn file_size(fd: Fd) -> Result<u64, BulkError> {
     let size = stat_fd(fd).map_err(|errno| BulkError::Os { op: BulkOp::Stat, errno })?.st_size;
     if size < 0 {

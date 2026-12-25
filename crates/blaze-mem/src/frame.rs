@@ -238,7 +238,7 @@ fn data(block: *mut Block) -> *mut u8 {
 ///
 /// `#[repr(C)]` with its [`Header`] first, so a handle to it is its address ([`Headed`]):
 /// [`Frame::arena`], `Alloc::of(&frame)`, with no `Erased` around it.
-#[blaze::bump_alloc]
+// #[blaze::bump_alloc]
 #[repr(C)]
 pub struct Frame {
     /// The handles' table, made by `Header::of::<Frame>()` in `Frame::empty`, the one place a

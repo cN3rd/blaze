@@ -13,8 +13,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(portable_simd, register_tool, custom_inner_attributes, default_field_values)]
-#![register_tool(blaze)]
+#![feature(portable_simd, default_field_values)]
 #![feature(allocator_ext)]
 
 extern crate alloc;

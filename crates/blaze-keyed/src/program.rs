@@ -43,7 +43,7 @@
 //! of the tables whose bytes moved. Past the floor: the kept manifest is one record
 //! rewritten whole when a row moves (`O(rows)` bytes; chunked by shard is the missing piece).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_ids::ContentId;
 

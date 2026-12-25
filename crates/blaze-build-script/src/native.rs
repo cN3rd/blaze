@@ -9,7 +9,7 @@
 //!
 //! Confinement itself lives in `bstd::procs::hermetic` (D177), whose plan renders both the
 //! macOS Seatbelt profile and the Linux Landlock ruleset from one [`bstd::procs::hermetic::HermeticSpec`].
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::Alloc;
 use blaze_unit_graph::{UnitGraph, UnitId};

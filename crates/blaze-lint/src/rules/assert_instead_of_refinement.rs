@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "assert macro and zero-literal spellings checked by the token-level assert-instead-of-refinement lint"]
+// #![blaze::spelling_table = "assert macro and zero-literal spellings checked by the token-level assert-instead-of-refinement lint"]
 //! `assert-instead-of-refinement` (`blaze::assert_instead_of_refinement`): warns on leading
 //! function-entry guard assertions (`assert!(param > 0)`, `assert!(param != 0)`,
 //! `assert!(param < bound)`, `assert!(param <= bound)`), suggesting promoting the precondition to

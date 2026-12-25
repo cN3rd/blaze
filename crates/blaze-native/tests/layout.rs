@@ -2,8 +2,6 @@
 //! values here (no bytes, no tool): what a reader (W1) gives and a plan (W2) resolves.
 //! Without the piece: "unresolved import `blaze_native::layout`".
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use blaze_own::cap::VecCompat;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Region};

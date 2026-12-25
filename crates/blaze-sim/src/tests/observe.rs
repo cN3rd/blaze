@@ -3,10 +3,10 @@
 //! block it judged; its doc holds that block (the case counts in angle brackets are the seeds'
 //! own, to verify by the run).
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 use core::cell::Cell;
 use core::panic::Location;

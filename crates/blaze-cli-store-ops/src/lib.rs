@@ -1,7 +1,5 @@
 //! Store operations shared by Blaze command drivers.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 

@@ -26,28 +26,28 @@ pub struct ThreadName(FixedString<NAME_MOST>);
 
 impl PoolWorker {
     /// Worker `index` of the pool: only the task's placement makes one.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) const fn new(index: u32) -> PoolWorker {
         PoolWorker(index)
     }
 
     /// Its index in the pool. Free.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn index(self) -> u32 {
         self.0
     }
 
     /// The name its thread is started with ([`THREAD_PREFIX`] and its index): a few bytes
     /// written inline, no allocation; it always fits, so nothing is refused.
-    #[blaze::nopanic(trusted = "FixedString<NAME_MOST> holds THREAD_PREFIX plus up to 10 u32 digits; copy_from_slice only copies equal-length slices")]
-    #[blaze::noalloc(trusted = "FixedString<NAME_MOST> writes inline to a stack buffer without allocating")]
-    #[blaze::nonblocking(trusted = "FixedString<NAME_MOST> writes inline to a stack buffer without blocking")]
+    // #[blaze::nopanic(trusted = "FixedString<NAME_MOST> holds THREAD_PREFIX plus up to 10 u32 digits; copy_from_slice only copies equal-length slices")]
+    // #[blaze::noalloc(trusted = "FixedString<NAME_MOST> writes inline to a stack buffer without allocating")]
+    // #[blaze::nonblocking(trusted = "FixedString<NAME_MOST> writes inline to a stack buffer without blocking")]
     pub fn thread_name(self) -> ThreadName {
         let mut name = FixedString::new();
         name.str(THREAD_PREFIX).int(self.0);
@@ -57,9 +57,9 @@ impl PoolWorker {
 
 impl ThreadName {
     /// The name as text. Free.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }

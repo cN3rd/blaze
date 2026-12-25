@@ -4,7 +4,7 @@
 //! Pure sans-IO, zero `core::fmt`, zero `as` casts, zero `unsafe`, bounded by
 //! `MAX_GRAPH_STATES` and `MAX_MINIMIZE_EDGES` (Rule 18).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_zir::body::form::BadRow;
 use blaze_zir::body::{Cfg, CfgAnswer, Edition, TextAt, ZirBodyView, lower_signature};

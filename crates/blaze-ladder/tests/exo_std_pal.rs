@@ -5,8 +5,6 @@
 //! changes to pinned std are resolved, type-checked, borrow-checked, and JIT-executed
 //! without needing to recut or publish a toolchain shelf.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]
 pub mod assertions;

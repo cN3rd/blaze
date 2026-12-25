@@ -4,8 +4,6 @@
 //! walk.rs `subject_of`; the registers from the child's handler, run_mode/fault_report.rs
 //! `thread_state`).
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 pub mod support;
 

@@ -20,8 +20,8 @@
 //!   multi-process state, COW VFS overlay, and `ARc`-shared guest physical frames in O(1) per page.
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use core::fmt::Write as _;
 

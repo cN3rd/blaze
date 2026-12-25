@@ -17,7 +17,7 @@
 //! and [`crate::SimLimits`] so every durable-store DST proves it actually reached and survived
 //! every fault class under hostile tiny caps.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use crate::tape::Tape;
 
@@ -51,9 +51,9 @@ impl StorageFaultKind {
     ];
 
     /// Bit flag of this fault class in [`StorageFaultSwarm`].
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn bit(self) -> u8 {
         match self {
             StorageFaultKind::MissingArtifact => 1 << 0,
@@ -65,9 +65,9 @@ impl StorageFaultKind {
     }
 
     /// Stable human-readable label for tape draws and failure reports.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn name(self) -> &'static str {
         match self {
             StorageFaultKind::MissingArtifact => "missing artifact",
@@ -79,9 +79,9 @@ impl StorageFaultKind {
     }
 
     /// The corresponding typed reach point for [`crate::Config::must_reach_points`].
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn point(self) -> StorageFaultPoint {
         match self {
             StorageFaultKind::MissingArtifact => StorageFaultPoint::MissingArtifact,
@@ -147,33 +147,33 @@ impl StorageFaultSwarm {
     }
 
     /// Returns a copy with `kind` enabled.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn with(self, kind: StorageFaultKind) -> StorageFaultSwarm {
         StorageFaultSwarm { bits: self.bits | kind.bit() }
     }
 
     /// Whether `kind` is enabled in this swarm.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn has(self, kind: StorageFaultKind) -> bool {
         (self.bits & kind.bit()) != 0
     }
 
     /// Whether no fault class is enabled.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn is_empty(self) -> bool {
         self.bits == 0
     }
 
     /// Number of enabled fault classes.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn count(self) -> u32 {
         self.bits.count_ones()
     }
@@ -333,9 +333,9 @@ pub enum StorageFault {
 
 impl StorageFault {
     /// The fault class of this concrete fault action.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn kind(self) -> StorageFaultKind {
         match self {
             StorageFault::MissingArtifact { .. } => StorageFaultKind::MissingArtifact,
@@ -347,9 +347,9 @@ impl StorageFault {
     }
 
     /// The typed reach point corresponding to this fault.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn point(self) -> StorageFaultPoint {
         self.kind().point()
     }

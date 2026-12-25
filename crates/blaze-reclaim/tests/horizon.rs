@@ -6,8 +6,6 @@
 //! the order of that load against the scan, which no single thread can see.
 
 #![cfg(not(blaze_check))]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use blaze_reclaim::{Grace, Horizon, enter, in_task};
 

@@ -7,7 +7,7 @@
 //! `https://` URL of `[A-Za-z0-9._~/:-]` with no `..`, no credentials and no query. A commit is
 //! 40 lowercase hex digits.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;

@@ -126,10 +126,10 @@ pub struct Lock<T>(parking_lot::Mutex<T>);
 
 impl<T> Lock<T> {
     /// A lock over `value`.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(value: T) -> Lock<T> {
         Lock(parking_lot::Mutex::new(value))
     }
@@ -159,15 +159,15 @@ impl<T> Lock<T> {
     }
 
     /// The value, through the only reference to the lock: no wait.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn get_mut(&mut self) -> &mut T {
         self.0.get_mut()
     }
 
     /// The value, the lock consumed.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub fn into_inner(self) -> T {
         self.0.into_inner()
     }

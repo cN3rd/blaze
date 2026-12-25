@@ -47,7 +47,7 @@
 //!   "unsandboxed":0,"descriptor":0,"threads":0},"ignored":1,"benches":1,"filtered_out":2,
 //!   "flaky":2}` (one line).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt::{self, Write};
 

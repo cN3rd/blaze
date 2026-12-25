@@ -30,8 +30,6 @@
 //! Script inputs are explicit typed structs read at the JSON boundary.
 
 // `#[expect(blaze::..)]` names a blaze lint; inert under rustc.
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 pub mod child;
 pub mod engine;
@@ -64,10 +62,10 @@ pub fn fail(script: &str, message: &str) -> ! {
 }
 
 /// Directories to remove at exit when they are empty (`atexit.register(os.rmdir...)`).
-#[expect(
-    blaze::process_static,
-    reason = "a script process's directories to remove at exit: a handful per run, and the process is one script's run"
-)]
+// #[expect(
+//     blaze::process_static,
+//     reason = "a script process's directories to remove at exit: a handful per run, and the process is one script's run"
+// )]
 static AT_EXIT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// `path` removed by [`exit`] if it is empty then, as storelib's `work_dir` registers it.

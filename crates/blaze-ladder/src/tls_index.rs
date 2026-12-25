@@ -25,7 +25,7 @@
 //! places every body before the entry runs, so no thread-local is numbered after the image is
 //! written. The lazily placing run (D2's control thread) reserves `tls::index::CAP` rows instead.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use std::alloc::Global;
 

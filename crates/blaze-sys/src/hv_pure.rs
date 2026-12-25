@@ -21,8 +21,8 @@ pub enum HvMapRangeError {
 /// Validates that `[host_offset .. host_offset + size_in_bytes)` lies strictly inside a
 /// `ram_len`-byte `AnonymousPrivateGuestRam` allocation and that `host_offset`, `guest_phys_addr`,
 /// and `size_in_bytes` are all aligned to `page_size` (power of two, >= 4096).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn hv_validate_gpa_mapping(
     ram_len: usize,
     host_offset: usize,

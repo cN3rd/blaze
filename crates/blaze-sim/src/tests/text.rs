@@ -1,7 +1,7 @@
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 use crate::text::{Problem, TextError, parse, print, print_runs};
 use crate::{Broke, Config, Tape};

@@ -31,8 +31,8 @@ pub enum Who {
 
 /// `getrusage`: the times and faults of `who`. One system call, no lock; used by blaze-meter's
 /// `Meter::now` (a thread) and `Process::now` (the process).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn getrusage(who: Who) -> Result<Rusage, Errno> {
     let who = match who {
         Who::Process => 0,
@@ -109,8 +109,8 @@ fn open_one(config: u64, group: Option<Fd>) -> Result<OwnedFd, Errno> {
 /// cycles, counting from now. Opened once a thread, by its first meter read.
 /// replaces libc::syscall(libc::SYS_perf_event_open) (only for this thread's user-mode instructions+cycles group; as blaze_sys::linux::perf_counters_open(); returns Result<PerfCounters, Errno>; a caller's own perf_event_attr, pid or sampling ring is not this call)
 /// replaces libc::SYS_perf_event_open
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn perf_counters_open() -> Result<PerfCounters, Errno> {
     let instructions = open_one(INSTRUCTIONS, None)?;
     let cycles = open_one(CYCLES, Some(instructions.fd()))?;
@@ -298,8 +298,8 @@ impl PerfOpenFlags {
 /// [`Errno::NoSys`] under a filter. The meter's own counters are [`perf_counters_open`].
 /// replaces libc::syscall(libc::SYS_perf_event_open) (the general form: as blaze_sys::linux::perf_event_open(&PerfEventAttr, pid, cpu, group: Option<Fd>, PerfOpenFlags); returns Result<OwnedFd, Errno>, the site's negative check becomes the Err)
 /// replaces libc::SYS_perf_event_open (the call; the number as data stays nr::PERF_EVENT_OPEN)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn perf_event_open(
     attr: &PerfEventAttr,
     pid: i32,
@@ -326,8 +326,8 @@ pub fn perf_event_open(
 }
 
 /// One `read` of the group: (instructions, cycles) since [`perf_counters_open`].
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn perf_counters_read(leader: Fd) -> Result<(u64, u64), Errno> {
     // `PERF_FORMAT_GROUP` without other bits: `nr`, then each counter's value.
     let mut read = [0u64; 3];

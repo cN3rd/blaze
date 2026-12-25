@@ -30,7 +30,7 @@ pub struct Align16<T>(pub T);
 /// Obtained exclusively via [`Neon::detect`] (const `Some` on Apple Silicon and Linux AArch64;
 /// `None` on targets without NEON). Passing `Neon` by value costs 0 bytes and 0 instructions, and
 /// works both as an explicit argument and with `using cpu: Neon`.
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Neon {
     _priv: (),

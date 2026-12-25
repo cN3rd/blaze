@@ -60,8 +60,8 @@ pub enum Slot {
 
 impl Slot {
     /// The slot's name, as an error prints it.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn name(self) -> &'static str {
         match self {
             Slot::WaitMany => "wait on several words",
@@ -160,15 +160,15 @@ impl WaitMany {
 
     /// The best form here.
     /// replaces a single `futex_wait_bitset` where several words are watched (no caller today)
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<Self, Refused> {
         Ok(if Self::Waitv.available(facts) { Self::Waitv } else { Self::WakeWord })
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         match self {
             Self::Waitv => facts.futex_waitv(),
@@ -180,8 +180,8 @@ impl WaitMany {
     /// `CLOCK_MONOTONIC`; no limit for `None`). `Ok` when woken (a word may have changed);
     /// [`Errno::Again`] where a word already differs; [`Errno::TimedOut`]; [`Errno::Intr`].
     /// No words or more than [`WAIT_MANY_MAX`] is [`Errno::Inval`].
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn wait(self, words: &[Watched<'_>], wake: &AtomicU32, at: Option<Timespec>) -> Result<(), Errno> {
         if words.is_empty() || words.len() > WAIT_MANY_MAX {
             return Err(Errno::Inval);
@@ -234,8 +234,8 @@ impl WaitMany {
     }
 
     /// Wakes every waiter on `word`, after the caller stored to it.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn wake(self, word: &AtomicU32, wake: &AtomicU32) -> Result<(), Errno> {
         match self {
             WaitMany::Waitv => futex_wake(word, u32::MAX).map(|_| ()),
@@ -266,15 +266,15 @@ impl CloseRange {
 
     /// The best form here.
     /// replaces libc::syscall(libc::SYS_close_range, 4, u32::MAX, 0) in blaze-launch-rt zygote.rs as the one choice
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<Self, Refused> {
         Ok(if Self::Call.available(facts) { Self::Call } else { Self::ProcWalk })
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         match self {
             Self::Call => facts.close_range(),
@@ -287,8 +287,8 @@ impl CloseRange {
     /// room for directory entries (unused by [`CloseRange::Call`]).
     /// Use in a child with a private descriptor table, with no owners that will later
     /// use or drop the closed descriptors, and no concurrent opens or closes.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn close_from(self, first: u32, buffer: &mut [u8]) -> Result<(), Errno> {
         match self {
             CloseRange::Call => {
@@ -323,8 +323,8 @@ impl CloseRange {
 }
 
 /// A `/proc/self/fd` entry's number; `None` for `.`, `..` or anything not decimal.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn descriptor_number(name: &[u8]) -> Option<i64> {
     if name.is_empty() {
         return None;
@@ -375,8 +375,8 @@ impl StartProcess {
     pub const ALL: [StartProcess; 2] = [StartProcess::Clone3, StartProcess::Clone];
 
     /// The best form here; [`Refused`] naming `pidfd_open` on a kernel with no pidfd.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<StartProcess, Refused> {
         if facts.clone3() {
             Ok(StartProcess::Clone3)
@@ -388,8 +388,8 @@ impl StartProcess {
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         match self {
             StartProcess::Clone3 => facts.clone3(),
@@ -404,8 +404,8 @@ impl StartProcess {
     ///
     /// As [`clone3_process`]: the child of a process with other threads holds only the
     /// calling thread, and until it execs or exits may call only what is async-signal-safe.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub unsafe fn fork(self) -> Result<Started, Errno> {
         let mut pidfd: i32 = -1;
         let pid = match self {
@@ -458,8 +458,8 @@ impl StartProcess {
     /// # Safety
     ///
     /// As [`super::vfork::start_on_stack`].
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub unsafe fn start_on_stack<T>(
         self,
         stack: &mut [core::mem::MaybeUninit<u8>],
@@ -503,8 +503,8 @@ pub struct FileStat {
 }
 
 /// A device number's major and minor (`new_decode_dev`, linux/kdev_t.h).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn decode_dev(dev: u64) -> (u32, u32) {
     let major = ((dev & 0xfff00) >> 8) | ((dev >> 32) & 0xffff_f000);
     let minor = (dev & 0xff) | ((dev >> 12) & 0xffff_ff00);
@@ -528,15 +528,15 @@ impl FileFacts {
     pub const ALL: [Self; 2] = [Self::Statx, Self::Fstatat];
 
     /// The best form here.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<Self, Refused> {
         Ok(if Self::Statx.available(facts) { Self::Statx } else { Self::Fstatat })
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         match self {
             Self::Statx => facts.statx(),
@@ -546,8 +546,8 @@ impl FileFacts {
 
     /// The status of `path` under `dir` (`flags` as `fstatat`'s: [`AtFlags::NO_FOLLOW`],
     /// [`AtFlags::EMPTY_PATH`]).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn stat(self, dir: Fd, path: Path<'_>, flags: AtFlags) -> Result<FileStat, Errno> {
         match self {
             FileFacts::Statx => {
@@ -611,15 +611,15 @@ impl OpenBeneath {
     pub const ALL: [Self; 2] = [Self::Openat2, Self::Walk];
 
     /// The best form here.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<Self, Refused> {
         Ok(if Self::Openat2.available(facts) { Self::Openat2 } else { Self::Walk })
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         match self {
             Self::Openat2 => facts.openat2(),
@@ -629,8 +629,8 @@ impl OpenBeneath {
 
     /// Opens `path` (its bytes, no NUL) beneath `dir` with `flags` and `mode` (for a
     /// create), close-on-exec. `buffer` holds the path with its NUL (as [`Path::in_buffer`]).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn open(self, dir: Fd, path: &[u8], flags: OpenFlags, mode: u32, buffer: &mut [u8]) -> Result<OwnedFd, Errno> {
         if path.is_empty() {
             return Err(Errno::NoEnt);
@@ -653,8 +653,8 @@ impl OpenBeneath {
     }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn has_dotdot_component(path: &[u8]) -> bool {
     let mut start = 0usize;
     let mut i = 0usize;
@@ -670,8 +670,8 @@ fn has_dotdot_component(path: &[u8]) -> bool {
     false
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn next_beneath_component<'a>(path: &'a [u8], cursor: &mut usize) -> Option<&'a [u8]> {
     while *cursor < path.len() {
         let start = *cursor;
@@ -690,8 +690,8 @@ fn next_beneath_component<'a>(path: &'a [u8], cursor: &mut usize) -> Option<&'a 
 
 /// [`OpenBeneath::Walk`]: each directory opened `O_PATH | O_NOFOLLOW`, a link told apart from
 /// a file by `fstatat` where the open says `ENOTDIR`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn walk_beneath(dir: Fd, path: &[u8], flags: OpenFlags, mode: u32) -> Result<OwnedFd, Errno> {
     let step = OpenFlags::PATH.with(OpenFlags::DIRECTORY).with(OpenFlags::NO_FOLLOW).with(OpenFlags::CLOSE_ON_EXEC);
     let mut cursor = 0usize;
@@ -739,15 +739,15 @@ impl Signal {
     pub const ALL: [Self; 2] = [Self::Pidfd, Self::KillByPid];
 
     /// The best form here.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<Self, Refused> {
         Ok(if Self::Pidfd.available(facts) { Self::Pidfd } else { Self::KillByPid })
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         match self {
             Self::Pidfd => facts.pidfd_send_signal(),
@@ -757,8 +757,8 @@ impl Signal {
 
     /// Sends `signal` (0 asks only whether the child is there) to the child `pid` whose
     /// pidfd is `pidfd`. [`Errno::Srch`] where it has ended.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn send(self, pid: i32, pidfd: Fd, signal: u32) -> Result<(), Errno> {
         match self {
             Signal::Pidfd => super::process::pidfd_send_signal(pidfd, signal),
@@ -787,15 +787,15 @@ impl CopyRange {
     /// The best form here between files on one file system (`same_file_system`) or two:
     /// across file systems `copy_file_range`'s answer differs by kernel (`EXDEV` before 5.3,
     /// again for some pairs from 5.19), so the buffered form is chosen there.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts, same_file_system: bool) -> Result<CopyRange, Refused> {
         Ok(if facts.copy_file_range() && same_file_system { CopyRange::CopyFileRange } else { CopyRange::Buffered })
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         match self {
             CopyRange::CopyFileRange => facts.copy_file_range(),
@@ -808,8 +808,8 @@ impl CopyRange {
     /// loops. `buffer` is the buffered form's room (unused by the other); an empty one is
     /// [`Errno::Inval`] there. Keep destination status flags stable across the call.
     /// An append-only destination cannot implement an explicit output offset.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn step(self, from: Fd, from_at: u64, to: Fd, to_at: u64, len: u64, buffer: &mut [u8]) -> Result<usize, Errno> {
         match self {
             CopyRange::CopyFileRange => super::copy_file_range(from, from_at, to, to_at, len),
@@ -855,8 +855,8 @@ impl SecretMemory {
     pub const ALL: [SecretMemory; 1] = [SecretMemory::MemfdSecret];
 
     /// The form, or [`Refused`] naming `memfd_secret`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<SecretMemory, Refused> {
         if facts.memfd_secret() {
             Ok(SecretMemory::MemfdSecret)
@@ -866,15 +866,15 @@ impl SecretMemory {
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         facts.memfd_secret()
     }
 
     /// A new secret memory file, close-on-exec: size it with `ftruncate`, then map it shared.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn create(self) -> Result<OwnedFd, Errno> {
         /// `O_CLOEXEC`, memfd_secret's one flag.
         const CLOEXEC: usize = 0o2000000;
@@ -928,15 +928,15 @@ impl ResidentPages {
 
     /// The best form here.
     /// replaces the libc::mincore map-and-ask of blaze-core fs.rs as the one choice
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<Self, Refused> {
         Ok(if Self::Cachestat.available(facts) { Self::Cachestat } else { Self::Mincore })
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         match self {
             Self::Cachestat => facts.cachestat(),
@@ -947,8 +947,8 @@ impl ResidentPages {
     /// The resident pages of `file` from byte `at` (a multiple of `page`) for `len` bytes
     /// (more than 0). `held` is the mapping form's room, a byte a page (unused by the other);
     /// too small is [`Errno::Inval`]. `page` is the page size the auxiliary vector says.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn count(self, file: Fd, at: u64, len: NonZeroUsize, page: NonZeroUsize, held: &mut [u8]) -> Result<u64, Errno> {
         if at.checked_rem(raw::wide(page.get())) != Some(0) {
             return Err(Errno::Inval);
@@ -1056,15 +1056,15 @@ impl Seal {
     pub const ALL: [Seal; 1] = [Seal::Mseal];
 
     /// The form, or [`Refused`] naming `mseal`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<Seal, Refused> {
         if facts.mseal() { Ok(Seal::Mseal) } else { Err(Refused { slot: Slot::Seal, fact: Fact::Mseal }) }
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         facts.mseal()
     }
@@ -1075,8 +1075,8 @@ impl Seal {
     ///
     /// The range is this process's mappings, and nothing will need to unmap, remap or
     /// change the protection of them again: the process keeps them until it ends.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub unsafe fn seal(self, at: NonNull<u8>, len: usize) -> Result<(), Errno> {
         // SAFETY: the kernel changes only the mappings' flags; the caller answers for them.
         raw::check(unsafe { raw::syscall3(nr::MSEAL, at.as_ptr().expose_provenance(), len, 0) }).map(|_| ())
@@ -1098,8 +1098,8 @@ pub struct AtomicWrite {
 impl AtomicWrite {
     /// The slot for a file whose bounds are `bounds` (`atomic_write_bounds`'s answer);
     /// [`Refused`] naming the atomic write where it has none.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(bounds: Option<(u32, u32)>) -> Result<AtomicWrite, Refused> {
         match bounds {
             Some((min, max)) if min > 0 && min <= max => Ok(AtomicWrite { min, max }),
@@ -1108,23 +1108,23 @@ impl AtomicWrite {
     }
 
     /// The smallest unit.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn min(&self) -> u32 {
         self.min
     }
 
     /// The largest unit.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn max(&self) -> u32 {
         self.max
     }
 
     /// Writes `bytes` at `at` whole or not at all: its length a power of two within the
     /// bounds and `at` a multiple of it, else [`Errno::Inval`] before the call.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn write(&self, fd: Fd, bytes: &[u8], at: u64) -> Result<usize, Errno> {
         let len = bytes.len();
         if !len.is_power_of_two()
@@ -1156,8 +1156,8 @@ pub struct PrivateHash {
 /// (a child's memory starts with no private hash): the guard that makes a `lost-wake` kernel
 /// safe. Idempotent.
 /// replaces nothing: new (the guard of `slot::Wait::Ring`)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn install_private_hash(facts: &KernelFacts) -> Result<PrivateHash, Errno> {
     if !facts.futex_hash() {
         return Ok(PrivateHash { _made: () });
@@ -1182,8 +1182,8 @@ impl WaitForm {
     /// 51, `FUTEX_WAKE` 52, `POLL_ADD` 6, `TIMEOUT` 11, `ASYNC_CANCEL` 14), the wait ring's setup
     /// flags, the registered wait region, and a ring futex that is `sound` or `lost-wake` (the
     /// latter safe behind [`install_private_hash`]). The direct form's: `pidfd_open`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn missing(self, facts: &KernelFacts) -> Option<Fact> {
         let ring = facts.ring();
         match self {
@@ -1205,8 +1205,8 @@ impl WaitForm {
     }
 
     /// Whether this kernel has the form.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn available(self, facts: &KernelFacts) -> bool {
         self.missing(facts).is_none()
     }
@@ -1265,8 +1265,8 @@ impl Wait {
     /// The best form here, started: the ring where [`WaitForm::Ring`] is available, else the
     /// direct calls, else [`WaitStartError::Refused`] naming `pidfd_open`. A choice from facts,
     /// not a fallback: no form is tried and then left.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn choose(facts: &KernelFacts) -> Result<Wait, WaitStartError> {
         let form = if WaitForm::Ring.available(facts) { WaitForm::Ring } else { WaitForm::Direct };
         Wait::start(form, facts)
@@ -1274,8 +1274,8 @@ impl Wait {
 
     /// `form`, started (the ring's guard installed): [`WaitStartError::Refused`] where this
     /// kernel lacks it (the conformance tests start each form this way).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn start(form: WaitForm, facts: &KernelFacts) -> Result<Wait, WaitStartError> {
         if let Some(fact) = form.missing(facts) {
             let presence = match facts.presence(fact) {
@@ -1291,8 +1291,8 @@ impl Wait {
     }
 
     /// The form started.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn form(&self) -> WaitForm {
         match self {
             Wait::Ring(_) => WaitForm::Ring,

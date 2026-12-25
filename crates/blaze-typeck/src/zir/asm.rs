@@ -10,7 +10,7 @@
 //! newline and all whitespace at the beginning of the next line are ignored". A raw literal's
 //! text is as written. `{{`/`}}` were cut to one brace by the lowering's piece ranges.
 
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 
 use crate as tc;
 

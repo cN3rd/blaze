@@ -17,8 +17,8 @@ pub const GETENTROPY_MAX: usize = 256;
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn fill_os_random(into: &mut [u8]) -> Result<(), Errno> {
     let mut offset = 0;
     while offset < into.len() {
@@ -35,8 +35,8 @@ pub fn fill_os_random(into: &mut [u8]) -> Result<(), Errno> {
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 )))]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn fill_os_random(_into: &mut [u8]) -> Result<(), Errno> {
     Err(Errno::NoSys)
 }
@@ -45,8 +45,8 @@ pub fn fill_os_random(_into: &mut [u8]) -> Result<(), Errno> {
 /// boot; [`Errno::Inval`] for more than [`GETENTROPY_MAX`] bytes, and a short fill (which the
 /// kernel does not make below that) is [`Errno::Io`], never a second call. Linux: one
 /// `getrandom`; macOS: libSystem's `getentropy`. replaces libc::getentropy.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn getentropy(into: &mut [u8]) -> Result<(), Errno> {
     if into.len() > GETENTROPY_MAX {
         return Err(Errno::Inval);

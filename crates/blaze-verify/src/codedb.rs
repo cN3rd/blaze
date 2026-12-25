@@ -14,7 +14,7 @@
 //! - [`CodeDb::query_hottest_unverified`]: joins live `self_cpu_ns` profile data with
 //!   `proof_status` and unproven unsafe obligations, ranked hottest-first.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::marker::PhantomData;

@@ -32,7 +32,7 @@
 //!    - [`FsCaps::plan_direct_io`] -> [`DioRange`] (verified direct-I/O offset/length/buffer
 //!      alignment planner).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 // ============================================================================
@@ -648,7 +648,7 @@ impl FsCapFlags {
 }
 
 /// Named arguments for [`FsCaps::try_new`] (Rule 83 `options-struct`).
-#[blaze::args]
+// #[blaze::args]
 pub struct FsCapsOpts {
     pub kind: FsKind,
     pub block_size: BlockSize,

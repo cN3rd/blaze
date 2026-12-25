@@ -1,7 +1,5 @@
 //! Exercises full and incremental image emission with sealed AOT records.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 mod common;
 

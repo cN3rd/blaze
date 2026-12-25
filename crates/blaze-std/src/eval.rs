@@ -130,10 +130,10 @@ impl<F: ?Sized> MemoPoint for F {}
 /// two, not the content of the code, so it says nothing across builds; and a point that calls
 /// itself is not refused. Enough for `Eval::memo`, which keeps nothing past the process.
 #[cfg(not(blaze))]
-#[blaze::pure(trusted = "hashes static TypeInfo metadata under a fixed domain key")]
-#[blaze::nopanic(trusted = "Feed::write_str is infallible and POINT_DOMAIN fits DOMAIN_SLOTS")]
-#[blaze::noalloc(trusted = "hashes into a fixed-size stack BLAKE3 state")]
-#[blaze::nonblocking(trusted = "reads the static domain key cache without blocking")]
+// #[blaze::pure(trusted = "hashes static TypeInfo metadata under a fixed domain key")]
+// #[blaze::nopanic(trusted = "Feed::write_str is infallible and POINT_DOMAIN fits DOMAIN_SLOTS")]
+// #[blaze::noalloc(trusted = "hashes into a fixed-size stack BLAKE3 state")]
+// #[blaze::nonblocking(trusted = "reads the static domain key cache without blocking")]
 fn code_id_of<F: ?Sized>() -> ContentId {
     struct Feed(ContentHasher);
     impl fmt::Write for Feed {
@@ -166,20 +166,20 @@ pub struct Point {
 
 impl Point {
     /// The point of the memo point `f`.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn of<F: MemoPoint>(f: &F) -> Point {
         let _ = f;
         Point::of_type::<F>()
     }
 
     /// The point of the memo point whose item type is `F`: a constant of each instance.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn of_type<F: MemoPoint>() -> Point {
         // A constant of each instance of `F`: its value is in the code identity of whatever
         // names it, so a point's own identity covers the points it calls.
@@ -191,19 +191,19 @@ impl Point {
     }
 
     /// Its code identity.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn code(&self) -> ContentId {
         self.code
     }
 
     /// The function's path with its generic arguments, as an error names it.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn path(&self) -> &'static str {
         self.path
     }
@@ -215,10 +215,10 @@ impl Point {
 }
 
 impl PartialEq for Point {
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn eq(&self, other: &Point) -> bool {
         self.code == other.code
     }
@@ -262,10 +262,10 @@ impl Key {
     }
 
     /// The content ID it is.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn id(&self) -> ContentId {
         self.0
     }
@@ -415,10 +415,10 @@ impl EvalKey for char {
 }
 
 impl EvalKey for () {
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn write_key(&self, _: &mut KeyWriter) {}
 }
 
@@ -569,10 +569,10 @@ pub struct At {
 
 impl At {
     /// The call itself.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn called(&self) -> Called {
         Called { point: self.point, key: self.key }
     }
@@ -610,10 +610,10 @@ pub trait Handler {
     fn run(&self, cx: &Cx, at: At, next: &mut Next<'_>);
 
     /// What an error calls it.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn name(&self) -> &'static str {
         "a handler"
     }
@@ -658,11 +658,11 @@ impl Next<'_> {
 pub struct MemoLimit {
     /// The most entries kept at once, in two generations of half of it each: below 2, nothing
     /// is kept.
-    #[blaze::policy]
+    // #[blaze::policy]
     pub entries: usize,
     /// The most bytes its two arenas hand out, half each: the entries, their keys and the
     /// maps. An entry that does not fit half of it is not kept.
-    #[blaze::policy]
+    // #[blaze::policy]
     pub bytes: usize,
 }
 
@@ -697,10 +697,10 @@ enum Provider<'a> {
 
 impl<'a> Eval<'a> {
     /// Calls the body: with it a marked call costs a plain call. No key is made.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn direct() -> Eval<'static> {
         Eval { provider: Provider::Direct }
     }
@@ -722,9 +722,9 @@ impl<'a> Eval<'a> {
     }
 
     /// Hands every call to `handler`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn handler(handler: &'a dyn Handler) -> Eval<'a> {
         Eval { provider: Provider::Handler(handler) }
     }
@@ -830,9 +830,9 @@ pub struct Nested<'a> {
 impl Nested<'_> {
     /// The value of the memo point `f` of `args`, as [`Eval::call`] gives it, recorded as an
     /// input of the point that is running.
-    #[blaze::pure(
-        trusted = "the value is `f`'s of `args` whichever evaluator computes, remembers or records it: `f` is a memo point, held pure where it is written, and a handler cannot supply a value of another call unseen (`Mistyped`)"
-    )]
+    // #[blaze::pure(
+//         trusted = "the value is `f`'s of `args` whichever evaluator computes, remembers or records it: `f` is a memo point, held pure where it is written, and a handler cannot supply a value of another call unseen (`Mistyped`)"
+//     )]
     pub fn call<F, A, R>(&mut self, f: F, args: A) -> R
     where
         F: MemoPoint + Fn(&mut Nested<'_>, A) -> R,
@@ -845,9 +845,9 @@ impl Nested<'_> {
 
     /// The task's frame, for the point's scratch (`Vec::new_in(points.frame())`): freed when
     /// the task ends. A result must not borrow from it (`R: 'static`).
-    #[blaze::pure(
-        trusted = "hands out the allocator the task was given; what is allocated in it is the caller's"
-    )]
+    // #[blaze::pure(
+//         trusted = "hands out the allocator the task was given; what is allocated in it is the caller's"
+//     )]
     pub fn frame(&self) -> &Frame {
         self.door.frame()
     }
@@ -855,9 +855,9 @@ impl Nested<'_> {
 
 /// Where a running point reaches its evaluator: the one trait a memo point's parameters hold
 /// behind `dyn`, trusted for purity as the kernel's `ctx` door is.
-#[blaze::pure(
-    trusted = "a nested point's value is its function's of its arguments, whichever evaluator computes, remembers or records it"
-)]
+// #[blaze::pure(
+//     trusted = "a nested point's value is its function's of its arguments, whichever evaluator computes, remembers or records it"
+// )]
 trait Door {
     fn running(&self) -> Running<'_>;
     fn frame(&self) -> &Frame;
@@ -1164,8 +1164,8 @@ pub struct Graph<'m> {
 
 impl<'m> Graph<'m> {
     /// An empty graph in `arena`.
-    #[blaze::noalloc(trusted = "capacity is None (0), so Map::new creates an empty table without calling Frame::allocate")]
-    #[blaze::nonblocking(trusted = "capacity is None (0), so Map::new never grows or locks Region")]
+    // #[blaze::noalloc(trusted = "capacity is None (0), so Map::new creates an empty table without calling Frame::allocate")]
+    // #[blaze::nonblocking(trusted = "capacity is None (0), so Map::new never grows or locks Region")]
     pub fn new_in(arena: &'m Arena) -> Graph<'m> {
         Graph {
             arena,
@@ -1198,14 +1198,14 @@ impl<'m> Graph<'m> {
     }
 
     /// How many distinct calls were recorded.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn len(&self) -> usize {
         self.edges.borrow().len()
     }
 
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -1287,9 +1287,9 @@ pub struct Provenance<'a, 'm> {
 }
 
 impl<'a, 'm> Provenance<'a, 'm> {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn new(inner: &'a Eval<'a>, graph: &'a Graph<'m>) -> Provenance<'a, 'm> {
         Provenance { inner, graph }
     }
@@ -1301,9 +1301,9 @@ impl Handler for Provenance<'_, '_> {
         next.through(cx, self.inner);
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn name(&self) -> &'static str {
         "the provenance handler"
     }

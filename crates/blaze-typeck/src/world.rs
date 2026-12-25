@@ -7,7 +7,7 @@
 //! modules hold `&mut Reads` and neither the world nor a way to make a `Seal`. A read that is
 //! not in the read list cannot be written outside this file.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};

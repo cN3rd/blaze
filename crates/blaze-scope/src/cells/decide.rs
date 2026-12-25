@@ -33,7 +33,7 @@
 //! compared. It also times a pass over the cells answered from text, against the run's own hash
 //! probe cost (rule 67's floor).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

@@ -10,7 +10,7 @@
 //! while strictly refusing to delete any `CodeRecord`, `AppManifest`, or `Generation` still
 //! protected by any surviving root or retention policy.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;

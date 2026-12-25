@@ -19,7 +19,7 @@
 //! Every spelling is checked to be one spelling of one absolute path, in UTF-8, with no byte a
 //! profile cannot quote (a quote, a backslash, a control byte): [`Fault::PathRefused`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec, planted::Planted};

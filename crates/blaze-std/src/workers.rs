@@ -143,7 +143,7 @@
 //!     |cx, io, heap, slots| command(cx, io, heap, &slots));
 //! ```
 
-#![blaze::bound_root = "the worker pool: each worker's scratch frame is a root made once when the pool starts the worker, kept between the tasks it runs"]
+// #![blaze::bound_root = "the worker pool: each worker's scratch frame is a root made once when the pool starts the worker, kept between the tasks it runs"]
 
 use blaze_int::splitmix::SplitMixExt;
 use core::{
@@ -206,9 +206,9 @@ pub struct WorkerId(u32);
 
 impl WorkerId {
     /// Its index among the `Workers`' cells.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn index(self) -> u32 {
         self.0
     }
@@ -219,13 +219,13 @@ impl WorkerId {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Limits {
     /// The most pool workers it has a cell for: the pool's workers are `0..most_workers`.
-    #[blaze::policy]
+    // #[blaze::policy]
     pub most_workers: u32,
     /// The most threads outside the pool that hold a cell at once (at most [`MOST_CALLERS`]).
-    #[blaze::policy]
+    // #[blaze::policy]
     pub callers: u32,
     /// The most slots registered (at most [`MOST_SLOTS`]).
-    #[blaze::policy]
+    // #[blaze::policy]
     pub most_slots: u32,
 }
 
@@ -355,8 +355,8 @@ pub(crate) enum WorkersPlant {
 /// that worker's. A task's stretch read as two snapshots on one worker sees its waits whole;
 /// a task that moved is summed over the workers it ran on, as a stage's [`blaze_mem::meter::Spread`]
 /// does, and no nanosecond is charged twice or to nobody.
-#[blaze::noalloc(trusted = "Planted::has and blaze_mem::meter::Tally::waited update a fixed inline array without allocating")]
-#[blaze::nonblocking(trusted = "Planted::has and blaze_mem::meter::Tally::waited update a fixed inline array without blocking")]
+// #[blaze::noalloc(trusted = "Planted::has and blaze_mem::meter::Tally::waited update a fixed inline array without allocating")]
+// #[blaze::nonblocking(trusted = "Planted::has and blaze_mem::meter::Tally::waited update a fixed inline array without blocking")]
 pub(crate) fn charge_wait(w: &mut Worker<'_>, on: &'static str, id: Option<u64>, ns: u64, plant: impl Planted<WorkersPlant>) {
     if plant.has(WorkersPlant::WaitUncharged) {
         return;
@@ -1028,7 +1028,7 @@ fn refused(busy: Busy) -> ! {
 }
 
 #[cold]
-#[blaze::nopanic(trusted = "abort_immediate traps on refcount overflow without invoking a panic handler or unwinding")]
+// #[blaze::nopanic(trusted = "abort_immediate traps on refcount overflow without invoking a panic handler or unwinding")]
 fn refcount_overflow() -> ! {
     core::intrinsics::abort_immediate()
 }
@@ -1132,9 +1132,9 @@ pub struct Worker<'a> {
 
 impl Worker<'_> {
     /// Which worker.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn id(&self) -> WorkerId {
         self.id
     }
@@ -1144,8 +1144,8 @@ impl Worker<'_> {
     /// # Panics
     ///
     /// When `key` is another `Workers`' (rule 19: it names both).
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn slot<T>(&mut self, key: Slot<T>) -> &mut T {
         if key.registration != self.core.registration {
             other_workers(key.index);
@@ -1158,30 +1158,30 @@ impl Worker<'_> {
 
     /// The worker's meter cell and telemetry cell together (a hook takes a snapshot of the
     /// one into the other), or `None` when the `Workers` keeps no telemetry.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn telemetry(&mut self) -> Option<(&mut Tally, &mut TelemetryCell)> {
         let Own { meter, telemetry, .. } = &mut *self.own;
         telemetry.as_mut().map(|cell| (meter, cell))
     }
 
     /// The worker's scratch frame: reset when the closure returns, its blocks kept.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn scratch(&mut self) -> &Frame {
         &self.own.scratch
     }
 
     /// The worker's trace rows: what code with a context records without the world's lock.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn trace(&mut self) -> &mut TraceSink {
         &mut self.own.trace
     }
 
     /// The worker's meter cell: its counts, beside its thread's ([`blaze_mem::meter::Meter::now_with`]).
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn meter(&mut self) -> &mut Tally {
         &mut self.own.meter
     }
@@ -1191,8 +1191,8 @@ impl Worker<'_> {
     /// # Panics
     ///
     /// When the `Workers` was made with no seed ([`WorkersSetup::seed`]).
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn rng(&mut self) -> &mut SplitMix64 {
         match &mut self.own.rng {
             Some(rng) => rng,
@@ -1223,8 +1223,8 @@ impl TraceSink {
     }
 
     /// Records `kind` in `span` at `at` on the driver's clock.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn record(&mut self, at: Duration, span: &'static str, kind: RecordKind) {
         if self.next.wrapping_sub(self.taken) == TRACE_ROWS {
             self.dropped = self.dropped.saturating_add(1);

@@ -38,7 +38,7 @@ pub struct CancelledTransfer<T> {
 /// Linear handle representing an in-flight zero-copy / network / DMA transfer that MUST be
 /// explicitly consumed via [`TransferHandle::commit`] or [`TransferHandle::cancel`] (never
 /// silently dropped on race loss or early return).
-#[blaze::handle]
+// #[blaze::handle]
 #[derive(PartialEq, Eq, Debug)]
 pub struct TransferHandle<T = ()> {
     handle_id: u32,

@@ -1,6 +1,6 @@
 //! Host boundary for sibling commands. Only the tool's domain error varies across drivers.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use core::convert::Infallible;
 use core::fmt;

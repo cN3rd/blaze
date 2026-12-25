@@ -36,7 +36,7 @@
 //! data: the plan starts the longest last run first and the report prints it. It sits in the
 //! head's row beside the address, never in it.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

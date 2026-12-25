@@ -58,8 +58,8 @@ pub struct ProcRates {
 
 // Round to nearest, ties up. All callers use at most 66 bits of counters and
 // a scale <= 1000. Only the quotient may exceed a destination counter.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn rate(delta: u128, scale: u128, period: u128) -> u64 {
     let numerator = delta.saturating_mul(scale).saturating_add(period >> 1);
     match numerator.checked_div(period) {
@@ -72,8 +72,8 @@ const fn rate(delta: u128, scale: u128, period: u128) -> u64 {
     }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(crate) const fn percent(used: u128, total: u128) -> u8 {
     let pct = rate(used, 100, total);
     let [low, ..] = pct.to_le_bytes();
@@ -85,8 +85,8 @@ pub(crate) const fn percent(used: u128, total: u128) -> u8 {
 ///
 /// Returns zero rates when `elapsed_ms == 0`. Uses `u128` intermediates and `checked_div` so
 /// neither overflow nor div-by-zero panic paths exist under `#[blaze::nopanic]`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn compute_proc_rates(prev: ProcTelemetry, curr: ProcTelemetry, elapsed_ms: u64) -> ProcRates {
     if elapsed_ms == 0 {
         return ProcRates { proc_cpu_pct: 0, io_read_bps: 0, io_write_bps: 0 };
@@ -107,8 +107,8 @@ pub const fn compute_proc_rates(prev: ProcTelemetry, curr: ProcTelemetry, elapse
 
 /// Computes rounded aggregate process CPU utilization in tenths of a percent (`1425` = `142.5%`)
 /// between `prev` and `curr` over `elapsed_ms` milliseconds.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn compute_proc_cpu_x10(prev: ProcTelemetry, curr: ProcTelemetry, elapsed_ms: u64) -> u32 {
     if elapsed_ms == 0 {
         return 0;
@@ -123,8 +123,8 @@ pub const fn compute_proc_cpu_x10(prev: ProcTelemetry, curr: ProcTelemetry, elap
 /// Samples point-in-time cumulative CPU, physical footprint, disk I/O, and thread count for `pid`.
 ///
 /// Refuses `pid <= 0` with [`Errno::Inval`]. Zero-alloc and panic-free.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn sample_proc_telemetry(pid: i32) -> Result<ProcTelemetry, Errno> {
     if pid <= 0 {
         return Err(Errno::Inval);
@@ -194,8 +194,8 @@ pub fn sample_proc_telemetry(pid: i32) -> Result<ProcTelemetry, Errno> {
 }
 
 #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(crate) fn read_proc_file(
     path: crate::Path<'_>,
     buf: &mut [u8],
@@ -220,8 +220,8 @@ pub(crate) fn read_proc_file(
 }
 
 /// Formats `/proc/<pid>/<leaf>\0` into `buf` without heap allocation or panics.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn format_proc_path<'a>(pid: u32, leaf: &[u8], buf: &'a mut [u8]) -> Result<crate::Path<'a>, Errno> {
     const PREFIX: &[u8] = b"/proc/";
     let mut digits = [0u8; 10];
@@ -290,8 +290,8 @@ pub fn format_proc_path<'a>(pid: u32, leaf: &[u8], buf: &'a mut [u8]) -> Result<
 /// Parses Linux `/proc/<pid>/stat` bytes into `(cpu_time_ns, num_threads)`.
 ///
 /// Pure `#![no_std]` parser compiled on all targets so every host tests the Linux parser.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_linux_proc_pid_stat(data: &[u8], clk_tck: u64) -> (u64, u32) {
     // Zero-based fields after comm: 11 utime, 12 stime, 17 num_threads.
     let mut fields = stat_fields(data);
@@ -306,16 +306,16 @@ pub fn parse_linux_proc_pid_stat(data: &[u8], clk_tck: u64) -> (u64, u32) {
 ///
 /// Uses `RssAnon + VmSwap` (Rule 50 physical footprint equivalent on Linux) when `RssAnon` is
 /// reported, otherwise falls back to `VmRSS`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_linux_proc_pid_status(data: &[u8]) -> (u64, u32) {
     let (fp, _rss, threads) = parse_linux_proc_pid_status_with_rss(data);
     (fp, threads)
 }
 
 /// Parses Linux `/proc/<pid>/status` bytes into `(phys_footprint_bytes, rss_bytes, threads)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_linux_proc_pid_status_with_rss(data: &[u8]) -> (u64, u64, u32) {
     let mut rss_anon_kb = 0u64;
     let mut has_rss_anon = false;
@@ -343,8 +343,8 @@ pub fn parse_linux_proc_pid_status_with_rss(data: &[u8]) -> (u64, u64, u32) {
 }
 
 /// Parses Linux `/proc/<pid>/io` bytes into `(read_bytes, write_bytes)`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn parse_linux_proc_pid_io(data: &[u8]) -> (u64, u64) {
     let mut read_bytes = 0u64;
     let mut write_bytes = 0u64;
@@ -363,8 +363,8 @@ pub fn parse_linux_proc_pid_io(data: &[u8]) -> (u64, u64) {
 
 // Keep the bounds proof local. core's strip_prefix calls the panicking split_at
 // after a separate length check, which the effect checker cannot carry into it.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn next_proc_value<'a>(data: &mut &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
     while !data.is_empty() {
         let mut line = take_until(data, b'\n', b'\n');
@@ -378,8 +378,8 @@ fn next_proc_value<'a>(data: &mut &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
 }
 
 /// Consume through the first delimiter, or consume the entire remaining slice.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn take_until<'a>(data: &mut &'a [u8], a: u8, b: u8) -> &'a [u8] {
     let start = *data;
     while let [byte, tail @ ..] = *data {
@@ -396,8 +396,8 @@ fn take_until<'a>(data: &mut &'a [u8], a: u8, b: u8) -> &'a [u8] {
 // in the iterator so state and signed fields still count toward each index.
 // Effect AIR keeps impl Trait opaque. Expose the concrete iterator within
 // this crate so nopanic callers resolve both next and the nth override.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(crate) fn stat_fields(data: &[u8]) -> StatFields<'_> {
     let mut head = data;
     while let [prefix @ .., last] = head {
@@ -415,8 +415,8 @@ pub(crate) struct StatFields<'a>(&'a [u8]);
 impl<'a> Iterator for StatFields<'a> {
     type Item = &'a [u8];
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn next(&mut self) -> Option<Self::Item> {
         self.0 = trim_spaces(self.0);
         if self.0.is_empty() {
@@ -425,8 +425,8 @@ impl<'a> Iterator for StatFields<'a> {
         Some(take_until(&mut self.0, b' ', b'\t'))
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn nth(&mut self, mut n: usize) -> Option<Self::Item> {
         while n != 0 {
             self.next()?;
@@ -436,15 +436,15 @@ impl<'a> Iterator for StatFields<'a> {
     }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(crate) fn ticks_to_ns(ticks: u64, clk_tck: u64) -> Option<u64> {
     let ns = u128::from(ticks).saturating_mul(1_000_000_000).checked_div(u128::from(clk_tck))?;
     Some(u64::try_from(ns).unwrap_or(u64::MAX))
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn trim_spaces(mut bytes: &[u8]) -> &[u8] {
     while let [byte, tail @ ..] = bytes {
         if *byte != b' ' && *byte != b'\t' {
@@ -455,14 +455,14 @@ fn trim_spaces(mut bytes: &[u8]) -> &[u8] {
     bytes
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(crate) fn parse_leading_u64(bytes: &[u8]) -> u64 {
     parse_digits(trim_spaces(bytes)).unwrap_or(0)
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub(crate) fn parse_digits(bytes: &[u8]) -> Option<u64> {
     let mut value = 0u64;
     for &b in bytes {

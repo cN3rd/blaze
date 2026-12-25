@@ -1084,7 +1084,7 @@ impl<O: OversizePolicy> core::alloc::AllocatorNightly for SizeClassAlloc<'_, O> 
 /// Rewinding a scratch scope ([`with_scratch`](Self::with_scratch) or [`ScratchMark`]) restores
 /// `scratch_cursor` in 1 store while leaving every output allocation 100% intact with zero copies.
 #[repr(C)]
-#[blaze::bump_alloc]
+// #[blaze::bump_alloc]
 pub struct DualStackAlloc<'buf> {
     /// First field for [`Headed`]: `Alloc::of(self)` / `Bump::of(self)` allocates on the output stack.
     header: Header,
@@ -1493,7 +1493,7 @@ impl core::alloc::AllocatorNightly for DualStackAlloc<'_> {}
 /// `Copy` handle to the bottom **output** stack of a [`DualStackAlloc`] (grows upward from base).
 ///
 /// Survives across [`DualStackAlloc::with_scratch`] scopes with zero copying.
-#[blaze::bump_alloc]
+// #[blaze::bump_alloc]
 #[derive(Clone, Copy)]
 pub struct DualOutput<'a, 'buf> {
     alloc: &'a DualStackAlloc<'buf>,
@@ -1659,7 +1659,7 @@ unsafe impl BumpAlloc for DualOutput<'_, '_> {}
 /// Scoped inside [`DualStackAlloc::with_scratch`] or [`ScratchMark`]: every byte allocated through
 /// it is reclaimed in 1 store when the enclosing scope exits.
 #[repr(C)]
-#[blaze::bump_alloc]
+// #[blaze::bump_alloc]
 pub struct DualScratch<'s, 'buf> {
     /// First field for [`Headed`]: allows zero-wrapper [`Alloc::of`] / [`Bump::of`].
     header: Header,
@@ -2307,7 +2307,7 @@ impl VirtualMark {
 /// without moving pointers, and returns unused tail pages to the OS/driver via
 /// [`decommit_tail`](Self::decommit_tail).
 #[repr(C)]
-#[blaze::bump_alloc]
+// #[blaze::bump_alloc]
 pub struct VirtualStackAlloc<D: VirtualPageDriver = OsVirtualDriver> {
     /// First field for [`Headed`]: allows zero-wrapper [`Alloc::of`] / [`Bump::of`].
     header: Header,

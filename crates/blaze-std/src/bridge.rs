@@ -12,7 +12,7 @@
 //!
 //! Off by default; never enable `std-bridge` in `edition = "blaze-2026.11"` crates.
 
-#![blaze::bound_root = "std-bridge entry constructor: hands a bounded scratch Frame to ordinary std crates that have no bstd::Cx"]
+// #![blaze::bound_root = "std-bridge entry constructor: hands a bounded scratch Frame to ordinary std crates that have no bstd::Cx"]
 
 use blaze_own::cap::VecCompat;
 extern crate std;

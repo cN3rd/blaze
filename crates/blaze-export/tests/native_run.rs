@@ -33,8 +33,6 @@
 
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 
 mod common;
 

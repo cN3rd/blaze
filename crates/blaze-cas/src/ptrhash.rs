@@ -1,6 +1,6 @@
 //! Minimal perfect hashing with skewed buckets, byte pilots and an overflow remap.
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::VecCompat;
 use crate::splitmix64 as mix;

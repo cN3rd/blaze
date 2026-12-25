@@ -49,13 +49,11 @@
 //! trait a core is handed, since this is the one crate every other may depend on.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 // The first crate opted in to the effect check: time.rs's 17 `#[blaze::pure]` fns are held to
 // `panic, alloc, diverge` once the `blaze check` hook runs (docs/plan/design/effect-check.md).
-#![blaze::effects]
-#![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
+// #![blaze::effects]
+// #![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
 #![forbid(unsafe_code)]
 
 use core::{fmt, marker::PhantomData};

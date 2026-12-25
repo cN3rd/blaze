@@ -32,8 +32,6 @@
 //! framework; a child's own process group is killed whole.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 #[cfg(not(unix))]
 fn main() -> Result<(), &'static str> {

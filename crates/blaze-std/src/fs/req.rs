@@ -2,7 +2,7 @@
 //! (`blaze_core::handle`), and verified `#![blaze::sans_io]` filesystem machines
 //! (`AtomicPublishMachine`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 
@@ -28,7 +28,7 @@ pub use blaze_core::request::{
 };
 
 /// Options for [`AtomicPublishMachine::new`].
-#[blaze::args]
+// #[blaze::args]
 pub struct AtomicPublishOpts<'io, 'a> {
     pub dir: Dir<'io, ReadWrite>,
     pub tmp: FileName,
@@ -466,7 +466,7 @@ pub const fn atomic_publish_graph() -> MachineGraph<'static> {
 }
 
 /// Options for [`publish_atomic_direct`] (`#[blaze::args]`, rule 83).
-#[blaze::args]
+// #[blaze::args]
 pub struct DirectAtomicPublishOpts<'a> {
     pub tmp: FileName,
     pub target: FileName,

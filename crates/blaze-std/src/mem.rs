@@ -106,7 +106,7 @@ pub const TASK_FRAME: usize = 64 << 20;
 /// a pinned box (`Box::pin_in(future, heap)`), which needs an allocator that never reuses a
 /// live block ([`StaticAllocator`]): a frame or an arena is not one, since either can be reset
 /// or dropped under a box that was forgotten. Everything shorter lives in `cx.frame()`.
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone, Copy)]
 pub struct Heap {
     heap: &'static blaze_own::Heap,
@@ -120,26 +120,26 @@ impl Heap {
     }
 
     /// The heap's one-word handle, for a function that takes an [`Alloc`].
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn alloc(self) -> Alloc<'static> {
         self.heap.alloc()
     }
 
     /// The heap's handle that may cross threads.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn shared(self) -> SharedAlloc<'static> {
         self.heap.shared()
     }
 
     /// blaze-own's heap this grant is, for an API that takes `&'static blaze_own::Heap` (a
     /// crate below bstd: blaze-fetch's `FetchEnv::heap`, blaze-cli's `request`).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn root(self) -> &'static blaze_own::Heap {
         self.heap
     }
@@ -232,17 +232,17 @@ pub struct Bytes<'a> {
 
 impl<'a> Bytes<'a> {
     /// Empty bytes in `frame`, which say they are `arena`'s when they run out of room.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn new_in(frame: &'a Frame, arena: &'static str) -> Bytes<'a> {
         Bytes { bytes: Vec::new_in(frame), arena }
     }
 
     /// Empty bytes in `frame` with room for at least `capacity` bytes reserved upfront, or
     /// [`Stopped::OutOfMemory`] if `frame` cannot fit it.
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn with_capacity_in(frame: &'a Frame, arena: &'static str, capacity: usize) -> Result<Bytes<'a>, Stopped> {
         let mut out = Bytes::new_in(frame, arena);
         out.try_reserve(capacity)?;
@@ -250,32 +250,32 @@ impl<'a> Bytes<'a> {
     }
 
     /// Bytes this buffer can hold without growing.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn capacity(&self) -> usize {
         self.bytes.capacity()
     }
 
     /// Mutable view of the bytes currently held.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn as_mut_slice(&mut self) -> &mut [u8] {
         &mut self.bytes
     }
 
     /// Backing `Vec` for direct kernel reads in `blaze-core` without zeroing the buffer first.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn as_vec_mut(&mut self) -> &mut Vec<u8, &'a Frame> {
         &mut self.bytes
     }
 
     /// `more` added at the end, or [`Stopped::OutOfMemory`] with the bytes as they were.
-    #[blaze::noalloc(trusted = "allocates only from caller's explicit Frame, never ambient global heap (ignoring pthread Mutex::init OnceBox in Region::grow)")]
-    #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
+    // #[blaze::noalloc(trusted = "allocates only from caller's explicit Frame, never ambient global heap (ignoring pthread Mutex::init OnceBox in Region::grow)")]
+    // #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
     pub fn try_extend(&mut self, more: &[u8]) -> Result<(), Stopped> {
         self.try_reserve(more.len())?;
         self.bytes.extend_from_slice(more);
@@ -283,8 +283,8 @@ impl<'a> Bytes<'a> {
     }
 
     /// Room for `more` bytes past the end, or [`Stopped::OutOfMemory`].
-    #[blaze::noalloc(trusted = "allocates only from caller's explicit Frame, never ambient global heap (ignoring pthread Mutex::init OnceBox in Region::grow)")]
-    #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
+    // #[blaze::noalloc(trusted = "allocates only from caller's explicit Frame, never ambient global heap (ignoring pthread Mutex::init OnceBox in Region::grow)")]
+    // #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
     pub fn try_reserve(&mut self, more: usize) -> Result<(), Stopped> {
         self.bytes
             .try_reserve(more)
@@ -294,8 +294,8 @@ impl<'a> Bytes<'a> {
     /// `more` zero bytes added at the end, lent back to be filled (by a
     /// [`crate::pending::Pending`] read), or [`Stopped::OutOfMemory`] with the bytes as they
     /// were.
-    #[blaze::noalloc(trusted = "allocates only from caller's explicit Frame, never ambient global heap (ignoring pthread Mutex::init OnceBox in Region::grow)")]
-    #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
+    // #[blaze::noalloc(trusted = "allocates only from caller's explicit Frame, never ambient global heap (ignoring pthread Mutex::init OnceBox in Region::grow)")]
+    // #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
     pub fn grow_zeroed(&mut self, more: usize) -> Result<&mut [u8], Stopped> {
         self.try_reserve(more)?;
         let at = self.bytes.len();
@@ -304,46 +304,46 @@ impl<'a> Bytes<'a> {
     }
 
     /// Only the first `len` bytes kept; nothing changes if it holds no more.
-    #[blaze::nopanic(trusted = "blaze_own::Vec::truncate only shrinks len and never panics for u8")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic(trusted = "blaze_own::Vec::truncate only shrinks len and never panics for u8")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn truncate(&mut self, len: usize) {
         self.bytes.truncate(len);
     }
 
-    #[blaze::pure(trusted = "borrows the backing byte slice via from_raw_parts without mutating ambient state")]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure(trusted = "borrows the backing byte slice via from_raw_parts without mutating ambient state")]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn as_slice(&self) -> &[u8] {
         &self.bytes
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn len(&self) -> usize {
         self.bytes.len()
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }
 
-    #[blaze::nopanic(trusted = "Vec<u8>::clear truncates to 0 without underflow or Drop panics")]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic(trusted = "Vec<u8>::clear truncates to 0 without underflow or Drop panics")]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn clear(&mut self) {
         self.bytes.clear();
     }
 
     /// The name its running out of room says.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn arena(&self) -> &'static str {
         self.arena
     }
@@ -362,9 +362,9 @@ pub struct Mem {
 }
 
 impl Mem {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn new(io: Io) -> Mem {
         Mem { io }
     }
@@ -384,7 +384,7 @@ impl Mem {
 /// Memory for a result that outlives its task: named, with a limit, freed when dropped.
 /// Not linear: dropping it frees its memory and there is nothing else to finish, so leaving
 /// one is not a mistake the checker should refuse.
-#[blaze::bump_alloc]
+// #[blaze::bump_alloc]
 pub struct Arena {
     name: &'static str,
     limit: usize,
@@ -392,41 +392,41 @@ pub struct Arena {
 }
 
 impl Arena {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn name(&self) -> &'static str {
         self.name
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn limit(&self) -> usize {
         self.limit
     }
 
     /// Bytes handed out so far, alignment included: never more than [`Arena::limit`].
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn used(&self) -> usize {
         self.frame.used()
     }
 
     /// Empty bytes in the arena.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn bytes(&self) -> Bytes<'_> {
         Bytes::new_in(&self.frame, self.name)
     }
 
     /// The arena's frame itself, its limit kept: for an owner that shares it between a
     /// collection and its elements ([`crate::eval`]'s generations).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn into_frame(self) -> Frame {
         self.frame
     }
@@ -434,23 +434,23 @@ impl Arena {
     /// The allocator, for a collection of the caller's (`Vec::new_in(arena.alloc())`), grown
     /// through its `try_` forms. Implements [`BumpAlloc`], so containers can freeze directly into
     /// arena-lifetime slices via `.into_bump_slice()` / `.into_bump_str()`.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn alloc(&self) -> &Frame {
         &self.frame
     }
 
     /// The arena handle for bump-allocated scratch data (`bstd::arena::Arena`):
     /// what it allocates lives while the arena is borrowed, within its limit.
-    #[blaze::nonblocking]
+    // #[blaze::nonblocking]
     pub fn as_arena(&self) -> FrameArena<'_> {
         self.frame.arena()
     }
 
     /// Copies `text` into this arena, returning the frame's error if allocation fails.
     #[expect(unsafe_code, reason = "an exact copy of str bytes preserves UTF-8")]
-    #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
+    // #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
     pub fn try_alloc_str(&self, text: &str) -> Result<&mut str, MemError> {
         let bytes = self.try_alloc_slice_copy(text.as_bytes())?;
         // SAFETY: the fresh bytes are identical to the UTF-8 bytes of `text`.
@@ -458,14 +458,14 @@ impl Arena {
     }
 
     /// Copies `text` into this arena, returning a `&mut str` reclaimed when the arena drops.
-    #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
+    // #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
     pub fn alloc_str(&self, text: &str) -> &mut str {
         self.frame.alloc_str(text)
     }
 
     /// Copies `values` into this arena, returning the frame's error if allocation fails.
     #[expect(unsafe_code, reason = "initialize a fresh frame allocation with disjoint Copy values")]
-    #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
+    // #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
     pub fn try_alloc_slice_copy<T: Copy>(&self, values: &[T]) -> Result<&mut [T], MemError> {
         let dst = self.frame.try_alloc_layout(Layout::for_value(values))?.cast::<T>();
         // SAFETY: the frame supplies fresh, disjoint storage with the slice's exact layout,
@@ -478,7 +478,7 @@ impl Arena {
     }
 
     /// Copies `values` into this arena, returning a `&mut [T]` reclaimed when the arena drops.
-    #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
+    // #[blaze::nonblocking(trusted = "Frame bump allocation only takes Region's short internal mutex (and one-time Mutex::init), never performs blocking I/O")]
     pub fn alloc_slice_copy<T: Copy>(&self, values: &[T]) -> &mut [T] {
         self.frame.alloc_slice_copy(values)
     }

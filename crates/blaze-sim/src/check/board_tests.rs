@@ -6,10 +6,10 @@
 //! `cargo test -p blaze-sim board_tests` runs the three; `search_on_board` prints nothing, so
 //! each prints only `ok`, and the process's panic hook prints case 17's panic, `case 17 broke`.
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};

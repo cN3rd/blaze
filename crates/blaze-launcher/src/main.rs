@@ -3,8 +3,7 @@
 
 // allocator_api: sans-IO `BootstrapUnpacker<A: Allocator>`;
 // default_field_values: comptime.rs `Limits { page, .. }` (rule 83);
-#![feature(default_field_values, register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
+#![feature(default_field_values)]
 #![feature(allocator_ext)]
 
 

@@ -12,7 +12,7 @@
 //! Row unification delegates the O(N + M) sorted-merge + `Lacks` algebra directly to
 //! [`blaze_ty::product_row::plan_row_unify`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedSet as _;

@@ -170,7 +170,7 @@ pub enum Agree<V> {
 }
 
 /// What [`Memo::new`] takes (rule 83).
-#[blaze::args]
+// #[blaze::args]
 pub struct MemoOpts<V, A> {
     /// What it holds: the name its errors, its panic and its writer locks' waits give.
     pub name: &'static str,

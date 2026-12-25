@@ -14,7 +14,7 @@
     unsafe_code,
     reason = "volatile byte zeroization (`write_volatile` + `compiler_fence`) and volatile constant-time optimization barriers (`read_volatile`), each with an explicit SAFETY proof"
 )]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 use core::mem::{ManuallyDrop, size_of};

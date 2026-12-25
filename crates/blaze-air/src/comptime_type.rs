@@ -150,7 +150,7 @@ fn fields(
 impl ComptimeTypeDef<'_> {
     /// Validate and hash in declaration order. Sorting by name would conflate
     /// different layouts. Names are length-prefixed and payload forms tagged.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn canonicalize(self, key: ComptimeTypeKey) -> Result<ContentId, SynthTypeError> {
         use SynthRepr::{C, Packed, Rust, U8, U16, U32, Wire};
         let mut h = Hasher::new("blaze AIR comptime nominal type v1");

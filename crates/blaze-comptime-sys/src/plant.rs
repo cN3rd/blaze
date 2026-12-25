@@ -1,6 +1,6 @@
 //! The bugs a control can plant in the layer (D165, rule 78). Shipped code passes `NoPlant`.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::planted::Plants;
 

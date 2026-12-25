@@ -5,7 +5,7 @@
 //! Zero stored allocators (`cap::SmallVec` + `&BrandedAlloc<'id, A>` + `DropWith`), zero `unsafe`,
 //! zero `core::fmt`, zero `as` casts.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
@@ -31,7 +31,7 @@ pub const MAX_POLICY_RULES_PER_SECTION: usize = 512;
 pub const CAP_DOMAIN_BITS: usize = 8;
 
 /// The domains a body requires. Individual operations still need broker grants.
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CapSet(u16);
 
@@ -646,7 +646,7 @@ impl Show for FsAccess {
 }
 
 /// Fine-grained filesystem capability rule.
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FsRule {
     pub access: FsAccess,
@@ -796,7 +796,7 @@ impl Show for NetKind {
 }
 
 /// Inclusive TCP/UDP port range (`start..=end`).
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PortRange {
     pub start: u16,
@@ -855,7 +855,7 @@ impl Show for PortRange {
 }
 
 /// Canonical IPv4 CIDR block (`addr` masked to `prefix_len`, `prefix_len <= 32`).
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CidrV4 {
     pub addr: [u8; 4],
@@ -1080,7 +1080,7 @@ impl Show for HostPattern {
 }
 
 /// Fine-grained network capability rule.
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetRule {
     pub kind: NetKind,
@@ -1236,7 +1236,7 @@ pub fn is_cloud_metadata_host(host: &str) -> bool {
 }
 
 /// Environment variable capability rule.
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EnvRule {
     pub var_name: FixedName,
@@ -1305,7 +1305,7 @@ fn ends_with_ascii_ci(haystack: &str, suffix: &str) -> bool {
 }
 
 /// Subprocess execution capability rule.
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ProcRule {
     pub executable: FixedName,
@@ -1319,7 +1319,7 @@ impl ProcRule {
 }
 
 /// Quantitative resource bounds enforced alongside capabilities.
-#[blaze::no_auto]
+// #[blaze::no_auto]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ResourceLimits {
     /// Maximum linear heap / sandbox memory budget in bytes.

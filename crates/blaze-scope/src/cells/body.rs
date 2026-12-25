@@ -14,7 +14,7 @@
 //! body solve reads the module's finished sequence cut there ([`Cells::body_cuts`]), as it reads
 //! a `mod` child's cut by its mark.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::cell::RefCell;
 

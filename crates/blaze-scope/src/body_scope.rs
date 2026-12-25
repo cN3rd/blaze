@@ -29,7 +29,7 @@
 //! the module's key is `(body, ordinal)`: it is stable under every edit outside the body's text,
 //! and under an edit inside it that adds or removes no written block before it.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

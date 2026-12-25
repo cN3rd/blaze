@@ -2961,7 +2961,7 @@ pub enum ModelError {
 pub const MOST_DEPTH: u32 = 256;
 
 /// What a [`DeclsBuilder`] is made from.
-#[blaze::args]
+// #[blaze::args]
 #[derive(Clone, Copy, Debug)]
 pub struct DeclsOpts<'a> {
     /// The target facts the record carries ([`AbiRow`]).

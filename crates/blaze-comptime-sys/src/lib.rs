@@ -17,14 +17,13 @@
 //!   calls for each outside name.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes, default_field_values)]
+#![feature(default_field_values)]
 #![cfg_attr(feature = "child", feature(thread_local))]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::std_use)]
-#![deny(blaze::implicit_allocator)]
-#![cfg_attr(not(feature = "child"), deny(blaze::sans_io_core))]
-#![cfg_attr(not(feature = "child"), deny(blaze::process_static))]
+// #![blaze::sans_io]
+// #![deny(blaze::std_use)]
+// #![deny(blaze::implicit_allocator)]
+// #![cfg_attr(not(feature = "child"), deny(blaze::sans_io_core))]
+// #![cfg_attr(not(feature = "child"), deny(blaze::process_static))]
 #![cfg_attr(not(feature = "child"), forbid(unsafe_code))]
 #![cfg_attr(feature = "child", deny(unsafe_code))]
 

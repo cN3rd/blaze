@@ -12,8 +12,6 @@
 //! module per family of nodes under `rules`, each naming the rustc file it follows.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 #![feature(box_into_inner)]

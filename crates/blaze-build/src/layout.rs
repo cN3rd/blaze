@@ -1841,7 +1841,7 @@ impl<A: Allocator + Clone> Layouts<A> {
     /// The offset of field `field` (by declaration index) of a struct, tuple, union, wide
     /// pointer or variant row.
     #[inline]
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     pub fn field_offset(&self, id: LayoutId, field: u32) -> Option<u64> {
         match self.try_get(id)?.fields {
             Fields::Struct { first, len } if field < len => {

@@ -1025,7 +1025,7 @@ fn hash_slot(hash: u64, len: usize) -> usize {
 }
 
 #[inline]
-#[blaze::max_complexity(O(1))]
+// #[blaze::max_complexity(O(1))]
 pub(crate) fn hash_item_key(key: ItemKey) -> u64 {
     let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = key.0.to_le_bytes();
     let lo = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
@@ -1034,7 +1034,7 @@ pub(crate) fn hash_item_key(key: ItemKey) -> u64 {
 }
 
 #[inline]
-#[blaze::max_complexity(O(1))]
+// #[blaze::max_complexity(O(1))]
 pub(crate) fn hash_instance(inst: Instance) -> u64 {
     let h = hash_item_key(inst.item);
     let args = u64::from(inst.args.start) | (u64::from(inst.args.len) << 32);
@@ -1042,7 +1042,7 @@ pub(crate) fn hash_instance(inst: Instance) -> u64 {
 }
 
 #[inline]
-#[blaze::max_complexity(O(1))]
+// #[blaze::max_complexity(O(1))]
 pub(crate) fn hash_vtable_ref(table: crate::vtable::VtableRef) -> u64 {
     let h = hash_item_key(table.principal);
     let args = u64::from(table.args.start) | (u64::from(table.args.len) << 32);

@@ -31,7 +31,7 @@
 //!   pipes its actions put on 1 and 2 (a stream left inherited is written to the run's own
 //!   stream with `Write`); `poll`, `read` and `waitpid` are then local.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_comptime::{

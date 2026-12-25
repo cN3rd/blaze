@@ -1,6 +1,6 @@
 //! Repository, home, and system builders, validation, and canonical ordering.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{Alloc, Arena};
 

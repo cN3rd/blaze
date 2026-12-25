@@ -91,17 +91,17 @@ impl<'dir> Txn<'dir> {
     }
 
     /// How many operations are staged in this transaction.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn len(&self) -> usize {
         self.steps.len()
     }
 
     /// Whether no operations have been staged yet.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn is_empty(&self) -> bool {
         self.steps.is_empty()
     }

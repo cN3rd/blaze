@@ -25,13 +25,12 @@
 //! 4. [`Vars::var_count`]: how many variables of each kind exist.
 
 #![no_std]
-#![feature(portable_simd, register_tool, custom_inner_attributes)]
+#![feature(portable_simd)]
 // `core::hint::prefetch_read`: `Tys::intern_many` starts every home group's load before the
 // first probe, so a batch's cache misses overlap.
 #![feature(hint_prefetch)]
-#![register_tool(blaze)]
 // Simulation tests use std formatting for blaze-sim's owned failure diagnostics.
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 

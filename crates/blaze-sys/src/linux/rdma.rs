@@ -14,8 +14,8 @@ pub use crate::linux_net_abi::{
     default_cap_for_kind, parse_hex_u16,
 };
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn read_sysfs_file(dir_fd: crate::Fd, rel_path: Path<'_>, buf: &mut [u8]) -> usize {
     let Ok(fd) = super::retry_intr(|| openat(dir_fd, rel_path, OpenFlags::READ | OpenFlags::CLOSE_ON_EXEC, 0)) else {
         return 0;
@@ -23,8 +23,8 @@ fn read_sysfs_file(dir_fd: crate::Fd, rel_path: Path<'_>, buf: &mut [u8]) -> usi
     super::retry_intr(|| read(fd.fd(), buf)).unwrap_or(0)
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn probe_uverbs_present() -> bool {
     let flags = OpenFlags::READ | OpenFlags::DIRECTORY | OpenFlags::CLOSE_ON_EXEC;
     let path = Path::new(const { crate::cstr_from_nul(b"/dev/infiniband\0") });
@@ -43,9 +43,9 @@ enum UverbsBatch {
 
 // Even a short nonempty batch can have a successor. Entries validates each
 // record's length and terminating NUL within the bytes returned by the kernel.
-#[blaze::pure]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::pure]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn scan_uverbs(entries: Entries<'_>) -> UverbsBatch {
     let mut batch = UverbsBatch::End;
     for entry in entries {
@@ -57,9 +57,13 @@ fn scan_uverbs(entries: Entries<'_>) -> UverbsBatch {
     batch
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
-fn walk_uverbs<#[blaze::noalloc] #[blaze::nopanic] F: FnMut() -> Result<UverbsBatch, Errno>>(
+// #[blaze::noalloc]
+// #[blaze::nopanic]
+fn walk_uverbs<
+// #[blaze::noalloc]
+ 
+// #[blaze::nopanic]
+ F: FnMut() -> Result<UverbsBatch, Errno>>(
     mut next: F,
 ) -> bool {
     loop {
@@ -120,8 +124,8 @@ mod tests {
     }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn probe_hyperv_vmbus() -> bool {
     let flags = OpenFlags::READ | OpenFlags::DIRECTORY | OpenFlags::CLOSE_ON_EXEC;
     let path = Path::new(const { crate::cstr_from_nul(b"/sys/bus/vmbus\0") });
@@ -131,8 +135,8 @@ fn probe_hyperv_vmbus() -> bool {
 /// Probes `/sys/class/infiniband/` and `/dev/infiniband/uverbs*` using raw Linux syscalls and
 /// returns the highest-floor [`RdmaDeviceCap`] detected on this host (`MellanoxConnectX` >
 /// `AwsEfa` > `AzureMlx5Sriov` > `Unknown`), or `None` if no InfiniBand/RDMA adapter is present.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn probe_rdma_device() -> Option<RdmaDeviceCap> {
     let dir_flags = OpenFlags::READ | OpenFlags::DIRECTORY | OpenFlags::CLOSE_ON_EXEC;
     let path = Path::new(const { crate::cstr_from_nul(b"/sys/class/infiniband\0") });
@@ -213,8 +217,8 @@ pub fn probe_rdma_device() -> Option<RdmaDeviceCap> {
 // Order normal and write-combining stores across the device boundary. Rust atomic
 // fences alone do not specify PCIe ordering (in particular, the Arm shareability domain).
 #[inline]
-#[blaze::noalloc(trusted = "sfence and dsb st only order stores and never call an allocator")]
-#[blaze::nopanic(trusted = "both store barriers are unprivileged instructions with no call or unwind path")]
+// #[blaze::noalloc(trusted = "sfence and dsb st only order stores and never call an allocator")]
+// #[blaze::nopanic(trusted = "both store barriers are unprivileged instructions with no call or unwind path")]
 fn order_device_stores() {
     // SAFETY: these unprivileged store barriers touch no stack, registers or flags.
     // Leave the compiler memory clobber in place on both architectures.
@@ -240,8 +244,8 @@ fn order_device_stores() {
 /// `wqe_bytes` must encode a valid `mlx5` WQE control + data segment for the active QP.
 /// The device must accept aligned 64-bit stores without trapping, and the caller must
 /// keep all DMA buffers registered and synchronized through completion.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 // SAFETY: the caller provides an exclusive MMIO aperture and owns the WQE's DMA lifetime.
 pub unsafe fn write_blueflame_doorbell(bf_reg: *mut u8, wqe_bytes: &[u8]) -> Result<(), Errno> {
     if bf_reg.is_null()

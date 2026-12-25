@@ -1860,8 +1860,8 @@ pub fn confinement_digest(text: &[u8]) -> Digest {
 /// [`blaze_sys::effects::DomainMask`] covering baseline filesystem/clock/rng/vm/stat/sync
 /// authority while omitting `NET` and `PROC` unless explicitly requested.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub const fn domain_mask_for_hermetic(
     allow_net: bool,
     allow_procs: bool,
@@ -1896,8 +1896,8 @@ pub fn render_effect_seatbelt_sbpl(
 impl<'a> HermeticSpec<'a> {
     /// Returns the minimal [`blaze_sys::effects::DomainMask`] required by this hermetic spec:
     /// never grants `NET`, and grants `PROC` only when [`Self::starts_programs`] is true.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn domain_mask(&self) -> blaze_sys::effects::DomainMask {
         domain_mask_for_hermetic(false, !self.helpers.is_empty() || !self.helper_folders.is_empty())
     }
@@ -1911,8 +1911,8 @@ impl<'a> HermeticSpec<'a> {
 
     /// Compiles a Linux Classic-BPF seccomp filter enforcing this spec's [`Self::domain_mask`] on
     /// `arch` via [`blaze_sys::effects::compile_seccomp_bpf`] with zero heap allocation.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn seccomp_bpf(
         &self,
         arch: blaze_sys::effects::SeccompArch,

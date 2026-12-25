@@ -14,8 +14,6 @@
 //!   library defines become `NativeError::Unresolved` naming it; other words stay `Refused`.
 
 #![cfg(all(any(target_os = "macos", target_os = "linux"), target_arch = "aarch64"))]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 
 use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol as CodeSymbol;

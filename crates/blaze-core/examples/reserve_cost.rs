@@ -9,8 +9,6 @@
 //! than puts is read from this table (docs/plan/design/fetch.md).
 
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use std::time::Instant;
 

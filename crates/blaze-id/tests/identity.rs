@@ -3,8 +3,6 @@
 //! interned id is the `compile_fail` doc test on `Portable`, beside the doc test that compiles.
 
 #![no_std]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 extern crate alloc;
 

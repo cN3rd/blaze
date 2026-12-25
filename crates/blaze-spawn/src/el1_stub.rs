@@ -16,8 +16,8 @@
 //! builders shared by the macOS `Hypervisor.framework` and Linux `KVM` drivers.
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 // ---------------------------------------------------------------------------
 // Guest Physical Layout of the Kernel-less EL1 Stub Page

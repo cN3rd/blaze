@@ -58,8 +58,8 @@ pub struct Real {
 /// (`tools/ratchets/blaze-sys-libsystem.txt`: `__error`, `mmap`, `mprotect`, `dlsym`), so the
 /// imported set does not grow.
 #[cfg(target_os = "macos")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn real() -> Real {
     Real {
         errno: crate::macos::ffi::__error,

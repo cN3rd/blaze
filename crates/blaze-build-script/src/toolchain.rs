@@ -8,7 +8,7 @@
 //! blaze-proc-macro's `clang_shelf` example: blaze-http, the digest checked before anything is
 //! unpacked) and the part a script needs is unpacked into the folder named by that digest.
 //! Sans-IO: text in, text and lists out.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::{ContentId, Hasher};

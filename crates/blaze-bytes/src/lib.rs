@@ -20,12 +20,10 @@
 
 #![no_std]
 #![feature(allocator_ext, ptr_metadata)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::trust(
-    unsafe,
-    reason = "immutable slice pointers pinned by their owners, zeroed byte initialization, and checked UTF-8 views as str and Arc<str>"
-)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "immutable slice pointers pinned by their owners, zeroed byte initialization, and checked UTF-8 views as str and Arc<str>"
+// )]
 
 extern crate alloc;
 use alloc::string::String;

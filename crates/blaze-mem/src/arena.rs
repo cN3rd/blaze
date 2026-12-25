@@ -346,7 +346,7 @@ pub(crate) fn offset(base: NonNull<u8>, by: usize) -> NonNull<u8> {
 ///
 /// `#[repr(C)]` with its [`Header`] first, so a handle to it is its address ([`Headed`]):
 /// [`ArenaLocal::as_arena`].
-#[blaze::bump_alloc]
+// #[blaze::bump_alloc]
 #[repr(C)]
 pub struct ArenaLocal<'a> {
     /// The handles' table, made by `Header::of::<ArenaLocal>()` in [`Arena::local`], the one

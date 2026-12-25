@@ -193,8 +193,8 @@ pub struct Cpuid {
 }
 
 /// The features of `bits` whose bit is set in `word`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn pick(word: u64, bits: &[Bit]) -> CpuFeatures {
     let mut found = CpuFeatures::NONE;
     let mut left = bits;
@@ -212,8 +212,8 @@ impl CpuFeatures {
     pub const ALL: CpuFeatures = CpuFeatures::from_bits(((1 << 18) - 1) | (((1 << 15) - 1) << 32));
 
     /// The features of an arm64 kernel's `AT_HWCAP` and `AT_HWCAP2` words.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn from_hwcap(hwcap: u64, hwcap2: u64) -> CpuFeatures {
         pick(hwcap, &HWCAP).with(pick(hwcap2, &HWCAP2))
     }
@@ -221,8 +221,8 @@ impl CpuFeatures {
     /// The features of CPUID's words: the AVX bits only where XCR0 says the OS saves the
     /// SSE and AVX registers (bits 1 and 2), the AVX-512 bits only where it also saves the
     /// opmask and upper ZMM registers (bits 5 to 7).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn from_cpuid(words: Cpuid) -> CpuFeatures {
         let ecx1 = crate::u32_to_u64(words.leaf1_ecx);
         let ebx7 = crate::u32_to_u64(words.leaf7_ebx);
@@ -244,8 +244,8 @@ impl CpuFeatures {
     /// The features the build enables for every CPU it runs on (`-C target-feature`): what a
     /// dispatch may take as a constant, with no detection. Always within what
     /// [`CpuFeatures::detect`] finds.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn built() -> CpuFeatures {
         let all: [(bool, CpuFeatures); 30] = [
             (cfg!(target_feature = "ssse3"), CpuFeatures::SSSE3),
@@ -296,8 +296,8 @@ impl CpuFeatures {
     /// This CPU's features, read from the machine: the one call that does. A driver calls it
     /// once at its entry and passes the value down.
     #[cfg(all(target_arch = "x86_64", not(miri)))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn detect() -> Result<CpuFeatures, CpuError> {
         Ok(CpuFeatures::from_cpuid(x86::cpuid()))
     }
@@ -306,8 +306,8 @@ impl CpuFeatures {
     /// `aux`, handed in (made once at the driver's entry): nothing is read here. A driver calls
     /// it once and passes the value down. Never fails; `Result` for the one signature shape.
     #[cfg(all(target_arch = "aarch64", target_os = "linux", not(miri)))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn detect(aux: &crate::facts::Aux) -> Result<CpuFeatures, CpuError> {
         Ok(CpuFeatures::from_hwcap(aux.hwcap(), aux.hwcap2()))
     }
@@ -315,8 +315,8 @@ impl CpuFeatures {
     /// This CPU's features, read from the machine: the one call that does. A driver calls it
     /// once at its entry and passes the value down.
     #[cfg(all(target_arch = "aarch64", target_os = "macos", not(miri)))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn detect() -> Result<CpuFeatures, CpuError> {
         /// The `hw.optional` names of each feature (sys/sysctl.h's `hw.optional.arm.*`).
         const NAMES: [(&CStr, CpuFeatures); 8] = [
@@ -341,8 +341,8 @@ impl CpuFeatures {
     }
 
     /// The features of an ARM64 Windows host mapped from `IsProcessorFeaturePresent` (`PF_ARM_*`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn from_win_arm64_features(
         crypto: bool,
         crc32: bool,
@@ -383,16 +383,16 @@ impl CpuFeatures {
 
     /// Logical processor count reported by `GetSystemInfo` on Windows.
     #[cfg(target_os = "windows")]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn windows_logical_processors() -> u32 {
         crate::windows::system::get_system_info().dwNumberOfProcessors
     }
 
     /// This CPU's features on ARM64 Windows via `GetSystemInfo` + `IsProcessorFeaturePresent`.
     #[cfg(all(target_arch = "aarch64", target_os = "windows", not(miri)))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn detect() -> Result<CpuFeatures, CpuError> {
         use crate::windows::system::{
             PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE, PF_ARM_SHA512_INSTRUCTIONS_AVAILABLE,
@@ -430,8 +430,8 @@ impl CpuFeatures {
             )
         ))
     ))]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn detect() -> Result<CpuFeatures, CpuError> {
         Err(CpuError::Unbuilt(crate::Unbuilt {
             operation: "cpu_features",
@@ -446,8 +446,8 @@ mod x86 {
     use core::arch::x86_64::{__cpuid, __cpuid_count};
 
     /// CPUID's leaves 1 and 7, and XCR0 where OSXSAVE is set.
-    #[blaze::noalloc(trusted = "CPUID/XGETBV read-only hardware feature queries: inline assembly never allocates")]
-    #[blaze::nopanic(trusted = "CPUID/XGETBV read-only hardware feature queries: inline assembly never panics")]
+    // #[blaze::noalloc(trusted = "CPUID/XGETBV read-only hardware feature queries: inline assembly never allocates")]
+    // #[blaze::nopanic(trusted = "CPUID/XGETBV read-only hardware feature queries: inline assembly never panics")]
     pub(super) fn cpuid() -> Cpuid {
         let highest = __cpuid(0).eax;
         let leaf1 = __cpuid(1);

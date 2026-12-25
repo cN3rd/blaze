@@ -20,7 +20,7 @@
 //! `as` casts, zero stored allocators. Sorting uses local scratch, and the returned plan
 //! retains its caller's allocation brand.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;

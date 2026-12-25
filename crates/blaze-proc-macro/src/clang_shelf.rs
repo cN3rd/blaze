@@ -14,7 +14,7 @@
 //! - [`ensure_shelf_with`]: the exact same state machine over injectable [`ArchiveFetcher`] and
 //!   [`ArchiveUnpacker`] seams so tests prove the real code path without hitting GitHub.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;

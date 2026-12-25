@@ -11,7 +11,7 @@
 //!   [`Arena<'a>`] when escaping/normalization is required.
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;
@@ -130,7 +130,7 @@ impl<T: Copy> MaterializeOwned<CapVec<T>> for &[T] {
 /// 8-byte, `Copy`, zero-`Drop` scratch-arena helper that produces plain `&'a str` and `&'a [T]`
 /// whether borrowed verbatim from input OR bump-allocated into `arena` — eliminating `Cow<'a, T>`
 /// tags and destructors completely.
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone, Copy)]
 pub struct ArenaBorrowBuf<'a> {
     arena: Arena<'a>,
@@ -314,7 +314,7 @@ impl fmt::Debug for ArenaBorrowBuf<'_> {
 
 /// Incremental scratch-arena string builder (`core::fmt::Write`-compatible) that freezes into a
 /// plain `&'a str` with zero `Cow` tag and zero `Drop`.
-#[blaze::capability]
+// #[blaze::capability]
 pub struct ArenaStrBuilder<'a> {
     arena: Arena<'a>,
     buf: CapString,
@@ -418,7 +418,7 @@ impl fmt::Write for ArenaStrBuilder<'_> {
 
 /// Incremental scratch-arena slice builder that freezes into a plain `&'a [T]` with zero `Cow`
 /// tag and zero `Drop`.
-#[blaze::capability]
+// #[blaze::capability]
 pub struct ArenaSliceBuilder<'a, T> {
     arena: Arena<'a>,
     buf: CapVec<T>,

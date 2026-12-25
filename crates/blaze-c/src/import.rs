@@ -102,7 +102,7 @@ impl Drop for ImportError<'_> {
 }
 
 /// What an import is made from.
-#[blaze::args]
+// #[blaze::args]
 pub struct ImportOpts<'r, F> {
     pub front: F,
     pub request: &'r Request<'r>,

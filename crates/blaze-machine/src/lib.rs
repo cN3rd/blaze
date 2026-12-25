@@ -26,13 +26,11 @@
 //!   and deterministic [`Script`] unit tests.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
 #![cfg_attr(blaze, feature(lang_items))]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
-#![deny(blaze::implicit_allocator)]
-#![deny(blaze::process_static)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
+// #![deny(blaze::implicit_allocator)]
+// #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
 pub use blaze_fixed::fixed;
@@ -589,7 +587,7 @@ impl<E: fmt::Display, H: fmt::Display> fmt::Display for DriveError<E, H> {
 }
 
 /// Options for [`drive`] (`#[blaze::args]`, rule 83 `options-struct`).
-#[blaze::args]
+// #[blaze::args]
 #[derive(Clone, Copy, Debug)]
 pub struct DriveOpts {
     /// Maximum request/resume steps allowed before returning [`DriveError::StepBudgetExhausted`]

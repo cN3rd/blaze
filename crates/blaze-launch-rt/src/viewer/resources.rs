@@ -19,8 +19,8 @@
 //! `/proc` readers over bytes. The calls that gather the facts are the driver's (`viewer.rs`:
 //! libproc on macOS, `/proc` on Linux).
 
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_own::{Alloc, cap::{String, Vec}};
 

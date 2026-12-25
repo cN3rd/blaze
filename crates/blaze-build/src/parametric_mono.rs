@@ -2,8 +2,8 @@
 //! every type argument in head order. Non-type substitutions and code revisions
 //! must already be fixed by the enclosing instance cache. Nominal hashes must
 //! identify types uniquely in that world (resolve collisions before lookup).
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::ItemKey;

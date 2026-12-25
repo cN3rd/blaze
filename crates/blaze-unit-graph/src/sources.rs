@@ -28,7 +28,7 @@
 //! [`SourceError::TwoInCommit`]. Each commit's layouts are kept for the commit's next packages
 //! (tempo's reth commit holds 110), so a workspace is laid out once.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;

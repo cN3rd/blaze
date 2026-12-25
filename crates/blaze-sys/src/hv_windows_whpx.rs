@@ -117,8 +117,8 @@ pub enum WhpxError {
     ExitLimitExceeded,
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn hv_access_to_whpx(access: HvMemoryAccess) -> WhvMapGpaRangeFlags {
     let mut flags = WhvMapGpaRangeFlags::NONE;
     if (access.bits() & HvMemoryAccess::READ.bits()) != 0 {
@@ -133,16 +133,16 @@ const fn hv_access_to_whpx(access: HvMemoryAccess) -> WhvMapGpaRangeFlags {
     flags
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn reg64_value(val: u64) -> WHV_REGISTER_VALUE {
     // A caller-supplied register ID can select a full-width register. Initialize
     // all 16 bytes of the SDK union even when writing a scalar.
     WHV_REGISTER_VALUE { Reg128: WHV_UINT128 { Low64: val, High64: 0 } }
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 const fn read_reg64(val: WHV_REGISTER_VALUE) -> u64 {
     // SAFETY: Every `WHV_REGISTER_VALUE` populated by `WHvGetVirtualProcessorRegisters` for a
     // 64-bit ARM64 register writes its 64-bit value into `Reg64` (zero-initialized before call).
@@ -158,8 +158,8 @@ pub struct WhpxVm {
 
 impl WhpxVm {
     /// Verifies WHPX is present, creates a partition with `processor_count` VPs, and calls `setup`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn create(processor_count: u32) -> Result<WhpxVm, WhpxError> {
         let present = whpx::hypervisor_present().map_err(WhpxError::Whv)?;
         if !present {
@@ -181,8 +181,8 @@ impl WhpxVm {
     ///    including when a partition handle is forgotten.
     /// 2. Exclude host slice borrows of the mapped bytes throughout guest execution
     ///    on every vCPU and through every mapping alias.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub unsafe fn map_gpa(
         &self,
         ram: &AnonymousPrivateGuestRam,
@@ -200,15 +200,15 @@ impl WhpxVm {
     }
 
     /// Unmaps `[guest_gpa .. guest_gpa + size_in_bytes)` from the partition's GPA space.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn unmap_gpa(&self, guest_gpa: u64, size_in_bytes: u64) -> Result<(), WhpxError> {
         self.partition.unmap_gpa_range(guest_gpa, size_in_bytes).map_err(WhpxError::Whv)
     }
 
     /// Creates virtual processor `vp_index` scoped to `&self`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn create_vcpu(&self, vp_index: u32) -> Result<WhpxVcpu<'_>, WhpxError> {
         let vp = self.partition.create_virtual_processor(vp_index).map_err(WhpxError::Whv)?;
         Ok(WhpxVcpu { vp })
@@ -228,8 +228,8 @@ pub struct WhpxGuestMemoryVm {
 impl WhpxGuestMemoryVm {
     /// Allocates `ram_bytes` (4 KiB aligned) of anonymous private non-executable RAM and creates
     /// a WHPX VM configured with `processor_count` virtual processors.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn create(ram_bytes: usize, processor_count: u32) -> Result<WhpxGuestMemoryVm, WhpxError> {
         let ram = AnonymousPrivateGuestRam::allocate(ram_bytes).map_err(WhpxError::Whv)?;
         let vm = WhpxVm::create(processor_count)?;
@@ -237,8 +237,8 @@ impl WhpxGuestMemoryVm {
     }
 
     /// Maps `[host_offset .. host_offset + size_in_bytes)` of the owned guest RAM at `guest_gpa`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn map_guest_ram(
         &mut self,
         host_offset: usize,
@@ -252,8 +252,8 @@ impl WhpxGuestMemoryVm {
     }
 
     /// Unmaps `[guest_gpa .. guest_gpa + size_in_bytes)` from the partition's GPA space.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn unmap_guest_ram(&mut self, guest_gpa: u64, size_in_bytes: u64) -> Result<(), WhpxError> {
         self.vm.unmap_gpa(guest_gpa, size_in_bytes)
     }
@@ -268,23 +268,23 @@ impl WhpxGuestMemoryVm {
     ///     bytes.len()
     /// }
     /// ```
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn ram(&mut self) -> &[u8] {
         self.ram.as_slice()
     }
 
     /// Borrows the host view of guest RAM mutably (requires `&mut self`, proving no vCPU is active).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn ram_mut(&mut self) -> &mut [u8] {
         self.ram.as_mut_slice()
     }
 
     /// Creates one scoped virtual processor borrowing `&self`.
     /// Multiple vCPUs may coexist, excluding both host RAM views.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn create_vcpu(&self, vp_index: u32) -> Result<WhpxVcpu<'_>, WhpxError> {
         self.vm.create_vcpu(vp_index)
     }
@@ -304,8 +304,8 @@ pub struct WhpxVcpu<'v> {
 
 impl WhpxVcpu<'_> {
     /// Runs the virtual processor until the next VM exit and returns the normalized [`HvExit`].
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn run(&mut self) -> Result<HvExit, WhpxError> {
         let mut ctx = WHV_RUN_VP_EXIT_CONTEXT::default();
         self.vp.run(&mut ctx).map_err(WhpxError::Whv)?;
@@ -339,8 +339,8 @@ impl WhpxVcpu<'_> {
         })
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn exception_exit(&self, physical_address: u64) -> Result<HvExit, WhpxError> {
         let names = [WHV_ARM64_REG_ESR_EL1, WHV_ARM64_REG_FAR_EL1];
         let mut vals = [WHV_REGISTER_VALUE::default(); 2];
@@ -354,8 +354,8 @@ impl WhpxVcpu<'_> {
     }
 
     /// Reads the complete EL0/EL1 register snapshot in one batched `WHvGetVirtualProcessorRegisters` call.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn read_regs(&self) -> Result<HvAarch64Regs, WhpxError> {
         let mut vals = [WHV_REGISTER_VALUE::default(); 39];
         self.vp.get_registers(&READ_REG_NAMES, &mut vals).map_err(WhpxError::Whv)?;
@@ -365,8 +365,8 @@ impl WhpxVcpu<'_> {
     }
 
     /// Writes updated mutable EL0/EL1 execution registers in one batched `WHvSetVirtualProcessorRegisters` call.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn write_regs(&mut self, regs: &HvAarch64Regs) -> Result<(), WhpxError> {
         let mut vals = [WHV_REGISTER_VALUE::default(); 37];
         let [x @ .., pc, pstate, sp, tpidr, elr, spsr] = &mut vals;
@@ -381,8 +381,8 @@ impl WhpxVcpu<'_> {
     }
 
     /// Writes a single 64-bit ARM64 register by `WHV_REGISTER_NAME` (e.g., `WHV_ARM64_REG_VBAR_EL1`).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub fn set_reg(&mut self, name: WHV_REGISTER_NAME, value: u64) -> Result<(), WhpxError> {
         let names = [name];
         let vals = [reg64_value(value)];

@@ -282,10 +282,10 @@ const SHORT_W0_CONST: [u64; SHORT_COUNT] = {
     out
 };
 
-#[expect(
-    blaze::retry,
-    reason = "not a retry: `tries` bounds a compile-time search over multipliers, and the bound's assert fails the build"
-)]
+// #[expect(
+//     blaze::retry,
+//     reason = "not a retry: `tries` bounds a compile-time search over multipliers, and the bound's assert fails the build"
+// )]
 const SHORT_MULTIPLIER: u64 = {
     let mut multiplier: u64 = 0xf4b0_84ea_5d03_6d45;
     let mut tries = 0;
@@ -363,10 +363,10 @@ const LONG_ENTRIES_CONST: [LongEntry; LONG_COUNT] = {
 
 static LONG_ENTRIES: [LongEntry; LONG_COUNT] = LONG_ENTRIES_CONST;
 
-#[expect(
-    blaze::retry,
-    reason = "not a retry: `tries` bounds a compile-time search over multipliers, and the bound's assert fails the build"
-)]
+// #[expect(
+//     blaze::retry,
+//     reason = "not a retry: `tries` bounds a compile-time search over multipliers, and the bound's assert fails the build"
+// )]
 const LONG_MULTIPLIER: u64 = {
     let mut multiplier: u64 = 0x4764_1fbb_eead_3efd;
     let mut tries = 0;

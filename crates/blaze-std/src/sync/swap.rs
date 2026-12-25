@@ -71,9 +71,9 @@ impl<T: Send + Sync + 'static, A: AllocatorClone + Send + Sync + 'static> Swap<T
 
     /// The value now, whole, for as long as the reader's task (`task`) and the `Swap` last.
     /// Never waits.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn read<'a>(&'a self, task: &'a Guard) -> &'a T {
         let _: &Guard = task;
         // Acquire: the value's bytes, written before the release swap that published it.

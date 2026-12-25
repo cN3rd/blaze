@@ -8,7 +8,7 @@
 //! 4. Local Hoare proof `{P_i} body_i {Q_i}` where every atomic step satisfies `guarantee_i` and
 //!    intermediate states are stabilized against interference from `rely_i`.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::alloc::Allocator;
 

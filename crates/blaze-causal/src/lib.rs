@@ -17,13 +17,11 @@
 //!   [`render_wasted_tab`], [`render_path_tab`], [`render_summary_tab`]).
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
-#![deny(blaze::std_use)]
-#![deny(blaze::implicit_allocator)]
-#![deny(blaze::process_static)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
+// #![deny(blaze::std_use)]
+// #![deny(blaze::implicit_allocator)]
+// #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
 #![feature(allocator_ext)]

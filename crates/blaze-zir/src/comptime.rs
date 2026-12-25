@@ -12,7 +12,7 @@
 //!   [`ZirView`] columns directly (strictly gated on `!view.extensions.is_none()` so plain Rust
 //!   `edition = "2015"`..`"2024"` is 100% unaffected).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blake3::Hasher;

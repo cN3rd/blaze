@@ -112,8 +112,8 @@ impl<'a> NativeDirAnchor<'a> {
 
     /// Relative subdirectory prefix beneath the pinned root directory, if any.
     #[inline]
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn prefix(&self) -> Option<&'a str> {
         self.prefix
     }

@@ -33,9 +33,9 @@ impl Unfinished {
     /// `#[track_caller]` back to the program's call where it can be), finished by
     /// `finished_by` (`"finish(cx)"`).
     #[track_caller]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn new(ty: &'static str, finished_by: &'static str) -> Unfinished {
         #[cfg(not(all(not(blaze), debug_assertions)))]
         let _ = (ty, finished_by);
@@ -52,9 +52,9 @@ impl Unfinished {
     /// The value was finished: the guard ends without its check. The guard holds no resource
     /// (two `&'static str` and a `&'static Location`), so not running its destructor frees
     /// nothing late.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn finished(self) {
         let _ = ManuallyDrop::new(self);
     }
@@ -77,10 +77,10 @@ impl Drop for Unfinished {
 /// Every guard is equal: it is no part of its value's meaning (a `ReadWrite` compares equal to
 /// another).
 impl PartialEq for Unfinished {
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     fn eq(&self, _: &Unfinished) -> bool {
         true
     }

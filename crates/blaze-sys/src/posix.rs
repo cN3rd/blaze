@@ -27,9 +27,13 @@ pub mod types;
 
 /// Retry restartable operations up to 16 attempts, returning EINTR under sustained
 /// interruption. Never use this for close, which may already have released its fd.
-#[blaze::noalloc]
-#[blaze::nopanic]
-pub(crate) fn retry_intr<T, #[blaze::noalloc] #[blaze::nopanic] F: FnMut() -> Result<T, crate::Errno>>(
+// #[blaze::noalloc]
+// #[blaze::nopanic]
+pub(crate) fn retry_intr<T, 
+// #[blaze::noalloc]
+ 
+// #[blaze::nopanic]
+ F: FnMut() -> Result<T, crate::Errno>>(
     mut operation: F,
 ) -> Result<T, crate::Errno> {
     let mut retries = 15u8;
@@ -44,8 +48,8 @@ pub(crate) fn retry_intr<T, #[blaze::noalloc] #[blaze::nopanic] F: FnMut() -> Re
 
 /// A signed C error number fits in a raw errno exactly when its high half is zero.
 #[cfg(target_os = "macos")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn decode_errno(code: core::ffi::c_int) -> crate::Errno {
     if let [lo, hi, 0, 0] = code.to_le_bytes() {
         crate::Errno::from_raw(u16::from_le_bytes([lo, hi]))
@@ -56,8 +60,8 @@ fn decode_errno(code: core::ffi::c_int) -> crate::Errno {
 
 /// pthread and posix_spawn calls return the error number directly, without setting errno.
 #[cfg(target_os = "macos")]
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn returned(code: core::ffi::c_int) -> Result<(), crate::Errno> {
     if code == 0 {
         return Ok(());

@@ -1,6 +1,6 @@
 //! Bounded, owned diagnostics for undecided obligations. No hint is proof evidence.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, BrandedAlloc, FixedString, TextHead, LinearGuard, cap::Vec};

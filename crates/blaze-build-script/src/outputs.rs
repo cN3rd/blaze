@@ -81,7 +81,7 @@
 //! [`OutputsRef::open`] checks the whole once and reads in place; [`Outputs::encode`] of what
 //! [`OutputsRef::to_owned`] gives is the same bytes (tested).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::Alloc;
 

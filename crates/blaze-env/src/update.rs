@@ -4,7 +4,7 @@
 //! [`verify_artifact`] (computing BLAKE3 + SHA-256 over the raw bytes AND verifying non-zero
 //! SLSA OIDC attestation + `.blzcap` capability manifest digests).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{Arena, FixedString};
 use blaze_text::Writes;

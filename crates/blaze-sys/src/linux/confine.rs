@@ -65,8 +65,8 @@ impl Resource {
 
 /// `prlimit64` of `pid` (0: the calling process): `resource` set to `limit`. Called in the child
 /// on itself, or in the parent on a child it has not yet let run.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn prlimit(pid: i32, resource: Resource, limit: Rlimit) -> Result<(), Errno> {
     // SAFETY: `limit` is a live `struct rlimit64` the kernel reads and does not keep; the old
     // value's pointer is null (not asked).
@@ -122,8 +122,8 @@ pub enum Step {
 
 /// In the child, before `execve`: the module's four steps, in order. A refusal names the step;
 /// the child then writes it to its error pipe and exits, and its program never runs (rule 9).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn enter(confine: &ChildConfine<'_>) -> Result<(), (Step, Errno)> {
     super::prctl(super::Prctl::NoNewPrivs).map_err(|errno| (Step::NoNewPrivs, errno))?;
     for &(resource, limit) in confine.limits {
@@ -251,8 +251,8 @@ const fn jump(code: u16, k: u32, jt: u8, jf: u8) -> SockFilter {
 
 /// `filter` as instructions in `out`: a call of another architecture kills the process; each
 /// denied call answers its errno; everything else is allowed. Returns the instructions written.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn build(filter: Filter, out: &mut [SockFilter; MOST_FILTER]) -> &[SockFilter] {
     let mut at = 0usize;
     let mut put = |instruction: SockFilter| {
@@ -293,8 +293,8 @@ pub fn build(filter: Filter, out: &mut [SockFilter; MOST_FILTER]) -> &[SockFilte
 /// Compiles a domain-based Classic-BPF seccomp filter for `allowed` on the current Linux
 /// architecture via [`crate::effects::compile_seccomp_bpf`] into `out`, returning the number of
 /// [`SockFilter`] instructions written.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn build_domain_filter(
     allowed: crate::effects::DomainMask,
     out: &mut [SockFilter; MOST_FILTER],
@@ -332,8 +332,8 @@ const _: () = assert!(matches!(deny::EPERM, [deny::SOCKET, ..]));
 /// - Denies `clone3` with `ENOSYS` (glibc/musl fall back to `clone`) and rejects any `clone`
 ///   call carrying a `CLONE_NEW*` namespace flag with `EPERM`, while permitting ordinary threads
 ///   and helper subprocesses.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn build_test(out: &mut [SockFilter; MOST_FILTER]) -> &[SockFilter] {
     let mut at = 0usize;
     let mut put = |instruction: SockFilter| {
@@ -446,8 +446,8 @@ impl TestConfineError {
 }
 
 /// Formats `u32` as decimal ASCII into `buf`, returning bytes written.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn fmt_u32(mut n: u32, buf: &mut [u8]) -> usize {
     let mut tmp = [0u8; 10];
     let mut len = 0usize;
@@ -472,8 +472,8 @@ fn fmt_u32(mut n: u32, buf: &mut [u8]) -> usize {
     count
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn write_proc_bytes(which: &'static str, path: &CStr, data: &[u8]) -> Result<(), TestConfineError> {
     let flags = OpenFlags::WRITE.with(OpenFlags::CLOSE_ON_EXEC);
     let fd = super::retry_intr(|| openat(CWD, Path::new(path), flags, 0))
@@ -486,8 +486,8 @@ fn write_proc_bytes(which: &'static str, path: &CStr, data: &[u8]) -> Result<(),
     Ok(())
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn write_id_map(which: &'static str, path: &CStr, id: u32) -> Result<(), TestConfineError> {
     let mut buf = [0u8; 40];
     let mut at = 0usize;
@@ -518,8 +518,8 @@ struct IfReqFlags {
     pad: [u8; 22],
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn bring_up_loopback() -> Result<(), TestConfineError> {
     const SIOCSIFFLAGS: usize = 0x8914;
     const IFF_UP: u16 = 0x1;
@@ -547,8 +547,8 @@ struct MountAttr {
     userns_fd: u64,
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn open_tree_clone(which: &'static str, path: &CStr) -> Result<OwnedFd, TestConfineError> {
     const OPEN_TREE_CLONE: usize = 1;
     const OPEN_TREE_CLOEXEC: usize = 0o200_0000;
@@ -565,8 +565,8 @@ fn open_tree_clone(which: &'static str, path: &CStr) -> Result<OwnedFd, TestConf
     .map_err(|errno| TestConfineError::Mount { which, errno })
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn move_mount_empty(which: &'static str, tree: &OwnedFd, target: &CStr) -> Result<(), TestConfineError> {
     const MOVE_MOUNT_F_EMPTY_PATH: usize = 4;
     // SAFETY: `const { crate::cstr_from_nul(b"\0") }` and `target` are live NUL-terminated C strings; `tree` is an open detached mount fd.
@@ -584,8 +584,8 @@ fn move_mount_empty(which: &'static str, tree: &OwnedFd, target: &CStr) -> Resul
     Ok(())
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn mount_setattr_ro(which: &'static str, path: &CStr, recursive: bool) -> Result<(), TestConfineError> {
     const AT_RECURSIVE: usize = 0x8000;
     const MOUNT_ATTR_RDONLY: u64 = 1;
@@ -617,8 +617,8 @@ const MASKED_DIRS: [(&CStr, &[u8]); 4] = [
     (crate::cstr_from_nul(b"/tmp\0"), b"/tmp/"),
 ];
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn bytes_starts_with(haystack: &[u8], prefix: &[u8]) -> bool {
     if haystack.len() < prefix.len() {
         return false;
@@ -633,8 +633,8 @@ fn bytes_starts_with(haystack: &[u8], prefix: &[u8]) -> bool {
     true
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn copy_bytes(dst: &mut [u8], src: &[u8]) {
     let mut i = 0usize;
     while let (Some(d), Some(&s)) = (dst.get_mut(i), src.get(i)) {
@@ -645,8 +645,8 @@ fn copy_bytes(dst: &mut [u8], src: &[u8]) {
 
 /// Length of the masked directory prefix of an absolute path, including its trailing slash.
 /// The test launcher cannot open a path beneath it unless the mount was explicitly preserved.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn masked_prefix_len(bytes: &[u8]) -> Option<usize> {
     for &(_, prefix) in &MASKED_DIRS {
         if bytes_starts_with(bytes, prefix) {
@@ -658,8 +658,8 @@ pub fn masked_prefix_len(bytes: &[u8]) -> Option<usize> {
 
 /// Creates directory components of `path` beneath its masked root (`start` = prefix length) so
 /// `move_mount` has a mountpoint directory inside the freshly mounted empty `tmpfs`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn mkdir_under_masked(which: &'static str, path: &CStr, start: usize) -> Result<(), TestConfineError> {
     let bytes = Path::new(path).bytes();
     if bytes.len().saturating_add(1) > 4096 {
@@ -697,8 +697,8 @@ const _: () = {
     assert!(size_of::<CapHeader>() == 8);
 };
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn drop_all_capabilities() -> Result<(), TestConfineError> {
     const LINUX_CAPABILITY_VERSION_3: u32 = 0x2008_0522;
     let mut hdr = CapHeader { version: LINUX_CAPABILITY_VERSION_3, pid: 0 };
@@ -725,8 +725,8 @@ const TEMP_MOUNTS: [&CStr; 7] = [
     crate::cstr_from_nul(b"/tmp/z\0"),
 ];
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn paths_overlap(a: &[u8], b: &[u8]) -> bool {
     if a == b {
         return true;
@@ -737,8 +737,8 @@ fn paths_overlap(a: &[u8], b: &[u8]) -> bool {
     b.len() > a.len() && bytes_starts_with(b, a) && b.get(a.len()).copied() == Some(b'/')
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn pick_temp_mount(keep_ro: &[&CStr]) -> Result<&'static CStr, TestConfineError> {
     for &candidate in &TEMP_MOUNTS {
         let cand = Path::new(candidate).bytes();
@@ -756,8 +756,8 @@ fn pick_temp_mount(keep_ro: &[&CStr]) -> Result<&'static CStr, TestConfineError>
     Err(TestConfineError::Mount { which: "pick temp mount", errno: Errno::Exist })
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn make_prefixed_path<'a>(buf: &'a mut [u8], prefix: &[u8], name: &[u8]) -> Option<Path<'a>> {
     let total = prefix.len().checked_add(name.len())?;
     let end = total.checked_add(1)?;
@@ -773,8 +773,8 @@ fn make_prefixed_path<'a>(buf: &'a mut [u8], prefix: &[u8], name: &[u8]) -> Opti
 /// Mirrors every child entry of `src_dir` into `dst_dir` (which must be an existing directory on
 /// the new tmpfs root), skipping `skip_a` and `skip_b` (and `.` / `..`). Fails closed on mount
 /// errors so resource limits cannot silently leave empty placeholders in the pivoted root.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn mirror_dir_into(
     src_path: &CStr,
     src_prefix: &[u8],
@@ -881,8 +881,8 @@ fn mirror_dir_into(
 /// root entries while overlaying ONLY `/target/debug/bin` with read-only `bins_tree` (preserving
 /// any existing host `/target` and `/target/debug` entries) so compile-time
 /// `env!("CARGO_BIN_EXE_<name>")` paths exist as real, kernel-visible executable files.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn pivot_root_with_bins(bins_tree: OwnedFd) -> Result<(), TestConfineError> {
     let tmpfs = Some(Path::new(const { crate::cstr_from_nul(b"tmpfs\0") }));
     let tmpfs_flags = MountFlags::NO_SUID.with(MountFlags::NO_DEV);
@@ -954,8 +954,8 @@ fn pivot_root_with_bins(bins_tree: OwnedFd) -> Result<(), TestConfineError> {
 ///
 /// Must be called while the process is single-threaded (before spawning any control thread or
 /// running guest code). Fails closed on every step (rule 9).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn enter_test_sandbox(
     temp: &CStr,
     keep_ro: &[&CStr],

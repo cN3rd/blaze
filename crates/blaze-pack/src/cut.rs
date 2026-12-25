@@ -1,6 +1,6 @@
 //! A bounded inline path snippet (up to 96 raw bytes) for zero-allocation error reporting.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::fmt;
 

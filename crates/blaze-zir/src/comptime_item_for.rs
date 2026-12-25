@@ -18,7 +18,7 @@
 //! - Lowers into a first-class validated [`ZirSlab`] with deterministic item-relative BLAKE3 keys
 //!   (Rule 21: zero file offsets or machine state).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;

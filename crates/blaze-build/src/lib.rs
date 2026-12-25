@@ -7,9 +7,8 @@
 #![cfg_attr(not(test), no_std)]
 // Keep exceptions local to the L1 allocator, read-back entry and native test fixtures.
 #![deny(unsafe_code)]
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext)]
 #![cfg_attr(test, feature(fn_static))]
-#![register_tool(blaze)]
 
 extern crate alloc;
 

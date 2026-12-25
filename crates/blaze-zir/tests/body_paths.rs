@@ -1,5 +1,3 @@
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 mod tests {
     use blaze_surface::PathKind;

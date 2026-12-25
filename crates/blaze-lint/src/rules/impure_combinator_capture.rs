@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "functional combinator and mutating method spellings checked by impure-combinator-capture"]
+// #![blaze::spelling_table = "functional combinator and mutating method spellings checked by impure-combinator-capture"]
 //! `impure-combinator-capture` (`blaze::impure_combinator_capture`): warns when a closure passed
 //! to a pure functional combinator (`.map(|...| ...)`, `.filter(|...| ...)`,
 //! `.filter_map(|...| ...)`, `.any(|...| ...)`, `.all(|...| ...)`, `.find(|...| ...)`) mutates an

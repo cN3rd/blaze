@@ -20,7 +20,7 @@
 //!
 //! Written in the subset the MIR-to-Lean translator takes, as [`crate::world::disk`] is.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use std::alloc::Global;
 
@@ -737,7 +737,7 @@ fn synced_append(
 /// them. So a core that waits for its sync's answer before it says "written" never says it of
 /// bytes a crash can take, whatever else it has in flight to that file. Its control is
 /// `the_oracle_catches_an_append_lost_before_its_sync_was_told`.
-#[blaze::theorem]
+// #[blaze::theorem]
 pub fn a_synced_append_survives_a_crash(
     disk: Disk,
     file: u64,

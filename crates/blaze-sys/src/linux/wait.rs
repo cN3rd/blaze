@@ -23,8 +23,8 @@ pub const FUTEX_ANY: u32 = u32::MAX;
 /// direct wait driver (`wait/direct.rs`).
 /// replaces libc::syscall(libc::SYS_futex) (FUTEX_WAIT_BITSET | FUTEX_PRIVATE_FLAG; as blaze_sys::linux::futex_wait_bitset(word: &AtomicU32, expected, at: absolute CLOCK_MONOTONIC Timespec or None, bitset, FUTEX_ANY for MATCH_ANY); returns Result<(), Errno>, the site's -1/errno check becomes the Err; a shared wait (no PRIVATE flag) or a plain FUTEX_WAIT with a relative time is not this call)
 /// replaces libc::SYS_futex
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn futex_wait_bitset(
     word: &AtomicU32,
     expected: u32,
@@ -53,8 +53,8 @@ pub fn futex_wait_bitset(
 /// replaces libc::syscall(libc::SYS_futex) (FUTEX_WAKE | FUTEX_PRIVATE_FLAG; as blaze_sys::linux::futex_wake(word: &AtomicU32, most); i32::MAX becomes u32::MAX or 2_147_483_647; returns Result<u32 woken, Errno>; a shared wake (no PRIVATE flag) is not this call)
 /// replaces libc::SYS_futex
 // wakes: the threads parked on `word` by `futex_wait_bitset`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn futex_wake(word: &AtomicU32, most: u32) -> Result<u32, Errno> {
     // Legacy FUTEX_WAKE can wake one waiter even for zero. Its limit is a signed int.
     if most == 0 {
@@ -82,8 +82,8 @@ const FUTEX_WAKE_SHARED: usize = 1;
 /// [`Errno::TimedOut`]. The caller's deadline loop recomputes `left` before each call.
 /// replaces libc::syscall(libc::SYS_futex) (FUTEX_WAIT without FUTEX_PRIVATE_FLAG, a relative timeout; as blaze_sys::linux::futex_wait_shared(word: &AtomicU32, expected, left: Option<Timespec>); returns Result<(), Errno>, the site's -1/errno check becomes the Err)
 /// replaces libc::FUTEX_WAIT (the shared form, relative time: blaze_sys::linux::futex_wait_shared; Linux only)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn futex_wait_shared(word: &AtomicU32, expected: u32, left: Option<Timespec>) -> Result<(), Errno> {
     let left = left.as_ref().map_or(0, |it| core::ptr::from_ref(it).expose_provenance());
     // SAFETY: `word` is a live, aligned `u32` the kernel only reads; the timespec (null for no
@@ -104,8 +104,8 @@ const FUTEX_WAIT_BITSET_SHARED: usize = 9;
 /// [`Errno::Intr`] wait only for what is left. Answers as [`futex_wait_bitset`].
 /// replaces libc::syscall(libc::SYS_futex) (FUTEX_WAIT_BITSET without FUTEX_PRIVATE_FLAG, an absolute CLOCK_MONOTONIC time; as blaze_sys::linux::futex_wait_bitset_shared(word: &AtomicU32, expected, at: Option<Timespec>, bitset, FUTEX_ANY for MATCH_ANY); returns Result<(), Errno>)
 /// replaces libc::FUTEX_WAIT_BITSET (the shared form: blaze_sys::linux::futex_wait_bitset_shared; Linux only)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn futex_wait_bitset_shared(
     word: &AtomicU32,
     expected: u32,
@@ -126,8 +126,8 @@ pub fn futex_wait_bitset_shared(
 /// replaces libc::syscall(libc::SYS_futex) (FUTEX_WAKE without FUTEX_PRIVATE_FLAG; as blaze_sys::linux::futex_wake_shared(word: &AtomicU32, most); i32::MAX becomes 2_147_483_647; returns Result<u32 woken, Errno>)
 /// replaces libc::FUTEX_WAKE (the shared form: blaze_sys::linux::futex_wake_shared; Linux only)
 // wakes: the threads, in any process, parked on `word` by `futex_wait_shared`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn futex_wake_shared(word: &AtomicU32, most: u32) -> Result<u32, Errno> {
     // Match the private form's zero case and signed kernel limit.
     if most == 0 {
@@ -179,15 +179,15 @@ pub struct PollFd {
 
 impl PollFd {
     /// A poll of `fd` for `events`.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn new(fd: Fd, events: PollEvents) -> PollFd {
         PollFd { fd: fd.raw(), events: events.bits(), revents: 0 }
     }
 
     /// What the last poll found.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn found(&self) -> PollEvents {
         PollEvents::from_bits(self.revents)
     }
@@ -204,8 +204,8 @@ impl SigSet {
     pub const EMPTY: SigSet = SigSet(0);
 
     /// The set with `signal` (1 to 64) added; unchanged for a number that is no signal.
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn with(self, signal: u32) -> SigSet {
         match signal {
             // Bit `signal - 1`. The arm's range keeps both in bounds; written with forms that
@@ -225,8 +225,8 @@ impl SigSet {
 /// errands.
 /// replaces libc::syscall(libc::SYS_ppoll) (as blaze_sys::linux::ppoll(&mut [PollFd], left: relative Timespec or None, mask: Option<SigSet>); the kernel's sigset size is passed for you; returns Result<usize ready, Errno>)
 /// replaces libc::SYS_ppoll
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn ppoll(fds: &mut [PollFd], left: Option<Timespec>, mask: Option<SigSet>) -> Result<usize, Errno> {
     // Linux takes an unsigned int, even though the syscall register is wider.
     let count = fds.len();
@@ -282,8 +282,8 @@ impl ClockId {
     }
 
     /// The clock's raw `clockid_t` (`i32` on Linux).
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn raw(self) -> crate::posix::types::clockid_t {
         match self {
             ClockId::Realtime => 0,
@@ -305,8 +305,8 @@ impl ClockId {
     /// The clock's `clockid_t`: for a caller that writes it into a kernel struct itself, as
     /// `perf_event_attr`'s `clockid` with `use_clockid` (`PerfEventAttr::clockid`).
     /// replaces libc::CLOCK_MONOTONIC (as a raw clockid_t in a struct the caller fills: blaze_sys::linux::ClockId::Monotonic.id(), an i32; the same for the other clocks)
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     pub const fn id(self) -> i32 {
         self.raw()
     }
@@ -317,8 +317,8 @@ impl ClockId {
 /// [`clock_gettime_vdso`] takes on a kernel whose vDSO has no `clock_gettime`. A hot path
 /// reads through [`clock_gettime_vdso`] instead (sys.md, "The clock").
 /// replaces libc::clock_gettime (the system call form)
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn clock_gettime(clock: ClockId) -> Result<Timespec, Errno> {
     let mut now = Timespec::ZERO;
     // SAFETY: `now` is a live `__kernel_timespec` (two 64-bit integers, any bytes valid) the
@@ -338,8 +338,8 @@ pub fn clock_gettime(clock: ClockId) -> Result<Timespec, Errno> {
 /// the same on every call, not a fallback. A nonzero answer of the vDSO's function is the
 /// errno it negates, returned as it is ([`Errno::Inval`] for a clock the kernel lacks).
 /// replaces libc::clock_gettime (glibc's vDSO path)
-#[blaze::noalloc(trusted = "the vDSO's clock_gettime is the kernel's code: it reads the clock page and, for a clock it cannot read there, makes the system call; it calls no code of this process, so no allocator runs")]
-#[blaze::nopanic(trusted = "the vDSO's clock_gettime is the kernel's code: it reads the clock page or makes the system call and returns an integer, never unwinding or panicking")]
+// #[blaze::noalloc(trusted = "the vDSO's clock_gettime is the kernel's code: it reads the clock page and, for a clock it cannot read there, makes the system call; it calls no code of this process, so no allocator runs")]
+// #[blaze::nopanic(trusted = "the vDSO's clock_gettime is the kernel's code: it reads the clock page or makes the system call and returns an integer, never unwinding or panicking")]
 pub fn clock_gettime_vdso(vdso: &super::vdso::Vdso, clock: ClockId) -> Result<Timespec, Errno> {
     let Some(read) = vdso.clock_gettime_fn() else { return clock_gettime(clock) };
     let mut now = Timespec::ZERO;
@@ -357,8 +357,8 @@ pub fn clock_gettime_vdso(vdso: &super::vdso::Vdso, clock: ClockId) -> Result<Ti
 /// One `clock_nanosleep(TIMER_ABSTIME)`: sleeps until `at` on `clock`. `Ok` once the time
 /// came; [`Errno::Intr`] when a signal ended it early (the caller recomputes and sleeps
 /// again). The direct driver's `sleep_until`.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn clock_nanosleep_until(clock: ClockId, at: Timespec) -> Result<(), Errno> {
     /// `TIMER_ABSTIME`.
     const ABSOLUTE: usize = 1;

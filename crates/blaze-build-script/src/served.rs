@@ -15,7 +15,7 @@
 //! it: tagging the folder later moves the answer of every read that saw it (the root's listing,
 //! a file in it), and the read list sees the change.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 /// blaze's folder in the checkout's root.
 pub const BLAZE_FOLDER: &str = ".blaze";

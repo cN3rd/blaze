@@ -1,4 +1,4 @@
-#![blaze::host_glue]
+// #![blaze::host_glue]
 //! Pooled OS-confined proc-macro worker child host + worker entry over an FD-4 Unix `socketpair`
 //! (Rules 3, 9, 18, 20, 21).
 //!

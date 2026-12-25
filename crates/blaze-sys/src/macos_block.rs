@@ -58,8 +58,8 @@ unsafe fn ask<T: Copy>(fd: Fd, request: c_ulong, zero: T) -> Result<T, Errno> {
 /// (`F_ALLOCATEALL`), not contiguous. The length is unchanged: `ftruncate` after sets it,
 /// and APFS then reads the allocated range as zeros without writing them. Used by bstd's
 /// block `OverFile` at its making.
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn preallocate(fd: Fd, len: u64) -> Result<(), Errno> {
     let Ok(length) = i64::try_from(len) else {
         return Err(Errno::Inval);
@@ -76,14 +76,14 @@ pub fn preallocate(fd: Fd, len: u64) -> Result<(), Errno> {
 
 /// `fcntl(F_PUNCHHOLE)`: `len` bytes at `at` deallocated, reading as zeros; both multiples of
 /// the file system's block (APFS refuses others `EINVAL`).
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 pub fn punch_hole(fd: Fd, at: u64, len: u64) -> Result<(), Errno> {
     crate::posix::io::punch_hole(fd, at, len)
 }
 
 /// The facts of the raw disk `fd`. A descriptor that is not a disk fails `ENOTTY`.
-#[blaze::nopanic]
+// #[blaze::nopanic]
 pub fn disk_facts(fd: Fd) -> Result<DiskFacts, Errno> {
     // SAFETY: sys/disk.h encodes GETBLOCKCOUNT as a u64 and the other three as
     // u32. These synchronous disk queries retain no pointer and all bit patterns fit.

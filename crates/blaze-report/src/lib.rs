@@ -44,8 +44,6 @@
 //! said, from the global heap.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 mod data;
 pub mod finding;
 pub mod frame;

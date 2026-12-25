@@ -27,7 +27,7 @@
 //! INTERIM (D112): the shim exists only while native scripts run outside the deterministic
 //! sandbox; every record of a native run stays local (marked `host-tool` or not, never offered
 //! to a shared cache). Sans-IO: the binary and the runner do the IO.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_ids::ContentId;
 use blaze_own::Alloc;

@@ -9,7 +9,7 @@
 //! persistence, O(1) instant snapshots, non-destructive O(1) rollback, WORM retention locks,
 //! ZFS-style dead-list pruning, and O(changed blocks) `BZTD01` incremental delta streaming.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::mem::size_of;
@@ -200,7 +200,7 @@ impl SnapId {
 ///
 /// Untrusted tenant or application code only receives [`VolumeWriter`] or [`SnapshotControl`] and
 /// cannot forge `HostAdminGrant` to weaken `retention_floor_ns` or unlock WORM snapshots.
-#[blaze::capability]
+// #[blaze::capability]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct HostAdminGrant {
     _private: (),

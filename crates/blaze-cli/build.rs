@@ -1,7 +1,5 @@
 //! Supply stage identities to the CLI when the host runs build scripts.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 #[path = "src/build_id_graph.rs"]
 mod build_id_graph;

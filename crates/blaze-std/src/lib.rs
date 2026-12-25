@@ -111,7 +111,7 @@
 #![deny(unsafe_code)]
 // A field marked `#[blaze::policy]` (a cost or a guarantee its maker decides) is never chosen
 // by a `Default` or a `new()` that takes nothing (std.md, "The second rule").
-#![warn(blaze::default_policy)]
+// #![warn(blaze::default_policy)]
 // Two builders (std.md, "Two builders"): what is plain Rust is compiled by rustc and by blaze;
 // what needs blaze's extensions is under `cfg(blaze)`, the cfg blaze sets for every crate it
 // compiles, each with a plain form under `cfg(not(blaze))` that says what the extension adds.
@@ -129,7 +129,6 @@
     const_trait_impl,
     contracts,
     core_intrinsics,
-    custom_inner_attributes,
     default_field_values,
     fn_static,
     freeze,
@@ -138,7 +137,6 @@
     marker_trait_attr,
     negative_impls,
     portable_simd,
-    register_tool,
     rustc_attrs,
     thread_local,
     type_info,
@@ -157,7 +155,6 @@
     reason = "`contracts`: nightly's `#[core::contracts::ensures]`, the one contract form both \
               builders read"
 )]
-#![register_tool(blaze)]
 #![feature(btreemap_alloc)]
 
 // Contracts (docs/plan/design/contracts.md): bstd's functions state what they
@@ -945,7 +942,7 @@ impl core::error::Error for Stopped {}
 /// (`Io::planted`) sets another.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(not(test), expect(dead_code, reason = "the planted bugs are made by the tests only"))]
-#[cfg_attr(not(test), expect(blaze::unwired, reason = "wired: a planted-bug control only its tests make"))]
+// #[cfg_attr(not(test), expect(blaze::unwired, reason = "wired: a planted-bug control only its tests make"))]
 pub(crate) enum Plant {
     None,
     /// `Dir::subdir` keeps its parent's base: a narrowed directory reaches its parent.

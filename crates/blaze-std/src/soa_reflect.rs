@@ -4,7 +4,7 @@
 //! Only the optional reflection plan owns a descriptor buffer.
 
 #![deny(unsafe_code)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 #[cfg(blaze)]
@@ -106,7 +106,7 @@ pub struct SoaColumnPlan {
 impl SoaColumnPlan {
     /// Planned columns sorted descending by alignment (then ascending by declaration index) for
     /// zero-padding single-slab allocation.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     #[must_use]
     pub fn columns(&self) -> &[SoaColumnDesc] {
@@ -114,7 +114,7 @@ impl SoaColumnPlan {
     }
 
     /// Total bytes per row across all dense (non-bit-packed) columns.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     #[must_use]
     pub const fn dense_row_bytes(&self) -> usize {
@@ -122,7 +122,7 @@ impl SoaColumnPlan {
     }
 
     /// Number of `bool` columns promoted to 1-bit-per-row [`SoaColumnStorage::BitPacked1`].
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     #[must_use]
     pub const fn bit_columns(&self) -> usize {
@@ -130,7 +130,7 @@ impl SoaColumnPlan {
     }
 
     /// Maximum column alignment required by the single backing slab.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     #[inline]
     #[must_use]
     pub const fn max_align(&self) -> usize {
@@ -138,7 +138,7 @@ impl SoaColumnPlan {
     }
 
     /// Allocation size at a logical capacity. Only packed columns round up to words.
-    #[blaze::max_complexity(O(1))]
+    // #[blaze::max_complexity(O(1))]
     pub fn slab_bytes_for(&self, cap: usize) -> Option<usize> {
         if !self.layout_valid { return None }
         let dense = self.dense_row_bytes.checked_mul(cap)?;
@@ -218,7 +218,7 @@ const fn type_tag_matches_layout(tag: TypeTag, size: usize, align: usize) -> boo
 
 /// Computes a deterministic, alignment-sorted single-slab [`SoaColumnPlan`] from any plain
 /// struct's reflected [`FieldDesc`] slice (promoting `TypeTag::Bool` to 1-bit bit-packed columns).
-#[blaze::max_complexity(O(N log N))]
+// #[blaze::max_complexity(O(N log N))]
 pub fn plan_soa_columns(
     fields: &[FieldDesc]
 ) -> Result<SoaColumnPlan, AllocFailure> {

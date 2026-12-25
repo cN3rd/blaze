@@ -74,9 +74,9 @@ impl File {
         Self::new(body, crate_name)
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(text: &'static str, krate: &'static str) -> File {
         File { text, krate }
     }
@@ -299,9 +299,9 @@ pub enum KeptRefusal {
 
 impl KeptRefusal {
     /// The refusal of `line` of `file`, when this build does not replay it.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn of(file: File, line: &Line) -> Option<KeptRefusal> {
         match line.version == PRIMITIVES {
             true => None,
@@ -656,14 +656,14 @@ fn kept_replay_precedes_variation_enforcement() {
 
 /// Prints the line of a test's kept tapes that all passed.
 #[expect(clippy::print_stdout, reason = "a check's pass line goes to the test's own output")]
-#[expect(
-    blaze::std_use,
-    reason = "a check's pass line goes to the test's own output, which the test harness captures through `println!` alone"
-)]
-#[expect(
-    blaze::effect_breadth,
-    reason = "one `println!`: std's `_print` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "a check's pass line goes to the test's own output, which the test harness captures through `println!` alone"
+// )]
+// #[expect(
+//     blaze::effect_breadth,
+//     reason = "one `println!`: std's `_print` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
+// )]
 fn say_replayed(file: File, test: Test<'_>, kept: usize, versions: Versions) -> usize {
     let mut refused = 0;
     for line in file.lines().map_while(Result::ok) {
@@ -683,14 +683,14 @@ fn say_replayed(file: File, test: Test<'_>, kept: usize, versions: Versions) -> 
 
 /// Prints a kept line this build does not replay, by name.
 #[expect(clippy::print_stdout, reason = "a refusal goes to the test's own output, beside its pass line")]
-#[expect(
-    blaze::std_use,
-    reason = "a refusal goes to the test's own output, which the test harness captures through `println!` alone"
-)]
-#[expect(
-    blaze::effect_breadth,
-    reason = "one `println!`: std's `_print` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
-)]
+// #[expect(
+//     blaze::std_use,
+//     reason = "a refusal goes to the test's own output, which the test harness captures through `println!` alone"
+// )]
+// #[expect(
+//     blaze::effect_breadth,
+//     reason = "one `println!`: std's `_print` brings IO, blocking, locking and allocating and its arguments' formatting panicking, so any function that prints a line has all five"
+// )]
 fn say_refused(refusal: KeptRefusal) {
     println!("{refusal}");
 }

@@ -2,7 +2,7 @@
 //! Coverage counts slots, so duplicate representatives count separately.
 //! Start each replay with fresh coverage for each site.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use crate::board::at;
 use crate::tape::Tape;

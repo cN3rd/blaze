@@ -8,7 +8,7 @@
 //! Pure `#![no_std]`, `#![blaze::sans_io]`, `#![forbid(unsafe_code)]`, zero stored allocators
 //! (`BrandedAlloc` / `DropWith`), no formatting or unchecked casts, strictly bounded (Rule 18).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_air::const_eval_seam::{RequiresConstEvaluator, RequiresConstVal};

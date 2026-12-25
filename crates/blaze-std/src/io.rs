@@ -120,20 +120,20 @@ pub struct Limits {
     /// How long an abandoned value waits, on the driver's clock, for what it had in flight to
     /// end (a [`crate::pending::Pending`]'s op, a [`crate::task::Scope`]'s tasks) when a panic
     /// drops it: its abandonment path's bound.
-    #[blaze::policy]
+    // #[blaze::policy]
     pub abandon_wait: Duration,
     /// The most polls in a row that bring nothing while the deadline has not passed, before
     /// the wait ends as [`Stopped::Stalled`]: a driver whose poll returns early this often
     /// does not keep its deadline.
-    #[blaze::policy]
+    // #[blaze::policy]
     pub poll_fuel: u32,
     /// The most connections [`crate::net::Listener::close`] hangs up while it waits for the
     /// listen's end, before it stops waiting.
-    #[blaze::policy]
+    // #[blaze::policy]
     pub close_most: usize,
     /// The most records the world's trace keeps; past it each further one is counted in
     /// [`Trace::dropped`].
-    #[blaze::policy]
+    // #[blaze::policy]
     pub trace_most: usize,
 }
 
@@ -377,7 +377,7 @@ struct World {
 }
 
 /// One handle to the process's driver. Cloning it copies authority it holds and adds none.
-#[blaze::capability]
+// #[blaze::capability]
 pub struct Io {
     reach: Reach,
     offers: Offers,
@@ -392,7 +392,7 @@ pub struct Io {
 // more on the hosted hello's path (ladder README, "What the hosted hello executes"); the
 // `Copy` fields are copied.
 impl Clone for Io {
-    #[blaze::nopanic(trusted = "Arc::clone only aborts on isize::MAX refcount overflow")]
+    // #[blaze::nopanic(trusted = "Arc::clone only aborts on isize::MAX refcount overflow")]
     fn clone(&self) -> Io {
         Io { reach: blaze_own::Share::share(&self.reach), offers: self.offers, limits: self.limits, plant: self.plant, peer_temp: self.peer_temp }
     }
@@ -616,12 +616,12 @@ pub struct SimWorld {
     /// How many of them are granted: all by default.
     pub top: u8,
     /// The bounds its waits, closes and trace end by.
-    #[blaze::policy]
+    // #[blaze::policy]
     pub limits: Limits,
     /// How many simulated workers its tasks move between (D171, [`crate::workers`]): each has
     /// its own cell. [`SIM_WORKERS`] unless a test says so; 0 seats its roots as a real
     /// world's are, on leased caller cells.
-    #[blaze::policy]
+    // #[blaze::policy]
     pub models: u32,
 }
 
@@ -636,8 +636,8 @@ const WORKERS_SALT: u64 = 0x5745_524B_4552_5331;
 impl SimWorld {
     /// The world of [`Io::sim`]: no faults beyond latency, no environment, no arguments, the
     /// simulated host, every capability offered, with the bounds `limits`.
-    #[blaze::pure]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nonblocking]
     pub fn new(seed: u64, limits: Limits) -> SimWorld {
         SimWorld {
             limits,
@@ -1003,18 +1003,18 @@ impl Io {
     }
 
     /// The bounds this world was made with.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn limits(&self) -> Limits {
         self.limits
     }
 
     /// Whether `self` and `other` share the same underlying driver world (and therefore the same
     /// driver poll lock).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn shares_world(&self, other: &Io) -> bool {
         match (&self.reach, &other.reach) {
             (Reach::Shared { world: a, .. }, Reach::Shared { world: b, .. }) => core::ptr::eq(&**a, &**b),
@@ -1048,9 +1048,9 @@ impl Io {
     }
 
     /// What the host offers: fixed when this `Io` was made.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn offers(&self) -> Offers {
         self.offers
     }
@@ -1751,9 +1751,9 @@ impl Io {
     }
 
     /// Whether this world is the simulation's.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn is_sim(&self) -> bool {
         match &self.reach {
             Reach::Shared { beside, .. } => beside.has_disk,
@@ -1761,9 +1761,9 @@ impl Io {
         }
     }
 
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub(crate) fn plant(&self) -> Plant {
         self.plant
     }

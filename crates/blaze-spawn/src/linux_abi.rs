@@ -16,8 +16,8 @@
 //! - `struct rt_sigaction` / `kernel_sigaction`: **32 bytes**
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use core::mem::{align_of, size_of};
 

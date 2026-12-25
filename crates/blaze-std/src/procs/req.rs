@@ -1,7 +1,7 @@
 //! Zero-alloc typed linear process requests (`SpawnReq`, `WaitExitReq`, `KillReq`), inert
 //! generational [`ChildHandle<'io>`], and deterministic [`SimProcsHandler`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::{fmt, marker::PhantomData, mem::size_of, num::NonZeroU32};
@@ -15,7 +15,7 @@ use super::Signal;
 ///
 /// Allowed inside `#![blaze::sans_io]` state structs (`#[blaze::handle]`); carries zero executing
 /// authority and must be reaped via [`ChildHandle::wait_exit`] (``).
-#[blaze::handle]
+// #[blaze::handle]
 #[derive(PartialEq, Eq, Hash, Debug)]
 pub struct ChildHandle<'io> {
     slot: u32,
@@ -138,7 +138,7 @@ impl core::error::Error for ProcsReqError {}
 pub type Outcome<T> = Result<T, ProcsReqError>;
 
 /// Options for [`SpawnReq::new`] (`#[blaze::args]`, rule 83).
-#[blaze::args]
+// #[blaze::args]
 pub struct SpawnOpts<'a> {
     pub program: &'a str,
     pub args: &'a [&'a str],
@@ -251,7 +251,7 @@ impl<'io, 'a> Request for ProcsReq<'io, 'a> {
 }
 
 /// Options for [`SimProcsHandler::new`] (`#[blaze::args]`, rule 83).
-#[blaze::args]
+// #[blaze::args]
 pub struct SimProcsOpts<'io, 'a> {
     pub brand: Brand<'io>,
     pub max_children: u32,

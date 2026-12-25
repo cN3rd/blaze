@@ -16,7 +16,7 @@
 //!   isolated `set_option maxHeartbeats 200000` proof obligations for `proof name = lean:...;`
 //!   references.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use core::cmp::Ordering;
 use core::fmt::{self, Write};

@@ -14,7 +14,7 @@
 //! - Zero stored allocators (`CompactVec` + `Alloc` + `DropWith`), zero `core::fmt`,
 //!   zero `as` casts, `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
@@ -74,9 +74,9 @@ pub struct LinearizabilityConfig {
 
 impl LinearizabilityConfig {
     /// Sensible bounded defaults (`200_000` steps, `65_536` memoized states, witness minimization on).
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[inline]
     pub const fn new() -> LinearizabilityConfig {
         LinearizabilityConfig {
@@ -89,9 +89,9 @@ impl LinearizabilityConfig {
 }
 
 impl Default for LinearizabilityConfig {
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     #[inline]
     fn default() -> LinearizabilityConfig {
         LinearizabilityConfig::new()

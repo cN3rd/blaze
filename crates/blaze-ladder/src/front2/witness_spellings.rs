@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "syntactic witness-free core/ptr/slice callee spellings recognized before body resolution in poly_canon"]
+// #![blaze::spelling_table = "syntactic witness-free core/ptr/slice callee spellings recognized before body resolution in poly_canon"]
 
 //! Spelling table for `poly_canon::match_special_witness_free_plan`.
 //!

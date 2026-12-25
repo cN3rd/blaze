@@ -6,7 +6,7 @@
 //! - Unified `SystemSpec` (`blaze os switch` / `blaze os rollback`) on `DarwinAarch64` (`nix-darwin`),
 //!   `LinuxAarch64` (`NixOS`), and `BlazeOsBareMetalAarch64` (bare-metal `blazeOS`).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{Alloc, Arena};
 use blaze_text::Writes;

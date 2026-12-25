@@ -27,7 +27,7 @@
 //! how it stands, or failed, with how the failure stands; its fields are private, so a row's
 //! FAILED and OWED bits come from one place.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::cell::RefCell;

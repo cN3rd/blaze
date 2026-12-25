@@ -2,8 +2,6 @@
 //! its path and the trap by its reason (blaze-cli run_fault.rs, from the child's `Up::Fault`
 //! and the record's own instruction at the pc), never only ids.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 pub mod support;
 

@@ -46,7 +46,7 @@
 //! - `strings`: `strings_len` bytes of UTF-8 strings in row order, checked once by
 //!   [`VerifiedHeldBodies::check`].
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};

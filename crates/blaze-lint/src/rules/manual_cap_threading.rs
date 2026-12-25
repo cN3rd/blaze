@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "alloc and clock parameter spellings checked by manual-cap-threading"]
+// #![blaze::spelling_table = "alloc and clock parameter spellings checked by manual-cap-threading"]
 //! `manual-cap-threading` (`blaze::manual_cap_threading`, deny-by-default): denies threading
 //! `alloc: &A` / `clock: &C` capability parameters manually through `#![blaze::sans_io]`
 //! functions when Blaze `using (alloc: Alloc<'_>, clock: Clock)` lexical capabilities apply.

@@ -1,6 +1,6 @@
 //! Rollback congruence closure over canonical postfix terms and goal keys.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_fnv::Fnv1a64;
 use hashbrown::HashMap as Map;

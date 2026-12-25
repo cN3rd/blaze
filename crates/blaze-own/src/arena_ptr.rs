@@ -55,7 +55,7 @@ pub const MAX_ARENA_BYTES: usize = {
 /// [`Ref32<'id, T>`] handles would otherwise become dangling or type-confused. To reclaim memory,
 /// drop `ArenaBase` and enter a fresh [`ArenaBase::scope`]. Marked
 /// `#[blaze::capability]` so `#![blaze::sans_io]` ADTs cannot store an arena directly.
-#[blaze::capability]
+// #[blaze::capability]
 pub struct ArenaBase<'id, A: Allocator> {
     base: NonNull<u8>,
     /// Total allocated slab bytes (including the 8-byte reserved slot 0), or `0` if empty.
@@ -264,7 +264,7 @@ impl<'id, A: Allocator> ArenaBase<'id, A> {
     }
 
     /// Dereferences a 4-byte [`Ref32<'id, T>`] to a shared reference (`base + (off << 3)`).
-    #[blaze::cost(O(1))]
+    // #[blaze::cost(O(1))]
     #[inline(always)]
     pub fn get<T>(&self, r: Ref32<'id, T>) -> &T {
         if is_zst::<T>() {
@@ -279,7 +279,7 @@ impl<'id, A: Allocator> ArenaBase<'id, A> {
     /// Dereferences a 4-byte [`Ref32<'id, T>`] to an exclusive mutable reference.
     ///
     /// Taking `&mut self` excludes other active borrows of this arena.
-    #[blaze::cost(O(1))]
+    // #[blaze::cost(O(1))]
     #[inline(always)]
     pub fn get_mut<T>(&mut self, r: Ref32<'id, T>) -> &mut T {
         if is_zst::<T>() {
@@ -572,7 +572,7 @@ impl<'id, T, I: LenIdx> ArenaVecIdx<'id, T, I> {
     }
 
     /// Appends `val`, returning `Err(Refused { value, why })` if growing fails.
-    #[blaze::cost(amortized O(1))]
+    // #[blaze::cost(amortized O(1))]
     #[inline]
     pub fn try_push<A: Allocator>(
         &mut self,
@@ -593,7 +593,7 @@ impl<'id, T, I: LenIdx> ArenaVecIdx<'id, T, I> {
     }
 
     /// Appends `val`; panics with [`AllocFailure`] on overflow or arena exhaustion.
-    #[blaze::cost(amortized O(1))]
+    // #[blaze::cost(amortized O(1))]
     #[inline]
     #[track_caller]
     pub fn push<A: Allocator>(&mut self, arena: &ArenaBase<'id, A>, val: T) {
@@ -640,7 +640,7 @@ impl<'id, T, I: LenIdx> ArenaVecIdx<'id, T, I> {
     }
 
     /// Removes and returns the last element, or `None` if empty.
-    #[blaze::cost(O(1))]
+    // #[blaze::cost(O(1))]
     #[inline]
     pub fn pop<A: Allocator>(&mut self, arena: &ArenaBase<'id, A>) -> Option<T> {
         let len = self.len();

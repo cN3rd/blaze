@@ -24,8 +24,8 @@ struct IoProgress {
 }
 
 impl IoProgress {
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn new(op: BulkOp, offset: u64, expected: usize) -> Self {
         Self {
             op,
@@ -36,8 +36,8 @@ impl IoProgress {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn exhausted(&self) -> BulkError {
         BulkError::ShortIoExhausted {
             op: self.op,
@@ -47,8 +47,8 @@ impl IoProgress {
         }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn retry(&mut self, stats: &mut BulkStats) -> Result<(), BulkError> {
         if self.retries >= MAX_SHORT_IO_RETRIES {
             return Err(self.exhausted());
@@ -67,13 +67,13 @@ pub struct MacosBulkReader<'a> {
 
 impl MacosBulkReader<'static> {
     /// Resolve relative paths from the current working directory.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new() -> Self {
         Self::new_at(CWD)
     }
 
     /// Resolve relative paths from `dir`, which the caller keeps open during reads.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new_at(dir: Fd) -> Self {
         Self {
             dir,
@@ -83,14 +83,14 @@ impl MacosBulkReader<'static> {
 }
 
 impl Default for MacosBulkReader<'static> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl MacosBulkReader<'_> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn read_request(
         &mut self,
         request: &BatchReadReq<'_>,
@@ -133,7 +133,7 @@ impl MacosBulkReader<'_> {
 }
 
 impl BulkReader for MacosBulkReader<'_> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn read_batch_into_slab(
         &mut self,
         requests: &[BatchReadReq<'_>],
@@ -156,7 +156,7 @@ impl BulkReader for MacosBulkReader<'_> {
         Ok(successes)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn read_file_into_slot(
         &mut self,
         path: &[u8],
@@ -171,8 +171,8 @@ impl BulkReader for MacosBulkReader<'_> {
         )
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn stats(&self) -> BulkStats {
         self.stats.get()
     }
@@ -186,13 +186,13 @@ pub struct MacosSliceWriter<'a> {
 
 impl MacosSliceWriter<'static> {
     /// Open an existing output file with its contents intact.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn open_at(dir: Fd, path: &[u8]) -> Result<Self, BulkError> {
         Ok(Self::from_owned_fd(open_output(dir, path, OpenFlags::NONE)?))
     }
 
     /// Create or truncate an output file. Creation permissions are filtered by the process umask.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn create_at(dir: Fd, path: &[u8]) -> Result<Self, BulkError> {
         Ok(Self::from_owned_fd(open_output(
             dir,
@@ -202,13 +202,13 @@ impl MacosSliceWriter<'static> {
     }
 
     /// Take ownership of an open output descriptor.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn from_owned_fd(file: OwnedFd) -> Self {
         Self { file, stats: Stats::Owned(BulkStats::default()) }
     }
 }
 
-#[blaze::noalloc]
+// #[blaze::noalloc]
 fn open_output(dir: Fd, path: &[u8], flags: OpenFlags) -> Result<OwnedFd, BulkError> {
     let mut buffer = [0; UNIX_PATH_BYTES];
     let path = unix_path(path, &mut buffer, 0)?;
@@ -216,8 +216,8 @@ fn open_output(dir: Fd, path: &[u8], flags: OpenFlags) -> Result<OwnedFd, BulkEr
         .map_err(|errno| BulkError::Os { op: BulkOp::Open, errno })
 }
 
-#[blaze::noalloc]
-#[blaze::nopanic]
+// #[blaze::noalloc]
+// #[blaze::nopanic]
 fn check_write_range(offset: u64, len: usize) -> Result<(), BulkError> {
     // Disjointness validation has already checked unsigned overflow.
     if len != 0 && offset.saturating_add(crate::usize_to_u64(len)) > u64::from_ne_bytes(i64::MAX.to_ne_bytes()) {
@@ -232,7 +232,7 @@ fn check_write_range(offset: u64, len: usize) -> Result<(), BulkError> {
 impl MacosSliceWriter<'_> {
     /// Writes a single positioned slice through a shared staging file. Disjoint slices can
     /// be issued concurrently. Callers that need counts can use the returned operation stats.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn write_positioned_slice(&self, offset: u64, bytes: &[u8]) -> Result<BulkStats, BulkError> {
         check_write_range(offset, bytes.len())?;
         let mut stats = BulkStats::default();
@@ -240,7 +240,7 @@ impl MacosSliceWriter<'_> {
         Ok(stats)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn write_bytes(fd: Fd, offset: u64, bytes: &[u8], stats: &mut BulkStats) -> Result<(), BulkError> {
         if bytes.is_empty() {
             return Ok(());
@@ -273,7 +273,7 @@ impl MacosSliceWriter<'_> {
 }
 
 impl SliceWriter for MacosSliceWriter<'_> {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn prepare_output(&mut self, total_bytes: u64) -> Result<(), BulkError> {
         let Ok(total) = i64::try_from(total_bytes) else {
             return Err(BulkError::InvalidArg {
@@ -307,7 +307,7 @@ impl SliceWriter for MacosSliceWriter<'_> {
         ftruncate(fd, total_bytes).map_err(|errno| BulkError::Os { op: BulkOp::Preallocate, errno })
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn write_disjoint_slices(
         &mut self,
         _pool: &mut FixedSlabPool,
@@ -323,7 +323,7 @@ impl SliceWriter for MacosSliceWriter<'_> {
         Ok(total)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn write_fixed_slices(
         &mut self,
         pool: &FixedSlabPool,
@@ -344,20 +344,20 @@ impl SliceWriter for MacosSliceWriter<'_> {
         Ok(total)
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn sync_data(&mut self) -> Result<(), BulkError> {
         barrier_fsync(self.file.fd()).map_err(|errno| BulkError::Os { op: BulkOp::SyncData, errno })
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn sync_full(&mut self) -> Result<(), BulkError> {
         full_fsync(self.file.fd()).map_err(|errno| BulkError::Os { op: BulkOp::SyncFull, errno })
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn stats(&self) -> BulkStats {
         self.stats.get()
     }
@@ -373,20 +373,20 @@ pub struct MacosBulkIo {
 
 impl MacosBulkIo {
     /// Resolve relative paths from the current working directory.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new() -> Self {
         Self::new_at(CWD)
     }
 
     /// Resolve relative paths from `dir`, which the caller keeps open during operations.
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     pub fn new_at(dir: Fd) -> Self {
         Self { dir, stats: BulkStats::default() }
     }
 }
 
 impl Default for MacosBulkIo {
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn default() -> Self {
         Self::new()
     }
@@ -397,13 +397,13 @@ impl BulkIo for MacosBulkIo {
     type Writer<'a> = MacosSliceWriter<'a>;
     type RoMap = SealedRoMap;
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn reader(&mut self) -> Self::Reader<'_> {
         MacosBulkReader { dir: self.dir, stats: Stats::Borrowed(&mut self.stats) }
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     fn open_writer(&mut self, path: &[u8], total_bytes: u64) -> Result<Self::Writer<'_>, BulkError> {
         if i64::try_from(total_bytes).is_err() {
             return Err(BulkError::InvalidArg {
@@ -417,7 +417,7 @@ impl BulkIo for MacosBulkIo {
         Ok(writer)
     }
 
-    #[blaze::noalloc]
+    // #[blaze::noalloc]
     unsafe fn open_ro_map(&mut self, path: &[u8]) -> Result<Self::RoMap, BulkError> {
         let mut buffer = [0; UNIX_PATH_BYTES];
         let path = unix_path(path, &mut buffer, 0)?;
@@ -425,8 +425,8 @@ impl BulkIo for MacosBulkIo {
         unsafe { SealedRoMap::open_at(self.dir, path, &mut self.stats) }
     }
 
-    #[blaze::noalloc]
-    #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nopanic]
     fn stats(&self) -> BulkStats {
         self.stats
     }

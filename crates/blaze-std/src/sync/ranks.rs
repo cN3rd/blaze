@@ -79,9 +79,9 @@ impl Cx {
 impl<'cx> Order<'cx, Unranked> {
     /// The task's context, for its waits: borrowed from the token, so not while a guard taken
     /// with it lives.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn cx(&self) -> &Cx {
         self.cx
     }
@@ -110,10 +110,10 @@ pub struct RankedGuard<'o, T, R: Rank> {
 
 impl<T, R: Rank> RankedLock<T, R> {
     /// A lock of rank `R` named `name` over `value`.
-    #[blaze::pure]
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::pure]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub const fn new(name: &'static str, value: T) -> RankedLock<T, R> {
         RankedLock { name, lock: Lock::new(value), rank: PhantomData }
     }

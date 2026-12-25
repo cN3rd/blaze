@@ -7,7 +7,7 @@
 //! nothing kept here: the `Script` task's record is the cache, D115). A native failure is a
 //! typed error: it is never tried again as wasm (rule 3), and a wasm failure never native.
 
-#![blaze::host_glue]
+// #![blaze::host_glue]
 
 use blaze_own::cap::VecCompat;
 use std::{env::var_os, fs::{DirBuilder, symlink_metadata}, io::ErrorKind, path::Path, time::Duration};

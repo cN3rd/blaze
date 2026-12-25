@@ -16,7 +16,7 @@
 //! `Mid(s)` are expanded *before* any liveness check (preserving dead intermediate bridges into
 //! opaque/return regions), and universal/opaque placeholder origins (`flow.placeholder[o]`) are
 //! unconditionally preserved across every CFG edge even when no local mentions them.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::{BTreeMap, BTreeSet, Vec};
 use core::{alloc::Allocator, cmp::Ordering, mem, num::NonZeroUsize};

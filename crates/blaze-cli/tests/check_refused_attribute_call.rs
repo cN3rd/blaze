@@ -16,8 +16,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 pub mod support;
 

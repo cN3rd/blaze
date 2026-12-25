@@ -1,6 +1,6 @@
 //! Tokenization, pure-effect auditing, and bounded parsing of bindings and expressions.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::{Arena, LinearGuard, cap::String};

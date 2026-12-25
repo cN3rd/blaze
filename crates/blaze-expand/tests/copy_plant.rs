@@ -12,8 +12,6 @@
 //! - "rules oracle: N calls: M arms equal, 0 different" with no plant;
 //! - "rules oracle with CopyPlant::DropLastToken: N calls: M arms equal, D different" with D > 0.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use blaze_expand::{
     Call, CallSite, CopyPlant, Ctx, DefAt, DefSite, Edition, ExpandCx, Expanded, Export, HostAsk,

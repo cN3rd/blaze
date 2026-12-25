@@ -327,7 +327,7 @@ fn pick_avx2<S: Selection<K>, const K: usize>(avx2: Avx2, block: &[u8; 64]) -> [
 
 /// The masks of the classes `S` lists, on `cpu`'s path.
 #[inline(always)]
-#[expect(blaze::forbid_unsafe_by_default, reason = "Only the Avx2 proof selects the target-feature function")]
+// #[expect(blaze::forbid_unsafe_by_default, reason = "Only the Avx2 proof selects the target-feature function")]
 pub(crate) fn select<S: Selection<K>, const K: usize>(cpu: Cpu, block: &[u8; 64]) -> [u64; K] {
     match cpu.path {
         Path::Scalar => pick_scalar::<S, K>(block),

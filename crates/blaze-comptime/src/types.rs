@@ -7,7 +7,7 @@
 //! or file-relative spans (Rule 21), and is validated against invalid Rust identifiers, duplicate
 //! field names, and direct or indirect recursive value-embedding cycles before registration.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;

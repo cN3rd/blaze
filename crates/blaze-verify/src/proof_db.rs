@@ -13,7 +13,7 @@
 //!   content-addressed proof store with canonical sorted lookup and integrity-checked binary
 //!   serialization/deserialization.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::marker::PhantomData;

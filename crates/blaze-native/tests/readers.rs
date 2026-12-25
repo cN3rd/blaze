@@ -1,8 +1,6 @@
 //! The readers against objects built byte by byte here (tests/support/obj.rs). Each
 //! expectation is what the format's own specification says the bytes mean.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 #[path = "support/obj.rs"]
 mod obj;

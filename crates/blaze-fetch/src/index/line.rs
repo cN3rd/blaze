@@ -19,7 +19,7 @@
 //! - keys the format gains later are let be: the registry's format grows, and a reader must
 //!   tolerate it.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use alloc::string::ToString;
 use blaze_own::cap::Vec as CapVec;

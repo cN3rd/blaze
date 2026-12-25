@@ -11,7 +11,7 @@
 //! [`parse_cfg`] borrows unchanged values and stores transformed text in the arena.
 //! [`parse`] and [`lone_atom`] require values that can outlive any scratch storage.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 use blaze_own::{Arena, FixedVec, planted::Planted};

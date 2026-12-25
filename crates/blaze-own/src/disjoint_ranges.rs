@@ -31,7 +31,7 @@ impl<'a> DisjointRanges<'a> {
 
     /// Verifies in O(N) that every interval has `start <= end` and every consecutive pair is
     /// strictly ascending and disjoint (`prev.1 < next.0`), returning the proof wrapper or `None`.
-    #[blaze::cost(O(n), space = O(1))]
+    // #[blaze::cost(O(n), space = O(1))]
     #[inline]
     pub fn try_from_sorted_disjoint(slice: &'a [(u32, u32)]) -> Option<Self> {
         let mut prev_end: Option<u32> = None;
@@ -84,7 +84,7 @@ impl<'a> DisjointRanges<'a> {
     }
 
     /// Returns `true` if `point` falls within any interval in O(log N).
-    #[blaze::cost(O(log n), space = O(1))]
+    // #[blaze::cost(O(log n), space = O(1))]
     #[inline]
     pub fn contains_point(self, point: u32) -> bool {
         let i = self.0.partition_point(|&(_, end)| end < point);
@@ -96,7 +96,7 @@ impl<'a> DisjointRanges<'a> {
     ///
     /// Uses O(1) bounding-box rejection, O(|small| log |large|) asymmetric binary search when
     /// lengths differ sharply, and a linear two-pointer merge when lengths are comparable.
-    #[blaze::cost(O(n), space = O(1))]
+    // #[blaze::cost(O(n), space = O(1))]
     #[inline]
     pub fn overlaps(self, other: Self) -> bool {
         let a = self.0;

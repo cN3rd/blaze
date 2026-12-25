@@ -10,7 +10,7 @@
 //! 4. If spurious, extract new separating Octagon predicate(s) at the failing step (Craig-style
 //!    interpolation) and refine the abstraction.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;

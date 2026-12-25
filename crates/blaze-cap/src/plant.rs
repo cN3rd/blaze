@@ -4,7 +4,7 @@
 //! Simulation controls activate individual [`CapPlant`] variants to prove the oracle catches every
 //! security-critical bug class.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::planted::Plants;
 

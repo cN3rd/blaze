@@ -82,7 +82,7 @@ impl core::error::Error for RelPathError {}
 
 impl<'a> RelPath<'a> {
     /// Validate in one pass without allocating or normalizing the input.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn parse(input: &'a str) -> Result<Self, RelPathError> {
         match crate::path::validate_relative(input, true, false) {
             Ok(()) => Ok(Self(input)),
@@ -90,7 +90,7 @@ impl<'a> RelPath<'a> {
         }
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn as_str(&self) -> &'a str {
         self.0
     }
@@ -103,7 +103,7 @@ impl<'a> RelPath<'a> {
 impl RelPath<'static> {
     /// Validates a path literal. Invalid paths panic, so use a constant for compile-time
     /// checking and [`RelPath::parse`] for runtime input.
-    #[blaze::pure]
+    // #[blaze::pure]
     #[track_caller]
     pub const fn new(input: &'static str) -> Self {
         match Self::parse(input) {
@@ -116,7 +116,7 @@ impl RelPath<'static> {
 impl<'a> TryFrom<&'a str> for RelPath<'a> {
     type Error = RelPathError;
 
-    #[blaze::pure]
+    // #[blaze::pure]
     fn try_from(input: &'a str) -> Result<Self, Self::Error> {
         Self::parse(input)
     }
@@ -139,7 +139,7 @@ impl fmt::Display for RelPath<'_> {
 pub struct Align(NonZeroUsize);
 
 impl Align {
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn new(bytes: usize) -> Option<Self> {
         match NonZeroUsize::new(bytes) {
             Some(n) if bytes.is_power_of_two() => Some(Self(n)),
@@ -147,7 +147,7 @@ impl Align {
         }
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn from_pow2_shift(shift: u32) -> Option<Self> {
         match 1usize.checked_shl(shift) {
             Some(bytes) => Self::new(bytes),
@@ -155,18 +155,18 @@ impl Align {
         }
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn get(self) -> usize {
         self.0.get()
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn is_aligned(self, value: usize) -> bool {
         self.down(value) == value
     }
 
     /// The least aligned value at or above `value`, if representable.
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn checked_up(self, value: usize) -> Option<usize> {
         match value.checked_add(self.get() - 1) {
             Some(top) => Some(self.down(top)),
@@ -174,7 +174,7 @@ impl Align {
         }
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn down(self, value: usize) -> usize {
         value & !(self.get() - 1)
     }
@@ -187,7 +187,7 @@ impl Align {
 pub struct FiniteF32(f32);
 
 impl FiniteF32 {
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn new(v: f32) -> Option<Self> {
         if !v.is_finite() {
             return None;
@@ -195,7 +195,7 @@ impl FiniteF32 {
         Some(Self(if v.to_bits() == (-0.0f32).to_bits() { 0.0 } else { v }))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn get(self) -> f32 {
         self.0
     }
@@ -238,7 +238,7 @@ impl fmt::Display for FiniteF32 {
 pub struct FiniteF64(f64);
 
 impl FiniteF64 {
-    #[blaze::pure]
+    // #[blaze::pure]
     pub fn new(v: f64) -> Option<Self> {
         if !v.is_finite() {
             return None;
@@ -246,7 +246,7 @@ impl FiniteF64 {
         Some(Self(if v.to_bits() == (-0.0f64).to_bits() { 0.0 } else { v }))
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn get(self) -> f64 {
         self.0
     }
@@ -304,22 +304,22 @@ impl fmt::Display for DepthExceeded {
 impl core::error::Error for DepthExceeded {}
 
 impl<const MAX: u16> Depth<MAX> {
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn root() -> Self {
         Self(0)
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn current(self) -> u16 {
         self.0
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn remaining(self) -> u16 {
         MAX - self.0
     }
 
-    #[blaze::pure]
+    // #[blaze::pure]
     pub const fn descend(self) -> Result<Self, DepthExceeded> {
         if self.0 < MAX {
             Ok(Self(self.0 + 1))

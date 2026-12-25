@@ -24,14 +24,12 @@
 //! blaze-only.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::trust(
-    unsafe,
-    reason = "Portable marks snapshot-independent keys and ItemKey transparently wraps ContentId"
-)]
+// #![blaze::trust(
+//     unsafe,
+//     reason = "Portable marks snapshot-independent keys and ItemKey transparently wraps ContentId"
+// )]
 #![expect(unsafe_code, reason = "Portable declarations and the documented ItemKey slice view")]
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 
 mod carried;
 

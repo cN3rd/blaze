@@ -3255,12 +3255,12 @@ use hashbrown::HashMap as Map;
         wait::{self, Clock, Deadline, Monotonic},
     };
 
-    #[expect(
-        blaze::tmp_path,
-        reason = "the ring's tests take a root not made yet (one sweeps a root that is not there) and clone it as a \
-                  PathBuf; moving them onto TempDir means each of some fifty callers holds a guard and a child path \
-                  under it, to be done and run on Linux, where these tests compile"
-    )]
+    // #[expect(
+//         blaze::tmp_path,
+//         reason = "the ring's tests take a root not made yet (one sweeps a root that is not there) and clone it as a \
+//                   PathBuf; moving them onto TempDir means each of some fifty callers holds a guard and a child path \
+//                   under it, to be done and run on Linux, where these tests compile"
+//     )]
     fn dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("blaze-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

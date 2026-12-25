@@ -18,7 +18,7 @@
 //! single-pass whole-file outlining.
 
 #![forbid(unsafe_code)]
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, SkipOptions, validate};

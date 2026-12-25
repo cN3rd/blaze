@@ -5,10 +5,10 @@
 //! A kept line is kept for the test path the check names its test by: the name libtest gives
 //! the test's thread. So each test here writes its lines for its own name ([`this_test`]).
 
-#![expect(
-    blaze::error_debug,
-    reason = "a test's failure message shows the values it compared as they are"
-)]
+// #![expect(
+//     blaze::error_debug,
+//     reason = "a test's failure message shows the values it compared as they are"
+// )]
 
 use core::panic::Location;
 use std::cell::Cell;

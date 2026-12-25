@@ -12,7 +12,7 @@
 //!   from the CFG using [`OutTargets`], which needs scratch space. It mints a [`FlowSafetyProof`] token
 //!   (rule 74) if and only if every entry invariant, statement safety obligation, and CFG edge
 //!   preservation inequality holds.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, LinearGuard};

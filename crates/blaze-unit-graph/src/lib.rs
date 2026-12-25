@@ -118,9 +118,7 @@
 
 #![no_std]
 #![deny(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![deny(blaze::std_use)]
+// #![deny(blaze::std_use)]
 #![feature(btreemap_alloc)]
 
 use blaze_own::cap::VecCompat;

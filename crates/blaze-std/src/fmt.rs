@@ -114,7 +114,7 @@ impl<'a> Scanner<'a> {
 }
 
 /// Check syntax before comparing the number of placeholders to `arity`.
-#[blaze::pure]
+// #[blaze::pure]
 pub const fn validate_fmt(fmt: &str, arity: usize) -> Result<(), FmtSpecError> {
     let mut scanner = Scanner::new(fmt);
     let mut found = 0;

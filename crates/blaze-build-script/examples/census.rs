@@ -20,8 +20,6 @@
 //! sources are read in place from its record in the store (`PackView`), a member's from the
 //! workspace checkout, read-only. Never cargo's caches.
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

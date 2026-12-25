@@ -1,4 +1,4 @@
-#![blaze::spelling_table = "float zero-literal and keyword spellings checked by the token-level sequential-float-accum lint"]
+// #![blaze::spelling_table = "float zero-literal and keyword spellings checked by the token-level sequential-float-accum lint"]
 //! `sequential-float-accum` (`blaze::sequential_float_accum`): warns on sequential floating-point
 //! accumulation (`let mut acc = 0.0; for ... { acc += ...; }` / `while ... { acc += ...; }`),
 //! where IEEE-754 left-to-right addition serialization blocks SIMD and GPU tree reductions.

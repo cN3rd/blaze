@@ -159,10 +159,10 @@ impl<B: Shelved + fmt::Debug> fmt::Debug for Lent<B> {
     }
 }
 
-#[expect(
-    blaze::process_static,
-    reason = "per-thread shelves of at most DEPTH emptied buffers each; a buffer's capacity is uncapped"
-)]
+// #[expect(
+//     blaze::process_static,
+//     reason = "per-thread shelves of at most DEPTH emptied buffers each; a buffer's capacity is uncapped"
+// )]
 thread_local! {
     static BYTES: RefCell<Shelf<Vec<u8>>> = const { RefCell::new(Shelf::new()) };
     static U32S: RefCell<Shelf<Vec<u32>>> = const { RefCell::new(Shelf::new()) };

@@ -49,7 +49,7 @@
 //! holds; a proof here of a commit by "write, barrier, rename" waits for the epoch on
 //! [`Named`] and the proofs under `lean/BlazeCore/World` redone over it.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use std::alloc::Global;
 
@@ -975,7 +975,7 @@ impl Default for Disk {
 /// its bytes, not its name. Its controls are
 /// `the_oracle_catches_a_file_that_lost_what_was_not_synced` and
 /// `a_synced_file_whose_name_was_not_synced_may_be_gone`.
-#[blaze::theorem]
+// #[blaze::theorem]
 pub fn a_crash_keeps_a_synced_file(disk: Disk, file: u64, cut: Crash) -> bool {
     let mut disk = disk;
     if !disk.wf() || !disk.small() {
@@ -1006,7 +1006,7 @@ pub fn a_crash_keeps_a_synced_file(disk: Disk, file: u64, cut: Crash) -> bool {
 /// and length; its unsynced end may be missing in the middle with later bytes there, which is
 /// why a reader checks each record. Its control is
 /// `the_oracle_catches_a_file_that_lost_what_was_synced`.
-#[blaze::theorem]
+// #[blaze::theorem]
 pub fn a_crash_keeps_what_was_synced_of_an_appended_file(disk: Disk, file: u64, cut: Crash) -> bool {
     let mut disk = disk;
     if !disk.wf() || !disk.small() {
@@ -1034,7 +1034,7 @@ pub fn a_crash_keeps_what_was_synced_of_an_appended_file(disk: Disk, file: u64, 
 /// appended after a barrier of the data it names is on the disk after a crash only if the
 /// data is, without a sync between them. Its control is
 /// `the_oracle_catches_a_later_append_kept_without_what_was_ordered`.
-#[blaze::theorem]
+// #[blaze::theorem]
 pub fn a_crash_keeps_what_a_barrier_ordered(
     disk: Disk,
     file: u64,

@@ -12,8 +12,8 @@
 //! single stride of child starts. The stride is at least the square root of
 //! the child count, so even if every pivot needs a segment, layer sizes
 //! decrease by a square root (rounded up). The root has at most eight starts.
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::VecCompat;
 use blaze_int::Int;

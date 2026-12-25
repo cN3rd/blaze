@@ -9,7 +9,7 @@
 //!   their enclosing `ItemKind::Trait` / `ItemKind::Impl`, and are erased before runtime body
 //!   lowering and codegen (never appearing as `ItemKind::Fn`/`Const`/`Type` children).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::Alloc;
 use blaze_own::cap::Vec as CapVec;

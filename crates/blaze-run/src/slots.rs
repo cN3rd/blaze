@@ -43,7 +43,7 @@
 //! memory, and a thread begun then can enter it: the core refuses such a thread
 //! ([`Error::BehindFree`]), never runs it.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::fmt;

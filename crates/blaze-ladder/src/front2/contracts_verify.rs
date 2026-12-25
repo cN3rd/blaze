@@ -3,7 +3,7 @@
 //!
 //! Pure sans-IO, zero `core::fmt`, zero `as` casts, zero `unsafe`, bounded loops (Rule 18).
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::Alloc;
 use blaze_typeck as tc;

@@ -13,7 +13,7 @@
 //! If [`explore_concrete_ub`] discovers ANY concrete execution trace reaching a [`UbKind`]
 //! while [`crate::record::check`] accepted the flow (`proof.is_some()`), then the checker has
 //! a soundness hole and [`SoundnessCheckResult::SoundnessHoleDetected`] is returned.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::{BTreeMap, String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};

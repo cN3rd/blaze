@@ -15,7 +15,7 @@
 //! before the loop (such as `n == len(xs)`) are automatically preserved across every iteration
 //! and after loop exit.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;

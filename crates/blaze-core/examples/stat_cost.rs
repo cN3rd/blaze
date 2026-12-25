@@ -11,8 +11,6 @@
 //! - `Stamp ROWS`: one [`Effect::Stamp`] of every file, whole and per row.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use std::{io::Write, sync::Arc, time::Instant};
 

@@ -32,7 +32,7 @@
 //! target, which stays inside the folder. Two builders of one key write equal bytes: the rows
 //! are sorted, and the data is in the archive's order, which the key's digest fixes.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;

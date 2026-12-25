@@ -7,8 +7,6 @@
 //! passes over the corpus, warm, is then cycles per byte. The last line is the verdict: `ok`
 //! within 10% of the bound, `bug` past it (and the exit status is 1).
 
-#![feature(register_tool)]
-#![register_tool(blaze)]
 
 use std::{
     hint::black_box,

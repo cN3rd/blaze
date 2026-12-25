@@ -8,7 +8,7 @@
 //! folder cleared ([`Effect::DiscardOutputs`]) before the machine ends: nothing partial is
 //! left for a later run or a record to take.
 
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
 use core::time::Duration;

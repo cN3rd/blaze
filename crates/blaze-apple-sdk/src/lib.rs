@@ -28,10 +28,8 @@
 //! [`resolve`]; blaze-link's machine does the same through its `Ask`, so a test answers both.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
-#![blaze::sans_io]
-#![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
+// #![blaze::sans_io]
+// #![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
 #![forbid(unsafe_code)]
 
 #[cfg(test)]

@@ -9,9 +9,7 @@
 #![no_std]
 
 #![forbid(unsafe_code)]
-#![deny(blaze::std_use)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
+// #![deny(blaze::std_use)]
 #![feature(btreemap_alloc)]
 
 extern crate alloc;

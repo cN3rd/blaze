@@ -24,7 +24,7 @@
 //! for an alias, its selected impl's value, or else its arguments. `'a: 'b` is one subset.
 //! `S: Trait<'x..>` ties `'x` to the impl that proves it (selected at this call) or to the
 //! caller's own bound when `S` is the caller's parameter.
-#![blaze::sans_io]
+// #![blaze::sans_io]
 
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;

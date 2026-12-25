@@ -125,17 +125,17 @@ impl Dir<ReadWrite> {
 
 impl<'p> TempDir<'p> {
     /// The folder, to make files in.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn dir(&self) -> &Dir<ReadWrite> {
         &self.dir
     }
 
     /// Its path beneath the directory it was made in.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
+    // #[blaze::nopanic]
+    // #[blaze::noalloc]
+    // #[blaze::nonblocking]
     pub fn path(&self) -> &Path {
         &self.path
     }
