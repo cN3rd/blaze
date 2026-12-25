@@ -168,7 +168,7 @@ impl Loaded {
                 return Some(jit);
             }
             // SAFETY: `RTLD_DEFAULT` searches the loaded images in load order and `cname` is a live C string.
-            let at = unsafe { blaze_sys::posix::thread::dlsym(blaze_sys::posix::thread::RTLD_DEFAULT, cname.as_ptr()) };
+            let at = unsafe { libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr()) };
             crate::native_lib::dlsym_addr(at)
         });
         externs.insert(name.into(), found);

@@ -70,7 +70,7 @@ impl Suite for Smoke {
 
     fn control(&self, _: &str) -> Result<(), i32> {
         // No spec names a socket, so no child takes this step.
-        Err(i32::from(blaze_sys::Errno::NoSys.raw()))
+        Err(rustix::io::Errno::NOSYS.raw_os_error())
     }
 }
 
@@ -115,7 +115,7 @@ fn main() -> ExitCode {
     let mut sink = |finished: &blaze_run::zygote::Finished| {
         let (line, fits) = match (finished.row, finished.how) {
             (0, How::Reported(Said::Returned)) => ("passed".to_owned(), true),
-            (1, How::Signal { number }) => (format!("signal {number}"), number == blaze_sys::posix::signal::SIGABRT),
+            (1, How::Signal { number }) => (format!("signal {number}"), number == libc::SIGABRT),
             (2, How::TimedOut { after }) => (
                 format!("timed out after {:.1} s ({} return addresses)",
                     Duration::from_nanos(after.0).as_secs_f64(), finished.stacks.len()),

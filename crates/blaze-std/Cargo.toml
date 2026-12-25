@@ -23,6 +23,7 @@ hashbrown.workspace = true
 minicbor.workspace = true
 parking_lot.workspace = true
 blaze-core.workspace = true
+blaze-confine.workspace = true
 blaze-machine.workspace = true
 blaze-mem.workspace = true
 # D169's meter: every effect counted by kind where it is stamped, its time where `Io::call`
@@ -92,6 +93,7 @@ unicode-width.workspace = true
 
 # The runtime's own system calls and pure kernel ABI layouts (`blaze-sys`: zero deps, core-only).
 blaze-sys.workspace = true
+libc.workspace = true
 
 [target.'cfg(blaze_check)'.dependencies]
 blaze-check.workspace = true

@@ -75,7 +75,7 @@ mod os {
         path::Path,
     };
 
-    use blaze_sys::posix::types::uid_t;
+    use libc::uid_t;
     use crate::Access;
 
     /// What the bits of a file under the directory must not have, and whose it must be.

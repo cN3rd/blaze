@@ -39,7 +39,7 @@ pub(in crate::process) struct Start<'a> {
 }
 
 pub(in crate::process) struct Started {
-    pub(in crate::process) pid: blaze_sys::posix::types::pid_t,
+    pub(in crate::process) pid: libc::pid_t,
     #[cfg(target_os = "linux")]
     pub(in crate::process) pidfd: OwnedFd,
     /// The read ends of the streams asked as [`Output::Pipe`].
@@ -63,7 +63,7 @@ pub(in crate::process) fn spawn_streams(program: &Program<'_>, start: &Start<'_>
     {
         // The pid the child checks `getppid` against after arming; 0: not armed.
         // No arguments; always succeeds (getpid(2)).
-        let parent = if start.parent_death { blaze_sys::posix::thread::getpid() } else { 0 };
+        let parent = if start.parent_death { rustix::process::getpid().as_raw_pid() } else { 0 };
         let child = super::ChildAsk { procs: -1, extra: start.extra, group: start.group, session: start.session, parent, confine: start.confine };
         match while_busy(|| super::clone(&plan, fds, &child))? {
             super::Cloned::Started { pid, pidfd } => Ok(Started { pid, pidfd, stdout, stderr }),

@@ -8,7 +8,7 @@
 
 use blaze_own::{Alloc, cap};
 use crate::guarded::{Scratch, guard};
-use blaze_spawn::{Executor, Files, Seen, SpawnAnswer, SpawnRefused, SpawnRequest, Status};
+use blaze_build_script::spawn::{Executor, Files, Seen, SpawnAnswer, SpawnRefused, SpawnRequest, Status};
 
 use crate::record::{DirStore, MAX_RECORD, SEAL_LEN};
 

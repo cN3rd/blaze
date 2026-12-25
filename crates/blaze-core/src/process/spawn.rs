@@ -51,7 +51,7 @@ pub(super) struct Program<'a> {
 pub(in crate::process) enum StartError {
     Io(io::Error),
     #[cfg(target_os = "linux")]
-    Confine { step: blaze_sys::linux::confine::Step, errno: blaze_sys::Errno },
+    Confine { step: blaze_confine::linux::confine::Step, errno: rustix::io::Errno },
 }
 
 impl From<io::Error> for StartError {
@@ -71,20 +71,20 @@ pub(super) struct ChildAsk<'a> {
     /// and controlling terminal.
     pub(super) session: bool,
     /// This process's pid where the child arms `PR_SET_PDEATHSIG(SIGKILL)`; 0: not armed.
-    pub(super) parent: blaze_sys::posix::types::pid_t,
-    pub(super) confine: Option<&'a blaze_sys::linux::confine::ChildConfine<'a>>,
+    pub(super) parent: libc::pid_t,
+    pub(super) confine: Option<&'a blaze_confine::linux::confine::ChildConfine<'a>>,
 }
 
 /// A `clone` that made a child: started, or refused by its confinement before its program ran
 /// (the child has exited and is reaped).
 #[cfg(target_os = "linux")]
 pub(super) enum Cloned {
-    Started { pid: blaze_sys::posix::types::pid_t, pidfd: OwnedFd },
-    ConfineRefused { step: blaze_sys::linux::confine::Step, errno: blaze_sys::Errno },
+    Started { pid: libc::pid_t, pidfd: OwnedFd },
+    ConfineRefused { step: blaze_confine::linux::confine::Step, errno: rustix::io::Errno },
 }
 
 pub(super) struct Spawned {
-    pub(super) pid: blaze_sys::posix::types::pid_t,
+    pub(super) pid: libc::pid_t,
     #[cfg(target_os = "linux")]
     pub(super) pidfd: OwnedFd,
     pub(super) stdin: Option<OwnedFd>,
@@ -386,10 +386,10 @@ struct Child<'a> {
     /// Whether it leads a new session (`setsid()` before exec).
     session: bool,
     /// This process's pid where the child arms `PR_SET_PDEATHSIG(SIGKILL)`; 0: not armed.
-    parent: blaze_sys::posix::types::pid_t,
+    parent: libc::pid_t,
     /// The confinement it enters last before `execve` (D177): data the parent made, which the
     /// child only reads.
-    confine: Option<&'a blaze_sys::linux::confine::ChildConfine<'a>>,
+    confine: Option<&'a blaze_confine::linux::confine::ChildConfine<'a>>,
     /// Typed `argv`/`envp` for `blaze_sys::linux::execveat` when `confine.exec_fd` is `Some`.
     exec_args: Option<(blaze_sys::linux::Args<'a>, blaze_sys::linux::Args<'a>)>,
     /// The error slot, the one memory of the parent's the child writes, read by the parent only
@@ -397,7 +397,7 @@ struct Child<'a> {
     /// for a refused confinement ([`CONFINE_STEP`]) which of its steps.
     step: u8,
     failed: core::ffi::c_int,
-    refused: Option<(blaze_sys::linux::confine::Step, blaze_sys::Errno)>,
+    refused: Option<(blaze_confine::linux::confine::Step, rustix::io::Errno)>,
 }
 
 /// The child's step "entering its confinement" (D177), in [`Child::step`].
@@ -462,8 +462,7 @@ fn clone_on(
     // These handles are consumed after dup2. In particular, execveat must
     // never see an inherited stream in place of the selected executable.
     if let Some(confine) = ask.confine {
-        let overwritten = |fd: blaze_sys::Fd| {
-            let raw = fd.raw();
+        let overwritten = |raw: i32| {
             (0..=2).contains(&raw) || ask.extra.iter().any(|&(_, target)| target == raw)
         };
         if overwritten(confine.ruleset) || confine.exec_fd.is_some_and(overwritten) {
@@ -654,17 +653,17 @@ fn run(child: &mut Child<'_>) -> i32 {
     // seccomp filter (its last step) sees only `execve`/`execveat` and, on a refusal,
     // `exit_group` (both allowed by every filter blaze-sys builds).
     if let Some(confine) = child.confine {
-        if let Err((step, errno)) = linux::confine::enter(confine) {
+        if let Err((step, errno)) = blaze_confine::linux::confine::enter(confine) {
             child.refused = Some((step, errno));
             child.step = CONFINE_STEP;
-            child.failed = core::ffi::c_int::from(errno.raw());
+            child.failed = errno.raw_os_error();
             linux::exit_group(crate::exit::Exit::ExecFailed.code());
         }
     }
     let errno = if let (Some(exec_fd), Some((argv, envp))) =
         (child.confine.and_then(|c| c.exec_fd), child.exec_args)
     {
-        linux::execveat(exec_fd, SysPath::EMPTY, argv, envp, linux::AtFlags::EMPTY_PATH)
+        linux::execveat(blaze_sys::Fd::new(exec_fd), SysPath::EMPTY, argv, envp, linux::AtFlags::EMPTY_PATH)
     } else {
         // SAFETY: `plan.program` is a live NUL-terminated path and `plan.argv`/`plan.envp` are
         // NULL-terminated arrays of live NUL-terminated strings kept by the parent until `execve`
@@ -685,7 +684,7 @@ fn posix_spawn(
     extra: &[(RawFd, RawFd)],
     group: bool,
     session: bool,
-) -> io::Result<blaze_sys::posix::types::pid_t> {
+) -> io::Result<libc::pid_t> {
     use blaze_sys::posix::{proc, signal};
     unsafe extern "C" {
         fn posix_spawn_file_actions_addchdir_np(
@@ -695,7 +694,7 @@ fn posix_spawn(
         // Declared here: POSIX's symbol in libSystem (spawn.h).
         fn posix_spawnattr_setpgroup(
             attr: *mut proc::posix_spawnattr_t,
-            pgroup: blaze_sys::posix::types::pid_t,
+            pgroup: libc::pid_t,
         ) -> core::ffi::c_int;
     }
     /// Every descriptor not given by a file action is closed in the child (Apple's).

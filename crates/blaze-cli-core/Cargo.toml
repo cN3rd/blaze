@@ -38,11 +38,15 @@ blaze-run.workspace = true
 blaze-scope.workspace = true
 blaze-std = { path = "../blaze-std", default-features = false }
 blaze-surface.workspace = true
-blaze-sys.workspace = true
+rustix.workspace = true
+libc.workspace = true
 blaze-tier.workspace = true
 blaze-tool-rt = { workspace = true, features = ["host-path"] }
 blaze-typeck.workspace = true
 blaze-world = { workspace = true, features = ["procs-run"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
 
 [dev-dependencies]
 blaze-build-script.workspace = true

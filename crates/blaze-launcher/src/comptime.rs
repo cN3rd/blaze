@@ -11,9 +11,9 @@
 //! then [`exit`]: a C `main`'s return is the layer's `exit`, which sends `Exit` and ends the
 //! process through [`Pipe`]'s `end`. The launcher owns the process from first to last.
 //!
-//! [`real`] (the real C library's functions the layer needs) is blaze-sys's
-//! `posix::io::real()` on macOS. LEFT, named where it stops: on Linux it is refused, as
-//! blaze-sys has no `dlsym` there and blaze-comptime-sys's `Real::dlsym` is required.
+//! [`real`] hands the compile-time layer libSystem's `mmap`, `mprotect`,
+//! `dlsym` and errno cell on macOS. Linux still refuses execution until its
+//! compile-time guest confinement is established.
 
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecCompat;
@@ -25,14 +25,13 @@ use blaze_comptime_sys::comptime::{Nanos, WireLimits};
 use blaze_comptime_sys::child::{self, Binding, ChildFault, ChildOpts, InstallError, Real, Transport, TransportError};
 use blaze_comptime_sys::{Limits, Os};
 use blaze_own::{Alloc, cap::Vec};
-use blaze_sys::posix::io::{ClockId, PollEvents, PollFd, clock_gettime, close_on_exec, poll, read, write};
-use blaze_sys::posix::signal::exit_now;
-use blaze_sys::{Errno, Fd, Timespec};
+use rustix::{event::{PollFd, PollFlags}, io::Errno, time::{ClockId, Timespec}};
+use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd};
 
-use super::unix::retry_intr;
+use super::unix::retry_rustix;
 
 /// The compile-time host's descriptor: the parent opens it beside the run's socket (3).
-pub(crate) const FD: Fd = Fd::new(4);
+pub(crate) const FD: i32 = 4;
 
 /// The longest the child waits for one frame of the host (rule 18): an answer to a call the
 /// host serves from its own state or a file it reads. A host that has not answered in this long
@@ -47,10 +46,8 @@ const CHUNK: usize = 16 << 10;
 pub(crate) enum ComptimeError {
     /// Descriptor 4 is not open: the child was not started by a compile-time host.
     NoHost,
-    /// The system's page size did not read (blaze-sys facts.rs).
-    Page { why: blaze_sys::facts::AuxError },
-    /// The real C library's functions the layer needs are not reachable without a new
-    /// `libc::` use (the launcher's port to blaze-sys): the blaze-sys items named.
+    /// The host page size is not a valid power of two.
+    Page(usize),
     NoReal { missing: &'static str },
     TransportAlloc(blaze_own::AllocFailure),
     Install(InstallError),
@@ -66,11 +63,8 @@ impl core::fmt::Display for ComptimeError {
             ComptimeError::NoHost => {
                 f.write_str("BLAZE_LAUNCH_ENTRY names a compile-time entry and descriptor 4 (the compile-time host) is not open")
             }
-            ComptimeError::Page { why } => write!(f, "the system's page size did not read (blaze-sys facts.rs `Aux`): {why:?}"),
-            ComptimeError::NoReal { missing } => {
-                f.write_str("a compile-time program needs the real C library's functions as values, and blaze-sys does not give them yet: ")?;
-                f.write_str(missing)
-            }
+            ComptimeError::Page(size) => write!(f, "the host reported invalid page size {size}"),
+            ComptimeError::NoReal { missing } => write!(f, "compile-time execution refused: {missing}"),
             ComptimeError::TransportAlloc(why) => write!(f, "allocating the compile-time host transport failed: {why}"),
             ComptimeError::Install(why) => write!(f, "the compile-time layer did not install (blaze-comptime-sys child::install): {why:?}"),
             ComptimeError::Args(why) => write!(f, "the compile-time host's arguments did not arrive (child::argv): {why:?}"),
@@ -85,7 +79,7 @@ pub(crate) const OS: Os = if cfg!(target_os = "macos") { Os::Mac } else { Os::Li
 /// The transport over [`FD`]: whole frames out, whole frames in (a u32 big-endian length and
 /// the body, blaze-comptime wire.rs), each wait to a deadline.
 pub(crate) struct Pipe {
-    fd: Fd,
+    fd: OwnedFd,
     /// Unconsumed suffix of the last read. A partial frame accumulates in the caller's buffer.
     pending: core::ops::Range<usize>,
     chunk: [u8; CHUNK],
@@ -93,17 +87,17 @@ pub(crate) struct Pipe {
 
 /// Monotonic nanoseconds, or the errno of the clock.
 fn mono() -> Result<u64, Errno> {
-    let now = clock_gettime(ClockId::Monotonic)?;
-    if now.sec < 0 || now.nsec < 0 {
-        return Err(Errno::Inval);
+    let now = rustix::time::clock_gettime(ClockId::Monotonic);
+    if now.tv_sec < 0 || now.tv_nsec < 0 {
+        return Err(Errno::INVAL);
     }
-    now.sec.unsigned_abs().checked_mul(1_000_000_000)
-        .and_then(|s| s.checked_add(now.nsec.unsigned_abs()))
-        .ok_or(Errno::Inval)
+    now.tv_sec.unsigned_abs().checked_mul(1_000_000_000)
+        .and_then(|s| s.checked_add(now.tv_nsec.unsigned_abs()))
+        .ok_or(Errno::INVAL)
 }
 
 fn io(errno: Errno) -> TransportError {
-    TransportError::Io { errno: i32::from(errno.raw()) }
+    TransportError::Io { errno: errno.raw_os_error() }
 }
 
 // The child transport carries only a category or errno. Report the underlying
@@ -115,7 +109,7 @@ fn malformed_frame(why: blaze_comptime_sys::comptime::wire::WireError) -> Transp
 
 fn frame_alloc(why: blaze_own::AllocFailure) -> TransportError {
     crate::write_stderr_line("blaze: allocating compile-time host frame failed: ", &why);
-    io(Errno::NoMem)
+    io(Errno::NOMEM)
 }
 
 impl Pipe {
@@ -161,7 +155,7 @@ impl Transport for Pipe {
     fn send(&mut self, frame: &[u8]) -> Result<(), TransportError> {
         let mut left = frame;
         while !left.is_empty() {
-            match retry_intr(|| write(self.fd, left)) {
+            match retry_rustix(|| rustix::io::write(&self.fd, left)) {
                 Ok(0) => return Err(TransportError::Closed),
                 Ok(wrote) => left = left.get(wrote..).ok_or(TransportError::Closed)?,
                 Err(errno) => return Err(io(errno)),
@@ -170,7 +164,7 @@ impl Transport for Pipe {
         Ok(())
     }
 
-    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
+    fn receive(&mut self, into: &mut Vec<u8>, _alloc: Alloc<'_>) -> Result<(), TransportError> {
         into.clear();
         let deadline = mono().map_err(io)?.saturating_add(ANSWER_WITHIN_NS);
         loop {
@@ -178,14 +172,14 @@ impl Transport for Pipe {
                 return Ok(());
             }
             // Recheck the frame deadline and readiness after either syscall is interrupted.
-            let received = retry_intr(|| {
-                let left = deadline.checked_sub(mono()?).filter(|&left| left > 0).ok_or(Errno::TimedOut)?;
-                let timeout = Timespec::from_duration(Duration::from_nanos(left));
-                let mut fds = [PollFd::new(self.fd, PollEvents::IN)];
-                if poll(&mut fds, Some(timeout))? == 0 {
+            let received = retry_rustix(|| {
+                let left = deadline.checked_sub(mono()?).filter(|&left| left > 0).ok_or(Errno::TIMEDOUT)?;
+                let timeout = Timespec::try_from(Duration::from_nanos(left)).map_err(|_| Errno::INVAL)?;
+                let mut fds = [PollFd::new(&self.fd, PollFlags::IN)];
+                if rustix::event::poll(&mut fds, Some(&timeout))? == 0 {
                     return Ok(None);
                 }
-                read(self.fd, &mut self.chunk).map(Some)
+                rustix::io::read(&self.fd, &mut self.chunk).map(Some)
             }).map_err(io)?;
             match received {
                 None => continue,
@@ -204,47 +198,33 @@ impl Transport for Pipe {
 
     fn end(&mut self, code: c_int) -> ! {
         // The layer's `exit` sent `Exit` and the host has it: nothing of this process is owed.
-        exit_now(code)
+        unsafe { libc::_exit(code) }
     }
 
     fn fault(&mut self, fault: ChildFault) -> ! {
         // The process ends below whether or not its last words could be written.
         crate::write_stderr_line("blaze: the compile-time program stopped: ", &format_args!("{fault:?}"));
-        exit_now(blaze_launch_rt::run_mode::STOPPED)
+        unsafe { libc::_exit(blaze_launch_rt::run_mode::STOPPED) }
     }
 }
 
-/// The real process's functions the layer itself needs ([`Real`]): `errno`'s cell, `mmap`,
-/// `mprotect`, `dlsym` and `RTLD_DEFAULT`. macOS: libSystem's, as values (blaze-sys
-/// posix/io/real.rs).
+/// The real libSystem functions the compile-time layer needs.
 #[cfg(target_os = "macos")]
 fn real() -> Result<Real, ComptimeError> {
-    let it = blaze_sys::posix::io::real();
-    Ok(Real { errno: it.errno, mmap: it.mmap, mprotect: it.mprotect, dlsym: it.dlsym, default_handle: it.default_handle })
-}
-
-/// Linux: refused by name. blaze-sys references no C-library symbol there (posix/io/real.rs),
-/// so there is no `dlsym` to hand, and blaze-comptime-sys's [`Real`] requires one (for a row the
-/// table answers `Own`). The errno cell and `mmap`/`mprotect` could be the layer's own over
-/// `blaze_sys::linux::{mmap, mprotect}`, but a `Real` without `dlsym` cannot be made, so building
-/// them here would be a half that runs nothing.
-#[cfg(target_os = "linux")]
-fn real() -> Result<Real, ComptimeError> {
-    Err(ComptimeError::NoReal {
-        missing: "on Linux blaze-sys offers no `dlsym` (no C-library symbol, posix/io/real.rs), and \
-                  blaze-comptime-sys child.rs `Real::dlsym` is required: the layer must own its errno cell and \
-                  `mmap`/`mprotect` wrappers over blaze_sys::linux and take `Own` rows' addresses from the launcher's binder",
+    Ok(Real {
+        errno: libc::__error,
+        mmap: libc::mmap,
+        mprotect: libc::mprotect,
+        dlsym: libc::dlsym,
+        default_handle: libc::RTLD_DEFAULT,
     })
 }
 
-/// The system's page size, which the layer's `sysconf(_SC_PAGESIZE)` answers: macOS's
-/// `sysconf`, Linux's auxiliary vector (blaze-sys facts.rs).
-fn page() -> Result<u64, ComptimeError> {
-    #[cfg(target_os = "macos")]
-    let aux = blaze_sys::facts::Aux::from_system();
-    #[cfg(target_os = "linux")]
-    let aux = blaze_sys::facts::Aux::from_proc();
-    aux.map(|aux| blaze_own::blaze_int::Cast::<usize, u64>::widen(aux.page_size())).map_err(|why| ComptimeError::Page { why })
+#[cfg(target_os = "linux")]
+fn real() -> Result<Real, ComptimeError> {
+    Err(ComptimeError::NoReal {
+        missing: "Linux compile-time guest execution has no established sandbox; it cannot receive libc's unrestricted host function table",
+    })
 }
 
 /// Installs the layer on [`FD`]: the host's `Hello`, the working directory and the arguments
@@ -253,18 +233,26 @@ fn page() -> Result<u64, ComptimeError> {
 pub(crate) fn install(alloc: Alloc<'static>) -> Result<(), ComptimeError> {
     // Inherited across the launcher's exec only. A later exec must not keep
     // the host waiting for EOF on this child's transport.
-    match retry_intr(|| {
-        if close_on_exec(FD)? { Ok(()) } else { blaze_sys::posix::io::set_close_on_exec(FD, true) }
-    }) {
-        Ok(()) => {}
-        Err(Errno::BadF) => return Err(ComptimeError::NoHost),
-        Err(errno) => {
-            return Err(ComptimeError::Install(InstallError::Fault(ChildFault::Transport(io(errno)))));
-        }
+    // SAFETY: F_GETFD probes an untrusted inherited number without borrowing it.
+    let flags = unsafe { libc::fcntl(FD, libc::F_GETFD) };
+    if flags < 0 {
+        let errno = rustix::io::Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
+        if errno == Errno::BADF { return Err(ComptimeError::NoHost) }
+        return Err(ComptimeError::Install(InstallError::Fault(ChildFault::Transport(io(errno)))));
     }
-    let page = page()?;
+    // SAFETY: the checked descriptor is exclusively inherited before guest threads exist.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(FD) };
+    if let Err(errno) = retry_rustix(|| rustix::io::fcntl_setfd(borrowed, rustix::io::FdFlags::CLOEXEC)) {
+        return Err(ComptimeError::Install(InstallError::Fault(ChildFault::Transport(io(errno)))));
+    }
+    let page = rustix::param::page_size();
+    if page == 0 || !page.is_power_of_two() {
+        return Err(ComptimeError::Page(page));
+    }
+    let page = blaze_own::blaze_int::Cast::<usize, u64>::widen(page);
     let real = real()?;
-    let pipe = Pipe { fd: FD, pending: 0..0, chunk: [0; CHUNK] };
+    // SAFETY: F_GETFD proved ownership of the inherited transport descriptor.
+    let pipe = Pipe { fd: unsafe { OwnedFd::from_raw_fd(FD) }, pending: 0..0, chunk: [0; CHUNK] };
     // The layer keeps its transport for the process's life: a box in `alloc`, never freed.
     let pipe = blaze_own::try_box_in(pipe, alloc)
         .map_err(|refused| ComptimeError::TransportAlloc(refused.why))?;
@@ -303,17 +291,15 @@ pub(crate) fn exit(status: c_int) -> ComptimeError {
 mod tests {
     #![forbid(unsafe_code)]
 
-    use blaze_own::{DropWith, LinearGuard};
-
     use super::*;
 
     #[test]
     fn frames_survive_split_and_coalesced_reads() {
         let wire = b"\0\0\0\x03abc\0\0\0\0\0\0\0\x02de";
         let expected: [&[u8]; 3] = [b"abc", b"", b"de"];
-        let alloc = blaze_own::testing::heap().alloc();
         let mut body = Vec::new();
-        let mut pipe = Pipe { fd: FD, pending: 0..0, chunk: [0; CHUNK] };
+        let (fd, _writer) = rustix::pipe::pipe().expect("test transport pipe");
+        let mut pipe = Pipe { fd, pending: 0..0, chunk: [0; CHUNK] };
         for width in 1..=wire.len() {
             let mut seen = 0;
             for chunk in wire.chunks(width) {
@@ -324,10 +310,18 @@ mod tests {
                     seen += 1;
                     body.clear();
                 }
+
                 assert!(pipe.pending.is_empty());
             }
             assert_eq!(seen, expected.len());
             assert!(body.is_empty());
         }
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn linux_comptime_refuses_until_confined() {
+    let error = real().err().expect("Linux comptime must refuse without confinement");
+    assert!(error.to_string().contains("sandbox"));
 }

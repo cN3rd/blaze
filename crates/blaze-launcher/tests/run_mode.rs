@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 #[cfg(target_os = "linux")]
 use std::net::Shutdown;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -82,11 +82,10 @@ fn spawn_launcher(
     ours.set_read_timeout(Some(read_timeout)).expect("read timeout");
     // Keep the source clear of stdio setup and fd 3. If a concurrent close lets
     // the socket take fd 3, dup2(3, 3) would leave it close-on-exec.
-    let source = blaze_sys::Fd::new(theirs.as_raw_fd());
-    let spare = (source.raw() <= 3).then(|| {
-        blaze_sys::posix::io::dup_at_least(source, 4, true).expect("duplicate launch socket above fd 3")
+    let spare = (theirs.as_raw_fd() <= 3).then(|| {
+        rustix::io::fcntl_dupfd_cloexec(theirs.as_fd(), 4).expect("duplicate launch socket above fd 3")
     });
-    let theirs_fd = spare.as_ref().map_or(source, |fd| fd.fd());
+    let theirs_fd = spare.as_ref().map_or(theirs.as_raw_fd(), |fd| fd.as_raw_fd());
     let mut command = Command::new(env!("CARGO_BIN_EXE_blaze-launcher"));
     command
         .env("BLAZE_LAUNCH_FD", "3")
@@ -100,9 +99,11 @@ fn spawn_launcher(
     // SAFETY: between fork and exec only `dup2`, which is async-signal-safe.
     unsafe {
         command.pre_exec(move || {
-            blaze_sys::posix::io::dup2(theirs_fd, blaze_sys::Fd::new(3))
-                .map(|_| ())
-                .map_err(|errno| std::io::Error::from_raw_os_error(i32::from(errno.raw())))
+            if libc::dup2(theirs_fd, 3) < 0 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
         });
     }
     let child = command.spawn().expect("spawn blaze-launcher");
@@ -162,9 +163,11 @@ fn restricted_launcher_rejects_a_non_socket_before_reading_launch_settings() {
     // SAFETY: only async-signal-safe dup2 runs between fork and exec.
     unsafe {
         command.pre_exec(|| {
-            blaze_sys::posix::io::dup2(blaze_sys::Fd::new(0), blaze_sys::Fd::new(3))
-                .map(|_| ())
-                .map_err(|errno| std::io::Error::from_raw_os_error(i32::from(errno.raw())))
+            if libc::dup2(0, 3) < 0 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
         });
     }
     let output = command.output().expect("run launcher with invalid descriptor");
@@ -226,8 +229,9 @@ fn restricted_launcher_reads_but_rejects_an_invalid_cached_image() {
 
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 fn pause_micros(us: u64) {
-    let ts = blaze_sys::Timespec::from_duration(Duration::from_micros(us));
-    let _ = blaze_sys::posix::io::poll(&mut [], Some(ts));
+    let ts = rustix::time::Timespec::try_from(Duration::from_micros(us))
+        .expect("microsecond pause fits timespec");
+    let _ = rustix::event::poll(&mut [], Some(&ts));
 }
 
 /// The parent's side: answers each need from the index, numbering slots as symbols first come.

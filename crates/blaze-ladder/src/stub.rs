@@ -246,43 +246,38 @@ pub unsafe extern "C" fn stopped(stops: *const Stops, stub: u64) -> ! {
         #[cfg(unix)]
         // SAFETY: a write of live bytes to descriptor 2; the process ends below whether or
         // not its last words could be written.
-        let _ = blaze_sys::posix::io::write(blaze_sys::Fd::STDERR, part);
+        let _ = unsafe { libc::write(libc::STDERR_FILENO, part.as_ptr().cast(), part.len()) };
         #[cfg(windows)]
         {
-            let stderr = match blaze_sys::windows::console::std_handle(
-                blaze_sys::windows::console::StdStream::Error,
-            ) {
-                Ok(Some(handle)) => handle,
-                Ok(None) => break,
-                Err(err) => {
-                    // Best-effort last words on stderr right before `ExitProcess`.
-                    core::mem::drop(err);
-                    break;
-                }
+            use windows_sys::Win32::{
+                Foundation::INVALID_HANDLE_VALUE,
+                Storage::FileSystem::WriteFile,
+                System::Console::{GetStdHandle, STD_ERROR_HANDLE},
             };
-            match blaze_sys::windows::fs::write_file_sync(stderr, part) {
-                Ok(_wrote) => {}
-                Err(err) => {
-                    core::mem::drop(err);
-                    break;
-                }
-            }
+            // SAFETY: this obtains the process's standard-error handle without locking stdio.
+            let stderr = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+            if stderr.is_null() || stderr == INVALID_HANDLE_VALUE { break }
+            let Ok(len) = u32::try_from(part.len()) else { break };
+            let mut written = 0u32;
+            // SAFETY: part remains live and the written output is a live local.
+            if unsafe { WriteFile(stderr, part.as_ptr(), len, &raw mut written, core::ptr::null_mut()) } == 0
+                || written != len { break }
         }
     }
     #[cfg(unix)]
     // SAFETY: the process's end, as a signal handler would end it: other threads may hold
     // any lock, so nothing is flushed or unwound.
-    blaze_sys::posix::signal::exit_now(OTHER_THREAD_STATUS);
+    unsafe { libc::_exit(OTHER_THREAD_STATUS) };
     #[cfg(windows)]
-    blaze_sys::windows::threading::exit_process(u32::from_ne_bytes(OTHER_THREAD_STATUS.to_ne_bytes()));
+    unsafe { windows_sys::Win32::System::Threading::ExitProcess(u32::from_ne_bytes(OTHER_THREAD_STATUS.to_ne_bytes())) };
 }
 
 #[cfg(target_arch = "aarch64")]
 fn thread_token() -> u64 {
     #[cfg(target_os = "macos")]
-    { blaze_own::Int::widen_to::<u64>(blaze_sys::posix::thread::pthread_self().addr()) }
+    { blaze_own::Int::widen_to::<u64>(unsafe { libc::pthread_self() } as usize) }
     #[cfg(target_os = "linux")]
-    { blaze_sys::posix::thread::thread_id() }
+    { u64::from_ne_bytes(i64::from(rustix::thread::gettid().as_raw_pid()).to_ne_bytes()) }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     { 0 }
 }

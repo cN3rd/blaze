@@ -359,7 +359,7 @@ pub(crate) fn hang(scope: &'static str, task: &'static str) -> ! {
     error_line(&said);
     #[cfg(unix)]
     {
-        blaze_sys::posix::signal::abort()
+        std::process::abort()
     }
     #[cfg(windows)]
     {
@@ -1093,15 +1093,7 @@ pub(crate) fn write_out(stream: crate::out::Stream, parts: &[&[u8]]) -> Result<(
 // #[blaze::noalloc]
 // #[blaze::nonblocking]
 pub(crate) fn process_id() -> u32 {
-    #[cfg(unix)]
-    {
-        // A process id is never negative (`getpid` cannot fail): the bits as they are.
-        u32::from_ne_bytes(blaze_sys::posix::thread::getpid().to_ne_bytes())
-    }
-    #[cfg(windows)]
-    {
-        blaze_sys::windows::threading::get_current_process_id()
-    }
+    std::process::id()
 }
 
 /// Ends the process with `status`.

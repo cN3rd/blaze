@@ -1,7 +1,7 @@
 //! Linux test sandbox planning and validation (`test.md`, piece 9): validates every path and
 //! native-image identifier before starting `blaze-launcher` via `bstd::procs::Spawner::start_served_test`,
 //! and emits the exact launcher environment variables consumed by `blaze-launcher` when it enters
-//! `blaze_sys::linux::confine::enter_test_sandbox` (user/net/ipc/mount namespaces, read-only `/`,
+//! the launcher's Linux test sandbox (user/net/ipc/mount namespaces, read-only `/`,
 //! masked `/run` + `/var/tmp` + `/dev/shm` + `/tmp`, writable short `$TMPDIR` mount, capability
 //! drop, `RLIMIT_CORE = 0`, Landlock ABI >= 6 with signal & abstract Unix socket scoping, and
 //! seccomp-bpf `build_test`).
@@ -25,16 +25,13 @@ impl core::fmt::Display for SandboxError {
 
 impl core::error::Error for SandboxError {}
 
-/// Maximum byte length of a NUL-excluded path handed to `blaze_sys::linux::confine::enter_test_sandbox`
+/// Maximum byte length of a NUL-excluded path handed to the launcher's sandbox
 /// (which copies paths into a 4096-byte NUL-terminated buffer).
 pub const MAX_PATH_BYTES: usize = 4095;
 
-/// Minimum Linux Landlock ABI required by `blaze_sys::linux::confine::enter_test_sandbox`
+/// Minimum Linux Landlock ABI required by the launcher's test sandbox
 /// (ABI 6 adds `LANDLOCK_SCOPE_SIGNAL | LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET`).
 pub const LEAST_TEST_ABI: u32 = 6;
-
-#[cfg(target_os = "linux")]
-const _: () = assert!(LEAST_TEST_ABI == blaze_sys::linux::confine::LEAST_TEST_ABI);
 
 /// Environment value telling `blaze-launcher` to report uncaught Rust panics over inherited
 /// descriptor 4 (`bstd::procs::UNWOUND_FD`) instead of a filesystem marker.
@@ -161,7 +158,7 @@ impl<'a> LinuxSandboxPlan<'a> {
     }
 
     /// The Linux test-sandbox environment variables read by `blaze-launcher` before it
-    /// enters `blaze_sys::linux::confine::enter_test_sandbox`.
+    /// enters its Linux test sandbox.
     pub fn env(&self) -> impl Iterator<Item = (&'a str, &'a str)> {
         let vars: [Option<(&'a str, &'a str)>; 5] = [
             Some((VAR_SANDBOX_TEMP, self.temp)),
@@ -182,7 +179,7 @@ impl<'a> LinuxSandboxPlan<'a> {
 
     /// Number of read-only subtrees (`store`, `cwd`, optional `bins_dir`, optional
     /// `bins_sock_dir`, `bins_extent_dir`) preserved across the masked `/tmp` mount (capped at 6
-    /// inside `blaze_sys::linux::confine::enter_test_sandbox`).
+    /// inside the launcher's Linux test sandbox).
     #[cfg(test)]
     pub const fn keep_ro_count(&self) -> usize {
         let mut count = 2usize;

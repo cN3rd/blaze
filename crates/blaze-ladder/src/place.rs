@@ -432,15 +432,52 @@ fn symbol(name: &str) -> Option<u64> {
         // SAFETY: `dlsym` reads a live NUL-terminated name and returns an address or null; the
         // handle `RTLD_DEFAULT` searches every image loaded, as a static link of the program
         // against the system's libraries would bind it.
-        let at = unsafe {
-            blaze_sys::posix::thread::dlsym(blaze_sys::posix::thread::RTLD_DEFAULT, name.as_ptr())
-        };
+        let at = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
         (!at.is_null()).then_some(blaze_own::Int::widen_to::<u64>(at.expose_provenance()))
     }
     #[cfg(windows)]
     {
-        blaze_sys::windows::system::find_process_symbol(&name).map(|at| blaze_own::Int::widen_to::<u64>(at))
+        windows_symbol(&name).map(|at| blaze_own::Int::widen_to::<u64>(at))
     }
+}
+
+#[cfg(windows)]
+fn windows_symbol(name: &core::ffi::CStr) -> Option<usize> {
+    use windows_sys::Win32::{
+        Foundation::{FreeLibrary, HMODULE},
+        System::{
+            LibraryLoader::{GetModuleHandleExA, GetProcAddress,
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN},
+            ProcessStatus::K32EnumProcessModules,
+            Threading::GetCurrentProcess,
+        },
+    };
+    let mut modules: [HMODULE; 256] = [core::ptr::null_mut(); 256];
+    let mut needed = 0u32;
+    let size = u32::try_from(core::mem::size_of_val(&modules)).ok()?;
+    // SAFETY: this reads the current process's loaded modules into the bounded array.
+    if unsafe { K32EnumProcessModules(GetCurrentProcess(), modules.as_mut_ptr(), size, &raw mut needed) } == 0 {
+        return None;
+    }
+    for &module in modules.iter().take(needed as usize / core::mem::size_of::<HMODULE>()) {
+        if module.is_null() { continue }
+        let mut held = core::ptr::null_mut();
+        // SAFETY: FROM_ADDRESS interprets the mapped image base as an address.
+        if unsafe { GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, module.cast(),
+            &raw mut held) } == 0 { continue }
+        // SAFETY: the module's counted reference keeps its export table live.
+        let address = unsafe { GetProcAddress(held, name.as_ptr().cast()) }.and_then(|f| {
+            let ptr = f as *const ();
+            let mut pinned = core::ptr::null_mut();
+            // SAFETY: forwarded exports can point into a different DLL, which this pins.
+            (unsafe { GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                ptr.cast(), &raw mut pinned) } != 0).then(|| ptr.expose_provenance())
+        });
+        // SAFETY: release only the temporary reference; a found address's image is pinned.
+        if unsafe { FreeLibrary(held) } == 0 { return None }
+        if address.is_some() { return address }
+    }
+    None
 }
 
 impl Records for Table<'_> {

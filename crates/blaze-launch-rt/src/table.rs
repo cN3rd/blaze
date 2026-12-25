@@ -255,7 +255,7 @@ impl Shared {
             bell: AtomicU64::new(0),
             waiters,
             #[cfg(unix)]
-            pid: blaze_sys::posix::thread::getpid().cast_unsigned(),
+            pid: rustix::process::getpid().as_raw_pid().cast_unsigned(),
             #[cfg(target_os = "macos")]
             guest_argc: AtomicI32::new(0),
             #[cfg(target_os = "macos")]
@@ -732,7 +732,7 @@ pub fn register_exit_quiesce() {
 // SAFETY: registered with __cxa_atexit for process shutdown before loader
 // teardown. The opaque argument is ignored and may be null.
 unsafe extern "C" fn quiesce_control_before_dl_fini(_arg: *mut c_void) {
-    let pid = blaze_sys::posix::thread::getpid().cast_unsigned();
+    let pid = rustix::process::getpid().as_raw_pid().cast_unsigned();
     let clock = Monotonic::new();
     let deadline = Deadline::after(clock.now(), EXIT_QUIESCE_BOUND);
     // Wake all controls before waiting so one slow launch cannot consume
@@ -1097,7 +1097,8 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
             .text(const_hex::encode_to_str(symbol, &mut hex).expect("exact hex output buffer"))
             .text("; rebuild with --bundle=all\n")
             .say();
-        blaze_sys::posix::signal::exit_now(127);
+        // SAFETY: `_exit` is async-signal-safe and does not run process teardown.
+        unsafe { libc::_exit(127) };
     }
     let _errno = ErrnoGuard::save();
     // A forked child of the program has the parent's words and stubs and none of its
@@ -1107,7 +1108,7 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
     // `getpid` is one system call (Linux) or a cold-table call already bound when `Shared::new`
     // read it (macOS; a fork keeps the table): no lock, no allocation.
     #[cfg(unix)]
-    if blaze_sys::posix::thread::getpid().cast_unsigned() != shared.pid {
+    if rustix::process::getpid().as_raw_pid().cast_unsigned() != shared.pid {
         const WHY: &[u8] = b"blaze: a function was first called in a forked child of the program, \
             which has no control thread to ask the daemon for its code (the launcher does not \
             serve a fork yet): the child stops\n";
@@ -1115,7 +1116,8 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
         // fork, so it says this with one `write` and ends with `_exit`, as a signal handler
         // would. A failed diagnostic cannot delay the mandatory child exit.
         let _ = blaze_sys::posix::io::write(blaze_sys::Fd::STDERR, WHY);
-        blaze_sys::posix::signal::exit_now(127)
+        // SAFETY: `_exit` is async-signal-safe after fork.
+        unsafe { libc::_exit(127) }
     }
     // Nothing below may need a thread-local of the launcher's: a stub can fire while its
     // thread is ending, after they are gone (`sys::Handoff`). And nothing below allocates

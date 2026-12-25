@@ -45,6 +45,11 @@ url.workspace = true
 # (`blaze_sys::windows`, D180) on Windows.
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
 blaze-sys.workspace = true
+blaze-confine.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+libc.workspace = true
 
 [target.'cfg(blaze_check)'.dependencies]
 blaze-check.workspace = true

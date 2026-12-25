@@ -120,16 +120,8 @@ fn owned_pin<'a>(error: FactPinsError<'_>, alloc: Alloc<'a>) -> CommandPinsError
 /// The kernel's release, as `uname -r` prints it.
 #[cfg(unix)]
 fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<CapString, CommandPinsError<'a>> {
-    let name = blaze_sys::posix::thread::system_name()
-        .map_err(|errno| CommandPinsError::KernelRelease { error: std::io::Error::from_raw_os_error(i32::from(errno.raw())) })?;
-    let mut bytes = Scratch::with_capacity(name.release.len(), alloc);
-    for &c in name.release.iter() {
-        let [byte] = c.to_ne_bytes();
-        if byte == 0 {
-            break;
-        }
-        bytes.push(byte);
-    }
+    let name = rustix::system::uname();
+    let bytes = name.release().to_bytes();
     let text = core::str::from_utf8(&bytes)
         .map_err(|error| CommandPinsError::KernelRelease { error: std::io::Error::new(std::io::ErrorKind::InvalidData, error) })?;
     Ok(CapString::from(text))

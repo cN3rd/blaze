@@ -496,7 +496,7 @@ impl LauncherGeometry {
 }
 
 #[cfg(unix)]
-fn with_cstr_path<R>(path: &str, f: impl FnOnce(blaze_sys::Path<'_>) -> R) -> Result<R, ReadFileError> {
+fn with_cstr_path<R>(path: &str, f: impl FnOnce(&core::ffi::CStr) -> R) -> Result<R, ReadFileError> {
     let bytes = path.as_bytes();
     let mut buf = [0u8; 4096];
     if bytes.is_empty() || bytes.len() >= buf.len() || bytes.contains(&0) {
@@ -511,22 +511,21 @@ fn with_cstr_path<R>(path: &str, f: impl FnOnce(blaze_sys::Path<'_>) -> R) -> Re
     let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(with_nul) else {
         return Err(ReadFileError::InvalidPath);
     };
-    Ok(f(blaze_sys::Path::new(cstr)))
+    Ok(f(cstr))
 }
 
 #[cfg(unix)]
-fn pread_exact(fd: blaze_sys::Fd, mut dst: &mut [u8], mut at: u64) -> Result<(), blaze_sys::Errno> {
-    use blaze_sys::Errno;
-    use blaze_sys::posix::io::pread;
+fn pread_exact(fd: &rustix::fd::OwnedFd, mut dst: &mut [u8], mut at: u64) -> Result<(), rustix::io::Errno> {
+    use rustix::io::Errno;
 
     while !dst.is_empty() {
-        match pread(fd, dst, at) {
-            Ok(0) => return Err(Errno::Io),
+        match rustix::io::pread(fd, &mut *dst, at) {
+            Ok(0) => return Err(Errno::IO),
             Ok(n) => {
-                at = at.checked_add(u64::try_from(n).map_err(|_| Errno::Io)?).ok_or(Errno::Io)?;
-                dst = dst.get_mut(n..).ok_or(Errno::Io)?;
+                at = at.checked_add(u64::try_from(n).map_err(|_| Errno::IO)?).ok_or(Errno::IO)?;
+                dst = dst.get_mut(n..).ok_or(Errno::IO)?;
             }
-            Err(Errno::Intr) => continue,
+            Err(Errno::INTR) => continue,
             Err(errno) => return Err(errno),
         }
     }
@@ -534,18 +533,17 @@ fn pread_exact(fd: blaze_sys::Fd, mut dst: &mut [u8], mut at: u64) -> Result<(),
 }
 
 #[cfg(unix)]
-fn pwrite_all(fd: blaze_sys::Fd, mut src: &[u8], mut at: u64) -> Result<(), blaze_sys::Errno> {
-    use blaze_sys::Errno;
-    use blaze_sys::posix::io::pwrite;
+fn pwrite_all(fd: &rustix::fd::OwnedFd, mut src: &[u8], mut at: u64) -> Result<(), rustix::io::Errno> {
+    use rustix::io::Errno;
 
     while !src.is_empty() {
-        match pwrite(fd, src, at) {
-            Ok(0) => return Err(Errno::Io),
+        match rustix::io::pwrite(fd, src, at) {
+            Ok(0) => return Err(Errno::IO),
             Ok(n) => {
-                at = at.checked_add(u64::try_from(n).map_err(|_| Errno::Io)?).ok_or(Errno::Io)?;
-                src = src.get(n..).ok_or(Errno::Io)?;
+                at = at.checked_add(u64::try_from(n).map_err(|_| Errno::IO)?).ok_or(Errno::IO)?;
+                src = src.get(n..).ok_or(Errno::IO)?;
             }
-            Err(Errno::Intr) => continue,
+            Err(Errno::INTR) => continue,
             Err(errno) => return Err(errno),
         }
     }
@@ -576,16 +574,15 @@ impl<'a> ExpectedLauncher<'a> {
     }
 
     #[cfg(unix)]
-    fn probe_fd(&self, fd: blaze_sys::Fd) -> Result<OutputProbe, blaze_sys::Errno> {
-        use blaze_sys::posix::proc::{S_IFMT, S_IFREG, stat_fd};
+    fn probe_fd(&self, fd: &rustix::fd::OwnedFd) -> Result<OutputProbe, rustix::io::Errno> {
 
-        let st = stat_fd(fd)?;
-        if st.st_mode & S_IFMT != S_IFREG || usize::try_from(st.st_size) != Ok(self.bytes.len()) {
+        let st = rustix::fs::fstat(fd)?;
+        if st.st_mode & 0o170000 != 0o100000 || usize::try_from(st.st_size) != Ok(self.bytes.len()) {
             return Ok(OutputProbe::MissingOrResized);
         }
         // The owner cannot use group/other execute bits. For a foreign file,
         // require both possible classes without guessing supplementary groups.
-        let required = if st.st_uid == blaze_sys::posix::thread::geteuid() { 0o100 } else { 0o011 };
+        let required = if st.st_uid == rustix::process::geteuid().as_raw() { 0o100 } else { 0o011 };
         if st.st_mode & required != required {
             return Ok(OutputProbe::NotExecutable);
         }
@@ -596,8 +593,8 @@ impl<'a> ExpectedLauncher<'a> {
             let buf = &mut scratch[..chunk.len()];
             pread_exact(fd, buf, at)?;
             hasher.update(buf);
-            at = at.checked_add(u64::try_from(chunk.len()).map_err(|_| blaze_sys::Errno::Io)?)
-                .ok_or(blaze_sys::Errno::Io)?;
+            at = at.checked_add(u64::try_from(chunk.len()).map_err(|_| rustix::io::Errno::IO)?)
+                .ok_or(rustix::io::Errno::IO)?;
         }
         if *hasher.finalize().as_bytes() == self.digest {
             Ok(OutputProbe::Identical)
@@ -614,17 +611,17 @@ impl<'a> ExpectedLauncher<'a> {
         slot_off: u64,
         old_slot: &mut [u8; STUB_SLOT_SIZE],
     ) -> Result<OutputProbe, ReadFileError> {
-        use blaze_sys::posix::io::{CWD, OpenFlags, openat};
+        use rustix::fs::{self, Mode, OFlags};
 
-        let flags = OpenFlags::READ.with(OpenFlags::NONBLOCK).with(OpenFlags::CLOSE_ON_EXEC);
-        let fd = match with_cstr_path(path, |p| openat(CWD, p, flags, 0))? {
+        let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let fd = match with_cstr_path(path, |p| fs::openat(fs::CWD, p, flags, Mode::empty()))? {
             Ok(fd) => fd,
-            Err(blaze_sys::Errno::NoEnt) => return Ok(OutputProbe::MissingOrResized),
+            Err(rustix::io::Errno::NOENT) => return Ok(OutputProbe::MissingOrResized),
             Err(errno) => return Err(ReadFileError::Os(errno)),
         };
-        let probe = self.probe_fd(fd.fd()).map_err(ReadFileError::Os)?;
+        let probe = self.probe_fd(&fd).map_err(ReadFileError::Os)?;
         if probe == OutputProbe::Different {
-            pread_exact(fd.fd(), old_slot, slot_off).map_err(ReadFileError::Os)?;
+            pread_exact(&fd, old_slot, slot_off).map_err(ReadFileError::Os)?;
         }
         Ok(probe)
     }
@@ -639,7 +636,7 @@ impl<'a> ExpectedLauncher<'a> {
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(OutputProbe::MissingOrResized),
-            Err(_) => return Err(ReadFileError::Os(blaze_sys::Errno::Io)),
+            Err(_) => return Err(ReadFileError::Os(rustix::io::Errno::IO)),
         };
         if bytes.len() != self.bytes.len() {
             return Ok(OutputProbe::MissingOrResized);
@@ -647,8 +644,8 @@ impl<'a> ExpectedLauncher<'a> {
         if *blake3::hash(&bytes).as_bytes() == self.digest {
             return Ok(OutputProbe::Identical);
         }
-        let off = usize::try_from(slot_off).map_err(|_| ReadFileError::Os(blaze_sys::Errno::Inval))?;
-        let slot = bytes.get(off..off.saturating_add(STUB_SLOT_SIZE)).ok_or(ReadFileError::Os(blaze_sys::Errno::Inval))?;
+        let off = usize::try_from(slot_off).map_err(|_| ReadFileError::Os(rustix::io::Errno::INVAL))?;
+        let slot = bytes.get(off..off.saturating_add(STUB_SLOT_SIZE)).ok_or(ReadFileError::Os(rustix::io::Errno::INVAL))?;
         old_slot.copy_from_slice(slot);
         Ok(OutputProbe::Different)
     }
@@ -657,18 +654,18 @@ impl<'a> ExpectedLauncher<'a> {
 /// Reads a cached 128-byte [`LauncherGeometry`] sidecar file if present and valid.
 #[cfg(unix)]
 pub fn read_geometry_sidecar(sidecar_path: &str) -> Option<LauncherGeometry> {
-    use blaze_sys::posix::io::{CWD, OpenFlags, openat};
+    use rustix::fs::{self, Mode, OFlags};
 
-    let flags = OpenFlags::READ.with(OpenFlags::NONBLOCK).with(OpenFlags::CLOSE_ON_EXEC);
-    let fd = with_cstr_path(sidecar_path, |p| openat(CWD, p, flags, 0))
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let fd = with_cstr_path(sidecar_path, |p| fs::openat(fs::CWD, p, flags, Mode::empty()))
         .ok()?
         .ok()?;
-    let st = blaze_sys::posix::proc::stat_fd(fd.fd()).ok()?;
+    let st = fs::fstat(&fd).ok()?;
     if usize::try_from(st.st_size) != Ok(GEOM_BYTES) {
         return None;
     }
     let mut buf = [0u8; GEOM_BYTES];
-    pread_exact(fd.fd(), &mut buf, 0).ok()?;
+    pread_exact(&fd, &mut buf, 0).ok()?;
     LauncherGeometry::decode(&buf)
 }
 
@@ -697,10 +694,9 @@ impl bstd::error::Why for Ignore {
 
 #[cfg(unix)]
 fn remove_staged(path: &str) -> Result<(), ReadFileError> {
-    use blaze_sys::posix::io::CWD;
-    use blaze_sys::posix::proc::{Unlink, unlink_at};
-    match with_cstr_path(path, |p| unlink_at(CWD, p, Unlink::File))? {
-        Ok(()) | Err(blaze_sys::Errno::NoEnt) => Ok(()),
+    use rustix::fs::{self, AtFlags};
+    match with_cstr_path(path, |p| fs::unlinkat(fs::CWD, p, AtFlags::empty()))? {
+        Ok(()) | Err(rustix::io::Errno::NOENT) => Ok(()),
         Err(errno) => Err(ReadFileError::Os(errno)),
     }
 }
@@ -720,26 +716,22 @@ pub fn write_geometry_sidecar(
     pid: u32,
     alloc: Alloc<'_>,
 ) -> Result<(), ReadFileError> {
-    use blaze_sys::posix::io::{CWD, OpenFlags, openat};
-    use blaze_sys::posix::proc::rename_at;
+    use rustix::fs::{self, Mode, OFlags};
 
     let path = { sidecar_temp(sidecar_path, pid, alloc) };
     let tmp = &path;
     remove_staged(tmp.as_str())?;
-    let flags = OpenFlags::WRITE
-        .with(OpenFlags::CREATE)
-        .with(OpenFlags::EXCLUSIVE)
-        .with(OpenFlags::CLOSE_ON_EXEC);
-    let fd = with_cstr_path(tmp.as_str(), |p| openat(CWD, p, flags, 0o644))?.map_err(ReadFileError::Os)?;
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+    let fd = with_cstr_path(tmp.as_str(), |p| fs::openat(fs::CWD, p, flags, Mode::from_bits_truncate(0o644)))?.map_err(ReadFileError::Os)?;
     let encoded = geom.encode();
-    if let Err(errno) = pwrite_all(fd.fd(), &encoded, 0) {
+    if let Err(errno) = pwrite_all(&fd, &encoded, 0) {
         drop(fd);
         cleanup(tmp.as_str());
         return Err(ReadFileError::Os(errno));
     }
     drop(fd);
     match with_cstr_path(tmp.as_str(), |from| {
-        with_cstr_path(sidecar_path, |to| rename_at(CWD, from, CWD, to))
+        with_cstr_path(sidecar_path, |to| fs::renameat(fs::CWD, from, fs::CWD, to))
     }) {
         Ok(Ok(Ok(()))) => Ok(()),
         Ok(Ok(Err(errno))) => {
@@ -766,12 +758,12 @@ pub fn write_geometry_sidecar(
     let path = { sidecar_temp(sidecar_path, pid, alloc) };
     let tmp = &path.0;
     let encoded = geom.encode();
-    std::fs::write(tmp.as_str(), encoded).map_err(|_| ReadFileError::Os(blaze_sys::Errno::Io))?;
+    std::fs::write(tmp.as_str(), encoded).map_err(|_| ReadFileError::Os(rustix::io::Errno::IO))?;
     if std::fs::rename(tmp.as_str(), sidecar_path).is_err() {
         if let Err(error) = std::fs::remove_file(tmp.as_str()) {
             bstd::error::ignored(error, Ignore::CleanupAfterFailure);
         }
-        return Err(ReadFileError::Os(blaze_sys::Errno::Io));
+        return Err(ReadFileError::Os(rustix::io::Errno::IO));
     }
     Ok(())
 }
@@ -793,22 +785,24 @@ pub enum ClonePatchOutcome {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClonePatchError {
     InvalidPath,
+    OsUnlisted(u16),
     Slot(&'static str),
-    Clone(blaze_sys::Errno),
-    Copy(blaze_sys::Errno),
-    Open(blaze_sys::Errno),
-    WriteSlot(blaze_sys::Errno),
-    Verify(blaze_sys::Errno),
+    Clone(rustix::io::Errno),
+    Copy(rustix::io::Errno),
+    Open(rustix::io::Errno),
+    WriteSlot(rustix::io::Errno),
+    Verify(rustix::io::Errno),
     ImageMismatch,
-    WriteHashes(blaze_sys::Errno),
-    Chmod(blaze_sys::Errno),
-    Rename(blaze_sys::Errno),
+    WriteHashes(rustix::io::Errno),
+    Chmod(rustix::io::Errno),
+    Rename(rustix::io::Errno),
 }
 
 impl fmt::Display for ClonePatchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ClonePatchError::InvalidPath => f.write_str("invalid launcher or output path"),
+            ClonePatchError::OsUnlisted(raw) => write!(f, "unlisted OS error {raw} while preparing the launcher"),
             ClonePatchError::Slot(msg) => write!(f, "patching EMBEDDED_STUB_SLOT: {msg}"),
             ClonePatchError::Clone(e) => write!(f, "cloning launcher template failed: {e}"),
             ClonePatchError::Copy(e) => write!(f, "copying launcher template on non-CoW filesystem failed: {e}"),
@@ -827,35 +821,31 @@ impl fmt::Display for ClonePatchError {
 /// in memory), used ONLY when `clonefile`/`FICLONE` returns `EXDEV` or `ENOTSUP`/`EOPNOTSUPP`.
 #[cfg(unix)]
 fn copy_file_streaming(from_path: &str, to_path: &str) -> Result<(), ClonePatchError> {
-    use blaze_sys::Errno;
-    use blaze_sys::posix::io::{CWD, OpenFlags, openat, read, write};
+    use rustix::{fs::{self, Mode, OFlags}, io::Errno};
 
-    let src = with_cstr_path(from_path, |p| openat(CWD, p, OpenFlags::READ.with(OpenFlags::CLOSE_ON_EXEC), 0))
+    let src = with_cstr_path(from_path, |p| fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()))
         .map_err(|_| ClonePatchError::InvalidPath)?
         .map_err(ClonePatchError::Copy)?;
-    let dst_flags = OpenFlags::READ_WRITE
-        .with(OpenFlags::CREATE)
-        .with(OpenFlags::EXCLUSIVE)
-        .with(OpenFlags::CLOSE_ON_EXEC);
-    let dst = with_cstr_path(to_path, |p| openat(CWD, p, dst_flags, 0o755))
+    let dst_flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+    let dst = with_cstr_path(to_path, |p| fs::openat(fs::CWD, p, dst_flags, Mode::from_bits_truncate(0o755)))
         .map_err(|_| ClonePatchError::InvalidPath)?
         .map_err(ClonePatchError::Copy)?;
     let mut buf = [0u8; 64 * 1024];
     loop {
-        match read(src.fd(), &mut buf) {
+        match rustix::io::read(&src, &mut buf) {
             Ok(0) => break,
             Ok(n) => {
-                let mut slice = buf.get(..n).ok_or(ClonePatchError::Copy(Errno::Io))?;
+                let mut slice = buf.get(..n).ok_or(ClonePatchError::Copy(Errno::IO))?;
                 while !slice.is_empty() {
-                    match write(dst.fd(), slice) {
-                        Ok(0) => return Err(ClonePatchError::Copy(Errno::Io)),
-                        Ok(w) => slice = slice.get(w..).ok_or(ClonePatchError::Copy(Errno::Io))?,
-                        Err(Errno::Intr) => continue,
+                    match rustix::io::write(&dst, slice) {
+                        Ok(0) => return Err(ClonePatchError::Copy(Errno::IO)),
+                        Ok(w) => slice = slice.get(w..).ok_or(ClonePatchError::Copy(Errno::IO))?,
+                        Err(Errno::INTR) => continue,
                         Err(e) => return Err(ClonePatchError::Copy(e)),
                     }
                 }
             }
-            Err(Errno::Intr) => continue,
+            Err(Errno::INTR) => continue,
             Err(e) => return Err(ClonePatchError::Copy(e)),
         }
     }
@@ -865,7 +855,7 @@ fn copy_file_streaming(from_path: &str, to_path: &str) -> Result<(), ClonePatchE
 /// Copy the affected CodeDirectory hashes from the already signed snapshot.
 #[cfg(target_os = "macos")]
 fn write_macho_delta(
-    fd: blaze_sys::Fd,
+    fd: &rustix::fd::OwnedFd,
     geom: &LauncherGeometry,
     expected: &ExpectedLauncher<'_>,
 ) -> Result<(), ClonePatchError> {
@@ -889,9 +879,9 @@ fn write_macho_delta(
 }
 
 #[cfg(any(target_os = "linux", test))]
-const fn ficlone_errno_falls_back_to_copy(errno: blaze_sys::Errno) -> bool {
-    use blaze_sys::Errno;
-    matches!(errno, Errno::XDev | Errno::OpNotSupp | Errno::Inval | Errno::NoTty)
+const fn ficlone_errno_falls_back_to_copy(errno: rustix::io::Errno) -> bool {
+    use rustix::io::Errno;
+    matches!(errno, Errno::XDEV | Errno::OPNOTSUPP | Errno::INVAL | Errno::NOTTY)
 }
 
 /// Clone and patch a launcher before publishing it atomically.
@@ -911,9 +901,7 @@ pub fn clone_and_patch_launcher(
     pid: u32,
     alloc: Alloc<'_>,
 ) -> Result<ClonePatchOutcome, ClonePatchError> {
-    use blaze_sys::Errno;
-    use blaze_sys::posix::io::{CWD, OpenFlags, openat};
-    use blaze_sys::posix::proc::{change_mode, rename_at};
+    use rustix::{fs::{self, Mode, OFlags}, io::Errno};
 
     if !geom.supports_fast_resign() {
         return Ok(ClonePatchOutcome::NeedsFullWrite);
@@ -937,21 +925,23 @@ pub fn clone_and_patch_launcher(
     let clear_staged = || remove_staged(tmp.as_str()).map_err(|error| match error {
         ReadFileError::InvalidPath => ClonePatchError::InvalidPath,
         ReadFileError::Os(errno) => ClonePatchError::Clone(errno),
+        ReadFileError::OsUnlisted(raw) => ClonePatchError::OsUnlisted(raw),
     });
     clear_staged()?;
 
     #[cfg(target_os = "macos")]
     let cloned = {
-        let res = with_cstr_path(launcher_path, |from| {
-            with_cstr_path(tmp.as_str(), |to| blaze_sys::posix::proc::clone_file(from, to))
-        });
+        let src = with_cstr_path(launcher_path, |p| fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()))
+            .map_err(|_| ClonePatchError::InvalidPath)?
+            .map_err(ClonePatchError::Clone)?;
+        let res = with_cstr_path(tmp.as_str(), |to| fs::fclonefileat(&src, fs::CWD, to, fs::CloneFlags::empty()));
         match res {
-            Ok(Ok(Ok(()))) => {
+            Ok(Ok(())) => {
                 // `clonefile` preserves read-only `0o555` mode from promoted `blaze self`
                 // generation binaries; make the staged clone writable before `O_RDWR`.
-                match with_cstr_path(tmp.as_str(), |p| openat(CWD, p, OpenFlags::READ.with(OpenFlags::CLOSE_ON_EXEC), 0)) {
+                match with_cstr_path(tmp.as_str(), |p| fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())) {
                     Ok(Ok(ro)) => {
-                        if let Err(errno) = change_mode(ro.fd(), 0o755) {
+                        if let Err(errno) = fs::fchmod(&ro, Mode::from_bits_truncate(0o755)) {
                             drop(ro);
                             cleanup(tmp.as_str());
                             return Err(ClonePatchError::Chmod(errno));
@@ -968,12 +958,12 @@ pub fn clone_and_patch_launcher(
                 }
                 true
             }
-            Ok(Ok(Err(Errno::XDev | Errno::NotSup | Errno::OpNotSupp))) => {
+            Ok(Err(Errno::XDEV | Errno::NOTSUP | Errno::OPNOTSUPP)) => {
                 copy_file_streaming(launcher_path, tmp.as_str())?;
                 false
             }
-            Ok(Ok(Err(errno))) => return Err(ClonePatchError::Clone(errno)),
-            Ok(Err(_)) | Err(_) => return Err(ClonePatchError::InvalidPath),
+            Ok(Err(errno)) => return Err(ClonePatchError::Clone(errno)),
+            Err(_) => return Err(ClonePatchError::InvalidPath),
         }
     };
 
@@ -981,17 +971,14 @@ pub fn clone_and_patch_launcher(
     let cloned = {
         #[cfg(target_os = "linux")]
         {
-            let src = with_cstr_path(launcher_path, |p| openat(CWD, p, OpenFlags::READ.with(OpenFlags::CLOSE_ON_EXEC), 0))
+            let src = with_cstr_path(launcher_path, |p| fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()))
                 .map_err(|_| ClonePatchError::InvalidPath)?
                 .map_err(ClonePatchError::Clone)?;
-            let dst_flags = OpenFlags::READ_WRITE
-                .with(OpenFlags::CREATE)
-                .with(OpenFlags::EXCLUSIVE)
-                .with(OpenFlags::CLOSE_ON_EXEC);
-            let dst = with_cstr_path(tmp.as_str(), |p| openat(CWD, p, dst_flags, 0o755))
+            let dst_flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+            let dst = with_cstr_path(tmp.as_str(), |p| fs::openat(fs::CWD, p, dst_flags, Mode::from_bits_truncate(0o755)))
                 .map_err(|_| ClonePatchError::InvalidPath)?
                 .map_err(ClonePatchError::Clone)?;
-            match blaze_sys::linux::ficlone(dst.fd(), src.fd()) {
+            match fs::ioctl_ficlone(&dst, &src) {
                 Ok(()) => true,
                 Err(errno) if ficlone_errno_falls_back_to_copy(errno) => {
                     drop(dst);
@@ -1016,7 +1003,7 @@ pub fn clone_and_patch_launcher(
     };
 
     let fd = match with_cstr_path(tmp.as_str(), |p| {
-        openat(CWD, p, OpenFlags::READ_WRITE.with(OpenFlags::CLOSE_ON_EXEC), 0)
+        fs::openat(fs::CWD, p, OFlags::RDWR | OFlags::CLOEXEC, Mode::empty())
     }) {
         Ok(Ok(fd)) => fd,
         Ok(Err(errno)) => {
@@ -1029,25 +1016,25 @@ pub fn clone_and_patch_launcher(
         }
     };
 
-    if let Err(errno) = pwrite_all(fd.fd(), slot, geom.slot_off) {
+    if let Err(errno) = pwrite_all(&fd, slot, geom.slot_off) {
         drop(fd);
         cleanup(tmp.as_str());
         return Err(ClonePatchError::WriteSlot(errno));
     }
 
     #[cfg(target_os = "macos")]
-    if let Err(err) = write_macho_delta(fd.fd(), geom, expected) {
+    if let Err(err) = write_macho_delta(&fd, geom, expected) {
         drop(fd);
         cleanup(tmp.as_str());
         return Err(err);
     }
 
-    if let Err(errno) = change_mode(fd.fd(), 0o755) {
+    if let Err(errno) = fs::fchmod(&fd, Mode::from_bits_truncate(0o755)) {
         drop(fd);
         cleanup(tmp.as_str());
         return Err(ClonePatchError::Chmod(errno));
     }
-    let verified = expected.probe_fd(fd.fd());
+    let verified = expected.probe_fd(&fd);
     drop(fd);
     match verified {
         Ok(OutputProbe::Identical) => {}
@@ -1062,7 +1049,7 @@ pub fn clone_and_patch_launcher(
     }
 
     let renamed = with_cstr_path(tmp.as_str(), |from| {
-        with_cstr_path(output_path, |to| rename_at(CWD, from, CWD, to))
+        with_cstr_path(output_path, |to| fs::renameat(fs::CWD, from, fs::CWD, to))
     });
     match renamed {
         Ok(Ok(Ok(()))) => Ok(if cloned { ClonePatchOutcome::ClonedFast } else { ClonePatchOutcome::CopiedFast }),
@@ -1347,12 +1334,12 @@ mod tests {
 
     #[test]
     fn ficlone_copies_only_when_cloning_is_unavailable() {
-        use blaze_sys::Errno;
+        use rustix::io::Errno;
 
-        for errno in [Errno::NoTty, Errno::XDev, Errno::OpNotSupp, Errno::Inval] {
+        for errno in [Errno::NOTTY, Errno::XDEV, Errno::OPNOTSUPP, Errno::INVAL] {
             assert!(ficlone_errno_falls_back_to_copy(errno), "{errno}");
         }
-        for errno in [Errno::NoSpc, Errno::Acces, Errno::Io] {
+        for errno in [Errno::NOSPC, Errno::ACCESS, Errno::IO] {
             assert!(!ficlone_errno_falls_back_to_copy(errno), "{errno}");
         }
     }

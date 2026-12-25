@@ -9,7 +9,7 @@
 //!   budget. Absent: crates/blaze-comptime does not exist.
 //! - [`HypervisorSandbox`]: a stored native program (a C compiler) in a deterministic virtual
 //!   machine. Absent: the owner has not allowed it, and nothing here names or links it. Its
-//!   request and answer records exist elsewhere in the tree as data only (blaze-spawn's
+//!   request and answer records exist elsewhere in the tree as data only (blaze-build-script's
 //!   `SpawnRequest`, whose shape a backend here would take).
 
 use blaze_own::Alloc;

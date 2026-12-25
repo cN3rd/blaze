@@ -1405,7 +1405,7 @@ enum Step {
 /// A spawn in flight: its process, until it has exited and both its pipes have ended.
 struct Spawning {
     tag: Tag,
-    pid: blaze_sys::posix::types::pid_t,
+    pid: libc::pid_t,
     /// What a kill signals: the process itself, whatever its pid names by then.
     pidfd: OwnedFd,
     finish: crate::process::Finish,
@@ -3806,7 +3806,7 @@ use hashbrown::HashMap as Map;
             ring.peers_unchecked = planted;
             let at = Address::Unix(some(FileName::new("p.sock")));
             ring.submit(&mut vec![Effect::Listen { at, options: crate::sockopt::Tcp::DEFAULT, tag: Tag(1) }]);
-            let own = blaze_sys::posix::thread::geteuid();
+            let own = rustix::process::geteuid().as_raw();
             let told = |ring: &mut Uring, uid: u32| {
                 for (_, listener) in ring.listeners.iter_mut() {
                     listener.answer_only(uid);

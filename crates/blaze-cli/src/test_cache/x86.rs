@@ -193,7 +193,7 @@ pub(super) fn proves_call(
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::super::{NotKept, PurityDetail, StdPurityGrant, check_record_purity_with_grant};
-    use blaze_sys::posix::thread::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
+    use libc::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
     use blaze_tier::record::{Emitted, Reloc, RelocKind, encoded, seal};
 
     fn check(name: &str, before_disp: &[u8], after_disp: &[u8], kind: RelocKind, pure: bool) {

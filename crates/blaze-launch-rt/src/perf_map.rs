@@ -404,9 +404,9 @@ pub fn append_global_entry(entry: &PerfMapEntry) -> Result<(), PerfMapError> {
     }
     #[cfg(unix)]
     {
-        let raw_pid = blaze_sys::posix::thread::getpid();
+        let raw_pid = rustix::process::getpid().as_raw_pid();
         let pid = u32::try_from(raw_pid).map_err(|_| PerfMapError::Syscall {
-            errno: i32::from(blaze_sys::Errno::Inval.raw()),
+            errno: i32::from(rustix::io::Errno::INVAL.raw_os_error()),
         })?;
         _ = write_perf_map_entries(pid, core::slice::from_ref(entry))?;
         Ok(())

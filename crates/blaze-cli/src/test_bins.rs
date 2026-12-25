@@ -166,6 +166,7 @@ pub(crate) enum BinStubError {
     Home(bstd::fs::HomeError),
     Socket { path: String, errno: Errno },
     Stub { path: String, errno: Errno },
+    StubUnlisted { path: String, errno: i32 },
     StubSlot { path: String, why: &'static str },
     MachoSignature { path: String, why: &'static str },
     PathInvalid { path: String },
@@ -292,6 +293,9 @@ impl fmt::Display for BinStubError {
             }
             BinStubError::Stub { path, errno } => {
                 write!(f, "CARGO_BIN_EXE launcher stub `{path}`: {errno}")
+            }
+            BinStubError::StubUnlisted { path, errno } => {
+                write!(f, "CARGO_BIN_EXE launcher stub `{path}`: unlisted OS error {errno}")
             }
             BinStubError::StubSlot { path, why } => {
                 write!(f, "CARGO_BIN_EXE launcher stub `{path}` embedded slot: {why}")
@@ -2873,12 +2877,16 @@ fn place_self_describing_stub<'a>(
 fn read_file_posix<'a>(path: &str, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<Scratch<u8>, BinStubError> {
     read_file_bytes(path, alloc).map_err(|why| match why {
         ReadFileError::InvalidPath => BinStubError::PathInvalid { path: owned_text(path, tables) },
-        ReadFileError::Os(errno) => BinStubError::Stub { path: owned_text(path, tables), errno },
+        ReadFileError::Os(errno) => match u16::try_from(errno.raw_os_error()) {
+            Ok(raw) => BinStubError::Stub { path: owned_text(path, tables), errno: Errno::from_raw(raw) },
+            Err(_) => BinStubError::StubUnlisted { path: owned_text(path, tables), errno: errno.raw_os_error() },
+        },
+        ReadFileError::OsUnlisted(raw) => BinStubError::Stub { path: owned_text(path, tables), errno: Errno::from_raw(raw) },
     })
 }
 
 #[cfg(unix)]
-fn chmod_path(path: &str, mode: blaze_sys::posix::types::mode_t, tables: Alloc<'static>) -> Result<(), BinStubError> {
+fn chmod_path(path: &str, mode: libc::mode_t, tables: Alloc<'static>) -> Result<(), BinStubError> {
     use blaze_sys::posix::io::CWD;
     use blaze_sys::posix::proc::change_mode_at;
 

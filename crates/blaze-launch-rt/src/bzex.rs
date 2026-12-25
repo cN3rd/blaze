@@ -1635,7 +1635,9 @@ mod sealed {
             }
             // SAFETY: this live memfd has permanent write and shrink seals, and
             // stat confirmed the entire range after those seals took effect.
-            let mapping = unsafe { MmapBundleSlice::map_sealed(&fd, len) }
+            // SAFETY: fd stays open through the map call and owns this descriptor.
+            let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd.fd().raw()) };
+            let mapping = unsafe { MmapBundleSlice::map_sealed(&borrowed, len) }
                 .map_err(|_| BzexError::BadSection { what: "map sealed image" })?;
             let sealed = mapping.as_bytes();
             // Compare *after* sealing, including any separately aligned copy and the
@@ -2086,8 +2088,10 @@ mod extent_tests {
             assert!(extent.len > 0 && extent.len.is_multiple_of(page));
             assert!(extent.file_offset.is_multiple_of(page));
             assert!(extent.target_offset.is_multiple_of(page));
+            // SAFETY: the sealed image owns this live descriptor throughout the mapping call.
+            let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(sealed.fd().raw()) };
             let mapped = crate::bundle_mmap::MmapBundleSlice::map_fd(
-                sealed.fd(), wide(extent.file_offset), extent.len, page,
+                &borrowed, wide(extent.file_offset), extent.len, page,
             ).expect("map checked extent");
             assert_eq!(
                 ExtentRef::new(extent.access.kind(), wide(page), mapped.as_bytes()).id,

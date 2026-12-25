@@ -126,12 +126,8 @@ impl Drop for SessionLease {
         self.released = true;
         #[cfg(unix)]
         if let Some(path) = self.host_path_nul.take() {
-            let Some(sys_path) = blaze_sys::Path::from_bytes_with_nul(path.as_bytes()) else { return };
-            if let Err(error) = blaze_sys::posix::proc::unlink_at(
-                blaze_sys::posix::io::CWD,
-                sys_path,
-                blaze_sys::posix::proc::Unlink::File,
-            ) {
+            let Ok(path) = std::ffi::CStr::from_bytes_with_nul(path.as_bytes()) else { return };
+            if let Err(error) = rustix::fs::unlinkat(rustix::fs::CWD, path, rustix::fs::AtFlags::empty()) {
                 bstd::error::ignored(error, Ignore::SessionLeaseCleanup);
             }
         }
@@ -317,7 +313,7 @@ pub enum GcError {
     Qos(blaze_core::threads::qos::QosError),
     /// Failed to lower thread CPU/IO priority for background GC on Linux.
     #[cfg(target_os = "linux")]
-    Priority { call: &'static str, errno: blaze_sys::Errno },
+    Priority { call: &'static str, errno: std::io::Error },
 }
 
 impl fmt::Display for GcError {
@@ -620,13 +616,24 @@ pub(crate) fn run_with_probe(
     };
     #[cfg(target_os = "linux")]
     if opts.background && !cx.is_simulated() {
-        // Lower CPU priority to nice 19 and I/O priority to idle class via raw Linux syscalls in
-        // `blaze-sys` (zero libc imports) so detached `blaze gc --background` on 128-core servers
+        // Lower CPU priority to nice 19 and I/O priority to idle class so detached
+        // `blaze gc --background` on 128-core servers
         // never steals CPU or disk bandwidth from foreground compiles.
-        blaze_sys::linux::task::setpriority(blaze_sys::linux::task::PriorityOf::Process, 0, 19)
-            .map_err(|errno| CliError::Gc(GcError::Priority { call: "setpriority(PRIO_PROCESS, 0, 19)", errno }))?;
-        blaze_sys::linux::task::ioprio_set(blaze_sys::linux::task::IoPriority::IDLE)
-            .map_err(|errno| CliError::Gc(GcError::Priority { call: "ioprio_set(IOPRIO_CLASS_IDLE)", errno }))?;
+        rustix::process::setpriority_process(None, 19)
+            .map_err(|errno| CliError::Gc(GcError::Priority {
+                call: "setpriority(PRIO_PROCESS, 0, 19)", errno: errno.into(),
+            }))?;
+        // rustix has no ioprio_set. This syscall takes IOPRIO_WHO_PROCESS (1), the
+        // current thread (0), and IOPRIO_CLASS_IDLE (3) in the top three bits.
+        // SAFETY: the kernel reads only these three integer arguments.
+        #[allow(unsafe_code, reason = "rustix has no ioprio_set; the kernel reads only three integer arguments")]
+        let changed = unsafe { libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13) };
+        if changed == -1 {
+            return Err(CliError::Gc(GcError::Priority {
+                call: "ioprio_set(IOPRIO_CLASS_IDLE)",
+                errno: std::io::Error::last_os_error(),
+            }));
+        }
     }
 
     let home = Home::of(cx, fs, home_root)?;
@@ -1135,9 +1142,12 @@ impl PidProbe for OsPidProbe {
             if pid_i32 <= 0 {
                 return PidState::Dead;
             }
-            match blaze_sys::posix::signal::kill(pid_i32, 0) {
-                Ok(()) | Err(blaze_sys::Errno::Perm) => PidState::Alive,
-                Err(blaze_sys::Errno::Srch) => PidState::Dead,
+            let Some(pid) = rustix::process::Pid::from_raw(pid_i32) else {
+                return PidState::Dead;
+            };
+            match rustix::process::test_kill_process(pid) {
+                Ok(()) | Err(rustix::io::Errno::PERM) => PidState::Alive,
+                Err(rustix::io::Errno::SRCH) => PidState::Dead,
                 Err(_) => PidState::Unknown,
             }
         }

@@ -739,7 +739,7 @@ pub fn process_exit_code(process: Handle) -> Result<Option<u32>, WinError> {
 // #[blaze::nopanic]
 fn exit_after_poll<
 // #[blaze::noalloc]
- 
+
 // #[blaze::nopanic]
  F: FnOnce() -> Result<u32, WinError>>(
     poll: Wait,

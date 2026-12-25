@@ -453,9 +453,8 @@ impl OsCcCache {
         options.read(true);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
-            use blaze_sys::posix::io::OpenFlags;
             use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(i32::from_ne_bytes((OpenFlags::NO_FOLLOW | OpenFlags::NONBLOCK).bits().to_ne_bytes()));
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         }
         let mut record = match options.open(path) {
             Ok(file) => file,
@@ -592,34 +591,32 @@ impl Drop for Stage {
 fn clone_stage(source_path: &Path, source: &File, staged: &Path) -> io::Result<(File, bool)> {
     #[cfg(target_os = "macos")]
     {
-        use blaze_sys::{Errno, Path as SysPath};
         use std::{ffi::CString, os::unix::ffi::OsStrExt};
 
         let from = CString::new(source_path.as_os_str().as_bytes()).map_err(|_| invalid_path())?;
         let to = CString::new(staged.as_os_str().as_bytes()).map_err(|_| invalid_path())?;
-        match blaze_sys::posix::proc::clone_file(
-            SysPath::new(from.as_c_str()),
-            SysPath::new(to.as_c_str()),
-        ) {
-            Ok(()) => return Ok((OpenOptions::new().read(true).write(true).open(staged)?, true)),
-            Err(Errno::XDev | Errno::NotSup | Errno::OpNotSupp) => {}
-            Err(error) => return Err(io::Error::from_raw_os_error(i32::from(error.raw()))),
+        // SAFETY: both paths are NUL-terminated and remain live through the call.
+        let result = unsafe { libc::clonefile(from.as_ptr(), to.as_ptr(), 0) };
+        if result == 0 {
+            return Ok((OpenOptions::new().read(true).write(true).open(staged)?, true));
+        }
+        let error = io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::EXDEV | libc::ENOTSUP | libc::EOPNOTSUPP) => {}
+            _ => return Err(error),
         }
     }
     #[cfg(target_os = "linux")]
     {
-        use blaze_sys::{Errno, Fd};
-        use std::os::fd::AsRawFd;
-
         let _ = source_path;
         let dest = OpenOptions::new().read(true).write(true).create_new(true).open(staged)?;
-        match blaze_sys::linux::ficlone(Fd::new(dest.as_raw_fd()), Fd::new(source.as_raw_fd())) {
+        match rustix::fs::ioctl_ficlone(&dest, source) {
             Ok(()) => Ok((dest, true)),
-            Err(Errno::XDev | Errno::OpNotSupp | Errno::Inval | Errno::NoTty) => {
+            Err(rustix::io::Errno::XDEV | rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::INVAL | rustix::io::Errno::NOTTY) => {
                 dest.set_len(0)?;
                 Ok((dest, false))
             }
-            Err(error) => Err(io::Error::from_raw_os_error(i32::from(error.raw()))),
+            Err(error) => Err(io::Error::from_raw_os_error(error.raw_os_error())),
         }
     }
     #[cfg(not(target_os = "linux"))]

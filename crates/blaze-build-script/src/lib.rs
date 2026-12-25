@@ -78,6 +78,8 @@ mod served_ban_tests;
 #[cfg(feature = "runner")]
 pub mod shelf_pins;
 #[cfg(feature = "runner")]
+pub mod spawn;
+#[cfg(feature = "runner")]
 pub mod toolchain;
 
 #[cfg(all(test, feature = "runner"))]

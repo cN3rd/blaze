@@ -52,10 +52,7 @@ impl<T: Copy, F: FnOnce(T)> Drop for DropGuard<T, F> {
     }
 }
 
-/// How a spinning wait of this crate gives its thread up: blaze-sys's `sched_yield` on Unix
-/// (rule 75: the system call is blaze-sys's, named here once), the model checker's schedule
-/// point under `cfg(blaze_check)`, and nothing where there is no scheduler to ask (Windows until
-/// blaze-sys has `SwitchToThread`, wasm's one thread).
+/// How a spinning wait yields its thread on Unix or to the model checker's schedule point.
 #[derive(Clone, Copy)]
 pub(crate) struct OsYield;
 
@@ -64,12 +61,8 @@ impl Yield for OsYield {
     fn yield_now(&self) {
         #[cfg(blaze_check)]
         blaze_check::thread::yield_now();
-        // A refused yield (a seccomp filter) leaves the thread running: the wait spins on, and
-        // its bound still ends it.
         #[cfg(all(not(blaze_check), any(target_os = "linux", target_os = "macos")))]
-        if blaze_sys::posix::proc::sched_yield().is_err() {
-            core::hint::spin_loop();
-        }
+        rustix::thread::sched_yield();
         // Elsewhere nothing to ask: the wait's own spins are the whole back-off.
     }
 }
@@ -107,19 +100,13 @@ pub(crate) fn once_value<T, E>(got: Result<T, OnceCellError<E>>) -> Result<T, E>
 
 /// Ends the process now, no destructor run: for the few states no job's failure can contain (a
 /// count past its bound, which is wrong for every owner; a free list that would hand one range to
-/// two owners). Use blaze-sys on Linux, macOS and Windows, a trap on wasm and the
-/// standard library's abort on other targets.
+/// two owners). Use std's abort on hosted targets, and a trap on wasm.
 #[cold]
 #[inline(never)]
 pub(crate) fn abort() -> ! {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
-        blaze_sys::posix::signal::abort()
-    }
-    #[cfg(windows)]
-    {
-        // Even a failed TerminateProcess must not unwind past a refcount overflow.
-        blaze_sys::windows::threading::abort()
+        std::process::abort()
     }
     #[cfg(all(not(any(target_os = "linux", target_os = "macos", windows)), target_arch = "wasm64"))]
     {

@@ -29,7 +29,7 @@
 //!
 //! On Linux each test child runs confined via `test_sandbox.rs` (`sandbox::LinuxSandboxPlan`)
 //! and `Spawner::start_served_test`, with `blaze-launcher` entering
-//! `blaze_sys::linux::confine::enter_test_sandbox` (user/net/ipc/mount namespaces, read-only `/`,
+//! `blaze_confine::linux::confine::enter_test_sandbox` (user/net/ipc/mount namespaces, read-only `/`,
 //! Landlock ABI >= 6, seccomp, capability drop, `RLIMIT_CORE = 0`) while keeping fd-3 code
 //! serving, checked read tracking, and the launcher-owned fd-4 unwind channel intact. On
 //! unsupported hosts (`Host::Other`) the runner answers every run `CannotRun::NoSandbox`
@@ -5880,7 +5880,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         path: extents.as_str(),
         // Linux opens the image after masking temporary mounts. Preserve confinement.
         #[cfg(target_os = "linux")]
-        visible: blaze_sys::linux::confine::masked_prefix_len(extents.as_bytes()).is_none(),
+        visible: blaze_confine::test_sandbox::masked_prefix_len(extents.as_bytes()).is_none(),
         #[cfg(not(target_os = "linux"))]
         visible: true,
         dir: core::cell::OnceCell::new(),

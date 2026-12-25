@@ -117,7 +117,7 @@ pub struct Walked {
 // #[blaze::nopanic]
 pub fn walk<
 // #[blaze::noalloc]
- 
+
 // #[blaze::nopanic]
  R: FnMut(u64) -> u64>(
     fp: u64,
@@ -133,7 +133,7 @@ pub fn walk<
 // #[blaze::nopanic]
 fn walk_records<
 // #[blaze::noalloc]
- 
+
 // #[blaze::nopanic]
  R: FnMut(u64) -> Option<(u64, u64)>>(
     fp: u64,
@@ -161,11 +161,11 @@ fn walk_records<
 // #[blaze::nopanic]
 pub fn walk_with<
     // #[blaze::noalloc]
- 
+
     // #[blaze::nopanic]
  R: FnMut(u64) -> u64,
     // #[blaze::noalloc]
- 
+
     // #[blaze::nopanic]
  P: FnMut(usize, u64),
 >(
@@ -186,11 +186,11 @@ pub fn walk_with<
 // #[blaze::nopanic]
 pub(crate) fn walk_with_records<
     // #[blaze::noalloc]
- 
+
     // #[blaze::nopanic]
  R: FnMut(u64) -> Option<(u64, u64)>,
     // #[blaze::noalloc]
- 
+
     // #[blaze::nopanic]
  P: FnMut(usize, u64),
 >(
@@ -378,7 +378,7 @@ impl Ring {
 // #[blaze::nopanic]
 pub fn take<
 // #[blaze::noalloc]
- 
+
 // #[blaze::nopanic]
  R: FnMut(u64) -> u64>(
     ring: &mut Ring,
@@ -398,7 +398,7 @@ pub fn take<
 // #[blaze::nopanic]
 pub(crate) fn take_records<
 // #[blaze::noalloc]
- 
+
 // #[blaze::nopanic]
  R: FnMut(u64) -> Option<(u64, u64)>>(
     ring: &mut Ring,
@@ -555,7 +555,7 @@ impl Slot {
     // #[blaze::nopanic]
     pub fn write<
     // #[blaze::noalloc]
- 
+
     // #[blaze::nopanic]
  F: FnOnce(&mut Ring, Marks)>(&self, f: F) -> bool {
         if self.writing.swap(true, Ordering::SeqCst) {

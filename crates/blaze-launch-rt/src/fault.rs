@@ -39,6 +39,8 @@ pub unsafe fn fault<const N: usize>(table: &Table<N>, address: usize) {
     };
     // Both operations are async-signal-safe, even if the faulting process holds a lock.
     // A failed or short stderr write has no safe reporting path. Exit unconditionally.
-    let _ = blaze_sys::posix::io::write(blaze_sys::Fd::STDERR, buffer.get(..wrote).unwrap_or(&buffer));
-    blaze_sys::posix::signal::exit_now(134) // 128 + SIGABRT, as a crash would
+    // SAFETY: the stack buffer is live and write(2) is async-signal-safe.
+    let _ = unsafe { libc::write(libc::STDERR_FILENO, buffer.as_ptr().cast(), wrote) };
+    // SAFETY: `_exit` is async-signal-safe in a fault handler.
+    unsafe { libc::_exit(134) } // 128 + SIGABRT, as a crash would
 }

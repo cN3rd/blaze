@@ -326,7 +326,7 @@ impl Drop for NativeLib {
             #[cfg(unix)]
             // SAFETY: `self.handle` was returned non-null by `dlopen` in `NativeLib::open`.
             unsafe {
-                blaze_sys::posix::thread::dlclose(self.handle);
+                libc::dlclose(self.handle);
             }
             #[cfg(windows)]
             // SAFETY: `self.handle` was returned non-null by `LoadLibraryW` in `NativeLib::open`.
@@ -335,17 +335,10 @@ impl Drop for NativeLib {
     }
 }
 
-/// Platform `RTLD_LOCAL | RTLD_NOW` flags for `blaze_sys::posix::thread::dlopen`.
-#[cfg(target_os = "macos")]
+/// Platform `RTLD_LOCAL | RTLD_NOW` flags for libc's `dlopen`.
+#[cfg(unix)]
 const fn dlopen_flags() -> core::ffi::c_int {
-    use blaze_sys::posix::thread::RtldFlags;
-    RtldFlags::LOCAL.with(RtldFlags::NOW).bits()
-}
-
-/// Platform `RTLD_LOCAL | RTLD_NOW` flags for `blaze_sys::posix::thread::dlopen`.
-#[cfg(target_os = "linux")]
-const fn dlopen_flags() -> core::ffi::c_int {
-    blaze_sys::posix::thread::RTLD_LOCAL | blaze_sys::posix::thread::RTLD_NOW
+    libc::RTLD_LOCAL | libc::RTLD_NOW
 }
 
 impl NativeLib {
@@ -364,9 +357,9 @@ impl NativeLib {
                 Err(_err) => return Err(on_err(&format!("{}: path contains interior NUL byte", path.display()))),
             };
             // SAFETY: Reading and clearing the thread-local loader error takes no pointers.
-            unsafe { blaze_sys::posix::thread::dlerror() };
+            unsafe { libc::dlerror() };
             // SAFETY: The caller verified the module and c_path stays NUL-terminated through dlopen.
-            let handle = unsafe { blaze_sys::posix::thread::dlopen(c_path.as_ptr(), dlopen_flags()) };
+            let handle = unsafe { libc::dlopen(c_path.as_ptr(), dlopen_flags()) };
             if handle.is_null() {
                 return Err(on_err(&format!("dlopen({}) failed: {}", path.display(), last_dlerror())));
             }
@@ -405,9 +398,9 @@ impl NativeLib {
         #[cfg(unix)]
         {
             // SAFETY: Reading and clearing the thread-local loader error takes no pointers.
-            unsafe { blaze_sys::posix::thread::dlerror() };
+            unsafe { libc::dlerror() };
             // SAFETY: self keeps the library loaded and name is a live NUL-terminated CStr.
-            let sym = unsafe { blaze_sys::posix::thread::dlsym(self.handle, name.as_ptr()) };
+            let sym = unsafe { libc::dlsym(self.handle, name.as_ptr()) };
             if sym.is_null() { None } else { Some(sym) }
         }
         #[cfg(windows)]
@@ -880,7 +873,7 @@ impl Runtime {
 fn last_dlerror() -> String {
     // SAFETY: `dlerror()` returns either null or a valid thread-local NUL-terminated string
     // valid until the next `dl*` call on this thread; we copy it immediately to an owned `String`.
-    let ptr = unsafe { blaze_sys::posix::thread::dlerror() };
+    let ptr = unsafe { libc::dlerror() };
     if ptr.is_null() {
         return "unknown dynamic loader error".to_owned();
     }

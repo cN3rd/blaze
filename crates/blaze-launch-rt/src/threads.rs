@@ -194,7 +194,7 @@ pub(crate) fn ensure_key(
 #[cfg(unix)]
 fn adopt_parts(shared: &Arc<Shared>) -> Result<(Mutator, Option<crate::sample::register::Entered>), i32> {
     if LAUNCHER.borrow().is_some() {
-        return Err(i32::from(blaze_sys::Errno::Busy.raw()));
+        return Err(i32::from(rustix::io::Errno::BUSY.raw_os_error()));
     }
     ensure_key(&KEY, Some(ended))?;
     let me = shared.birth().begin();

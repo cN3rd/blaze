@@ -592,16 +592,44 @@ fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32, alloc: Alloc<'_>) 
 
 /// The calling thread's stack: `lo..hi`.
 fn this_stack() -> Result<Bounds, TrapError> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(target_os = "linux")]
     {
-        #[cfg(target_os = "macos")]
-        const CALL: &str = "pthread_get_stacksize_np";
-        #[cfg(target_os = "linux")]
         const CALL: &str = "this_thread_stack(/proc/self/maps)";
-        match blaze_sys::posix::thread::this_thread_stack() {
-            Ok(stack) => Ok(Bounds { lo: stack.low, hi: stack.high }),
-            Err(error) => Err(TrapError::StackBounds { call: CALL, code: i32::from(error.raw()) }),
+        use std::io::Read as _;
+        let local = 0u8;
+        let sp = core::ptr::addr_of!(local).addr();
+        let file = std::fs::File::open("/proc/self/maps")
+            .map_err(|error| TrapError::StackBounds { call: CALL, code: error.raw_os_error().unwrap_or(libc::EIO) })?;
+        // A bounded scan of process maps; do not mistake a truncated VMA list
+        // for authoritative stack bounds.
+        let mut maps = Vec::new();
+        file.take(16 * 1024 * 1024 + 1).read_to_end(&mut maps)
+            .map_err(|error| TrapError::StackBounds { call: CALL, code: error.raw_os_error().unwrap_or(libc::EIO) })?;
+        if maps.len() > 16 * 1024 * 1024 {
+            return Err(TrapError::StackBounds { call: CALL, code: libc::EOVERFLOW });
         }
+        for line in maps.split(|byte| *byte == b'\n') {
+            let Some(dash) = line.iter().position(|byte| *byte == b'-') else { continue };
+            let Some(space) = line.iter().position(|byte| *byte == b' ') else { continue };
+            let Some(high) = line.get(dash + 1..space) else { continue };
+            let Some(lo) = core::str::from_utf8(&line[..dash]).ok().and_then(|hex| usize::from_str_radix(hex, 16).ok()) else { continue };
+            let Some(hi) = core::str::from_utf8(high).ok().and_then(|hex| usize::from_str_radix(hex, 16).ok()) else { continue };
+            if lo <= sp && sp < hi && line.get(space + 1..space + 3) == Some(b"rw".as_slice()) {
+                return Ok(Bounds { lo, hi });
+            }
+        }
+        Err(TrapError::StackBounds { call: CALL, code: libc::ENOENT })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        const CALL: &str = "pthread_get_stacksize_np";
+        // SAFETY: this live thread owns its pthread descriptor.
+        let me = unsafe { libc::pthread_self() };
+        let top = unsafe { libc::pthread_get_stackaddr_np(me) }.addr();
+        let size = unsafe { libc::pthread_get_stacksize_np(me) };
+        let lo = top.checked_sub(size).filter(|lo| *lo < top)
+            .ok_or(TrapError::StackBounds { call: CALL, code: libc::ERANGE })?;
+        Ok(Bounds { lo, hi: top })
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
@@ -619,7 +647,7 @@ struct Regs {
 
 /// The previous SIGTRAP action, saved before installing the handler.
 #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
-struct Previous(UnsafeCell<core::mem::MaybeUninit<blaze_sys::posix::signal::sigaction>>);
+struct Previous(UnsafeCell<core::mem::MaybeUninit<libc::sigaction>>);
 
 #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
 // SAFETY: `INSTALLED` serializes writers. Only failed installs can retry,
@@ -661,17 +689,17 @@ fn install_now() -> Result<(), TrapError> {
     // the handler can read it. on_trap has the three-argument SA_SIGINFO ABI
     // and remains callable for the life of the process.
     unsafe {
-        let previous = match blaze_sys::posix::signal::get_action(blaze_sys::posix::signal::SIGTRAP) {
-            Ok(previous) => previous,
-            Err(error) => return Err(TrapError::Sigaction { errno: i32::from(error.raw()) }),
-        };
+        // SAFETY: libc writes the previous action into this live local.
+        let mut previous: libc::sigaction = core::mem::zeroed();
+        if libc::sigaction(libc::SIGTRAP, core::ptr::null(), &raw mut previous) != 0 {
+            return Err(TrapError::Sigaction { errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO) });
+        }
         (*PREVIOUS.0.get()).write(previous);
-        let mut action = blaze_sys::posix::signal::sigaction::DEFAULT;
+        let mut action: libc::sigaction = core::mem::zeroed();
         action.sa_sigaction = (on_trap as *const ()).expose_provenance();
-        action.sa_flags = blaze_sys::posix::signal::SA_SIGINFO | blaze_sys::posix::signal::SA_ONSTACK;
-        action.sa_mask = blaze_sys::posix::signal::SIGSET_EMPTY;
-        if let Err(error) = blaze_sys::posix::signal::set_action(blaze_sys::posix::signal::SIGTRAP, &action) {
-            return Err(TrapError::Sigaction { errno: i32::from(error.raw()) });
+        action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+        if libc::sigaction(libc::SIGTRAP, &raw const action, core::ptr::null_mut()) != 0 {
+            return Err(TrapError::Sigaction { errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO) });
         }
     }
     Ok(())
@@ -685,12 +713,12 @@ fn install_now() -> Result<(), TrapError> {
 fn thread_token() -> usize {
     #[cfg(target_os = "macos")]
     {
-        blaze_sys::posix::thread::pthread_self().addr()
+        unsafe { libc::pthread_self() as usize }
     }
     #[cfg(target_os = "linux")]
     {
         // Linux gettid always returns a positive pid_t (i32), which fits a native word.
-        blaze_own::blaze_int::idx(blaze_sys::linux::sample::gettid().unsigned_abs())
+        blaze_own::blaze_int::idx(rustix::thread::gettid().as_raw_pid().unsigned_abs())
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
@@ -708,7 +736,7 @@ fn thread_token() -> usize {
 unsafe fn regs(context: *mut c_void) -> Regs {
     // SAFETY: the caller's contract; on macOS `uc_mcontext` points at the thread state the
     // kernel saved for this signal (`__darwin_mcontext64`), valid as long as the context.
-    let ss = unsafe { &(*(*context.cast::<blaze_sys::posix::signal::ucontext_t>()).uc_mcontext).__ss };
+    let ss = unsafe { &(*(*context.cast::<libc::ucontext_t>()).uc_mcontext).__ss };
     Regs {
         pc: blaze_own::Int::truncate_to::<usize>(ss.__pc),
         fp: blaze_own::Int::truncate_to::<usize>(ss.__fp),
@@ -721,7 +749,7 @@ unsafe fn regs(context: *mut c_void) -> Regs {
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
 unsafe fn regs(context: *mut c_void) -> Regs {
     // SAFETY: the caller's contract; Linux's `ucontext_t` holds the saved registers inline.
-    let mc = unsafe { &(*context.cast::<blaze_sys::posix::signal::ucontext_t>()).uc_mcontext };
+    let mc = unsafe { &(*context.cast::<libc::ucontext_t>()).uc_mcontext };
     let [.., fp, _] = &mc.regs;
     Regs {
         pc: blaze_own::Int::truncate_to::<usize>(mc.pc),
@@ -738,7 +766,7 @@ unsafe fn regs(context: *mut c_void) -> Regs {
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 unsafe fn resume_at(context: *mut c_void, pc: usize, x0: usize, x1: usize) {
     // SAFETY: the caller's contract; sigreturn loads the thread state from this context.
-    let ss = unsafe { &mut (*(*context.cast::<blaze_sys::posix::signal::ucontext_t>()).uc_mcontext).__ss };
+    let ss = unsafe { &mut (*(*context.cast::<libc::ucontext_t>()).uc_mcontext).__ss };
     let [arg0, arg1, ..] = &mut ss.__x;
     *arg0 = blaze_own::Int::widen_to::<u64>(x0);
     *arg1 = blaze_own::Int::widen_to::<u64>(x1);
@@ -751,7 +779,7 @@ unsafe fn resume_at(context: *mut c_void, pc: usize, x0: usize, x1: usize) {
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
 unsafe fn resume_at(context: *mut c_void, pc: usize, x0: usize, x1: usize) {
     // SAFETY: the caller's contract; rt_sigreturn loads the registers from this context.
-    let mc = unsafe { &mut (*context.cast::<blaze_sys::posix::signal::ucontext_t>()).uc_mcontext };
+    let mc = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext };
     let [arg0, arg1, ..] = &mut mc.regs;
     *arg0 = blaze_own::Int::widen_to::<u64>(x0);
     *arg1 = blaze_own::Int::widen_to::<u64>(x1);
@@ -760,7 +788,7 @@ unsafe fn resume_at(context: *mut c_void, pc: usize, x0: usize, x1: usize) {
 
 /// The SIGTRAP handler (the module doc says what it may do and why).
 #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
-extern "C" fn on_trap(_signal: c_int, _info: *mut blaze_sys::posix::signal::siginfo_t, context: *mut c_void) {
+extern "C" fn on_trap(_signal: c_int, _info: *mut libc::siginfo_t, context: *mut c_void) {
     // SAFETY: `context` is this `SA_SIGINFO` handler's third argument.
     let regs = unsafe { regs(context) };
     // SAFETY: `pthread_self` reads the thread register (module doc).
@@ -804,15 +832,13 @@ extern "C" fn on_trap(_signal: c_int, _info: *mut blaze_sys::posix::signal::sigi
             say_other_thread(TrapCode::of(brk), blaze_own::Int::widen_to::<u64>(regs.pc - lo));
             // SAFETY: the process's end, as stub.rs `stopped` ends it from another thread:
             // other threads may hold any lock, so nothing is flushed or unwound.
-            blaze_sys::posix::signal::exit_now(c_int::from(PROGRAM_TRAPPED))
+            unsafe { libc::_exit(c_int::from(PROGRAM_TRAPPED)) }
         }
     }
     // Not the program's trap: SIGTRAP goes back to the action it had, and the instruction runs
     // again under it.
     // SAFETY: `PREVIOUS` was written before this handler was installed (`install_now`).
-    let _ = unsafe {
-        blaze_sys::posix::signal::set_action(blaze_sys::posix::signal::SIGTRAP, &*(*PREVIOUS.0.get()).as_ptr())
-    };
+    let _ = unsafe { libc::sigaction(libc::SIGTRAP, (*PREVIOUS.0.get()).as_ptr(), core::ptr::null_mut()) };
 }
 
 /// The other-thread line, by `write` only.
@@ -839,7 +865,7 @@ fn say_other_thread(code: TrapCode, area_offset: u64) {
     for part in parts {
         // SAFETY: a write of live bytes to descriptor 2; the process ends after it whether or
         // not the words could be written.
-        let _ = blaze_sys::posix::io::write(blaze_sys::Fd::STDERR, part);
+        let _ = unsafe { libc::write(libc::STDERR_FILENO, part.as_ptr().cast(), part.len()) };
     }
 }
 
@@ -863,6 +889,14 @@ fn hex(value: u64, out: &mut [u8; 16]) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::{Bounds, Callers, Located, Trap, TrapCode, WalkEnd, brk_code, walk};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn proc_maps_stack_bounds_contain_this_thread() {
+        let local = 0u8;
+        let bounds = crate::must_ok(super::this_stack(), "own stack mapping");
+        assert!(bounds.holds(core::ptr::addr_of!(local).addr()));
+    }
 
     /// A thread's stack in miniature: 16 words, 16-byte aligned.
     #[repr(C, align(16))]

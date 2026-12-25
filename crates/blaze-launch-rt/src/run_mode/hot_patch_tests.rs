@@ -162,7 +162,7 @@ static LIVE_GATE: SyncGate = SyncGate {
 static LIVE_PID_CHECK: AtomicU32 = AtomicU32::new(0);
 
 extern "C" fn test_hot_checkpoint(stage: c_int, val: c_int) -> c_int {
-    let pid = blaze_sys::posix::thread::getpid().cast_unsigned();
+    let pid = rustix::process::getpid().as_raw_pid().cast_unsigned();
     let stage_u = stage.cast_unsigned();
     let mut guard = LIVE_GATE.mu.lock().expect("lock gate");
     if (1..=3).contains(&stage_u) {

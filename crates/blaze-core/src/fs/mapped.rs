@@ -442,7 +442,7 @@ mod sys {
         len: usize,
         options: MapOptions,
     ) -> io::Result<NonNull<u8>> {
-        use blaze_sys::posix::types::off_t;
+        use libc::off_t;
         off_t::try_from(from).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "a mapping at an offset past off_t")
         })?;

@@ -30,8 +30,6 @@ pub use block::{
     block_numbers, block_physical, block_size, pwrite_flagged, sysfs_queue,
 };
 
-/// D177: a confined child's step, made in the parent, entered between fork and exec.
-pub mod confine;
 mod counters;
 /// Descriptor control (`fcntl` as typed operations, `dup`, `ioctl`) and the memory and file
 /// calls `posix::io` needs: `preadv`, `fallocate`, `memfd_create`, `mincore`, `msync`.

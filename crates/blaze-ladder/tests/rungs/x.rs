@@ -41,16 +41,16 @@ pub enum Verdict {
 
 /// Runs `f` with fd 1 on a pipe and returns its status and output.
 pub fn capture(f: impl FnOnce() -> u8) -> (u8, Vec<u8>) {
-    use blaze_sys::posix::io::{OwnedFd, close, dup, dup2, pipe, read};
+    use rustix::fd::OwnedFd;
+    use rustix::io::{dup, read};
     use std::io::Write;
 
-    const STDOUT: blaze_sys::Fd = blaze_sys::Fd::new(1);
     struct RestoreStdout<'a>(&'a OwnedFd);
 
     impl Drop for RestoreStdout<'_> {
         fn drop(&mut self) {
             let flushed = std::io::stdout().flush();
-            let restored = dup2(self.0.fd(), STDOUT);
+            let restored = rustix::stdio::dup2_stdout(self.0);
             if flushed.is_err() || restored.is_err() {
                 if std::thread::panicking() {
                     // Reporting must not start a second panic during unwinding.
@@ -63,25 +63,27 @@ pub fn capture(f: impl FnOnce() -> u8) -> (u8, Vec<u8>) {
     }
 
     must_ok(std::io::stdout().flush(), "flush stdout before capture");
-    let saved = must_ok(dup(STDOUT), "a copy of fd 1");
-    let (reader, writer) = must_ok(pipe(), "a pipe");
-    must_ok(dup2(writer.fd(), STDOUT), "fd 1 onto the pipe");
+    let saved = must_ok(dup(rustix::stdio::stdout()), "a copy of fd 1");
+    let (reader, writer) = must_ok(rustix::pipe::pipe(), "a pipe");
+    must_ok(rustix::io::fcntl_setfd(&reader, rustix::io::FdFlags::CLOEXEC), "close-on-exec read end");
+    must_ok(rustix::io::fcntl_setfd(&writer, rustix::io::FdFlags::CLOEXEC), "close-on-exec write end");
+    must_ok(rustix::stdio::dup2_stdout(&writer), "fd 1 onto the pipe");
     // Declared last so both pipe ends and the saved descriptor outlive restoration.
     let restore = RestoreStdout(&saved);
     let status = f();
     drop(restore);
-    must_ok(close(saved), "close saved stdout");
-    must_ok(close(writer), "close pipe writer");
+    drop(saved);
+    drop(writer);
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
     loop {
-        let n = must_ok(read(reader.fd(), &mut buf), "read captured stdout");
+        let n = must_ok(read(&reader, &mut buf), "read captured stdout");
         if n == 0 {
             break;
         }
         out.extend_from_slice(&buf[..n]);
     }
-    must_ok(close(reader), "close pipe reader");
+    drop(reader);
     (status, out)
 }
 

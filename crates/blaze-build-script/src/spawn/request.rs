@@ -9,8 +9,8 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
 
-use crate::guarded::GuardedVec;
-use crate::{Malformed, Put, RecordBytes, Take, guest_path_ok};
+use super::guarded::GuardedVec;
+use super::{Malformed, Put, RecordBytes, Take, guest_path_ok};
 
 /// The request record's layout word.
 const LAYOUT: u64 = u64::from_le_bytes(*b"bzspreq1");
@@ -324,7 +324,7 @@ impl SpawnRequest {
     /// Append the layout word and fields in declared order. On allocation
     /// refusal the caller's original bytes are unchanged.
     pub fn encode(&self, out: &mut GuardedVec<u8>) -> Result<(), blaze_own::AllocFailure> {
-        crate::append_record(out, |sink| self.write_record(sink))
+        super::append_record(out, |sink| self.write_record(sink))
     }
 
     fn write_record(&self, out: &mut impl RecordBytes) {

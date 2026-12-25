@@ -1020,7 +1020,7 @@ mod tests {
         len += 1;
         buf[len..len + name_prefix.len()].copy_from_slice(name_prefix);
         len += name_prefix.len();
-        let mut pid = blaze_sys::posix::thread::getpid().cast_unsigned();
+        let mut pid = rustix::process::getpid().as_raw_pid().cast_unsigned();
         let mut digits = [0u8; 16];
         let mut n = 0;
         loop {

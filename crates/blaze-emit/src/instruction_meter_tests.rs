@@ -102,7 +102,7 @@ mod native_meter {
     use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
     use blaze_launch_rt::exec::Executable;
-    use blaze_sys::posix::signal::{self, SA_SIGINFO, SIGTRAP, sigaction, siginfo_t, ucontext_t};
+    use libc::{self, SA_SIGINFO, SIGTRAP, sigaction, siginfo_t, ucontext_t};
 
     static TRAP_PC: AtomicU64 = AtomicU64::new(0);
     static TRAPPED_FUEL: AtomicU64 = AtomicU64::new(0);
@@ -117,7 +117,7 @@ mod native_meter {
             let regs = &raw mut (*(*context).uc_mcontext).__ss;
             let pc = (*regs).__pc;
             if pc != TRAP_PC.load(Relaxed) {
-                signal::abort();
+                libc::abort();
             }
             TRAPPED_FUEL.store((*regs).__x[27], Relaxed);
             (*regs).__pc = pc.wrapping_add(4);
@@ -145,14 +145,15 @@ mod native_meter {
         }), "meter test code maps");
         let address = executable.code_address();
         TRAP_PC.store(address + 8 + must_ok(u64::try_from(trap * 4)), Relaxed);
-        let handler = sigaction {
-            sa_sigaction: (on_trap as *const ()).expose_provenance(),
-            sa_flags: SA_SIGINFO,
-            ..sigaction::DEFAULT
-        };
+        // SAFETY: zero is an empty signal mask and the platform's default action.
+        let mut handler: sigaction = unsafe { core::mem::zeroed() };
+        handler.sa_sigaction = on_trap as *const () as libc::sighandler_t;
+        handler.sa_flags = SA_SIGINFO;
         // SAFETY: the handler uses the documented signal context and restores the
         // previous action after these synchronous calls.
-        let previous = must_ok_msg(unsafe { signal::set_action(SIGTRAP, &handler) }, "install SIGTRAP handler");
+        let mut previous: sigaction = unsafe { core::mem::zeroed() };
+        let result = unsafe { libc::sigaction(SIGTRAP, &handler, &raw mut previous) };
+        assert_eq!(result, 0, "install SIGTRAP handler: {}", std::io::Error::last_os_error());
         // SAFETY: the mapping stays live, and the prefix/suffix implement AAPCS64
         // around the verified branch-only fixture.
         let function = unsafe { executable.as_fn::<extern "C" fn(u64)>() };
@@ -163,7 +164,8 @@ mod native_meter {
             *result = TRAPPED_FUEL.load(Relaxed);
         }
         // SAFETY: this restores the previously installed action.
-        must_ok_msg(unsafe { signal::set_action(SIGTRAP, &previous) }, "restore SIGTRAP handler");
+        let result = unsafe { libc::sigaction(SIGTRAP, &previous, core::ptr::null_mut()) };
+        assert_eq!(result, 0, "restore SIGTRAP handler: {}", std::io::Error::last_os_error());
         assert_eq!(observed, [u64::MAX; 5]);
     }
 }

@@ -30,11 +30,16 @@ blaze-machine.workspace = true
 blaze-mem.workspace = true
 blaze-own.workspace = true
 crossbeam-queue.workspace = true
-blaze-sys.workspace = true
 # `store.json`, decoded directly into its typed value.
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 blaze-sim.workspace = true

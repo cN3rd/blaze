@@ -9,7 +9,7 @@ use core::ptr::NonNull;
 use blaze_sfi_verify::VerifiedAarch64Blob;
 use blaze_sfi_verify::constants_gen::{AARCH64_HOSTCALL_LDR_BITS, AARCH64_HOSTCALL_LDR_MASK};
 #[cfg(unix)]
-use blaze_sys::posix::io::{MapFlags, Prot, mmap, mprotect, munmap};
+use rustix::mm::{self, MapFlags, MprotectFlags, ProtFlags};
 
 use crate::sys::{SysError, flush_exec_icache, page};
 
@@ -35,7 +35,7 @@ impl Drop for Executable {
         // SAFETY: `at..at + len` is this `Executable`'s own private mapping; every slice borrowed
         // `self` or ended when `written`'s closure returned.
         #[cfg(unix)]
-        let _ = unsafe { munmap(self.at, self.len) };
+        let _ = unsafe { mm::munmap(self.at.as_ptr().cast(), self.len) };
         #[cfg(windows)]
         // SAFETY: Release takes the original reservation base. Drop owns it
         // exclusively and callers of as_fn must have finished executing it.
@@ -66,7 +66,7 @@ impl Executable {
         // The entire reservation must fit the pointer offsets and slices below.
         let invalid = SysError {
             call: "executable layout",
-            errno: i32::from(blaze_sys::Errno::Inval.raw()),
+            errno: i32::from(rustix::io::Errno::INVAL.raw_os_error()),
             at: code_len,
             len: data_len,
         };
@@ -79,16 +79,17 @@ impl Executable {
         let at = {
             // SAFETY: anonymous private mapping with no fixed address hint; replaces no existing map.
             unsafe {
-                mmap(
-                    None,
+                mm::mmap_anonymous(
+                    core::ptr::null_mut(),
                     len,
-                    Prot::READ | Prot::WRITE,
-                    MapFlags::PRIVATE | MapFlags::ANONYMOUS,
-                    None,
-                    0,
+                    ProtFlags::READ | ProtFlags::WRITE,
+                    MapFlags::PRIVATE,
                 )
             }
-            .map_err(|e| SysError { call: "mmap", errno: i32::from(e.raw()), at: 0, len })?
+            .map_err(|e| SysError { call: "mmap", errno: e.raw_os_error(), at: 0, len })
+            .and_then(|ptr| NonNull::new(ptr.cast()).ok_or(SysError {
+                call: "mmap", errno: rustix::io::Errno::NOMEM.raw_os_error(), at: 0, len,
+            }))?
         };
         #[cfg(windows)]
         let at = {
@@ -119,9 +120,9 @@ impl Executable {
         // SAFETY: code pages are no longer mutated after `write` returns; transitioning RW -> RX
         // maintains W^X.
         #[cfg(unix)]
-        unsafe { mprotect(exec.at, code_pages, Prot::READ | Prot::EXEC) }.map_err(|e| SysError {
+        unsafe { mm::mprotect(exec.at.as_ptr().cast(), code_pages, MprotectFlags::READ | MprotectFlags::EXEC) }.map_err(|e| SysError {
             call: "mprotect",
-            errno: i32::from(e.raw()),
+            errno: e.raw_os_error(),
             at: exec.at.addr().get(),
             len: code_pages,
         })?;
@@ -326,7 +327,7 @@ mod host_unit {
 
         let Ok(layout) = core::alloc::Layout::from_size_align(SLICE_LEN, SLICE_LEN) else {
             return InProcessExecOutcome::MapFailed(SysError {
-                call: "SFI tenant layout", errno: blaze_sys::Errno::Inval.raw().into(), at: 0, len: SLICE_LEN,
+                call: "SFI tenant layout", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at: 0, len: SLICE_LEN,
             });
         };
         // SAFETY: layout has nonzero size and valid alignment. The allocation remains live

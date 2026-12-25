@@ -1047,7 +1047,7 @@ pub fn classify_domain(hint: &str) -> &'static str {
         | "blaze-rungs" | "blaze-rung-tiers" | "blaze-ladder" | "blaze-code" | "blaze-native" | "blaze-export"
         | "target-features" => return "backend",
         "blaze-core" | "blaze-run" | "blaze-drive" | "blaze-cli" | "blaze-engine" | "blaze-graph" | "blaze-launch"
-        | "blaze-launch-rt" | "blaze-launcher" | "blaze-inproc" | "blaze-inproc-rt" | "blaze-spawn"
+        | "blaze-launch-rt" | "blaze-launcher" | "blaze-inproc" | "blaze-inproc-rt"
         | "blaze-proc-macro" | "blaze-macro-run" | "blaze-comptime" | "blaze-comptime-sys"
         | "blaze-hvbox" => return "runtime-and-exec",
         "blaze-ctx" | "blaze-tab"
@@ -1150,7 +1150,6 @@ pub fn classify_domain(hint: &str) -> &'static str {
         || has("blaze-graph")
         || has("blaze-launch")
         || has("blaze-inproc")
-        || has("blaze-spawn")
         || has("proc-macro")
         || has("native-macro")
         || has("macro-run")

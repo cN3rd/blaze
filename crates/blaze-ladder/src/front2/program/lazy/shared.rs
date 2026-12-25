@@ -513,7 +513,19 @@ impl SingleflightClaim {
 
 #[inline]
 fn current_thread_id() -> u64 {
-    blaze_sys::host::current_thread_id()
+    #[cfg(target_os = "linux")]
+    { u64::from_ne_bytes(i64::from(rustix::thread::gettid().as_raw_pid()).to_ne_bytes()) }
+    #[cfg(target_os = "macos")]
+    {
+        let mut id = 0u64;
+        // SAFETY: null names the calling thread and id is a writable local.
+        unsafe { libc::pthread_threadid_np(core::ptr::null_mut(), &raw mut id) };
+        id
+    }
+    #[cfg(windows)]
+    { u64::from(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }) }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    { 0 }
 }
 
 impl<K: Copy + Eq + core::hash::Hash> ShardedSingleflight<K> {

@@ -2,7 +2,7 @@
 //! `rustc` from the probe table, `git` as a derived fact (D54), a derived fact of
 //! `blaze_build_script::facts` (pkg-config, `sw_vers`, a compiler's identity), a deferred C or
 //! native tool in `CMode::Deferred`, and everything else to the deterministic sandbox's
-//! executor (`blaze_spawn::Executor`), or refused by name when the sandbox is off (D92, D94).
+//! executor (`blaze_build_script::spawn::Executor`), or refused by name when the sandbox is off (D92, D94).
 //! No route is tried after another fails (rule 3): the first route that claims a spawn answers
 //! it or stops the script.
 //!
@@ -26,7 +26,7 @@ use blaze_build_script::probe;
 use blaze_format::cursor::{self, Put as _};
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::{self, BTreeMap}};
-use blaze_spawn::{Files, Input, MACHINE_V1, NoSandbox, Personality, SpawnRefused, SpawnRequest, Status, Tool, Written};
+use blaze_build_script::spawn::{Files, Input, MACHINE_V1, NoSandbox, Personality, SpawnRefused, SpawnRequest, Status, Tool, Written};
 use crate::vfs::Stop;
 
 use blaze_expand::seen::SeenRoot;
@@ -451,13 +451,13 @@ pub fn fact_reply_matches(subject: &str, observed: Option<ContentId>, pins: Opti
 
 /// A file's digest in a spawn request (`present`).
 pub(crate) fn file_digest(bytes: &[u8]) -> ContentId {
-    blaze_spawn::digest::file_digest(bytes)
+    blaze_build_script::spawn::digest::file_digest(bytes)
 }
 
 /// The served tree's digest, the coarse proof covering every file under `/workspace`: each
 /// file's path and its bytes' digest, in path order (the tree's files are sorted by path).
 fn tree_digest(files: &[(String, Vec<u8>)]) -> Result<ContentId, Refusal> {
-    let mut hash = blaze_ids::Hasher::new(blaze_spawn::digest::TREE_DOMAIN);
+    let mut hash = blaze_ids::Hasher::new(blaze_build_script::spawn::digest::TREE_DOMAIN);
     for (path, file) in files {
         let len = u32::try_from(path.len()).map_err(|_| Refusal::Path("spawn tree path exceeds u32 length".to_owned()))?;
         hash.update(&len.to_le_bytes()).update(path.as_bytes()).id(&file_digest(file));

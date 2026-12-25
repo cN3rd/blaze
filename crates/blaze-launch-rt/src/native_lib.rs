@@ -34,15 +34,13 @@
 
 use core::ffi::c_void;
 use core::fmt;
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsRawFd as _, OwnedFd};
 
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_launch::wire::RecordId;
 use blaze_native::descriptor::DescriptorError;
 use blaze_run::SlotId;
-#[cfg(unix)]
-use blaze_sys::posix::thread as dyld;
-#[cfg(target_os = "macos")]
-use blaze_sys::posix::thread::RtldFlags;
 
 use crate::run_mode::{CName, Memory, RunModeError};
 
@@ -433,9 +431,9 @@ pub struct DlNatives {
     /// On Linux, retain sealed memfd descriptors for the process's life so `/proc/self/fd/<N>`
     /// pathnames are never reused across multiple `dlopen` calls (preventing glibc handle aliasing).
     #[cfg(target_os = "linux")]
-    primary_memfd: Option<blaze_sys::posix::io::OwnedFd>,
+    primary_memfd: Option<OwnedFd>,
     #[cfg(target_os = "linux")]
-    auxiliary_memfds: [Option<blaze_sys::posix::io::OwnedFd>; MAX_AUX_HANDLES],
+    auxiliary_memfds: [Option<OwnedFd>; MAX_AUX_HANDLES],
     /// Load base address (`dli_fbase`) of the opened native image, matching its `__dso_handle`
     /// (`Synthetic::DsoHandle`, ELF/Mach-O header at offset 0).
     base: Option<u64>,
@@ -587,9 +585,9 @@ impl DlNatives {
     /// `/proc/self/fd/<fd>` without touching the filesystem. Retains `fd` for the lifetime of
     /// `self` so the fd number is never reused by subsequent `dlopen` calls.
     #[cfg(target_os = "linux")]
-    pub fn open_memfd(&mut self, fd: blaze_sys::posix::io::OwnedFd, record: RecordId) -> Result<u64, RunModeError> {
+    pub fn open_memfd(&mut self, fd: OwnedFd, record: RecordId) -> Result<u64, RunModeError> {
         let mut proc_path = [0u8; 48];
-        let path = format_proc_fd_path(fd.fd().raw(), &mut proc_path)
+        let path = format_proc_fd_path(fd.as_raw_fd(), &mut proc_path)
             .ok_or(RunModeError::Native(NativeError::Path { record, len: 48 }))?;
         let was_closed = self.handle.is_null();
         let result = self.open_path(path, record);
@@ -605,9 +603,9 @@ impl DlNatives {
     /// `/proc/self/fd/<fd>` without touching the filesystem. Retains `fd` for the lifetime of
     /// `self` so the fd number is never reused by subsequent `dlopen` calls.
     #[cfg(target_os = "linux")]
-    pub fn open_auxiliary_memfd(&mut self, fd: blaze_sys::posix::io::OwnedFd, record: RecordId) -> Result<(), RunModeError> {
+    pub fn open_auxiliary_memfd(&mut self, fd: OwnedFd, record: RecordId) -> Result<(), RunModeError> {
         let mut proc_path = [0u8; 48];
-        let path = format_proc_fd_path(fd.fd().raw(), &mut proc_path)
+        let path = format_proc_fd_path(fd.as_raw_fd(), &mut proc_path)
             .ok_or(RunModeError::Native(NativeError::Path { record, len: 48 }))?;
         let index = self.extra_len;
         self.open_auxiliary_path(path, record)?;
@@ -632,7 +630,7 @@ impl DlNatives {
     fn keep_dlerror(&mut self) {
         // SAFETY: `dlerror` returns null or a NUL-terminated string owned by the dynamic loader,
         // valid until the next dl* call on this thread; it is copied out before any.
-        let text = unsafe { dyld::dlerror() };
+        let text = unsafe { libc::dlerror() };
         self.said_len = 0;
         if text.is_null() {
             return;
@@ -684,12 +682,9 @@ impl DlNatives {
             //     one now, so a missing name fails here, named by dlerror, not at a later call);
             // (5) `RTLD_LOCAL`: its names do not join the process's global lookup, so nothing
             //     loaded later binds against the program's C code by accident.
-            #[cfg(target_os = "macos")]
-            let flags = (RtldFlags::NOW | RtldFlags::LOCAL).bits();
-            #[cfg(target_os = "linux")]
-            let flags = dyld::RTLD_NOW | dyld::RTLD_LOCAL;
+            let flags = libc::RTLD_NOW | libc::RTLD_LOCAL;
             // SAFETY: `cpath` is NUL-terminated and names the verified library file described above.
-            let handle = unsafe { dyld::dlopen(cpath.as_ptr().cast(), flags) };
+            let handle = unsafe { libc::dlopen(cpath.as_ptr().cast(), flags) };
             if handle.is_null() {
                 self.keep_dlerror();
                 return Err(NativeError::Open { record });
@@ -735,21 +730,19 @@ impl DlNatives {
             // where its Mach-O header (or ELF header) is. `dladdr` of the descriptor names that
             // image's load address.
             // SAFETY: a lookup on a live handle by a NUL-terminated name.
-            let descriptor = unsafe { dyld::dlsym(handle, DESCRIPTOR_NAME.as_ptr()) };
+            let descriptor = unsafe { libc::dlsym(handle, DESCRIPTOR_NAME.as_ptr()) };
             if descriptor.is_null() {
                 return Err(NativeError::NoDescriptor { record });
             }
-            #[cfg(target_os = "macos")]
-            let info = dyld::address_info(descriptor).ok_or(NativeError::NoDescriptor { record })?;
-            #[cfg(target_os = "linux")]
             let info = {
-                let mut info = dyld::Dl_info::ZERO;
+                let mut info = core::mem::MaybeUninit::<libc::Dl_info>::uninit();
                 // SAFETY: `descriptor` is an address inside the image just loaded; `info` a live local.
-                let found = unsafe { dyld::dladdr(descriptor, &mut info) };
+                let found = unsafe { libc::dladdr(descriptor, info.as_mut_ptr()) };
                 if found == 0 {
                     return Err(NativeError::NoDescriptor { record });
                 }
-                info
+                // SAFETY: successful dladdr initialized all fields in the output.
+                unsafe { info.assume_init() }
             };
             if info.dli_fbase.is_null() {
                 return Err(NativeError::NoDescriptor { record });
@@ -881,7 +874,7 @@ impl Natives for DlNatives {
                 // libraries it loaded, in load order (dlsym(3) with a handle). On Linux, `blaze-native`
                 // links DSO-bound `libc_nonshared.a` stubs (`pthread_atfork`, `atexit`, `at_quick_exit`,
                 // `__stack_chk_fail_local`) directly into the guest image with its own `__dso_handle`.
-                let address = unsafe { dyld::dlsym(self.handle, cname.as_ptr().cast()) };
+                let address = unsafe { libc::dlsym(self.handle, cname.as_ptr().cast()) };
                 if let Some(found) = dlsym_addr(address) {
                     return Some(found);
                 }
@@ -889,7 +882,7 @@ impl Natives for DlNatives {
             for &aux in self.extra_handles.iter().take(self.extra_len) {
                 // SAFETY: each auxiliary handle came from a live `dlopen` call in declared bundle
                 // order and is never closed for the process's life; `cname` is NUL-terminated.
-                let address = unsafe { dyld::dlsym(aux, cname.as_ptr().cast()) };
+                let address = unsafe { libc::dlsym(aux, cname.as_ptr().cast()) };
                 if let Some(found) = dlsym_addr(address) {
                     return Some(found);
                 }
@@ -1014,7 +1007,7 @@ pub(crate) fn jit_glibc_nonshared(name: &str) -> Option<u64> {
 
     if name == "__stack_chk_fail_local" {
         // SAFETY: `RTLD_DEFAULT` searches loaded images and the CStr is NUL-terminated.
-        let backing = unsafe { blaze_sys::posix::thread::dlsym(blaze_sys::posix::thread::RTLD_DEFAULT, c"__stack_chk_fail".as_ptr()) };
+        let backing = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"__stack_chk_fail".as_ptr()) };
         return dlsym_addr(backing);
     }
 

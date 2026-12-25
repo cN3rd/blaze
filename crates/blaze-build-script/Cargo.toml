@@ -15,13 +15,12 @@ doctest = false
 
 [features]
 # `runner`: build-script environment computation, host tool/clang probes, sandboxed spawn
-# requests (`blaze-spawn`), and `.git` answering (`blaze-git-fetch`). Opt-in (enabled via root
+# requests, and `.git` answering (`blaze-git-fetch`). Opt-in (enabled via root
 # `[workspace.dependencies]`) so `blaze-scope` and Stage-1 `mblaze` compile only `instr`, `outputs`,
 # and `cx`.
 default = []
 runner = [
     "dep:blaze-unit-graph",
-    "dep:blaze-spawn",
     "dep:blaze-surface",
     "dep:blaze-pins",
     "dep:serde_json",
@@ -39,8 +38,6 @@ blaze-unit-graph = { workspace = true, optional = true }
 # names library takes it too).
 blaze-expand.workspace = true
 # `Oid`: the commit a fetched git source is (D54), and later the object store's reader.
-# `SpawnRequest`: a deferred C request made a request for the deterministic sandbox (`c_request`).
-blaze-spawn = { workspace = true, optional = true }
 # `lang_features`: what `#![feature(name)]` of a language feature is (probe_ask's decider).
 blaze-surface = { workspace = true, optional = true }
 # The pinned nightly's version answers and the clang pin table (pins/, read at compile time).

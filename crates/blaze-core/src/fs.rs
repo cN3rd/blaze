@@ -76,7 +76,7 @@ fn temporary_into(path: &Path, into: &mut PathBuf) {
 /// What tells this process's temporary names from every other's: its id.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn writer() -> u32 {
-    u32::from_ne_bytes(blaze_sys::posix::thread::getpid().to_ne_bytes())
+    u32::from_ne_bytes(rustix::process::getpid().as_raw_pid().to_ne_bytes())
 }
 
 /// Use the standard process id where blaze-sys lacks a native binding.
@@ -1374,7 +1374,7 @@ fn not_sealed(path: &Path, kind: &str) -> io::Error {
 /// thread's byte buffer. An error names `path`.
 #[cfg(unix)]
 pub(crate) fn set_times(path: &Path, modified_ns: u64) -> io::Result<()> {
-    use blaze_sys::posix::types::time_t;
+    use libc::time_t;
     let Ok(seconds) = time_t::try_from(modified_ns / 1_000_000_000) else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -1731,7 +1731,7 @@ fn seek_extent(file: &File, at: u64, data: bool) -> io::Result<Option<u64>> {
     use sys_io::{Whence, lseek};
     use std::os::fd::AsRawFd as _;
     #[cfg(target_os = "macos")]
-    if blaze_sys::posix::types::off_t::try_from(at).is_err() {
+    if libc::off_t::try_from(at).is_err() {
         return Err(io::Error::other("an offset past what the system's offsets hold"));
     }
     let whence = if data { Whence::Data } else { Whence::Hole };
@@ -1857,7 +1857,7 @@ pub(crate) fn volume_of(path: &Path) -> String {
 
 #[cfg(target_os = "macos")]
 fn file_system(stat: &sys_proc::statfs) -> String {
-    let text = |chars: &[blaze_sys::posix::types::c_char]| {
+    let text = |chars: &[libc::c_char]| {
         let bytes: Vec<u8> = chars.iter().take_while(|&&c| c != 0).map(|&c| u8::from_ne_bytes(c.to_ne_bytes())).collect(); // alloc: an error path.
         String::from_utf8_lossy(&bytes).into_owned()
     };

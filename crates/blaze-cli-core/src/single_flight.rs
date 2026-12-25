@@ -331,10 +331,8 @@ impl OsSingleFlight {
         options.read(true);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
-            use blaze_sys::posix::io::OpenFlags;
             use std::os::unix::fs::OpenOptionsExt;
-            let bits = (OpenFlags::NO_FOLLOW | OpenFlags::NONBLOCK).bits();
-            options.custom_flags(i32::from_ne_bytes(bits.to_ne_bytes()));
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         }
         let mut file = match options.open(self.handoff_path(key)) {
             Ok(file) => file,
@@ -484,42 +482,31 @@ impl Drop for FlightLease {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-type LockFile = blaze_sys::posix::io::OwnedFd;
+type LockFile = std::fs::File;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn try_lock(path: &Path) -> io::Result<Option<LockFile>> {
-    use blaze_sys::Errno;
-    use blaze_sys::posix::io::{LockOp, OpenFlags, flock, open};
-    use blaze_sys::posix::proc::{S_IFMT, S_IFREG, stat_fd};
-    use std::os::unix::ffi::OsStrExt;
-
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let os_error = |error: Errno| io::Error::from_raw_os_error(i32::from(error.raw()));
-    let flags = OpenFlags::READ_WRITE
-        | OpenFlags::CREATE
-        | OpenFlags::CLOSE_ON_EXEC
-        | OpenFlags::NO_FOLLOW
-        | OpenFlags::NONBLOCK;
-    let file = open(blaze_sys::Path::new(path.as_c_str()), flags, 0o600).map_err(os_error)?;
-    if stat_fd(file.fd()).map_err(os_error)?.st_mode & S_IFMT != S_IFREG {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let file = std::fs::OpenOptions::new().read(true).write(true).create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "single-flight lock is not a regular file",
         ));
     }
-    match flock(file.fd(), LockOp::EXCLUSIVE | LockOp::NONBLOCK) {
+    match rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => Ok(Some(file)),
-        Err(Errno::Again) => Ok(None),
-        Err(error) => Err(os_error(error)),
+        Err(rustix::io::Errno::AGAIN) => Ok(None),
+        Err(error) => Err(io::Error::from_raw_os_error(error.raw_os_error())),
     }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn unlock_file(file: &LockFile) {
-    use blaze_sys::posix::io::{LockOp, flock};
-
-    let _ = flock(file.fd(), LockOp::UNLOCK);
+    let _ = rustix::fs::flock(file, rustix::fs::FlockOperation::Unlock);
 }
 
 #[cfg(windows)]
@@ -527,7 +514,10 @@ type LockFile = std::fs::File;
 
 #[cfg(windows)]
 fn try_lock(path: &Path) -> io::Result<Option<LockFile>> {
-    use blaze_sys::windows::{Handle, foundation::ERROR_LOCK_VIOLATION, fs::lock_file_range};
+    use windows_sys::Win32::{
+        Foundation::ERROR_LOCK_VIOLATION,
+        Storage::FileSystem::LockFile,
+    };
     use std::os::windows::io::AsRawHandle;
 
     let file = std::fs::OpenOptions::new()
@@ -536,19 +526,22 @@ fn try_lock(path: &Path) -> io::Result<Option<LockFile>> {
         .create(true)
         .truncate(false)
         .open(path)?;
-    match lock_file_range(Handle::from_raw(file.as_raw_handle()), 0, 1, true, true) {
-        Ok(()) => Ok(Some(file)),
-        Err(error) if error.code() == ERROR_LOCK_VIOLATION => Ok(None),
-        Err(error) => Err(io::Error::from_raw_os_error(i32::from_ne_bytes(error.code().to_ne_bytes()))),
+    let locked = unsafe { LockFile(file.as_raw_handle().cast(), 0, 0, 1, 0) };
+    if locked != 0 { return Ok(Some(file)) }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) {
+        Ok(None)
+    } else {
+        Err(error)
     }
 }
 
 #[cfg(windows)]
 fn unlock_file(file: &LockFile) {
-    use blaze_sys::windows::{Handle, fs::unlock_file_range};
+    use windows_sys::Win32::Storage::FileSystem::UnlockFile;
     use std::os::windows::io::AsRawHandle;
 
-    let _ = unlock_file_range(Handle::from_raw(file.as_raw_handle()), 0, 1);
+    let _ = unsafe { UnlockFile(file.as_raw_handle().cast(), 0, 0, 1, 0) };
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]

@@ -36,7 +36,21 @@ use bstd::path::Path;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ReadFileError {
     InvalidPath,
-    Os(blaze_sys::Errno),
+    Os(rustix::io::Errno),
+    OsUnlisted(u16),
+}
+
+fn os_errno(raw: u16) -> ReadFileError {
+    rustix::io::Errno::try_from_raw_os_error(i32::from(raw))
+        .map_or(ReadFileError::OsUnlisted(raw), ReadFileError::Os)
+}
+
+#[cfg(test)]
+#[test]
+fn bulk_os_errors_keep_unlisted_numbers_without_panicking() {
+    assert_eq!(os_errno(0), ReadFileError::OsUnlisted(0));
+    assert_eq!(os_errno(u16::MAX), ReadFileError::OsUnlisted(u16::MAX));
+    assert_eq!(os_errno(2), ReadFileError::Os(rustix::io::Errno::NOENT));
 }
 
 impl fmt::Display for ReadFileError {
@@ -44,6 +58,7 @@ impl fmt::Display for ReadFileError {
         match self {
             ReadFileError::InvalidPath => write!(f, "path is too long or contains a NUL byte"),
             ReadFileError::Os(errno) => write!(f, "{errno}"),
+            ReadFileError::OsUnlisted(raw) => write!(f, "unlisted OS error {raw}"),
         }
     }
 }
@@ -501,9 +516,9 @@ fn read_native_batch_lenient<W: bstd::error::Why>(
 ))]
 fn bulk_fs_error(err: BulkError, rel: &str) -> FsError {
     let kind = match err {
-        BulkError::Os { errno: blaze_sys::Errno::NoEnt, .. } => bstd::fs::FsKind::NotFound,
-        BulkError::Os { errno: blaze_sys::Errno::IsDir, .. } => bstd::fs::FsKind::IsADirectory,
-        BulkError::Os { errno: blaze_sys::Errno::NotDir, .. } => bstd::fs::FsKind::NotADirectory,
+        BulkError::Os { errno, .. } if i32::from(errno.raw()) == rustix::io::Errno::NOENT.raw_os_error() => bstd::fs::FsKind::NotFound,
+        BulkError::Os { errno, .. } if i32::from(errno.raw()) == rustix::io::Errno::ISDIR.raw_os_error() => bstd::fs::FsKind::IsADirectory,
+        BulkError::Os { errno, .. } if i32::from(errno.raw()) == rustix::io::Errno::NOTDIR.raw_os_error() => bstd::fs::FsKind::NotADirectory,
         other => bstd::fs::FsKind::Driver(std::format!("{rel}: {other}")),
     };
     FsError {
@@ -531,11 +546,11 @@ pub fn read_host_file_bytes<'a>(
         policy: SlabPolicy::TransparentHugePage,
     })
     .map_err(|err| match err {
-        BulkError::Os { errno, .. } => ReadFileError::Os(errno),
+        BulkError::Os { errno, .. } => os_errno(errno.raw()),
         BulkError::InvalidPath { .. } | BulkError::InvalidArg { .. } | BulkError::SlotOutOfRange { .. }
         | BulkError::BufferTooSmall { .. } | BulkError::OverlappingWrite { .. }
         | BulkError::ShortIoExhausted { .. } | BulkError::OutputMismatch { .. }
-        | BulkError::UnsupportedTarget { .. } => ReadFileError::Os(blaze_sys::Errno::NoMem),
+        | BulkError::UnsupportedTarget { .. } => ReadFileError::Os(rustix::io::Errno::NOMEM),
     })?;
     let mut stats = BulkStats::default();
     // The Mach-O signer extends this same buffer when it replaces a signature.
@@ -545,11 +560,11 @@ pub fn read_host_file_bytes<'a>(
     })
     .map_err(|err| match err {
         BulkError::InvalidPath { .. } => ReadFileError::InvalidPath,
-        BulkError::Os { errno, .. } => ReadFileError::Os(errno),
+        BulkError::Os { errno, .. } => os_errno(errno.raw()),
         BulkError::InvalidArg { .. } | BulkError::SlotOutOfRange { .. }
         | BulkError::BufferTooSmall { .. } | BulkError::OverlappingWrite { .. }
         | BulkError::ShortIoExhausted { .. } | BulkError::OutputMismatch { .. }
-        | BulkError::UnsupportedTarget { .. } => ReadFileError::Os(blaze_sys::Errno::Io),
+        | BulkError::UnsupportedTarget { .. } => ReadFileError::Os(rustix::io::Errno::IO),
     })?;
     record_bulk_stats(stats);
     Ok(out)

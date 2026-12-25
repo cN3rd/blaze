@@ -178,12 +178,11 @@ impl Jobserver {
         }
         #[cfg(unix)]
         {
-            use blaze_sys::posix::io::OpenFlags;
-            let flags = OpenFlags::CLOSE_ON_EXEC | OpenFlags::NO_FOLLOW;
+            let flags = libc::O_CLOEXEC | libc::O_NOFOLLOW;
             std::fs::DirBuilder::new().recursive(true).mode(0o700)
                 .create(&folder).map_err(io(&folder, "making the jobservers' folder"))?;
             let directory = OpenOptions::new().read(true)
-                .custom_flags(i32::from_ne_bytes((flags | OpenFlags::DIRECTORY).bits().to_ne_bytes()))
+                .custom_flags(flags | libc::O_DIRECTORY)
                 .open(&folder).map_err(io(&folder, "opening the jobservers' folder"))?;
             directory.set_permissions(std::fs::Permissions::from_mode(0o700))
                 .map_err(io(&folder, "making the jobservers' folder its owner's alone"))?;
@@ -195,11 +194,11 @@ impl Jobserver {
             let text = std::ffi::CString::new(fifo.as_bytes()).map_err(|error| {
                 io(&fifo, "encoding the fifo path")(IoError::new(ErrorKind::InvalidInput, error))
             })?;
-            blaze_sys::posix::proc::make_fifo(blaze_sys::Path::new(&text), 0o600)
-                .map_err(|errno| io(&fifo, "making the fifo")(std::io::Error::from_raw_os_error(i32::from(errno.raw()))))?;
+            rustix::fs::mkfifoat(rustix::fs::CWD, text.as_c_str(), rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR)
+                .map_err(|errno| io(&fifo, "making the fifo")(std::io::Error::from(errno)))?;
             // Read and write: an open of a fifo for one side alone waits for the other.
             let file = OpenOptions::new().read(true).write(true)
-                .custom_flags(i32::from_ne_bytes((flags | OpenFlags::NONBLOCK).bits().to_ne_bytes()))
+                .custom_flags(flags | libc::O_NONBLOCK)
                 .open(&fifo).map_err(io(&fifo, "opening the fifo"))?;
             let kind = file.metadata().map_err(io(&fifo, "looking at the opened fifo"))?;
             if !kind.file_type().is_fifo() {

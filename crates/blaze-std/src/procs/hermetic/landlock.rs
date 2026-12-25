@@ -3,11 +3,11 @@
 //!
 //! Made in the parent ([`prepare`]): a Landlock ruleset with one rule per plan rule (an
 //! `O_PATH` descriptor of the path, the rights of its access: a file gets file rights only), a
-//! seccomp filter (blaze-sys `linux::confine::build`: no socket of any family, no ptrace or
+//! seccomp filter (blaze-confine `linux::confine::build`: no socket of any family, no ptrace or
 //! other process's memory, no mount table or namespace change, no bpf, perf, io_uring or
 //! keyring; no new process unless the spec names a helper), and the resource limits (CPU
 //! seconds and address space from the budget, no core file). Entered in the child before
-//! `execve` by blaze-sys `linux::confine::enter`.
+//! `execve` by blaze-confine `linux::confine::enter`.
 //!
 //! Landlock's ABI: 3 or later is required (it handles truncation; older kernels would let a
 //! confined child truncate a granted file it may only read); older is
@@ -32,11 +32,11 @@ use blaze_own::{Alloc, SharedAlloc, Vec as OwnVec, planted::NoPlant};
 use blaze_sys::{
     Fd,
     linux::{
-        AccessFs, AccessNet, CWD, OpenFlags, OwnedFd, PathBeneath, RulesetAttr, SockFilter,
-        confine::{self, ChildConfine, Filter, MOST_FILTER, Resource, Rlimit},
+        AccessFs, AccessNet, CWD, OpenFlags, OwnedFd, PathBeneath, RulesetAttr,
         landlock_abi, landlock_add_rule_path, landlock_create_ruleset, openat, pread, readlinkat,
     },
 };
+use blaze_confine::linux::{SockFilter, confine::{self, ChildConfine, Filter, MOST_FILTER, Resource, Rlimit}};
 
 use super::inode_record::{
     DirInodeRecordIo, InodeRecord, InodeRecordIo, InodeRecordPlant, InodeStamp,
@@ -109,13 +109,13 @@ pub(super) struct Prepared {
 }
 
 impl Prepared {
-    /// What the child enters (blaze-sys `linux::confine::enter`).
+    /// What the child enters (blaze-confine `linux::confine::enter`).
     pub(super) fn confine(&self) -> ChildConfine<'_> {
         ChildConfine {
-            ruleset: self.ruleset.fd(),
+            ruleset: self.ruleset.fd().raw(),
             filter: self.filter.get(..self.filter_len).unwrap_or(&[]),
             limits: &self.limits,
-            exec_fd: self.exec_fd,
+            exec_fd: self.exec_fd.map(Fd::raw),
         }
     }
 }

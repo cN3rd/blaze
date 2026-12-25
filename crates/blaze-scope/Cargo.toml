@@ -52,7 +52,7 @@ leb128.workspace = true
 # resolve.rs: `OutputsRef`, a crate's build-script outputs read in place from their record, and
 # `cx::ScriptCx`, which lays them over the expansion host (`env!("OUT_DIR")`, `include!` of a
 # generated file). Path dep with `default-features = false` sheds the `runner` feature
-# (`blaze-spawn`, `blaze-git-fetch`, `serde_json`, `blaze-pins`).
+# (`blaze-git-fetch`, `serde_json`, `blaze-pins`).
 blaze-build-script = { path = "../blaze-build-script", default-features = false, optional = true }
 # resolve.rs: `FormatError`, why a record written does not read back.
 blaze-format.workspace = true

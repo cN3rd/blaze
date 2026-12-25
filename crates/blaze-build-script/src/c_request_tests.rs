@@ -9,7 +9,7 @@ use blaze_expand::seen::SeenRoot;
 use blaze_ids::ContentId;
 use blaze_own::cap::String;
 use blaze_own::{Alloc, DropWith, LinearGuard};
-use blaze_spawn::{Input, SpawnRequest, Tool, fixed_env};
+use crate::spawn::{Input, SpawnRequest, Tool, fixed_env};
 
 use crate::c_request::{CContext, CRequestError, to_spawn};
 

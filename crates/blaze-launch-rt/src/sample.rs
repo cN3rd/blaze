@@ -156,12 +156,15 @@ pub struct Direct;
 
 #[cfg(target_os = "linux")]
 pub(crate) fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
-    use blaze_sys::linux::{IoSliceMut, getpid, task::{RemoteSlice, process_vm_readv}};
-
     let mut word = [0; N];
-    let remote = RemoteSlice { base: usize::from_ne_bytes(at.to_ne_bytes()), len: N };
-    let n = process_vm_readv(getpid(), &mut [IoSliceMut::new(&mut word)], &[remote]);
-    (n == Ok(N)).then_some(word)
+    let local = libc::iovec { iov_base: word.as_mut_ptr().cast(), iov_len: N };
+    let remote = libc::iovec {
+        iov_base: core::ptr::without_provenance_mut(usize::from_ne_bytes(at.to_ne_bytes())),
+        iov_len: N,
+    };
+    // SAFETY: local is writable for N bytes; the kernel validates the remote numeric address.
+    let copied = unsafe { libc::process_vm_readv(rustix::process::getpid().as_raw_pid(), &local, 1, &remote, 1, 0) };
+    (copied == isize::try_from(N).ok()?).then_some(word)
 }
 
 #[cfg(target_os = "macos")]

@@ -1392,6 +1392,9 @@ const PROCESS_NAME_BYTES: [u8; 64] = build_process_name(BLAZE_VERSION, PROCESS_N
 
 fn set_versioned_process_name() {
     if let Ok(name) = core::ffi::CStr::from_bytes_until_nul(&PROCESS_NAME_BYTES) {
+        #[cfg(target_os = "linux")]
+        let _ = rustix::thread::set_name(name);
+        #[cfg(not(target_os = "linux"))]
         blaze_sys::set_process_name(name);
     }
 }

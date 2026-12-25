@@ -75,7 +75,7 @@ impl Cgroup {
         let mut path = spare.unwrap_or_default();
         path.clear();
         path.extend_from_slice(parent.as_os_str().as_bytes());
-        write!(path, "/blaze-{}-{n}", blaze_sys::posix::thread::getpid())?;
+        write!(path, "/blaze-{}-{n}", rustix::process::getpid().as_raw_pid())?;
         path.extend_from_slice(PROCS);
         let path = CString::from_vec_with_nul(path)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
@@ -548,7 +548,7 @@ fn ready(own: &Path) -> io::Result<()> {
             }
         }
         // alloc: once per process, finding and readying the parent cgroup.
-        write(&leaf.join("cgroup.procs"), blaze_sys::posix::thread::getpid().to_string().as_bytes())?;
+        write(&leaf.join("cgroup.procs"), rustix::process::getpid().as_raw_pid().to_string().as_bytes())?;
     }
     write(&subtree, b"+memory").map_err(|error| match error.raw_os_error() {
         Some(code) if code == i32::from(blaze_sys::Errno::Busy.raw()) => {

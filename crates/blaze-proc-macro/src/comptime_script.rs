@@ -2028,7 +2028,7 @@ pub fn run_traced_inproc<'a>(
         return Err(fail(format!("{}: expected a real directory", parent.display())));
     }
     #[cfg(unix)]
-    if dir_meta.mode() & 0o022 != 0 || dir_meta.uid() != blaze_sys::posix::thread::geteuid() {
+    if dir_meta.mode() & 0o022 != 0 || dir_meta.uid() != rustix::process::geteuid().as_raw() {
         return Err(fail(format!(
             "{}: untrusted library directory (uid {}, mode {:o})",
             parent.display(),
@@ -2277,10 +2277,10 @@ fn spawn_confined_child(
     _alloc: Alloc<'_>,
 ) -> Result<blaze_core::linked::Started, ComptimeScriptError> {
     use blaze_sys::linux::{
-        AccessFs, AccessNet, CWD, OpenFlags, PathBeneath, RulesetAttr, SockFilter,
-        confine::{self, ChildConfine, Filter, MOST_FILTER, Resource, Rlimit},
+        AccessFs, AccessNet, CWD, OpenFlags, PathBeneath, RulesetAttr,
         landlock_abi, landlock_add_rule_path, landlock_create_ruleset, openat,
     };
+    use blaze_confine::linux::{SockFilter, confine::{self, ChildConfine, Filter, MOST_FILTER, Resource, Rlimit}};
 
     const LEAST_ABI: u32 = 3;
     const SCOPES: u64 = 0b11;
@@ -2364,10 +2364,10 @@ fn spawn_confined_child(
         (Resource::Core, Rlimit { soft: 0, hard: 0 }),
     ];
     let confine = ChildConfine {
-        ruleset: ruleset.fd(),
+        ruleset: ruleset.fd().raw(),
         filter,
         limits: &limits,
-        exec_fd: Some(executable.fd()),
+        exec_fd: Some(executable.fd().raw()),
     };
 
     let command = blaze_core::Command {

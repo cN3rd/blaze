@@ -141,7 +141,7 @@ fn a_connection_of_another_user_is_refused_before_a_byte_is_read() {
     let root = root("peer");
     let at = Address::Unix(crate::some(FileName::new("blaze.sock")));
     let socket = root.join("blaze.sock");
-    let own = blaze_sys::posix::thread::geteuid();
+    let own = rustix::process::geteuid().as_raw();
     let mut listener = crate::ok(listen(&root, &at, &crate::sockopt::Tcp::DEFAULT));
 
     // Foreign: the listener answers another uid alone.

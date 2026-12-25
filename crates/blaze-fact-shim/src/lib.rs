@@ -6,7 +6,7 @@
 //! and its arguments; it never runs the host machine's tools.
 //!
 //! Lives in its own minimal crate so building `blaze-fact-shim` depends only on
-//! `blaze-build-script`, `blaze-core`, `const-hex`, `blaze-ids`, `blaze-own`, and `blaze-sys`
+//! `blaze-build-script`, `blaze-core`, `const-hex`, `blaze-ids`, `blaze-own`, and `rustix`
 //! (zero `blaze-cli`, `blaze-proc-macro`, `blaze-http`, `rustls`, or `ring`).
 
 // #![blaze::host_glue]
@@ -21,7 +21,6 @@ use core::time::Duration;
 use std::{
     io::Read as _,
     os::{
-        fd::AsRawFd as _,
         unix::fs::{FileTypeExt as _, OpenOptionsExt as _, PermissionsExt as _},
     },
 };
@@ -45,19 +44,11 @@ use blaze_build_script::{
     probe_check,
 };
 #[cfg(unix)]
-use blaze_core::wait::{Clock as _, Deadline, Monotonic, Waited, readable};
+use blaze_core::wait::{Clock as _, Deadline, Monotonic};
 use blaze_ids::ContentId;
 use blaze_own::blaze_int::Cast;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, FixedVec, Heap, LinearGuard};
-#[cfg(unix)]
-use blaze_sys::{
-    Fd,
-    posix::{
-        io::{OpenFlags, PollEvents, PollFd},
-        proc::{make_fifo, stat_fd},
-    },
-};
 
 /// Receipt prefix for versioned pkg-config reply digests in the native fact log.
 pub const REPLY_V1: &str = "pkg-config-reply-v1\n";
@@ -69,9 +60,7 @@ pub const MAX_PROBE_SNIPPET_BYTES: u64 = Cast::<usize, u64>::widen(PROBE_READ_LI
 #[cfg(unix)]
 const RPC_DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 #[cfg(unix)]
-const NONBLOCK_CLOEXEC: core::ffi::c_int = core::ffi::c_int::from_ne_bytes(
-    OpenFlags::NONBLOCK.with(OpenFlags::CLOSE_ON_EXEC).bits().to_ne_bytes(),
-);
+const NONBLOCK_CLOEXEC: core::ffi::c_int = libc::O_NONBLOCK | libc::O_CLOEXEC;
 
 /// Returns whether `subject` is a `pkg-config` fact subject.
 pub fn pkg_config(subject: &str) -> bool {
@@ -111,10 +100,8 @@ pub fn format_rustc_subject(args: &[&str]) -> std::string::String {
 /// Creates a `0600` POSIX FIFO at `path`.
 #[cfg(unix)]
 pub fn make_fifo_path(path: &str) -> io::Result<()> {
-    let cstr = std::ffi::CString::new(path.as_bytes())
-        .map_err(|cause| io::Error::new(io::ErrorKind::InvalidInput, cause))?;
-    make_fifo(blaze_sys::Path::new(&cstr), 0o600)
-        .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
+    rustix::fs::mkfifoat(rustix::fs::CWD, path, rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR)
+        .map_err(io::Error::from)?;
     if let Err(cause) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
         if let Err(cleanup) = std::fs::remove_file(path) {
             return Err(io::Error::new(cause.kind(), format!("setting FIFO permissions: {cause}, removing {path}: {cleanup}")));
@@ -209,9 +196,8 @@ fn read_probe(reader: impl io::Read, cap: usize, out: &mut CapVec<u8>) -> io::Re
 fn stdout_is_read() -> io::Result<bool> {
     const S_IFMT: u32 = 0o170000;
     const S_IFCHR: u32 = 0o020000;
-    let st = stat_fd(Fd::new(1))
-        .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
-    Ok((u32::from(st.st_mode) & S_IFMT) != S_IFCHR)
+    let st = rustix::fs::fstat(std::io::stdout()).map_err(io::Error::from)?;
+    Ok((st.st_mode & S_IFMT) != S_IFCHR)
 }
 
 /// Typed failure reading or decoding `<folder>/rpc/ready`.
@@ -360,7 +346,7 @@ pub fn rpc_ask_rustc_probe<'a>(
         let mut options = std::fs::OpenOptions::new();
         options
             .mode(0o600)
-            .custom_flags(core::ffi::c_int::from_ne_bytes(OpenFlags::CLOSE_ON_EXEC.bits().to_ne_bytes()));
+            .custom_flags(libc::O_CLOEXEC);
         match options.write(true).create_new(true).open(&path) {
             Ok(mut f) => {
                 if let Err(e) = f.write_all(req_bytes.as_slice()) {
@@ -424,18 +410,26 @@ pub fn rpc_ask_rustc_probe<'a>(
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return fail_pending(&format!("reading reply FIFO: {e}")),
         }
-        let mut fds = [PollFd::new(Fd::new(reply_fifo.as_raw_fd()), PollEvents::IN)];
-        match readable("blaze-fact-shim waiting for parent probe RPC reply", &mut fds, Some(deadline), &clock) {
-            Ok(Waited::Ready(_)) => {
-                let found = fds[0].found();
-                if found.contains(PollEvents::ERR) || found.contains(PollEvents::NVAL) {
+        let left = deadline.left(clock.now());
+        let poll_timeout = rustix::time::Timespec::try_from(left)
+            .map_err(|error| io::Error::other(format!("probe RPC timeout is not representable: {error}")));
+        let poll_timeout = match poll_timeout {
+            Ok(timeout) => timeout,
+            Err(error) => return fail_pending(&error.to_string()),
+        };
+        let mut fds = [rustix::event::PollFd::new(&reply_fifo, rustix::event::PollFlags::IN)];
+        match rustix::event::poll(&mut fds, Some(&poll_timeout)) {
+            Ok(ready) if ready > 0 => {
+                let found = fds[0].revents();
+                if found.intersects(rustix::event::PollFlags::ERR | rustix::event::PollFlags::NVAL) {
                     return fail_pending("reply FIFO reported poll error");
                 }
                 continue;
             }
-            Ok(Waited::Deadline) => {
+            Ok(_) if deadline.passed(clock.now()) => {
                 return fail_pending(&format!("timed out after {} ms waiting for parent ProbeChecker", timeout.as_millis()));
             }
+            Ok(_) | Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => continue,
             Err(e) => return fail_pending(&format!("waiting on reply FIFO: {e}")),
         }
     }

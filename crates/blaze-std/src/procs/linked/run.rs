@@ -198,7 +198,7 @@ pub trait RunChild: Sized {
         want_read: bool,
         want_write: bool,
         wake: Option<&WakePipe>,
-        _extra_read: Option<blaze_sys::Fd>,
+        _extra_read: Option<i32>,
         deadline: Deadline,
     ) -> Result<PollReady, RunError> {
         let (channel, woken) = self.wait_ready_or_wake(want_read, want_write, wake, deadline)?;
@@ -425,7 +425,7 @@ impl Spawner {
     ///
     /// When `sandbox.unwound_channel` is true, also inherits a launcher-owned unwind channel on
     /// [`UNWOUND_FD`] and returns its parent end. The launcher itself enters the Linux test
-    /// sandbox (`blaze_sys::linux::confine::enter_test_sandbox`: user/net/ipc/mount namespaces,
+    /// sandbox (`blaze_confine::linux::confine::enter_test_sandbox`: user/net/ipc/mount namespaces,
     /// read-only root with writable `$TMPDIR`, capability drop, `RLIMIT_CORE=0`, Landlock ABI >= 6,
     /// and seccomp) while single-threaded before starting its control thread or loading guest code
     /// (`test.md`, piece 9). Refused steps fail closed; the test never runs unsandboxed (rule 9).
@@ -672,7 +672,7 @@ impl RunChild for Served {
         want_read: bool,
         want_write: bool,
         wake: Option<&WakePipe>,
-        extra_read: Option<blaze_sys::Fd>,
+        extra_read: Option<i32>,
         deadline: Deadline,
     ) -> Result<PollReady, RunError> {
         let rest = &self.run.rest;
@@ -890,7 +890,7 @@ impl RunChild for Served {
         _want_read: bool,
         _want_write: bool,
         _wake: Option<&WakePipe>,
-        _extra_read: Option<blaze_sys::Fd>,
+        _extra_read: Option<i32>,
         _deadline: Deadline,
     ) -> Result<PollReady, RunError> {
         match self.never {}

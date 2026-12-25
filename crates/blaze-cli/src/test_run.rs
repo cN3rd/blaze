@@ -46,7 +46,7 @@
 //! never prints in an order the pipe's timing chose.
 //!
 //! **Refused by name, never guessed.** On a host with no test sandbox (`Host::Other`; macOS
-//! uses Seatbelt and Linux uses `blaze_sys::linux::confine::enter_test_sandbox` via
+//! uses Seatbelt and Linux uses `blaze_confine::linux::confine::enter_test_sandbox` via
 //! `test_sandbox.rs` and `start_served_test`), every run is answered [`CannotRun::NoSandbox`]
 //! without starting anything (rule 9). A suite whose program the code builder cannot build is
 //! answered per test by what [`Zygotes::start`] says ([`Unbuilt`], this build's only zygote

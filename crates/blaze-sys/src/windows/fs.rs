@@ -1009,7 +1009,7 @@ fn change_lock(file: Handle, offset: u64, len: u64, lock: Option<LOCK_FILE_FLAGS
 // #[blaze::nopanic]
 fn finish_lock<
 // #[blaze::noalloc]
- 
+
 // #[blaze::nopanic]
  F: FnOnce() -> Result<(), WinError>>(
     result: Result<(), WinError>,

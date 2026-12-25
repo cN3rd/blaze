@@ -58,19 +58,15 @@ impl RootDir {
 #[cfg(unix)]
 fn open_dir_fd(path: &Path) -> io::Result<OwnedFd> {
     super::with_c_path(path, |cpath| {
-        let flags = sys_io::OpenFlags::READ | sys_io::OpenFlags::DIRECTORY | sys_io::OpenFlags::CLOSE_ON_EXEC;
+        let flags = rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::CLOEXEC;
         let mut interrupted = 0;
         loop {
-            match sys_io::open(SysPath::new(cpath), flags, 0) {
-                Ok(fd) => {
-                    #[expect(unsafe_code, reason = "transferring sole ownership of freshly opened directory fd from blaze-sys")]
-                    // SAFETY: `sys_io::open` returned a freshly opened descriptor owned exclusively by `fd`.
-                    return Ok(unsafe { OwnedFd::from_raw_fd(fd.into_raw()) });
-                }
-                Err(Errno::Intr) if interrupted < INTERRUPTS_MOST => {
+            match rustix::fs::open(cpath, flags, rustix::fs::Mode::empty()) {
+                Ok(fd) => return Ok(fd),
+                Err(rustix::io::Errno::INTR) if interrupted < INTERRUPTS_MOST => {
                     interrupted += 1;
                 }
-                Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+                Err(errno) => return Err(errno.into()),
             }
         }
     })

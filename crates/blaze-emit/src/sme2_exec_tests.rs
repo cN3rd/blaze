@@ -27,10 +27,16 @@ fn map_kernel( code: cap::Vec<u8>, name: &str, alloc: Alloc<'_>) -> Executable {
 }
 
 fn has_macos_feature(name: &core::ffi::CStr) -> bool {
-    match blaze_sys::macos::sysctl_u32(name) {
-        Ok(Some(value)) => value != 0,
-        Ok(None) => false,
-        Err(error) => panic!("cannot query {name:?} for SME2 execution: {error:?}"),
+    let mut value = 0u32;
+    let mut len = core::mem::size_of_val(&value);
+    // SAFETY: name is NUL-terminated and the output buffer is live and sized.
+    let result = unsafe { libc::sysctlbyname(name.as_ptr(), (&raw mut value).cast(), &raw mut len, core::ptr::null_mut(), 0) };
+    if result == 0 && len == core::mem::size_of_val(&value) {
+        value != 0
+    } else if std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT) {
+        false
+    } else {
+        panic!("cannot query {name:?} for SME2 execution: {}", std::io::Error::last_os_error())
     }
 }
 

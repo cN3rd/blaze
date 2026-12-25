@@ -22,14 +22,11 @@ use crate::{Command, Sandbox, wait::Monotonic};
 pub use crate::linked_types::{Input, Output, ParentDeath, Streams};
 
 /// A child's confinement, entered in the child before its program runs (D177): DATA the parent
-/// made, never a closure. On Linux blaze-sys's [`blaze_sys::linux::confine::ChildConfine`]
-/// (a Landlock ruleset, a seccomp filter, resource limits), built by blaze-sys, carried here
-/// and run by the child of `spawn.rs` through `blaze_sys::linux::confine::enter`. The type is
-/// blaze-sys's because blaze-sys builds the filter and is the one crate below both blaze-core
-/// (which runs it) and bstd (which asks for it); blaze-core already depends on blaze-sys on
-/// Linux and macOS and gains no dependency.
+/// made, never a closure. On Linux [`blaze_confine::linux::confine::ChildConfine`]
+/// holds a Landlock ruleset, seccomp filter and resource limits built by blaze-confine.
+/// The child of `spawn.rs` enters it before executing its program.
 #[cfg(target_os = "linux")]
-pub use blaze_sys::linux::confine::ChildConfine;
+pub use blaze_confine::linux::confine::ChildConfine;
 
 /// Elsewhere none can be made: the type has no value, so a `Some` does not compile. macOS's
 /// confinement is Seatbelt, which `posix_spawn` cannot apply: no public spawn attribute takes a
@@ -128,7 +125,7 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
     let spawned = super::super::spawn::streams::spawn_streams(&program, &start).map_err(|error| match error {
         super::super::spawn::StartError::Io(error) => refuse(LinkOp::Spawn, os_of(&error)),
         #[cfg(target_os = "linux")]
-        super::super::spawn::StartError::Confine { step, errno } => refuse(LinkOp::Confine(step), i32::from(errno.raw())),
+        super::super::spawn::StartError::Confine { step, errno } => refuse(LinkOp::Confine(step), errno.raw_os_error()),
     })?;
     drop(copies);
     let run = super::super::RUNS.fetch_add(1, Ordering::Relaxed);
@@ -199,7 +196,7 @@ pub fn start_detached(command: &Command) -> Result<u32, LinkError> {
     let spawned = super::super::spawn::streams::spawn_streams(&program, &start).map_err(|error| match error {
         super::super::spawn::StartError::Io(error) => refuse(LinkOp::Spawn, os_of(&error)),
         #[cfg(target_os = "linux")]
-        super::super::spawn::StartError::Confine { step, errno } => refuse(LinkOp::Confine(step), i32::from(errno.raw())),
+        super::super::spawn::StartError::Confine { step, errno } => refuse(LinkOp::Confine(step), errno.raw_os_error()),
     })?;
     Ok(u32::try_from(spawned.pid).unwrap_or(0))
 }
@@ -329,7 +326,7 @@ mod tests {
     fn start_detached_starts_child_in_new_session_with_null_stdio() {
         let pid = crate::ok(start_detached(&sh("exec sleep 30")));
         assert!(pid > 0, "detached child has a positive pid: {pid}");
-        let child_pid = crate::ok(blaze_sys::posix::types::pid_t::try_from(pid));
+        let child_pid = crate::ok(libc::pid_t::try_from(pid));
         let sid = crate::ok(blaze_sys::posix::thread::getsid(child_pid));
         let own_sid = crate::ok(blaze_sys::posix::thread::getsid(0));
         // Clean up the test child immediately before asserting so no process is leaked on failure.

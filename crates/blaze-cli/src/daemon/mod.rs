@@ -54,7 +54,7 @@ fn current_exe_build_id(version: &str) -> io::Result<String> {
 }
 
 fn owned(meta: &Metadata) -> io::Result<()> {
-    if meta.uid() != blaze_sys::posix::thread::geteuid() {
+    if meta.uid() != rustix::process::geteuid().as_raw() {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "foreign blazed endpoint"));
     }
     Ok(())

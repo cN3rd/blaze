@@ -1386,28 +1386,19 @@ pub(crate) const EVICT_NEEDS: &str = "the store's pool cannot give its pages bac
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cold]
 pub(crate) fn system_release() -> SystemRelease {
-    SystemRelease(blaze_sys::posix::thread::system_name())
+    SystemRelease(rustix::system::uname())
 }
 
 /// `uname`'s answer, shown as its `sysname` and `release` ([`system_release`]).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) struct SystemRelease(Result<blaze_sys::posix::thread::utsname, blaze_sys::Errno>);
+pub(crate) struct SystemRelease(rustix::system::Uname);
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl core::fmt::Display for SystemRelease {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let Ok(name) = &self.0 else { return f.write_str("a kernel uname does not name") };
-        #[cfg(target_os = "linux")]
-        let (sysname, release) = (name.sysname.iter().copied(), name.release.iter().copied());
-        // `c_char` is a byte: each is shown as the byte it is.
-        #[cfg(target_os = "macos")]
-        let (sysname, release) = (
-            name.sysname.iter().flat_map(|c| c.to_ne_bytes()),
-            name.release.iter().flat_map(|c| c.to_ne_bytes()),
-        );
-        nul_ended(f, sysname)?;
+        nul_ended(f, self.0.sysname().to_bytes().iter().copied())?;
         f.write_str(" ")?;
-        nul_ended(f, release)
+        nul_ended(f, self.0.release().to_bytes().iter().copied())
     }
 }
 

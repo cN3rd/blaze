@@ -263,7 +263,6 @@ extern "C" fn entry() -> ! {
 ))]
 mod arch {
     use core::ptr;
-    use std::io::Write;
 
     use super::Shared;
 
@@ -322,26 +321,14 @@ mod arch {
 
     /// A mapped stack with an inaccessible guard page below it.
     pub(super) struct Stack {
-        base: ptr::NonNull<u8>,
-        len: usize,
+        mapping: Option<memmap2::MmapMut>,
         /// The stack pointer of the first switch into it.
         first: *mut u8,
     }
 
     impl Stack {
         pub(super) fn new(size: usize) -> Result<Stack, String> {
-            #[cfg(target_os = "macos")]
-            let page = blaze_sys::facts::Aux::from_system()
-                .map_err(|error| format!("blaze-check: reading page size: {error}"))?
-                .page_size();
-            #[cfg(target_os = "linux")]
-            let page = match blaze_sys::linux::auxv::prctl_get_auxv(&mut []) {
-                Ok(_) => blaze_sys::facts::Aux::from_prctl(),
-                Err(blaze_sys::Errno::Inval) => blaze_sys::facts::Aux::from_proc(),
-                Err(errno) => Err(blaze_sys::facts::AuxError::Prctl(errno)),
-            }
-            .map_err(|error| format!("blaze-check: reading page size: {error}"))?
-            .page_size();
+            let page = rustix::param::page_size();
             if page < 16 || !page.is_power_of_two() {
                 return Err(format!("blaze-check: invalid page size {page}"));
             }
@@ -351,27 +338,14 @@ mod arch {
                 .and_then(|usable| usable.checked_add(page))
                 .filter(|len| isize::try_from(*len).is_ok())
                 .ok_or("blaze-check: coroutine stack size overflow")?;
-            // SAFETY: this asks for a fresh private anonymous mapping at a kernel-chosen
-            // address, and no references into the range exist before this call.
-            let base = unsafe {
-                blaze_sys::posix::io::mmap(
-                    None,
-                    len,
-                    blaze_sys::posix::io::Prot::READ | blaze_sys::posix::io::Prot::WRITE,
-                    blaze_sys::posix::io::MapFlags::PRIVATE | blaze_sys::posix::io::MapFlags::ANONYMOUS,
-                    None,
-                    0,
-                )
-            }
-            .map_err(|error| format!("blaze-check: mapping a {len}-byte coroutine stack: {error}"))?;
-            // Own the mapping before any further failure, including guard setup.
-            let mut stack = Stack { base, len, first: ptr::null_mut() };
+            let mut mapping = memmap2::MmapMut::map_anon(len)
+                .map_err(|error| format!("blaze-check: mapping a {len}-byte coroutine stack: {error}"))?;
+            let base = mapping.as_mut_ptr();
             // SAFETY: the first page belongs exclusively to this fresh, unused mapping.
-            let guarded = unsafe {
-                blaze_sys::posix::io::mprotect(base, page, blaze_sys::posix::io::Prot::NONE)
-            };
+            let guarded = unsafe { rustix::mm::mprotect(base.cast(), page, rustix::mm::MprotectFlags::empty()) };
             guarded.map_err(|error| format!("blaze-check: protecting a coroutine stack's guard page: {error}"))?;
-            let top = base.as_ptr().wrapping_add(len);
+            let mut stack = Stack { mapping: Some(mapping), first: ptr::null_mut() };
+            let top = base.wrapping_add(len);
             // SAFETY: both base and length are page-aligned, hence 16-aligned. The
             // final 64 KiB below this one-past pointer are writable and unaliased.
             stack.first = unsafe { first_frame(top) };
@@ -379,23 +353,8 @@ mod arch {
         }
 
         pub(super) fn leak(&mut self) {
-            self.len = 0;
-        }
-    }
-
-    impl Drop for Stack {
-        fn drop(&mut self) {
-            if self.len != 0 {
-                // SAFETY: the original whole mapping, either unused or idle. Drop of a
-                // suspended job sets len to zero before this destructor runs.
-                if let Err(error) = unsafe { blaze_sys::posix::io::munmap(self.base, self.len) } {
-                    // A failed diagnostic must not panic during unwinding.
-                    drop(writeln!(
-                        std::io::stderr(),
-                        "blaze-check: unmapping a {}-byte coroutine stack: {error}",
-                        self.len
-                    ));
-                }
+            if let Some(mapping) = self.mapping.take() {
+                std::mem::forget(mapping);
             }
         }
     }
@@ -527,8 +486,7 @@ mod arch {
     use core::{cell::Cell, ffi::c_void, ptr};
     use std::io::Write;
 
-    use blaze_sys::windows::WinError;
-    use blaze_sys::windows::threading::{
+    use windows_sys::Win32::System::Threading::{
         ConvertFiberToThread, ConvertThreadToFiberEx, CreateFiberEx, DeleteFiber, IsThreadAFiber,
         SwitchToFiber,
     };
@@ -604,7 +562,7 @@ mod arch {
                 CreateFiberEx(0, size, FIBER_FLAG_FLOAT_SWITCH, Some(fiber_entry), ptr::null())
             };
             if fiber.is_null() {
-                return Err(format!("blaze-check: making a coroutine fiber: {}", WinError::last()));
+                return Err(format!("blaze-check: making a coroutine fiber: {}", std::io::Error::last_os_error()));
             }
             Ok(Stack { fiber })
         }
@@ -631,13 +589,13 @@ mod arch {
     impl Host {
         pub(crate) fn new() -> Result<Host, String> {
             // SAFETY: asks whether this thread is a fiber already.
-            if unsafe { IsThreadAFiber() }.is_true() {
+            if unsafe { IsThreadAFiber() } != 0 {
                 return Err(String::from("blaze-check: a model runs on a thread that is already a fiber"));
             }
             // SAFETY: converts this thread, which is not a fiber, into one.
             let fiber = unsafe { ConvertThreadToFiberEx(ptr::null(), FIBER_FLAG_FLOAT_SWITCH) };
             if fiber.is_null() {
-                return Err(format!("blaze-check: making the model's thread a fiber: {}", WinError::last()));
+                return Err(format!("blaze-check: making the model's thread a fiber: {}", std::io::Error::last_os_error()));
             }
             HOST.with(|cell| cell.set(fiber));
             Ok(Host { _thread_bound: core::marker::PhantomData })
@@ -648,8 +606,8 @@ mod arch {
         fn drop(&mut self) {
             HOST.with(|cell| cell.set(ptr::null_mut()));
             // SAFETY: this non-Send guard owns the conversion and outlives all resumes.
-            if !unsafe { ConvertFiberToThread() }.is_true() {
-                let error = WinError::last();
+            if unsafe { ConvertFiberToThread() } == 0 {
+                let error = std::io::Error::last_os_error();
                 // A failed diagnostic must not panic during unwinding.
                 drop(writeln!(
                     std::io::stderr(),

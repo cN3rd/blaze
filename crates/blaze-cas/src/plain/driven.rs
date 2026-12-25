@@ -1746,14 +1746,13 @@ impl PidCheck for OsPidCheck {
             if pid_i32 <= 0 {
                 return PidLiveness::Dead;
             }
-            match blaze_sys::posix::signal::kill(pid_i32, 0) {
-                Ok(()) | Err(blaze_sys::Errno::Perm) => PidLiveness::Alive,
-                Err(blaze_sys::Errno::Srch) => PidLiveness::Dead,
-                Err(other) => {
-                    // Any errno other than EPERM/ESRCH (e.g. EINVAL) leaves liveness indeterminate.
-                    let _: blaze_sys::Errno = other;
-                    PidLiveness::Unknown
-                }
+            let Some(pid) = rustix::process::Pid::from_raw(pid_i32) else {
+                return PidLiveness::Unknown;
+            };
+            match rustix::process::test_kill_process(pid) {
+                Ok(()) | Err(rustix::io::Errno::PERM) => PidLiveness::Alive,
+                Err(rustix::io::Errno::SRCH) => PidLiveness::Dead,
+                Err(_) => PidLiveness::Unknown,
             }
         }
         #[cfg(not(unix))]
@@ -1782,11 +1781,14 @@ pub fn lower_this_thread() -> Result<(), StoreError> {
     }
     #[cfg(target_os = "linux")]
     {
-        if let Err(errno) = blaze_sys::posix::proc::set_nice(19) {
-            return Err(StoreError::Os { call: "setpriority(PRIO_PROCESS, 0, 19)", what: "the calling thread", errno: i32::from(errno.raw()) });
+        if let Err(errno) = rustix::process::setpriority_process(None, 19) {
+            return Err(StoreError::Os { call: "setpriority(PRIO_PROCESS, 0, 19)", what: "the calling thread", errno: errno.raw_os_error() });
         }
-        if let Err(errno) = blaze_sys::linux::task::ioprio_set(blaze_sys::linux::task::IoPriority::IDLE) {
-            return Err(StoreError::Os { call: "ioprio_set(IOPRIO_CLASS_IDLE)", what: "the calling thread", errno: i32::from(errno.raw()) });
+        // rustix does not expose ioprio_set. IOPRIO_WHO_PROCESS=1 with who=0
+        // targets this thread, and class IDLE=3 occupies the high three bits.
+        let result = unsafe { libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13) };
+        if result < 0 {
+            return Err(StoreError::Os { call: "ioprio_set(IOPRIO_CLASS_IDLE)", what: "the calling thread", errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO) });
         }
     }
     Ok(())
@@ -1816,7 +1818,7 @@ fn exclude_from_backup(dir: &Path) -> Result<(), StoreError> {
         // SAFETY: `file` keeps its descriptor open for this call, `NAME` is a static C string, and
         // passing a null buffer with size 0 queries the attribute's presence/length without writing.
         let existing = unsafe {
-            blaze_sys::posix::proc::fgetxattr(file.as_raw_fd(), NAME.as_ptr(), core::ptr::null_mut(), 0, 0, 0)
+            libc::fgetxattr(file.as_raw_fd(), NAME.as_ptr(), core::ptr::null_mut(), 0, 0, 0)
         };
         if existing < 0 {
             let err = std::io::Error::last_os_error();
@@ -1831,7 +1833,7 @@ fn exclude_from_backup(dir: &Path) -> Result<(), StoreError> {
             })?;
             // SAFETY: both strings are NUL-terminated and live across the call; `VALUE` is
             // `VALUE.len()` bytes; position 0, no options.
-            let rc = unsafe { blaze_sys::posix::proc::setxattr(path.as_ptr(), NAME.as_ptr(), VALUE.as_ptr().cast(), VALUE.len(), 0, 0) };
+            let rc = unsafe { libc::setxattr(path.as_ptr(), NAME.as_ptr(), VALUE.as_ptr().cast(), VALUE.len(), 0, 0) };
             if rc != 0 {
                 return Err(os("setxattr(com.apple.metadata:com_apple_backup_excludeItem)", "the plain store's directory", &std::io::Error::last_os_error()));
             }
@@ -1869,17 +1871,20 @@ fn boot() -> Result<Option<u64>, StoreError> {
     #[cfg(target_os = "macos")]
     let id: Option<Vec<u8>> = {
         let mut buf = [0u8; 64];
-        match blaze_sys::posix::thread::sysctl_bytes(c"kern.bootsessionuuid", &mut buf) {
-            Ok(Some(len)) => {
+        let mut len = buf.len();
+        // SAFETY: name is NUL-terminated and the buffer is writable for len bytes.
+        let result = unsafe { libc::sysctlbyname(c"kern.bootsessionuuid".as_ptr(), buf.as_mut_ptr().cast(), &raw mut len, core::ptr::null_mut(), 0) };
+        match result {
+            0 => {
                 let id = buf.get(..len).ok_or(StoreError::Other { what: "boot session UUID exceeds the sysctl buffer" })?;
                 Some(id.to_vec())
             }
-            Ok(None) => None,
-            Err(errno) => {
+            _ if std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT) => None,
+            _ => {
                 return Err(StoreError::Os {
                     call: "sysctlbyname(kern.bootsessionuuid)",
                     what: "the machine's boot id",
-                    errno: i32::from(errno.raw()),
+                    errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
                 });
             }
         }
@@ -2840,7 +2845,7 @@ mod macos_backup_exclusion_tests {
         // SAFETY: `fd` stays open and `NAME` is a static C string. The synchronous call has
         // exclusive access to all `capacity` bytes of `buf` and retains no pointer.
         let got = unsafe {
-            blaze_sys::posix::proc::fgetxattr(fd.as_raw_fd(), NAME.as_ptr(), buf.as_mut_ptr().cast(), capacity, 0, 0)
+            libc::fgetxattr(fd.as_raw_fd(), NAME.as_ptr(), buf.as_mut_ptr().cast(), capacity, 0, 0)
         };
         assert_eq!(got, must_ok(isize::try_from(VALUE.len()), "value len"), "Time Machine xattr length must match");
         assert_eq!(&buf[..VALUE.len()], VALUE, "Time Machine xattr value must match tmutil binary plist");

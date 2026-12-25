@@ -2348,9 +2348,7 @@ impl Drop for DecWaiter<'_> {
 #[inline]
 fn yield_thread() {
     #[cfg(unix)]
-    if blaze_sys::posix::proc::sched_yield().is_err() {
-        core::hint::spin_loop();
-    }
+    std::thread::yield_now();
     #[cfg(windows)]
     blaze_sys::windows::threading::switch_to_thread();
     #[cfg(not(any(unix, windows)))]

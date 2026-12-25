@@ -47,6 +47,7 @@ pub mod busy;
 pub mod chan;
 extern crate alloc;
 pub mod host_port;
+pub mod host_telemetry;
 pub mod url;
 #[cfg(test)]
 mod url_tests;

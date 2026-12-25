@@ -13,7 +13,7 @@
 use std::{io, time::Duration};
 
 use blaze_mem::{Slab, Tag as MemTag};
-use blaze_sys::{Errno, posix::types::pid_t};
+use libc::pid_t;
 use parking_lot::{Mutex, MutexGuard, Condvar};
 
 /// How often the footprint is read: a process faulting pages in as fast as it can gets tens of
@@ -173,7 +173,7 @@ fn check(entry: &mut Entry) {
             }
         }
         // Gone: there is nothing left to hold.
-        Err(error) if error.raw_os_error() == Some(i32::from(Errno::Srch.raw())) => entry.done = true,
+        Err(error) if error.raw_os_error() == Some(libc::ESRCH) => entry.done = true,
         // Its footprint cannot be read, so its limit cannot be held: it does not run on.
         Err(_) => {
             crate::raw::kill(entry.pid);
@@ -194,7 +194,7 @@ fn footprint(pid: pid_t) -> io::Result<Usage> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_sys::posix::{proc, signal::SIGKILL};
+    use libc::{self as proc, SIGKILL};
     use super::{Watch, entries, pid_t};
 
     /// A shell running `script`, by its pid: a driver holds a process by its pid and reaps it

@@ -6,12 +6,9 @@
 //! - [`VerifiedBundleProof`] reports boot marker reuse. The run-mode proof separately
 //!   owns and authenticates the bytes that will be executed, even on marker hits.
 
-use core::ptr::NonNull;
-
 use blaze_export::bundle::{BundleError, Trailer};
-use blaze_sys::posix::io::OwnedFd;
-use blaze_sys::posix::{io, proc, thread};
-use blaze_sys::{Errno, Fd, Path as SysPath};
+use rustix::{fd::{AsFd, OwnedFd}, fs, io::Errno};
+use std::{ffi::OsStr, os::{fd::AsRawFd, unix::ffi::OsStrExt}};
 
 const MARKER_MAGIC: [u8; 8] = *b"BZBV01\0\0";
 const MARKER_MAC_DOMAIN: &str = "blaze bundle verified marker mac 1";
@@ -22,24 +19,27 @@ const MARKER_LEN: usize = 8 + 16 + 8 * 7 + 8 + 16;
 
 /// Owned read-only bundle bytes, unmapped on drop.
 pub struct MmapBundleSlice {
-    map_ptr: NonNull<u8>,
-    map_len: usize,
+    map: memmap2::Mmap,
+}
+
+fn map_error(error: std::io::Error) -> Errno {
+    error.raw_os_error().map_or(Errno::IO, Errno::from_raw_os_error)
 }
 
 /// Fill the entire extent even across short reads. EOF after stat means the
 /// file changed underneath us, so the zero-filled tail must never be exposed.
-fn pread_exact(fd: Fd, bytes: &mut [u8], offset: u64) -> Result<(), Errno> {
+fn pread_exact(fd: impl AsFd, bytes: &mut [u8], offset: u64) -> Result<(), Errno> {
     let mut done = 0;
     while done < bytes.len() {
-        let at = offset.checked_add(crate::wide(done)).ok_or(Errno::Inval)?;
+        let at = offset.checked_add(crate::wide(done)).ok_or(Errno::INVAL)?;
         // Darwin limits a single read to INT_MAX bytes.
         let count = (bytes.len() - done).min(blaze_own::blaze_int::Cast::<u32, usize>::widen(i32::MAX.cast_unsigned()));
-        let chunk = bytes.get_mut(done..done + count).ok_or(Errno::Inval)?;
-        match io::pread(fd, chunk, at) {
-            Ok(0) => return Err(Errno::Io),
+        let chunk = bytes.get_mut(done..done + count).ok_or(Errno::INVAL)?;
+        match rustix::io::pread(fd.as_fd(), chunk, at) {
+            Ok(0) => return Err(Errno::IO),
             Ok(n) if n <= count => done += n,
-            Ok(_) => return Err(Errno::Io),
-            Err(Errno::Intr) => continue,
+            Ok(_) => return Err(Errno::IO),
+            Err(Errno::INTR) => continue,
             Err(err) => return Err(err),
         }
     }
@@ -51,37 +51,28 @@ impl MmapBundleSlice {
     /// The offset need not be aligned. The descriptor may close after this returns.
     /// Concurrent writes may yield a mixture of versions, so verify the resulting bytes.
     pub fn map_fd(
-        fd: Fd,
+        fd: &impl AsFd,
         payload_offset: u64,
         payload_len: usize,
         page_size: usize,
     ) -> Result<Self, Errno> {
         if payload_len == 0 || payload_len > isize::MAX.cast_unsigned() || !page_size.is_power_of_two() {
-            return Err(Errno::Inval);
+            return Err(Errno::INVAL);
         }
         // Reject out-of-file requests before allocating anonymous pages.
-        let st = proc::stat_fd(fd)?;
-        if (st.st_mode & proc::S_IFMT) != proc::S_IFREG {
-            return Err(Errno::Inval);
+        let st = fs::fstat(fd)?;
+        if (st.st_mode & 0o170000) != 0o100000 {
+            return Err(Errno::INVAL);
         }
-        let file_size = u64::try_from(st.st_size).map_err(|_| Errno::Inval)?;
+        let file_size = u64::try_from(st.st_size).map_err(|_| Errno::INVAL)?;
         let payload_len_u64 = crate::wide(payload_len);
-        let payload_end = payload_offset.checked_add(payload_len_u64).ok_or(Errno::Inval)?;
+        let payload_end = payload_offset.checked_add(payload_len_u64).ok_or(Errno::INVAL)?;
         if payload_end > file_size {
-            return Err(Errno::Inval);
+            return Err(Errno::INVAL);
         }
-        // SAFETY: no fixed address or shared backing. The kernel supplies fresh zero pages.
-        let map_ptr = unsafe {
-            io::mmap_anonymous(None, payload_len, io::Prot::READ | io::Prot::WRITE, io::MapFlags::PRIVATE)
-        }?;
-        let snapshot = Self { map_ptr, map_len: payload_len };
-        // SAFETY: the non-null, initialized mapping is exclusively owned here. The
-        // length fits isize and no shared view escapes while pread fills the pages.
-        let bytes = unsafe { core::slice::from_raw_parts_mut(map_ptr.as_ptr(), payload_len) };
-        pread_exact(fd, bytes, payload_offset)?;
-        // SAFETY: the mutable borrow ended above and the entire mapping belongs to snapshot.
-        unsafe { io::mprotect(map_ptr, payload_len, io::Prot::READ) }?;
-        Ok(snapshot)
+        let mut mapped = memmap2::MmapMut::map_anon(payload_len).map_err(map_error)?;
+        pread_exact(fd.as_fd(), &mut mapped, payload_offset)?;
+        Ok(Self { map: mapped.make_read_only().map_err(map_error)? })
     }
 
     /// Map a complete sealed image without copying.
@@ -90,42 +81,29 @@ impl MmapBundleSlice {
     /// The descriptor must stay open and refer to the same regular file through mmap.
     /// Its length must be at least `len`, with permanent write and shrink seals in force.
     #[cfg(target_os = "linux")]
-    pub(crate) unsafe fn map_sealed(fd: &OwnedFd, len: usize) -> Result<Self, Errno> {
+    pub(crate) unsafe fn map_sealed(fd: &impl AsFd, len: usize) -> Result<Self, Errno> {
         if len == 0 || len > isize::MAX.cast_unsigned() {
-            return Err(Errno::Inval);
+            return Err(Errno::INVAL);
         }
-        // SAFETY: the caller guarantees immutable backing covering the full range.
-        // The kernel chooses a fresh address and pins the file for the mapping lifetime.
-        let map_ptr = unsafe {
-            io::mmap(None, len, io::Prot::READ, io::MapFlags::PRIVATE, Some(fd.fd()), 0)
-        }?;
-        Ok(Self { map_ptr, map_len: len })
+        // SAFETY: the caller guarantees sealed immutable backing covering this entire extent.
+        let map = unsafe { memmap2::MmapOptions::new().len(len).map(fd.as_fd().as_raw_fd()) }
+            .map_err(map_error)?;
+        Ok(Self { map })
     }
 
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
-        // SAFETY: a single non-null, initialized mapping of at most isize::MAX bytes
-        // lives for this borrow. Anonymous snapshots and sealed files are immutable.
-        unsafe { core::slice::from_raw_parts(self.map_ptr.as_ptr(), self.map_len) }
+        &self.map
     }
 
     #[must_use]
-    pub const fn len(&self) -> usize {
-        self.map_len
+    pub fn len(&self) -> usize {
+        self.map.len()
     }
 
     #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.map_len == 0
-    }
-}
-
-impl Drop for MmapBundleSlice {
-    fn drop(&mut self) {
-        // SAFETY: both constructors store the original base and full mapping length.
-        // The last borrow ended before drop, including on initialization failure.
-        // Drop cannot return an unmap error, and retrying could unmap a reused address.
-        let _ = unsafe { io::munmap(self.map_ptr, self.map_len) };
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
     }
 }
 
@@ -248,17 +226,15 @@ impl VerifiedBundleProof {
 }
 
 fn open_marker_dir(dir_bytes: &[u8]) -> Option<OwnedFd> {
-    let mut buf = [0u8; 4096];
-    let path = SysPath::in_buffer(dir_bytes, &mut buf).ok()?;
-    let flags = io::OpenFlags::READ
-        .with(io::OpenFlags::DIRECTORY)
-        .with(io::OpenFlags::CLOSE_ON_EXEC);
-    match io::open(path, flags, 0) {
+    if dir_bytes.is_empty() || dir_bytes.len() >= 4096 || dir_bytes.contains(&0) { return None }
+    let path = OsStr::from_bytes(dir_bytes);
+    let flags = fs::OFlags::RDONLY | fs::OFlags::DIRECTORY | fs::OFlags::CLOEXEC;
+    match fs::openat(fs::CWD, path, flags, fs::Mode::empty()) {
         Ok(fd) => Some(fd),
-        Err(Errno::NoEnt) => {
+        Err(Errno::NOENT) => {
             // Try creating the leaf cache directory `0700` (e.g. `~/.blaze/bundle-verified`).
-            match io::mkdirat(io::CWD, path, 0o700) {
-                Ok(()) | Err(Errno::Exist) => io::open(path, flags, 0).ok(),
+            match fs::mkdirat(fs::CWD, path, fs::Mode::from_bits_truncate(0o700)) {
+                Ok(()) | Err(Errno::EXIST) => fs::openat(fs::CWD, path, flags, fs::Mode::empty()).ok(),
                 Err(_) => None,
             }
         }
@@ -274,31 +250,26 @@ fn check_boot_marker(
     let Some(dir_fd) = open_marker_dir(dir_bytes) else {
         return false;
     };
-    let mut name_buf = [0u8; 64];
-    let Ok(name_path) = SysPath::in_buffer(filename, &mut name_buf) else {
-        return false;
-    };
+    if filename.is_empty() || filename.len() >= 64 || filename.contains(&0) { return false }
+    let name_path = OsStr::from_bytes(filename);
     // A FIFO at the marker path must not wait for a writer before fstat can reject it.
-    let flags = io::OpenFlags::READ
-        .with(io::OpenFlags::NONBLOCK)
-        .with(io::OpenFlags::NO_FOLLOW)
-        .with(io::OpenFlags::CLOSE_ON_EXEC);
-    let Ok(file) = io::openat(dir_fd.fd(), name_path, flags, 0) else {
+    let flags = fs::OFlags::RDONLY | fs::OFlags::NONBLOCK | fs::OFlags::NOFOLLOW | fs::OFlags::CLOEXEC;
+    let Ok(file) = fs::openat(&dir_fd, name_path, flags, fs::Mode::empty()) else {
         return false;
     };
-    let Ok(st) = proc::stat_fd(file.fd()) else {
+    let Ok(st) = fs::fstat(&file) else {
         return false;
     };
     // Trust gate: must be an owner-private (`0600`) regular file owned by effective UID with exact size.
-    if (st.st_mode & proc::S_IFMT) != proc::S_IFREG
-        || st.st_uid != thread::geteuid()
+    if (st.st_mode & 0o170000) != 0o100000
+        || st.st_uid != rustix::process::geteuid().as_raw()
         || (st.st_mode & 0o077) != 0
         || usize::try_from(st.st_size) != Ok(MARKER_LEN)
     {
         return false;
     }
     let mut got = [0u8; MARKER_LEN];
-    pread_exact(file.fd(), &mut got, 0).is_ok() && got == *expected
+    pread_exact(&file, &mut got, 0).is_ok() && got == *expected
 }
 
 fn write_boot_marker(
@@ -309,11 +280,9 @@ fn write_boot_marker(
     let Some(dir_fd) = open_marker_dir(dir_bytes) else {
         return false;
     };
-    let mut target_buf = [0u8; 64];
-    let Ok(target_path) = SysPath::in_buffer(filename, &mut target_buf) else {
-        return false;
-    };
-    let pid = thread::getpid();
+    if filename.is_empty() || filename.len() >= 64 || filename.contains(&0) { return false }
+    let target_path = OsStr::from_bytes(filename);
+    let pid = std::process::id();
     let mut tmp_bytes = [0u8; 64];
     use std::io::Write as _;
     let mut dst = tmp_bytes.as_mut_slice();
@@ -328,24 +297,18 @@ fn write_boot_marker(
     let Some(tmp_name) = tmp_bytes.get(..len) else {
         return false;
     };
-    let mut tmp_buf = [0u8; 80];
-    let Ok(tmp_path) = SysPath::in_buffer(tmp_name, &mut tmp_buf) else {
-        return false;
-    };
-    let flags = io::OpenFlags::WRITE
-        .with(io::OpenFlags::CREATE)
-        .with(io::OpenFlags::EXCLUSIVE)
-        .with(io::OpenFlags::NO_FOLLOW)
-        .with(io::OpenFlags::CLOSE_ON_EXEC);
-    let Ok(tmp_file) = io::openat(dir_fd.fd(), tmp_path, flags, 0o600) else {
+    if tmp_name.contains(&0) { return false }
+    let tmp_path = OsStr::from_bytes(tmp_name);
+    let flags = fs::OFlags::WRONLY | fs::OFlags::CREATE | fs::OFlags::EXCL | fs::OFlags::NOFOLLOW | fs::OFlags::CLOEXEC;
+    let Ok(tmp_file) = fs::openat(&dir_fd, tmp_path, flags, fs::Mode::from_bits_truncate(0o600)) else {
         return false;
     };
     // Write and rename failures both report an uncached result, even if
     // removing the unpublished temporary marker also fails.
     let mut remaining = marker.as_slice();
     while !remaining.is_empty() {
-        match io::write(tmp_file.fd(), remaining) {
-            Err(Errno::Intr) => continue,
+        match rustix::io::write(&tmp_file, remaining) {
+            Err(Errno::INTR) => continue,
             Ok(n) if n > 0 => {
                 if let Some(tail) = remaining.get(n..) {
                     remaining = tail;
@@ -355,12 +318,12 @@ fn write_boot_marker(
             Ok(_) | Err(_) => {}
         }
         drop(tmp_file);
-        let _ = proc::unlink_at(dir_fd.fd(), tmp_path, proc::Unlink::File);
+        let _ = fs::unlinkat(&dir_fd, tmp_path, fs::AtFlags::empty());
         return false;
     }
     drop(tmp_file);
-    if proc::rename_at(dir_fd.fd(), tmp_path, dir_fd.fd(), target_path).is_err() {
-        let _ = proc::unlink_at(dir_fd.fd(), tmp_path, proc::Unlink::File);
+    if fs::renameat(&dir_fd, tmp_path, &dir_fd, target_path).is_err() {
+        let _ = fs::unlinkat(&dir_fd, tmp_path, fs::AtFlags::empty());
         return false;
     }
     true
@@ -368,7 +331,6 @@ fn write_boot_marker(
 
 #[cfg(test)]
 mod tests {
-    use std::os::fd::AsRawFd as _;
     use std::os::unix::ffi::OsStrExt as _;
 
     use super::*;
@@ -400,16 +362,15 @@ mod tests {
         let path = dir.path().join("bundle");
         std::fs::write(&path, b"abcd").expect("write bundle");
         let file = std::fs::File::open(&path).expect("open bundle");
-        let fd = Fd::new(file.as_raw_fd());
         let page = crate::sys::page().expect("page");
 
         for (offset, len) in [(1, 4), (5, 1), (u64::MAX, 2)] {
             assert!(
-                matches!(MmapBundleSlice::map_fd(fd, offset, len, page), Err(Errno::Inval)),
+                matches!(MmapBundleSlice::map_fd(&file, offset, len, page), Err(Errno::INVAL)),
                 "offset={offset}, len={len}"
             );
         }
-        let slice = MmapBundleSlice::map_fd(fd, 1, 3, page).expect("extent ends at EOF");
+        let slice = MmapBundleSlice::map_fd(&file, 1, 3, page).expect("extent ends at EOF");
         assert_eq!(slice.as_bytes(), b"bcd");
         std::fs::write(&path, b"wxyz").expect("overwrite backing file");
         assert_eq!(slice.as_bytes(), b"bcd");
@@ -421,9 +382,8 @@ mod tests {
     fn mmap_bundle_slice_rejects_directory() {
         let dir = blaze_core::temp::TempDir::new("blaze-bundle-directory").expect("temp dir");
         let directory = std::fs::File::open(dir.path()).expect("open directory");
-        let fd = Fd::new(directory.as_raw_fd());
         let page = crate::sys::page().expect("page");
-        assert!(matches!(MmapBundleSlice::map_fd(fd, 0, 1, page), Err(Errno::Inval)));
+        assert!(matches!(MmapBundleSlice::map_fd(&directory, 0, 1, page), Err(Errno::INVAL)));
     }
 
     #[test]
@@ -444,14 +404,12 @@ mod tests {
         file.write_all(&trailer.encode()).expect("write trailer");
         drop(file);
 
-        let mut pbuf = [0u8; 4096];
-        let sys_path = SysPath::in_buffer(exe_path.as_os_str().as_bytes(), &mut pbuf).expect("path");
-        let fd = io::open(sys_path, io::OpenFlags::READ.with(io::OpenFlags::CLOSE_ON_EXEC), 0)
+        let fd = fs::openat(fs::CWD, exe_path.as_os_str(), fs::OFlags::RDONLY | fs::OFlags::CLOEXEC, fs::Mode::empty())
             .expect("open");
-        let st = proc::stat_fd(fd.fd()).expect("stat");
+        let st = fs::fstat(&fd).expect("stat");
         let page = crate::sys::page().expect("page");
 
-        let slice = MmapBundleSlice::map_fd(fd.fd(), unaligned_offset, payload.len(), page)
+        let slice = MmapBundleSlice::map_fd(&fd, unaligned_offset, payload.len(), page)
             .expect("mmap slice");
         assert_eq!(slice.as_bytes(), payload.as_slice(), "unaligned mmap slice must match payload verbatim");
 
@@ -464,7 +422,7 @@ mod tests {
             ino: st.st_ino,
             size: u64::try_from(st.st_size).expect("nonnegative file length"),
             mtime_sec: st.st_mtime,
-            mtime_nsec: st.st_mtime_nsec,
+            mtime_nsec: i64::try_from(st.st_mtime_nsec).expect("file nanoseconds fit i64"),
             payload_offset: unaligned_offset,
             payload_len: crate::wide(payload.len()),
             digest_prefix: trailer.digest_prefix,

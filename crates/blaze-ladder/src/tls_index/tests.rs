@@ -133,10 +133,10 @@ fn create_key_writes_the_key_and_the_root() {
         assert_ne!(root & index::ROOT_OWN, 0, "Linux: the getter stores the root itself");
     }
     println!("create_key: key {key}, root {root:#x}");
-    let native_key = crate::must_ok(blaze_sys::posix::thread::pthread_key_t::try_from(key), "the entire key word was initialized");
+    let native_key = crate::must_ok(libc::pthread_key_t::try_from(key), "the entire key word was initialized");
     assert_eq!(
         // SAFETY: the key was made above and no thread holds a value under it.
-        unsafe { blaze_sys::posix::thread::pthread_key_delete(native_key) },
+        unsafe { libc::pthread_key_delete(native_key) },
         0,
     );
 }

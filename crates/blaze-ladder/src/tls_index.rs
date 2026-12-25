@@ -258,10 +258,10 @@ pub unsafe fn create_key(desc: u64, ender: u64) -> Result<(), PlaceError> {
     // SAFETY: the caller guarantees a nonzero ender is a live C destructor.
     // The assertions above establish the size and alignment of the read.
     let destructor: PthreadDtor = unsafe { core::ptr::read(core::ptr::addr_of!(ender).cast::<PthreadDtor>()) };
-    let mut key: blaze_sys::posix::thread::pthread_key_t = 0;
+    let mut key: libc::pthread_key_t = 0;
     // SAFETY: pthread writes one native key to this local and retains only
     // the destructor, which the caller keeps live for every invocation.
-    let errno = unsafe { blaze_sys::posix::thread::pthread_key_create(&mut key, Some(destructor)) };
+    let errno = unsafe { libc::pthread_key_create(&raw mut key, Some(destructor)) };
     if errno != 0 {
         return Err(PlaceError::TlsKey { errno });
     }
@@ -269,7 +269,7 @@ pub unsafe fn create_key(desc: u64, ender: u64) -> Result<(), PlaceError> {
         Ok(root) => root,
         Err(offset) => {
             // SAFETY: the key was created above and no thread has a value under it yet.
-            let errno = unsafe { blaze_sys::posix::thread::pthread_key_delete(key) };
+            let errno = unsafe { libc::pthread_key_delete(key) };
             if errno != 0 {
                 return Err(PlaceError::TlsRootCleanup { offset, errno });
             }

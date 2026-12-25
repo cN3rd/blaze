@@ -15,23 +15,25 @@
 //! procs/hermetic/landlock.rs). The filter is built here from a [`Filter`] description, so its
 //! instructions have one home and its syscall numbers one table per architecture ([`deny`]).
 //!
-//! The type lives here, not in blaze-core or bstd: blaze-sys builds it (the filter, the
+//! The type lives here, not in blaze-core or bstd: blaze-confine builds it (the filter, the
 //! limits' numbers) and is the one crate below both blaze-core, which carries it in
 //! `RunLink::confine` and runs [`enter`] in its `clone(CLONE_VM|CLONE_VFORK)` child last before
 //! `execve` (`process/spawn.rs`), and bstd, which prepares it from a hermetic run's plan.
 
 use core::{ffi::CStr, mem::size_of};
+use std::os::fd::AsRawFd as _;
 
-use super::{
+use super::os::{
     AccessFs, AtFlags, CWD, EntryKind, Family, OpenFlags, OwnedFd, PathBeneath, RulesetAttr,
-    SockFilter, SockFlags, SockKind, StatxMask, Unlink, getdents64, landlock_abi,
+    SockFilter, SockFlags, SockKind, StatxMask, landlock_abi,
     landlock_add_rule_path, landlock_create_ruleset, mkdirat,
-    nr::{CAPSET, IOCTL, MOUNT_SETATTR, MOVE_MOUNT, OPEN_TREE, PRLIMIT64},
+    nr::{CAPSET, IOCTL, MOUNT_SETATTR},
     openat, raw, readlinkat, socket, statx, symlinkat,
     task::{MountFlags, Namespaces, UnmountFlags, chdir, mount, pivot_root, umount2, unshare},
-    unlinkat, write,
+    remove_dir_at, write,
 };
-use crate::{Errno, Fd, Path};
+use super::os::{Errno, Fd, Path};
+use crate::test_sandbox::{MASKED_DIRS, masked_prefix_len};
 
 /// `struct rlimit64`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -53,33 +55,22 @@ pub enum Resource {
     Core,
 }
 
-impl Resource {
-    const fn number(self) -> usize {
-        match self {
-            Resource::Cpu => 0,
-            Resource::AddressSpace => 9,
-            Resource::Core => 4,
-        }
-    }
-}
-
 /// `prlimit64` of `pid` (0: the calling process): `resource` set to `limit`. Called in the child
 /// on itself, or in the parent on a child it has not yet let run.
 // #[blaze::noalloc]
 // #[blaze::nopanic]
 pub fn prlimit(pid: i32, resource: Resource, limit: Rlimit) -> Result<(), Errno> {
-    // SAFETY: `limit` is a live `struct rlimit64` the kernel reads and does not keep; the old
-    // value's pointer is null (not asked).
-    raw::check(unsafe {
-        raw::syscall4(
-            PRLIMIT64,
-            raw::signed(pid),
-            resource.number(),
-            core::ptr::addr_of!(limit).expose_provenance(),
-            0,
-        )
-    })
-    .map(|_| ())
+    let resource = match resource {
+        Resource::Cpu => rustix::process::Resource::Cpu,
+        Resource::AddressSpace => rustix::process::Resource::As,
+        Resource::Core => rustix::process::Resource::Core,
+    };
+    let limit = rustix::process::Rlimit {
+        current: (limit.soft != u64::MAX).then_some(limit.soft),
+        maximum: (limit.hard != u64::MAX).then_some(limit.hard),
+    };
+    let pid = if pid == 0 { None } else { rustix::process::Pid::from_raw(pid).ok_or(Errno::INVAL).map(Some)? };
+    rustix::process::prlimit(pid, resource, limit).map(|_| ())
 }
 
 /// The most limits one child is given (one per [`Resource`]).
@@ -125,12 +116,12 @@ pub enum Step {
 // #[blaze::noalloc]
 // #[blaze::nopanic]
 pub fn enter(confine: &ChildConfine<'_>) -> Result<(), (Step, Errno)> {
-    super::prctl(super::Prctl::NoNewPrivs).map_err(|errno| (Step::NoNewPrivs, errno))?;
+    super::os::prctl(super::os::Prctl::NoNewPrivs).map_err(|errno| (Step::NoNewPrivs, errno))?;
     for &(resource, limit) in confine.limits {
         prlimit(0, resource, limit).map_err(|errno| (Step::Limit(resource), errno))?;
     }
-    super::landlock_restrict_self(confine.ruleset).map_err(|errno| (Step::Landlock, errno))?;
-    super::seccomp_filter(confine.filter, super::SeccompFlags::NONE).map_err(|errno| (Step::Seccomp, errno))?;
+    super::os::landlock_restrict_self(confine.ruleset).map_err(|errno| (Step::Landlock, errno))?;
+    super::os::seccomp_filter(confine.filter, super::os::SeccompFlags::NONE).map_err(|errno| (Step::Seccomp, errno))?;
     Ok(())
 }
 
@@ -428,7 +419,7 @@ pub enum TestConfineError {
 
 impl TestConfineError {
     /// Raw errno for callers that report an OS error code (0 when none applies, e.g. ABI too old).
-    pub const fn raw_errno(self) -> u16 {
+    pub const fn raw_errno(self) -> i32 {
         match self {
             TestConfineError::Unshare(e)
             | TestConfineError::IdMap { errno: e, .. }
@@ -439,7 +430,7 @@ impl TestConfineError {
             | TestConfineError::CreateRuleset(e)
             | TestConfineError::OpenPath { errno: e, .. }
             | TestConfineError::AddRule { errno: e, .. }
-            | TestConfineError::Enter { errno: e, .. } => e.raw(),
+            | TestConfineError::Enter { errno: e, .. } => e.raw_os_error(),
             TestConfineError::AbiTooOld { .. } => 0,
         }
     }
@@ -476,12 +467,12 @@ fn fmt_u32(mut n: u32, buf: &mut [u8]) -> usize {
 // #[blaze::nopanic]
 fn write_proc_bytes(which: &'static str, path: &CStr, data: &[u8]) -> Result<(), TestConfineError> {
     let flags = OpenFlags::WRITE.with(OpenFlags::CLOSE_ON_EXEC);
-    let fd = super::retry_intr(|| openat(CWD, Path::new(path), flags, 0))
+    let fd = super::os::retry_intr(|| openat(CWD, Path::new(path), flags, 0))
         .map_err(|errno| TestConfineError::IdMap { which, errno })?;
-    let wrote = super::retry_intr(|| write(fd.fd(), data))
+    let wrote = super::os::retry_intr(|| write(fd.as_raw_fd(), data))
         .map_err(|errno| TestConfineError::IdMap { which, errno })?;
     if wrote != data.len() {
-        return Err(TestConfineError::IdMap { which, errno: Errno::Io });
+        return Err(TestConfineError::IdMap { which, errno: Errno::IO });
     }
     Ok(())
 }
@@ -507,7 +498,7 @@ fn write_id_map(which: &'static str, path: &CStr, id: u32) -> Result<(), TestCon
     push_byte(&mut buf, &mut at, b' ');
     push_byte(&mut buf, &mut at, b'1');
     push_byte(&mut buf, &mut at, b'\n');
-    let data = buf.get(..at).ok_or(TestConfineError::IdMap { which, errno: Errno::Inval })?;
+    let data = buf.get(..at).ok_or(TestConfineError::IdMap { which, errno: Errno::INVAL })?;
     write_proc_bytes(which, path, data)
 }
 
@@ -533,7 +524,7 @@ fn bring_up_loopback() -> Result<(), TestConfineError> {
     // SAFETY: the socket ioctl copies in a 40-byte ifreq. Its name is NUL-terminated
     // and the 24-byte union is fully initialized with flags in the first two bytes.
     raw::check(unsafe {
-        raw::syscall3(IOCTL, super::fs::arg(fd.fd()), SIOCSIFFLAGS, core::ptr::addr_of!(ifr).expose_provenance())
+        raw::syscall3(IOCTL, super::os::fs::arg(fd.as_raw_fd()), SIOCSIFFLAGS, core::ptr::addr_of!(ifr).expose_provenance())
     })
     .map_err(TestConfineError::Loopback)?;
     Ok(())
@@ -550,38 +541,25 @@ struct MountAttr {
 // #[blaze::noalloc]
 // #[blaze::nopanic]
 fn open_tree_clone(which: &'static str, path: &CStr) -> Result<OwnedFd, TestConfineError> {
-    const OPEN_TREE_CLONE: usize = 1;
-    const OPEN_TREE_CLOEXEC: usize = 0o200_0000;
-    // SAFETY: open_tree borrows the NUL-terminated path only for this call and
-    // returns a new descriptor on success, transferred directly to OwnedFd.
-    super::fs::owned(unsafe {
-        raw::syscall3(
-            OPEN_TREE,
-            super::fs::arg(CWD),
-            path.as_ptr().expose_provenance(),
-            OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC,
-        )
-    })
+    rustix::mount::open_tree(
+        rustix::fs::CWD,
+        path,
+        rustix::mount::OpenTreeFlags::OPEN_TREE_CLONE | rustix::mount::OpenTreeFlags::OPEN_TREE_CLOEXEC,
+    )
     .map_err(|errno| TestConfineError::Mount { which, errno })
 }
 
 // #[blaze::noalloc]
 // #[blaze::nopanic]
 fn move_mount_empty(which: &'static str, tree: &OwnedFd, target: &CStr) -> Result<(), TestConfineError> {
-    const MOVE_MOUNT_F_EMPTY_PATH: usize = 4;
-    // SAFETY: `const { crate::cstr_from_nul(b"\0") }` and `target` are live NUL-terminated C strings; `tree` is an open detached mount fd.
-    raw::check(unsafe {
-        raw::syscall5(
-            MOVE_MOUNT,
-            super::fs::arg(tree.fd()),
-            const { crate::cstr_from_nul(b"\0") }.as_ptr().expose_provenance(),
-            super::fs::arg(CWD),
-            target.as_ptr().expose_provenance(),
-            MOVE_MOUNT_F_EMPTY_PATH,
-        )
-    })
-    .map_err(|errno| TestConfineError::Mount { which, errno })?;
-    Ok(())
+    rustix::mount::move_mount(
+        tree,
+        c"",
+        rustix::fs::CWD,
+        target,
+        rustix::mount::MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
+    )
+    .map_err(|errno| TestConfineError::Mount { which, errno })
 }
 
 // #[blaze::noalloc]
@@ -596,7 +574,7 @@ fn mount_setattr_ro(which: &'static str, path: &CStr, recursive: bool) -> Result
     raw::check(unsafe {
         raw::syscall5(
             MOUNT_SETATTR,
-            super::fs::arg(CWD),
+            super::os::fs::arg(CWD),
             path.as_ptr().expose_provenance(),
             flags,
             core::ptr::addr_of!(attr).expose_provenance(),
@@ -607,15 +585,6 @@ fn mount_setattr_ro(which: &'static str, path: &CStr, recursive: bool) -> Result
     Ok(())
 }
 
-/// Host temporary/runtime directories masked with fresh empty read-only `tmpfs` mounts so host
-/// pathname UNIX sockets (e.g. `/run/user/$UID/*`, `/tmp/*`) and stale host scratch files are
-/// invisible inside the test sandbox (docs/plan/design/test.md).
-const MASKED_DIRS: [(&CStr, &[u8]); 4] = [
-    (crate::cstr_from_nul(b"/run\0"), b"/run/"),
-    (crate::cstr_from_nul(b"/var/tmp\0"), b"/var/tmp/"),
-    (crate::cstr_from_nul(b"/dev/shm\0"), b"/dev/shm/"),
-    (crate::cstr_from_nul(b"/tmp\0"), b"/tmp/"),
-];
 
 // #[blaze::noalloc]
 // #[blaze::nopanic]
@@ -643,19 +612,6 @@ fn copy_bytes(dst: &mut [u8], src: &[u8]) {
     }
 }
 
-/// Length of the masked directory prefix of an absolute path, including its trailing slash.
-/// The test launcher cannot open a path beneath it unless the mount was explicitly preserved.
-// #[blaze::noalloc]
-// #[blaze::nopanic]
-pub fn masked_prefix_len(bytes: &[u8]) -> Option<usize> {
-    for &(_, prefix) in &MASKED_DIRS {
-        if bytes_starts_with(bytes, prefix) {
-            return Some(prefix.len());
-        }
-    }
-    None
-}
-
 /// Creates directory components of `path` beneath its masked root (`start` = prefix length) so
 /// `move_mount` has a mountpoint directory inside the freshly mounted empty `tmpfs`.
 // #[blaze::noalloc]
@@ -663,18 +619,18 @@ pub fn masked_prefix_len(bytes: &[u8]) -> Option<usize> {
 fn mkdir_under_masked(which: &'static str, path: &CStr, start: usize) -> Result<(), TestConfineError> {
     let bytes = Path::new(path).bytes();
     if bytes.len().saturating_add(1) > 4096 {
-        return Err(TestConfineError::Mount { which, errno: Errno::NameTooLong });
+        return Err(TestConfineError::Mount { which, errno: Errno::NAMETOOLONG });
     }
     let mut buf = [0u8; 4096];
     let mut i = start;
     while i <= bytes.len() {
         let is_sep = i == bytes.len() || bytes.get(i).copied() == Some(b'/');
         if is_sep && i > start {
-            let prefix = bytes.get(..i).ok_or(TestConfineError::Mount { which, errno: Errno::Inval })?;
+            let prefix = bytes.get(..i).ok_or(TestConfineError::Mount { which, errno: Errno::INVAL })?;
             let sub = make_prefixed_path(&mut buf, prefix, b"")
-                .ok_or(TestConfineError::Mount { which, errno: Errno::Inval })?;
+                .ok_or(TestConfineError::Mount { which, errno: Errno::INVAL })?;
             match mkdirat(CWD, sub, 0o700) {
-                Ok(()) | Err(Errno::Exist) | Err(Errno::RoFs) => {}
+                Ok(()) | Err(Errno::EXIST) | Err(Errno::ROFS) => {}
                 Err(errno) => return Err(TestConfineError::Mount { which, errno }),
             }
         }
@@ -753,7 +709,7 @@ fn pick_temp_mount(keep_ro: &[&CStr]) -> Result<&'static CStr, TestConfineError>
             return Ok(candidate);
         }
     }
-    Err(TestConfineError::Mount { which: "pick temp mount", errno: Errno::Exist })
+    Err(TestConfineError::Mount { which: "pick temp mount", errno: Errno::EXIST })
 }
 
 // #[blaze::noalloc]
@@ -787,26 +743,23 @@ fn mirror_dir_into(
     let dir_flags = OpenFlags::READ.with(OpenFlags::DIRECTORY).with(OpenFlags::CLOSE_ON_EXEC);
     let src_fd = match openat(CWD, Path::new(src_path), dir_flags, 0) {
         Ok(fd) => fd,
-        Err(Errno::NoEnt | Errno::NotDir) => return Ok(false),
+        Err(Errno::NOENT | Errno::NOTDIR) => return Ok(false),
         Err(errno) => return Err(TestConfineError::OpenPath { which: "open mirror src", errno }),
     };
     let dst_fd = openat(CWD, Path::new(dst_path), dir_flags, 0)
         .map_err(|errno| TestConfineError::OpenPath { which: "open mirror dst", errno })?;
 
-    let mut dents = [0u8; 4096];
+    let mut dents = [core::mem::MaybeUninit::uninit(); 4096];
+    let mut entries = rustix::fs::RawDir::new(&src_fd, &mut dents);
     let mut name_buf = [0u8; 512];
     let mut src_buf = [0u8; 512];
     let mut dst_buf = [0u8; 512];
     let mut link_buf = [0u8; 512];
     let mut link_c_buf = [0u8; 512];
     let mut saw_skip_a = false;
-    loop {
-        let entries = getdents64(src_fd.fd(), &mut dents)
-            .map_err(|errno| TestConfineError::Mount { which: "getdents64 mirror", errno })?;
-        let mut any = false;
-        for entry in entries {
-            any = true;
-            let name = entry.name;
+    while let Some(entry) = entries.next() {
+            let entry = entry.map_err(|errno| TestConfineError::Mount { which: "getdents64 mirror", errno })?;
+            let name = entry.file_name().to_bytes();
             if name == b"." || name == b".." || name == skip_b {
                 continue;
             }
@@ -815,39 +768,47 @@ fn mirror_dir_into(
                 continue;
             }
             let Some(name_p) = make_prefixed_path(&mut name_buf, b"", name) else {
-                return Err(TestConfineError::Mount { which: "mirror name too long", errno: Errno::NameTooLong });
+                return Err(TestConfineError::Mount { which: "mirror name too long", errno: Errno::NAMETOOLONG });
             };
             let Some(src_p) = make_prefixed_path(&mut src_buf, src_prefix, name) else {
-                return Err(TestConfineError::Mount { which: "mirror src too long", errno: Errno::NameTooLong });
+                return Err(TestConfineError::Mount { which: "mirror src too long", errno: Errno::NAMETOOLONG });
             };
             let Some(dst_p) = make_prefixed_path(&mut dst_buf, dst_prefix, name) else {
-                return Err(TestConfineError::Mount { which: "mirror dst too long", errno: Errno::NameTooLong });
+                return Err(TestConfineError::Mount { which: "mirror dst too long", errno: Errno::NAMETOOLONG });
             };
-            let kind = match entry.kind {
+            let kind = match entry.file_type() {
+                rustix::fs::FileType::Unknown => EntryKind::Unknown,
+                rustix::fs::FileType::Symlink => EntryKind::Link,
+                rustix::fs::FileType::Directory => EntryKind::Dir,
+                rustix::fs::FileType::RegularFile => EntryKind::Regular,
+                rustix::fs::FileType::Fifo | rustix::fs::FileType::Socket
+                | rustix::fs::FileType::CharacterDevice | rustix::fs::FileType::BlockDevice => EntryKind::Other,
+            };
+            let kind = match kind {
                 EntryKind::Unknown => {
-                    let st = statx(src_fd.fd(), name_p, AtFlags::NO_FOLLOW, StatxMask::TYPE)
+                    let st = statx(src_fd.as_raw_fd(), name_p, AtFlags::NO_FOLLOW, StatxMask::TYPE)
                         .map_err(|errno| TestConfineError::Mount { which: "statx mirror unknown", errno })?;
                     match st.mode & 0o170_000 {
                         0o040_000 => EntryKind::Dir,
                         0o100_000 => EntryKind::Regular,
                         0o120_000 => EntryKind::Link,
-                        _ => EntryKind::Other(0),
+                        _ => EntryKind::Other,
                     }
                 }
-                EntryKind::Link | EntryKind::Dir | EntryKind::Regular | EntryKind::Other(_) => entry.kind,
+                EntryKind::Link | EntryKind::Dir | EntryKind::Regular | EntryKind::Other => kind,
             };
             match kind {
                 EntryKind::Link => {
-                    let target = readlinkat(src_fd.fd(), name_p, &mut link_buf)
+                    let target = readlinkat(src_fd.as_raw_fd(), name_p, &mut link_buf)
                         .map_err(|errno| TestConfineError::Mount { which: "readlink mirror", errno })?;
                     let Some(target_p) = make_prefixed_path(&mut link_c_buf, b"", target) else {
-                        return Err(TestConfineError::Mount { which: "mirror symlink too long", errno: Errno::NameTooLong });
+                        return Err(TestConfineError::Mount { which: "mirror symlink too long", errno: Errno::NAMETOOLONG });
                     };
-                    symlinkat(target_p, dst_fd.fd(), name_p)
+                    symlinkat(target_p, dst_fd.as_raw_fd(), name_p)
                         .map_err(|errno| TestConfineError::Mount { which: "symlink mirror", errno })?;
                 }
                 EntryKind::Dir => {
-                    mkdirat(dst_fd.fd(), name_p, 0o755)
+                    mkdirat(dst_fd.as_raw_fd(), name_p, 0o755)
                         .map_err(|errno| TestConfineError::Mount { which: "mkdir mirror", errno })?;
                     if name != skip_mount_dir {
                         mount(
@@ -862,17 +823,13 @@ fn mirror_dir_into(
                 }
                 EntryKind::Regular => {
                     let create_flags = OpenFlags::CREATE.with(OpenFlags::WRITE).with(OpenFlags::CLOSE_ON_EXEC);
-                    openat(dst_fd.fd(), name_p, create_flags, 0o600)
+                    openat(dst_fd.as_raw_fd(), name_p, create_flags, 0o600)
                         .map_err(|errno| TestConfineError::Mount { which: "create mirror file", errno })?;
                     mount(Some(src_p), dst_p, None, MountFlags::BIND, None)
                         .map_err(|errno| TestConfineError::Mount { which: "bind mirror file", errno })?;
                 }
-                EntryKind::Unknown | EntryKind::Other(_) => {}
+                EntryKind::Unknown | EntryKind::Other => {}
             }
-        }
-        if !any {
-            break;
-        }
     }
     Ok(saw_skip_a)
 }
@@ -928,7 +885,7 @@ fn pivot_root_with_bins(bins_tree: OwnedFd) -> Result<(), TestConfineError> {
     umount2(Path::new(const { crate::cstr_from_nul(b"/.old\0") }), UnmountFlags::DETACH)
         .map_err(|errno| TestConfineError::Mount { which: "umount2 /.old", errno })?;
     // The old root is detached above; its mount point must not stay behind in the sandbox's `/`.
-    unlinkat(CWD, Path::new(const { crate::cstr_from_nul(b"/.old\0") }), Unlink::Dir)
+    remove_dir_at(CWD, Path::new(const { crate::cstr_from_nul(b"/.old\0") }))
         .map_err(|errno| TestConfineError::Mount { which: "rmdir /.old", errno })?;
     Ok(())
 }
@@ -962,8 +919,8 @@ pub fn enter_test_sandbox(
     cwd: Option<&CStr>,
     bins_dir: Option<&CStr>,
 ) -> Result<&'static CStr, TestConfineError> {
-    let uid = super::host::geteuid();
-    let gid = super::host::getegid();
+    let uid = super::os::host::geteuid();
+    let gid = super::os::host::getegid();
     let temp_mount = pick_temp_mount(keep_ro)?;
 
     // 1. Enter private user, net, IPC, and mount namespaces.
@@ -1016,7 +973,7 @@ pub fn enter_test_sandbox(
     while let (Some(&(dir, _)), Some(mounted)) = (MASKED_DIRS.get(i), masked_mounted.get_mut(i)) {
         match mount(tmpfs, Path::new(dir), tmpfs, tmpfs_flags, Some(const { crate::cstr_from_nul(b"size=16m,mode=0755\0") })) {
             Ok(()) => *mounted = true,
-            Err(Errno::NoEnt) | Err(Errno::NotDir) => {}
+            Err(Errno::NOENT) | Err(Errno::NOTDIR) => {}
             Err(errno) => return Err(TestConfineError::Mount { which: "mount tmpfs mask", errno }),
         }
         i = i.saturating_add(1);
@@ -1077,8 +1034,8 @@ pub fn enter_test_sandbox(
 
     let add_path = |which: &'static str, path: &CStr, flags: OpenFlags, access: AccessFs| -> Result<(), TestConfineError> {
         let fd = openat(CWD, Path::new(path), flags, 0).map_err(|errno| TestConfineError::OpenPath { which, errno })?;
-        let rule = PathBeneath { allowed_access: access.bits(), parent_fd: fd.fd().raw() };
-        landlock_add_rule_path(ruleset.fd(), &rule).map_err(|errno| TestConfineError::AddRule { which, errno })
+        let rule = PathBeneath { allowed_access: access.bits(), parent_fd: fd.as_raw_fd() };
+        landlock_add_rule_path(ruleset.as_raw_fd(), &rule).map_err(|errno| TestConfineError::AddRule { which, errno })
     };
 
     let read_exec = AccessFs::READ_FILE.with(AccessFs::READ_DIR).with(AccessFs::EXECUTE);
@@ -1100,7 +1057,7 @@ pub fn enter_test_sandbox(
     let mut filter = [SockFilter { code: 0, jt: 0, jf: 0, k: 0 }; MOST_FILTER];
     let filter_slice = build_test(&mut filter);
     let limits = [(Resource::Core, Rlimit { soft: 0, hard: 0 })];
-    let confine = ChildConfine { ruleset: ruleset.fd(), filter: filter_slice, limits: &limits, exec_fd: None };
+    let confine = ChildConfine { ruleset: ruleset.as_raw_fd(), filter: filter_slice, limits: &limits, exec_fd: None };
     enter(&confine).map_err(|(step, errno)| TestConfineError::Enter { step, errno })?;
     Ok(temp_mount)
 }

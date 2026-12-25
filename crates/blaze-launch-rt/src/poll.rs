@@ -467,7 +467,7 @@ pub fn poll_page_addr() -> u64 {
 /// Linux ASLR or large in-process arena reservations. A failure leaves the previous binding intact.
 #[cfg(unix)]
 pub(crate) fn use_reserved_poll_page(addr: usize, len: usize) -> Result<u64, crate::sys::SysError> {
-    use blaze_sys::posix::io;
+    use rustix::mm;
     let page = crate::sys::page()?;
     // Reject ranges that the kernel could round outside the reserved page.
     let Some(ptr) = core::ptr::NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(addr))
@@ -475,7 +475,7 @@ pub(crate) fn use_reserved_poll_page(addr: usize, len: usize) -> Result<u64, cra
     else {
         return Err(crate::sys::SysError {
             call: "invalid reserved poll page",
-            errno: i32::from(blaze_sys::Errno::Inval.raw()),
+            errno: i32::from(rustix::io::Errno::INVAL.raw_os_error()),
             at: addr,
             len,
         });
@@ -483,9 +483,9 @@ pub(crate) fn use_reserved_poll_page(addr: usize, len: usize) -> Result<u64, cra
     let base = publish_poll_page(len, || {
         // SAFETY: run_mode dedicates this permanently mapped data page to raw
         // poll loads. No Rust reference uses it, and it is still unpublished.
-        unsafe { io::mprotect(ptr, len, io::Prot::READ) }.map(|()| addr).map_err(|errno| crate::sys::SysError {
+        unsafe { mm::mprotect(ptr.as_ptr().cast(), len, mm::MprotectFlags::READ) }.map(|()| addr).map_err(|errno| crate::sys::SysError {
             call: "mprotect (reserved poll page)",
-            errno: i32::from(errno.raw()),
+            errno: errno.raw_os_error(),
             at: addr,
             len,
         })
@@ -493,7 +493,7 @@ pub(crate) fn use_reserved_poll_page(addr: usize, len: usize) -> Result<u64, cra
     if base != addr {
         return Err(crate::sys::SysError {
             call: "poll page already bound to another address",
-            errno: i32::from(blaze_sys::Errno::Busy.raw()),
+            errno: i32::from(rustix::io::Errno::BUSY.raw_os_error()),
             at: addr,
             len,
         });
@@ -509,7 +509,7 @@ pub fn ensure_poll_page_near(hint: usize) -> u64 {
     if existing != 0 && existing != POLL_PAGE_INITIALIZING {
         return crate::wide(existing);
     }
-    use blaze_sys::posix::io;
+    use rustix::mm;
     let Ok(page) = crate::sys::page() else { return 0 };
     let hint_ptr = if hint != 0 {
         core::ptr::NonNull::new(core::ptr::without_provenance_mut::<u8>(hint & !page.saturating_sub(1)))
@@ -519,16 +519,14 @@ pub fn ensure_poll_page_near(hint: usize) -> u64 {
     let result = publish_poll_page(page, || {
         // SAFETY: anonymous private read-only mapping, non-fixed hint, never unmapped.
         unsafe {
-            io::mmap(
-                hint_ptr,
+            mm::mmap_anonymous(
+                hint_ptr.map_or(core::ptr::null_mut(), |ptr| ptr.as_ptr().cast()),
                 page,
-                io::Prot::READ,
-                io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS,
-                None,
-                0,
+                mm::ProtFlags::READ,
+                mm::MapFlags::PRIVATE,
             )
         }
-        .map(|mapped| mapped.as_ptr().expose_provenance())
+        .map(|mapped| mapped.expose_provenance())
     });
     match result {
         Ok(base) => crate::wide(base),
@@ -550,22 +548,22 @@ pub fn is_poll_page_addr(address: usize) -> bool {
 /// into [`on_poll_fault`] and enters its compiled `Opt` loop-entry variant.
 #[cfg(unix)]
 pub fn arm_poll_page() -> Result<(), crate::sys::SysError> {
-    use blaze_sys::posix::io;
+    use rustix::mm;
     let base = usize::from_ne_bytes(poll_page_addr().to_ne_bytes());
     let len = POLL_PAGE_LEN.load(Ordering::Acquire);
     let Some(ptr) = core::ptr::NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(base)) else {
         return Err(crate::sys::SysError {
             call: "poll::arm_poll_page (mmap failed)",
-            errno: i32::from(blaze_sys::Errno::NoMem.raw()),
+            errno: i32::from(rustix::io::Errno::NOMEM.raw_os_error()),
             at: 0,
             len: 0,
         });
     };
     // SAFETY: the acquired base names a permanently mapped page reserved
     // solely for raw poll loads. The binding cannot change after publication.
-    unsafe { io::mprotect(ptr, len, io::Prot::NONE) }.map_err(|errno| crate::sys::SysError {
+    unsafe { mm::mprotect(ptr.as_ptr().cast(), len, mm::MprotectFlags::empty()) }.map_err(|errno| crate::sys::SysError {
         call: "mprotect (arm blaze_poll_page PROT_NONE)",
-        errno: i32::from(errno.raw()),
+        errno: errno.raw_os_error(),
         at: base,
         len,
     })
@@ -576,7 +574,7 @@ pub fn arm_poll_page() -> Result<(), crate::sys::SysError> {
 /// resolved when arming. POSIX itself does not guarantee signal safety.
 #[cfg(unix)]
 pub fn disarm_poll_page() -> Result<(), crate::sys::SysError> {
-    use blaze_sys::posix::io;
+    use rustix::mm;
     let base = POLL_PAGE_BASE.load(Ordering::Acquire);
     if base == POLL_PAGE_INITIALIZING {
         return Ok(());
@@ -587,9 +585,9 @@ pub fn disarm_poll_page() -> Result<(), crate::sys::SysError> {
     };
     // SAFETY: the acquired base names a permanently mapped page reserved
     // solely for raw poll loads. The binding cannot change after publication.
-    unsafe { io::mprotect(ptr, len, io::Prot::READ) }.map_err(|errno| crate::sys::SysError {
+    unsafe { mm::mprotect(ptr.as_ptr().cast(), len, mm::MprotectFlags::READ) }.map_err(|errno| crate::sys::SysError {
         call: "mprotect (disarm blaze_poll_page PROT_READ)",
-        errno: i32::from(errno.raw()),
+        errno: errno.raw_os_error(),
         at: base,
         len,
     })

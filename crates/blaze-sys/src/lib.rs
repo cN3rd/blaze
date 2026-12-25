@@ -81,7 +81,12 @@ mod test_support {
 /// content-addressed runner keys (AGENTS.md rule 69).
 pub const CONFINEMENT_SOURCE: &[&[u8]] = &[
     include_bytes!("lib.rs"),
-    include_bytes!("effects.rs"),
+    include_bytes!("../../blaze-confine/src/lib.rs"),
+    include_bytes!("../../blaze-confine/src/effects.rs"),
+    include_bytes!("../../blaze-confine/src/test_sandbox.rs"),
+    include_bytes!("../../blaze-confine/src/linux/mod.rs"),
+    include_bytes!("../../blaze-confine/src/linux/os.rs"),
+    include_bytes!("../../blaze-confine/src/linux/confine.rs"),
     include_bytes!("errno.rs"),
     include_bytes!("flags.rs"),
     include_bytes!("types.rs"),
@@ -89,7 +94,6 @@ pub const CONFINEMENT_SOURCE: &[&[u8]] = &[
     include_bytes!("linux/mod.rs"),
     include_bytes!("linux/nr.rs"),
     include_bytes!("linux/raw.rs"),
-    include_bytes!("linux/confine.rs"),
     include_bytes!("linux/fdctl.rs"),
     include_bytes!("linux/landlock.rs"),
     include_bytes!("linux/mem.rs"),
@@ -130,7 +134,6 @@ mod errno;
 mod flags;
 pub mod bulk_io;
 pub mod cpu;
-pub mod effects;
 pub mod fs_watch;
 pub mod hv_pure;
 pub mod linux_net_abi;

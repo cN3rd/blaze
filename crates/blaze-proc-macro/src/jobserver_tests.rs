@@ -21,7 +21,7 @@ fn work(name: &str) -> std::string::String {
 
 /// A client as the `jobserver` crate opens `fifo:PATH`: read and write.
 fn client(path: &str) -> std::fs::File {
-    let nonblock = i32::try_from(blaze_sys::posix::io::OpenFlags::NONBLOCK.bits()).required("O_NONBLOCK fits c_int");
+    let nonblock = libc::O_NONBLOCK;
     OpenOptions::new().read(true).write(true).custom_flags(nonblock).open(path).required("the fifo opens as a client")
 }
 

@@ -38,7 +38,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 use blaze_sys::posix::{io, signal as os};
-use blaze_sys::posix::types::sighandler_t;
+use libc::sighandler_t;
 use blaze_sys::{Errno, Fd};
 
 use crate::retired::Table;

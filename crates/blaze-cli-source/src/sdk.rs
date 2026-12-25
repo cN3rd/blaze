@@ -818,7 +818,7 @@ impl Machine for Host {
         }
         #[cfg(not(unix))]
         {
-            Err(Unseen { errno: blaze_sys::Errno::NoSys.raw() })
+            Err(Unseen { errno: rustix::io::Errno::NOSYS.raw_os_error() as u16 })
         }
     }
 

@@ -6,7 +6,7 @@
 //!
 //! macOS: the shipped profile ([`super::seatbelt::profile`]) applied by `sandbox-exec`, as the
 //! backend does. Linux: the shipped confinement ([`super::landlock::prepare`]) entered in the
-//! child by blaze-sys `linux::confine::enter`, through std's `pre_exec` (test code only: it
+//! child by blaze-confine `linux::confine::enter`, through std's `pre_exec` (test code only: it
 //! proves the prepared plan confines; blaze-core's own confine step, which the shipped start
 //! uses, has its kernel test in blaze-core `process/linked/run/confine_tests.rs`).
 
@@ -402,7 +402,7 @@ blaze_sim::kind_test! {
                 // `pre_exec` takes a 'static closure: the parent's confinement is copied into it
                 // (the ruleset by number: the parent keeps it open until the child has run).
                 let confine = prepared.confine();
-                let ruleset = confine.ruleset.raw();
+                let ruleset = confine.ruleset;
                 let filter = confine.filter.to_vec();
                 let limits = confine.limits.to_vec();
                 // SAFETY: between fork and exec the closure makes only system calls (prctl,
@@ -411,9 +411,9 @@ blaze_sim::kind_test! {
                 #[expect(unsafe_code, reason = "pre_exec confinement entry between fork and exec, with its SAFETY")]
                 unsafe {
                     command.pre_exec(move || {
-                        let confine = blaze_sys::linux::confine::ChildConfine { ruleset: blaze_sys::Fd::new(ruleset), filter: &filter, limits: &limits, exec_fd: None };
-                        blaze_sys::linux::confine::enter(&confine)
-                            .map_err(|(_, errno)| std::io::Error::from_raw_os_error(i32::from(errno.raw())))
+                        let confine = blaze_confine::linux::confine::ChildConfine { ruleset, filter: &filter, limits: &limits, exec_fd: None };
+                        blaze_confine::linux::confine::enter(&confine)
+                            .map_err(|(_, errno)| std::io::Error::from_raw_os_error(errno.raw_os_error()))
                     });
                 }
                 said(&command.output().unwrap(), &rendered)

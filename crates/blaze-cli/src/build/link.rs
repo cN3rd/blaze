@@ -811,7 +811,7 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
 
         let output = self.output_path;
         let shared = self.shared;
-        let stage = executable_stage_path(output, u32::from_ne_bytes(blaze_sys::posix::thread::getpid().to_ne_bytes()), shared);
+        let stage = executable_stage_path(output, u32::from_ne_bytes(rustix::process::getpid().as_raw_pid().to_ne_bytes()), shared);
         let mut stage_buf = [0; 4096];
         let mut output_buf = [0; 4096];
         let stage = syscall_path(stage.as_str(), &mut stage_buf, shared)?;
@@ -1789,7 +1789,7 @@ fn patch_cloned_executable(
     use blaze_sys::posix::proc::{Unlink, clone_file, rename_at, unlink_at};
 
     static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
-    let pid = blaze_sys::posix::thread::getpid();
+    let pid = rustix::process::getpid().as_raw_pid();
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
     let mut staged = String::new_in(shared);
     write!(staged, "{output}.blaze-patch.{pid}.{seq}")

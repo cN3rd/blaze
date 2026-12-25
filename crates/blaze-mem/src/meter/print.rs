@@ -126,7 +126,10 @@ fn reading(f: &mut fmt::Formatter<'_>, first: &mut bool, read: Reading, label: &
         }
         Reading::Unavailable(why) => {
             sep(f, first)?;
-            write!(f, "{label} unavailable ({})", why.says())
+            match why {
+                super::Why::RefusedOs(errno) => write!(f, "{label} unavailable (OS error {errno})"),
+                _ => write!(f, "{label} unavailable ({})", why.says()),
+            }
         }
     }
 }

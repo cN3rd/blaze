@@ -53,9 +53,15 @@ blaze-comptime-sys = { workspace = true, features = ["child"] }
 blaze-paths.workspace = true
 # OS memory/process/thread/signal primitives (macOS, Linux, Windows).
 blaze-sys.workspace = true
+blaze-confine.workspace = true
 # Startup `BZOV01` GOT-overlay decoding, strict `abi_hash` verification, and relocation planning.
 # blaze-export does not depend on this crate: no cycle.
 blaze-export.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+memmap2.workspace = true
+rustix.workspace = true
+libc.workspace = true
 
 [dev-dependencies]
 blaze-own = { workspace = true, features = ["std", "testing"] }

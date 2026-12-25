@@ -85,7 +85,6 @@ blaze-code.workspace = true
 # `Func`: the LIR a code record is emitted from, an instance's or the thread-local getter's
 # (src/code_records.rs `make_entry`).
 blaze-lir.workspace = true
-blaze-sys.workspace = true
 # The program's crates: the toolchain's verified packs, their units and edition rule, and
 # every crate's names resolved together (src/crates.rs).
 blaze-toolchain.workspace = true
@@ -102,6 +101,13 @@ blaze-expand.workspace = true
 blaze-core.workspace = true
 # Canonical environment variable names (`BLAZE_STATS`) and home toolchain shelf path.
 blaze-paths.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+rustix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
 
 [dev-dependencies]
 # Integration tests (`tests/hosted.rs`, `tests/jit_run/entry_argv.rs`, `tests/toolchain_store`)

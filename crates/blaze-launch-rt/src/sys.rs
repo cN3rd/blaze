@@ -70,7 +70,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_own::perm_token::{Executable, TypedCodeWindow, WindowBoundsError, Writable};
-use blaze_sys::Errno;
+use rustix::io::Errno;
 #[cfg(unix)]
 use blaze_sys::posix::thread;
 
@@ -105,14 +105,11 @@ fn failed(call: &'static str, at: usize, len: usize) -> SysError {
 
 /// The calling thread's `errno`, as a C library call that returned -1 left it: the crate's one
 /// reader of it outside a signal handler's save and restore (`signals.rs`, `sample/linux.rs`).
-/// macOS by blaze-sys (`__error`), Linux by the C library's `__errno_location` (the process's
-/// own libc set it: a raw system call of blaze-sys returns its error instead).
+/// macOS from libSystem's `__error` and Windows from its last-error cell.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn errno() -> i32 {
     #[cfg(target_os = "macos")]
-    let at = i32::from(blaze_sys::posix::signal::errno().raw());
-    // SAFETY: the calling thread's own `errno` cell, live and aligned for the thread's life.
-    #[cfg(target_os = "linux")]
-    let at = unsafe { *blaze_sys::posix::signal::__errno_location() };
+    let at = unsafe { *libc::__error() };
     #[cfg(target_os = "windows")]
     let at = blaze_sys::windows::WinError::last().code().cast_signed();
     at
@@ -120,10 +117,13 @@ pub(crate) fn errno() -> i32 {
 
 /// Retry only operations that report an interruption without partial progress.
 #[cfg(any(target_os = "linux", all(test, unix)))]
-fn retry_interrupted<T>(mut operation: impl FnMut() -> Result<T, Errno>) -> Result<T, Errno> {
+fn retry_interrupted<T, E>(
+    mut operation: impl FnMut() -> Result<T, E>,
+    interrupted: impl Fn(&E) -> bool,
+) -> Result<T, E> {
     loop {
         match operation() {
-            Err(Errno::Intr) => {}
+            Err(error) if interrupted(&error) => {}
             Ok(value) => return Ok(value),
             Err(error) => return Err(error),
         }
@@ -134,7 +134,7 @@ fn retry_interrupted<T>(mut operation: impl FnMut() -> Result<T, Errno>) -> Resu
 fn window_bounds_err(call: &'static str, base_at: usize, err: WindowBoundsError) -> SysError {
     SysError {
         call,
-        errno: Errno::Fault.raw().into(),
+        errno: Errno::FAULT.raw_os_error().into(),
         at: base_at.saturating_add(err.offset),
         len: err.write_len,
     }
@@ -143,20 +143,16 @@ fn window_bounds_err(call: &'static str, base_at: usize, err: WindowBoundsError)
 /// The page size.
 pub fn page() -> Result<usize, SysError> {
     #[cfg(unix)]
-    let size = thread::sysconf(thread::_SC_PAGESIZE);
-    #[cfg(unix)]
-    if size < 0 {
-        return Err(SysError { call: CALL, errno: errno(), at: 0, len: 0 });
-    }
+    let size = rustix::param::page_size();
     #[cfg(target_os = "windows")]
     let size = blaze_sys::windows::system::get_system_info().dwPageSize;
     #[cfg(target_os = "windows")]
     const CALL: &str = "GetSystemInfo(dwPageSize)";
     #[cfg(not(target_os = "windows"))]
-    const CALL: &str = "sysconf(_SC_PAGESIZE)";
+    const CALL: &str = "page_size(AT_PAGESZ/sysconf)";
     match usize::try_from(size) {
         Ok(bytes) if bytes.is_power_of_two() && bytes >= 4096 => Ok(bytes),
-        Ok(_) | Err(_) => Err(SysError { call: CALL, errno: Errno::Inval.raw().into(), at: 0, len: 0 }),
+        Ok(_) | Err(_) => Err(SysError { call: CALL, errno: Errno::INVAL.raw_os_error().into(), at: 0, len: 0 }),
     }
 }
 
@@ -266,11 +262,11 @@ pub(crate) fn flush_exec_icache(exec: NonNull<u8>, len: usize) -> Result<(), Sys
 /// Issues the core-serializing barrier so no core runs stale fetched instructions.
 fn settle_cores() -> Result<(), SysError> {
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    blaze_sys::linux::membarrier(blaze_sys::linux::Membarrier::PrivateExpeditedSyncCore)
+    rustix::thread::membarrier(rustix::thread::MembarrierCommand::PrivateExpeditedSyncCore)
         .map(|_| ())
         .map_err(|err| SysError {
             call: "membarrier(PRIVATE_EXPEDITED_SYNC_CORE)",
-            errno: err.raw().into(),
+            errno: err.raw_os_error(),
             at: 0,
             len: 0,
         })?;
@@ -306,7 +302,7 @@ pub struct Code {
     write: NonNull<u8>,
     /// The memfd, open for the life of the process, as its mappings are.
     #[cfg(target_os = "linux")]
-    fd: blaze_sys::linux::OwnedFd,
+    fd: rustix::fd::OwnedFd,
     /// Only placeholder mappings reserve data separately from the run view.
     #[cfg(target_os = "windows")]
     separate_data: Option<NonNull<core::ffi::c_void>>,
@@ -365,7 +361,7 @@ impl Code {
         match whole {
             Some(whole) if len != 0 && whole <= isize::MAX.cast_unsigned()
                 && len % page == 0 && data % page == 0 => Ok(whole),
-            Some(_) | None => Err(SysError { call: "mapping code", errno: Errno::Inval.raw().into(), at: 0, len }),
+            Some(_) | None => Err(SysError { call: "mapping code", errno: Errno::INVAL.raw_os_error().into(), at: 0, len }),
         }
     }
 
@@ -374,12 +370,12 @@ impl Code {
         match at.checked_add(len) {
             Some(end) if end <= self.len => {
                 if self.intersects_retired(at, end) {
-                    return Err(SysError { call, errno: Errno::Fault.raw().into(), at, len });
+                    return Err(SysError { call, errno: Errno::FAULT.raw_os_error().into(), at, len });
                 }
                 Ok(())
             }
             // EFAULT, as the kernel would say of an address outside a mapping.
-            Some(_) | None => Err(SysError { call, errno: Errno::Fault.raw().into(), at, len }),
+            Some(_) | None => Err(SysError { call, errno: Errno::FAULT.raw_os_error().into(), at, len }),
         }
     }
 
@@ -441,7 +437,7 @@ impl Code {
     pub fn store(&mut self, at: usize, word: u64) -> Result<(), SysError> {
         self.within("store", at, 8)?;
         if at % 8 != 0 {
-            return Err(SysError { call: "store", errno: Errno::Inval.raw().into(), at, len: 8 });
+            return Err(SysError { call: "store", errno: Errno::INVAL.raw_os_error().into(), at, len: 8 });
         }
         let slot = self.write.as_ptr().wrapping_add(at);
         // SAFETY: `slot` is in the write view (`within`), aligned for a `u64` (the view is page
@@ -516,7 +512,7 @@ impl Code {
 
     fn exec_at(&self, at: usize) -> Result<NonNull<u8>, SysError> {
         let addr = self.exec.addr().checked_add(at).ok_or(SysError {
-            call: "executable address", errno: Errno::Fault.raw().into(), at, len: self.len,
+            call: "executable address", errno: Errno::FAULT.raw_os_error().into(), at, len: self.len,
         })?;
         Ok(self.exec.with_addr(addr))
     }
@@ -824,7 +820,7 @@ mod macos {
             let call = "mach_vm_remap(the run view)";
             let size = crate::wide(len);
             if size > self.size || size > source.size {
-                return Err(SysError { call, errno: Errno::Inval.raw().into(), at: 0, len });
+                return Err(SysError { call, errno: Errno::INVAL.raw_os_error().into(), at: 0, len });
             }
             let (mut run, mut current, mut maximum) = (self.address, 0, 0);
             // SAFETY: `self.address..self.address + size` is the prefix of an unexposed
@@ -847,7 +843,7 @@ mod macos {
             };
             kern(call, code, 0, len)?;
             if run != self.address {
-                return Err(SysError { call, errno: Errno::Fault.raw().into(), at: 0, len });
+                return Err(SysError { call, errno: Errno::FAULT.raw_os_error().into(), at: 0, len });
             }
             Ok(())
         }
@@ -862,7 +858,7 @@ mod macos {
         ) -> Result<(), SysError> {
             let size = crate::wide(len);
             if size > self.size {
-                return Err(SysError { call, errno: Errno::Inval.raw().into(), at: 0, len });
+                return Err(SysError { call, errno: Errno::INVAL.raw_os_error().into(), at: 0, len });
             }
             // SAFETY: `self.address..self.address + size` belongs exclusively to this unexposed
             // guard that nothing runs or names yet; changing its protection touches no other map.
@@ -875,7 +871,7 @@ mod macos {
             let call = "mach_vm_inherit(the write view)";
             let size = crate::wide(len);
             if size > self.size {
-                return Err(SysError { call, errno: Errno::Inval.raw().into(), at: 0, len });
+                return Err(SysError { call, errno: Errno::INVAL.raw_os_error().into(), at: 0, len });
             }
             // SAFETY: `self` is an unexposed view owned exclusively by `&mut self`; changes only
             // what a fork gives the child.
@@ -932,7 +928,7 @@ mod macos {
         };
         kern(call, code, at, len)?;
         if placed != address {
-            return Err(SysError { call, errno: Errno::Fault.raw().into(), at, len });
+            return Err(SysError { call, errno: Errno::FAULT.raw_os_error().into(), at, len });
         }
         Ok(())
     }
@@ -956,7 +952,7 @@ mod macos {
                        without the hardened runtime, or with \
                        com.apple.security.cs.allow-unsigned-executable-memory (allow-jit admits only \
                        MAP_JIT memory)",
-                errno: Errno::Perm.raw().into(),
+                errno: Errno::PERM.raw_os_error().into(),
                 at: 0,
                 len,
             });
@@ -1050,13 +1046,13 @@ impl Code {
         let (Ok(base_usize), Ok(write_usize)) =
             (usize::try_from(base_guard.address()), usize::try_from(write_guard.address()))
         else {
-            return Err(SysError { call: "mach_vm_allocate", errno: Errno::Fault.raw().into(), at: 0, len });
+            return Err(SysError { call: "mach_vm_allocate", errno: Errno::FAULT.raw_os_error().into(), at: 0, len });
         };
         let (Some(exec), Some(write)) = (
             NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(base_usize)),
             NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(write_usize)),
         ) else {
-            return Err(SysError { call: "mach_vm_allocate", errno: Errno::Fault.raw().into(), at: 0, len });
+            return Err(SysError { call: "mach_vm_allocate", errno: Errno::FAULT.raw_os_error().into(), at: 0, len });
         };
         let _ = base_guard.disarm();
         let _ = write_guard.disarm();
@@ -1075,7 +1071,7 @@ impl Code {
         self.within("decommit", at, len)?;
         let page = page()?;
         if at % page != 0 || len % page != 0 {
-            return Err(SysError { call: "decommit", errno: Errno::Inval.raw().into(), at, len });
+            return Err(SysError { call: "decommit", errno: Errno::INVAL.raw_os_error().into(), at, len });
         }
         if len == 0 {
             return Ok(());
@@ -1153,8 +1149,7 @@ mod linux {
 mod linux_map {
     use core::ptr::NonNull;
 
-    use blaze_sys::Fd;
-    use blaze_sys::linux::{Advice, MapFlags, Prot, madvise, mmap, munmap};
+    use rustix::{fd::OwnedFd, mm::{self, Advice, MapFlags, ProtFlags}};
 
     use super::{Errno, SysError};
 
@@ -1170,14 +1165,21 @@ mod linux_map {
         pub(super) fn map_fresh(
             call: &'static str,
             len: usize,
-            prot: Prot,
+            prot: ProtFlags,
             flags: MapFlags,
-            fd: Option<Fd>,
+            fd: Option<&OwnedFd>,
         ) -> Result<Self, SysError> {
             // SAFETY: no fixed address (`None`) replaces no live mapping; `fd`, when present, is
             // the freshly created private memfd owned exclusively by `Code::map_with_data`.
-            let base = unsafe { mmap(None, len, prot, flags, fd, 0) }
-                .map_err(|err| SysError { call, errno: err.raw().into(), at: 0, len })?;
+            let base = unsafe {
+                match fd {
+                    Some(fd) => mm::mmap(core::ptr::null_mut(), len, prot, flags, fd, 0),
+                    None => mm::mmap_anonymous(core::ptr::null_mut(), len, prot, flags),
+                }
+            }
+                .map_err(|err| SysError { call, errno: err.raw_os_error(), at: 0, len })?;
+            let base = NonNull::new(base.cast::<u8>())
+                .ok_or(SysError { call, errno: rustix::io::Errno::NOMEM.raw_os_error(), at: 0, len })?;
             Ok(Self { base, len })
         }
 
@@ -1186,27 +1188,29 @@ mod linux_map {
             &mut self,
             call: &'static str,
             len: usize,
-            fd: Fd,
+            fd: &OwnedFd,
         ) -> Result<NonNull<u8>, SysError> {
             if len > self.len {
-                return Err(SysError { call, errno: Errno::Inval.raw().into(), at: 0, len });
+                return Err(SysError { call, errno: Errno::INVAL.raw_os_error().into(), at: 0, len });
             }
             let flags = MapFlags::SHARED | MapFlags::FIXED;
-            let prot = Prot::READ | Prot::EXEC;
+            let prot = ProtFlags::READ | ProtFlags::EXEC;
             // SAFETY: `self.base..self.base + len` is the prefix of an unexposed reservation owned
             // exclusively by `&mut self`, so `MAP_FIXED` replaces nothing live; only the owning
             // `Code` writes the memfd through its write view (the module invariant).
-            unsafe { mmap(Some(self.base), len, prot, flags, Some(fd), 0) }
-                .map_err(|err| SysError { call, errno: err.raw().into(), at: 0, len })
+            let ptr = unsafe { mm::mmap(self.base.as_ptr().cast(), len, prot, flags, fd, 0) }
+                .map_err(|err| SysError { call, errno: err.raw_os_error(), at: 0, len })?;
+            NonNull::new(ptr.cast::<u8>())
+                .ok_or(SysError { call, errno: rustix::io::Errno::NOMEM.raw_os_error(), at: 0, len })
         }
 
         /// Marks this unexposed view `MADV_DONTFORK` so children inherit no write view.
         pub(super) fn dont_fork(&mut self) -> Result<(), SysError> {
             // SAFETY: `self.base..self.base + self.len` is this unexposed write view; changes only
             // what a fork gives the child.
-            unsafe { madvise(self.base, self.len, Advice::DontFork) }.map_err(|err| SysError {
+            unsafe { mm::madvise(self.base.as_ptr().cast(), self.len, Advice::LinuxDontFork) }.map_err(|err| SysError {
                 call: "madvise(MADV_DONTFORK)",
-                errno: err.raw().into(),
+                errno: err.raw_os_error(),
                 at: 0,
                 len: self.len,
             })
@@ -1223,7 +1227,7 @@ mod linux_map {
             // Rollback must preserve the original mapping error even if munmap fails.
             // SAFETY: `self.base..self.base + self.len` was mapped by `MmapGuard::map_fresh` and
             // never disarmed, so nothing has run, written, or named it.
-            let _ = unsafe { munmap(self.base, self.len) };
+            let _ = unsafe { mm::munmap(self.base.as_ptr().cast(), self.len) };
         }
     }
 }
@@ -1240,51 +1244,48 @@ impl Code {
     ///    view; the memfd read and write anywhere, the write view, which a fork does not give
     ///    the child (`MADV_DONTFORK`).
     pub fn map_with_data(len: usize, data: usize) -> Result<Code, SysError> {
-        use blaze_sys::Path;
-        use blaze_sys::linux::{MapFlags, Prot, ftruncate};
-        use blaze_sys::linux::fdctl::{MemfdFlags, memfd_create};
-        use blaze_sys::posix::types::off_t;
+        use rustix::{fs::{self, MemfdFlags}, mm::{MapFlags, ProtFlags}};
         use linux_map::MmapGuard;
 
         let whole = Code::layout(len, data)?;
-        let fd = memfd_create(Path::new(c"blaze-launch"), MemfdFlags::CLOSE_ON_EXEC)
-            .map_err(|err| SysError { call: "memfd_create", errno: err.raw().into(), at: 0, len })?;
-        let Ok(length) = off_t::try_from(len) else {
-            return Err(SysError { call: "ftruncate", errno: Errno::FBig.raw().into(), at: 0, len });
+        let fd = fs::memfd_create(c"blaze-launch", MemfdFlags::CLOEXEC)
+            .map_err(|err| SysError { call: "memfd_create", errno: err.raw_os_error(), at: 0, len })?;
+        let Ok(length) = i64::try_from(len) else {
+            return Err(SysError { call: "ftruncate", errno: Errno::FBIG.raw_os_error().into(), at: 0, len });
         };
         let trunc_len = u64::try_from(length)
-            .map_err(|_| SysError { call: "ftruncate", errno: Errno::FBig.raw().into(), at: 0, len })?;
-        retry_interrupted(|| ftruncate(fd.fd(), trunc_len))
-            .map_err(|err| SysError { call: "ftruncate", errno: err.raw().into(), at: 0, len })?;
+            .map_err(|_| SysError { call: "ftruncate", errno: Errno::FBIG.raw_os_error().into(), at: 0, len })?;
+        retry_interrupted(|| fs::ftruncate(&fd, trunc_len), |e| *e == rustix::io::Errno::INTR)
+            .map_err(|err| SysError { call: "ftruncate", errno: err.raw_os_error(), at: 0, len })?;
 
-        let reservation_flags = MapFlags::PRIVATE | MapFlags::ANONYMOUS | MapFlags::NO_RESERVE;
+        let reservation_flags = MapFlags::PRIVATE | MapFlags::NORESERVE;
         let mut reservation = MmapGuard::map_fresh(
             "mmap(code and data)",
             whole,
-            Prot::READ | Prot::WRITE,
+            ProtFlags::READ | ProtFlags::WRITE,
             reservation_flags,
             None,
         )?;
         let exec = reservation.overwrite_prefix_exec(
             "mmap(memfd, read and execute)",
             len,
-            fd.fd(),
+            &fd,
         )?;
         let mut write_guard = MmapGuard::map_fresh(
             "mmap(memfd, read and write)",
             len,
-            Prot::READ | Prot::WRITE,
+            ProtFlags::READ | ProtFlags::WRITE,
             MapFlags::SHARED,
-            Some(fd.fd()),
+            Some(&fd),
         )?;
         write_guard.dont_fork()?;
 
         // A process registers once before it may ask for the barrier; again is harmless.
         #[cfg(target_arch = "aarch64")]
-        blaze_sys::linux::membarrier(blaze_sys::linux::Membarrier::RegisterPrivateExpeditedSyncCore)
+        rustix::thread::membarrier(rustix::thread::MembarrierCommand::RegisterPrivateExpeditedSyncCore)
             .map_err(|err| SysError {
                 call: "membarrier(REGISTER_PRIVATE_EXPEDITED_SYNC_CORE)",
-                errno: err.raw().into(),
+                errno: err.raw_os_error(),
                 at: 0,
                 len,
             })?;
@@ -1298,13 +1299,13 @@ impl Code {
     /// the pages out of both mappings. (`MADV_DONTNEED` would not: the pages of a shared
     /// mapping belong to the file.) Their addresses stay reserved and are never used again.
     pub fn decommit(&mut self, at: usize, len: usize) -> Result<(), SysError> {
-        use blaze_sys::linux::fdctl::{FallocateFlags, fallocate};
+        use rustix::fs::{self, FallocateFlags};
 
         self.within("fallocate(PUNCH_HOLE)", at, len)?;
         // Whole pages only: a hole in part of a page would zero bytes of a body still live.
         let page = page()?;
         if at % page != 0 || len % page != 0 {
-            return Err(SysError { call: "fallocate(PUNCH_HOLE)", errno: Errno::Inval.raw().into(), at, len });
+            return Err(SysError { call: "fallocate(PUNCH_HOLE)", errno: Errno::INVAL.raw_os_error().into(), at, len });
         }
         let at_u64 = crate::wide(at);
         let len_u64 = crate::wide(len);
@@ -1312,31 +1313,27 @@ impl Code {
             return Ok(());
         }
         let mode = FallocateFlags::PUNCH_HOLE | FallocateFlags::KEEP_SIZE;
-        retry_interrupted(|| fallocate(self.fd.fd(), mode, at_u64, len_u64))
-            .map_err(|err| SysError { call: "fallocate(PUNCH_HOLE)", errno: err.raw().into(), at, len })?;
+        retry_interrupted(|| fs::fallocate(&self.fd, mode, at_u64, len_u64), |e| *e == rustix::io::Errno::INTR)
+            .map_err(|err| SysError { call: "fallocate(PUNCH_HOLE)", errno: err.raw_os_error(), at, len })?;
         self.retire(at, len);
         Ok(())
     }
 
-    /// Unmaps both the run view (+ trailing data suffix) and the write view, and closes the
-    /// backing `memfd` descriptor.
+    /// Unmaps the run view, its trailing data suffix, and the write view, then closes the memfd.
     ///
     /// # Safety
-    /// Caller guarantees no thread is currently executing inside, unwinding through, or holding
-    /// live pointers into this mapping (`EmbeddedRuntime::drop` after settling all epochs).
-    // SAFETY: only the owner may release the mapping after all users have stopped.
+    /// No thread may be executing inside, unwinding through, or holding a pointer into either
+    /// mapping. The caller must settle all guest epochs before releasing the code area.
     pub(crate) unsafe fn release(self) {
-        // Drop cannot report teardown failures. Attempt each release once to avoid freeing a reused address.
-        use blaze_sys::linux::munmap;
-
-        // SAFETY: `self.exec` (`len + data`) and `self.write` (`len`) came from `mmap` in
-        // `Code::map_with_data`, owned exclusively by `self`; `self.fd` (`OwnedFd`) closes on drop.
+        // SAFETY: this owns both original complete mappings after every user has stopped.
+        // Unmap each once even if the first fails, so a retry cannot unmap a reused address.
         unsafe {
-            let _ = munmap(self.exec, self.len + self.data);
-            let _ = munmap(self.write, self.len);
+            let _ = rustix::mm::munmap(self.exec.as_ptr().cast(), self.len + self.data);
+            let _ = rustix::mm::munmap(self.write.as_ptr().cast(), self.len);
         }
         drop(self.fd);
     }
+
 }
 
 #[cfg(target_os = "windows")]
@@ -1392,7 +1389,7 @@ impl Code {
         let gran = usize::try_from(get_system_info().dwAllocationGranularity)
             .map_err(|_err| SysError {
                 call: "GetSystemInfo(dwAllocationGranularity)",
-                errno: Errno::Inval.raw().into(),
+                errno: Errno::INVAL.raw_os_error().into(),
                 at: 0,
                 len: whole,
             })?
@@ -1586,7 +1583,7 @@ impl Code {
         if at % pg != 0 || len % pg != 0 {
             return Err(SysError {
                 call: "VirtualProtect(PAGE_NOACCESS)",
-                errno: Errno::Inval.raw().into(),
+                errno: Errno::INVAL.raw_os_error().into(),
                 at,
                 len,
             });
@@ -1656,25 +1653,58 @@ pub fn stack() -> Result<(usize, usize), SysError> {
     }
     #[cfg(unix)]
     {
+        #[cfg(target_os = "linux")]
+        let (low, high) = {
+            let mut attr = core::mem::MaybeUninit::<libc::pthread_attr_t>::uninit();
+            // SAFETY: pthread_getattr_np initializes attr on success; pthread_self names this thread.
+            let status = unsafe { libc::pthread_getattr_np(libc::pthread_self(), attr.as_mut_ptr()) };
+            if status != 0 {
+                return Err(SysError { call: "pthread_getattr_np", errno: status, at: 0, len: 0 });
+            }
+            // SAFETY: the successful call above initialized attr.
+            let mut attr = unsafe { attr.assume_init() };
+            let mut base = core::ptr::null_mut();
+            let mut size = 0;
+            // SAFETY: attr is initialized and both output pointers are writable.
+            let result = unsafe { libc::pthread_attr_getstack(&attr, &mut base, &mut size) };
+            // SAFETY: attr was initialized by pthread_getattr_np and is no longer used.
+            let destroyed = unsafe { libc::pthread_attr_destroy(&mut attr) };
+            if result != 0 || destroyed != 0 {
+                let (call, errno) = if result != 0 {
+                    ("pthread_attr_getstack", result)
+                } else {
+                    ("pthread_attr_destroy", destroyed)
+                };
+                return Err(SysError { call, errno, at: 0, len: 0 });
+            }
+            let low = base.addr();
+            let high = low.checked_add(size).ok_or(SysError {
+                call: "pthread_attr_getstack", errno: Errno::OVERFLOW.raw_os_error(), at: low, len: size,
+            })?;
+            (low, high)
+        };
         #[cfg(target_os = "macos")]
         const CALL: &str = "pthread_get_stackaddr_np";
         #[cfg(target_os = "linux")]
-        const CALL: &str = "this_thread_stack";
+        const CALL: &str = "pthread_attr_getstack";
+        #[cfg(target_os = "macos")]
         let range = thread::this_thread_stack().map_err(|err| SysError {
             call: CALL,
             errno: err.raw().into(),
             at: 0,
             len: 0,
         })?;
-        if range.high <= range.low {
+        #[cfg(target_os = "macos")]
+        let (low, high) = (range.low, range.high);
+        if high <= low {
             return Err(SysError {
                 call: CALL,
                 errno: 0,
-                at: range.high,
+                at: high,
                 len: 0,
             });
         }
-        Ok((range.low, range.high))
+        Ok((low, high))
     }
 }
 
@@ -1723,20 +1753,23 @@ impl Data {
     /// Reserves `len` bytes. Nothing is committed until written.
     pub fn map(len: usize) -> Result<Data, SysError> {
         if len == 0 || len > isize::MAX.cast_unsigned() {
-            return Err(SysError { call: "mapping data", errno: Errno::Inval.raw().into(), at: 0, len });
+            return Err(SysError { call: "mapping data", errno: Errno::INVAL.raw_os_error().into(), at: 0, len });
         }
         #[cfg(unix)]
         {
-            use blaze_sys::posix::io::{MapFlags, Prot, mmap};
+            use rustix::mm::{self, MapFlags, ProtFlags};
 
             #[cfg(target_os = "linux")]
-            let flags = MapFlags::PRIVATE | MapFlags::ANONYMOUS | MapFlags::NO_RESERVE;
+            let flags = MapFlags::PRIVATE | MapFlags::NORESERVE;
             #[cfg(target_os = "macos")]
-            let flags = MapFlags::PRIVATE | MapFlags::ANONYMOUS;
-            let protection = Prot::READ | Prot::WRITE;
+            let flags = MapFlags::PRIVATE;
+            let protection = ProtFlags::READ | ProtFlags::WRITE;
             // SAFETY: an anonymous private mapping at no fixed address replaces nothing live.
-            let base = unsafe { mmap(None, len, protection, flags, None, 0) }
-                .map_err(|err| SysError { call: "mmap(the program's data)", errno: err.raw().into(), at: 0, len })?;
+            let base = unsafe { mm::mmap_anonymous(core::ptr::null_mut(), len, protection, flags) }
+                .map_err(|err| SysError { call: "mmap(the program's data)", errno: err.raw_os_error(), at: 0, len })
+                .and_then(|ptr| NonNull::new(ptr.cast()).ok_or(SysError {
+                    call: "mmap(the program's data)", errno: rustix::io::Errno::NOMEM.raw_os_error(), at: 0, len,
+                }))?;
             Ok(Data { base, len, end: 0 })
         }
         #[cfg(windows)]
@@ -1770,12 +1803,12 @@ impl Data {
     /// Hands out `size` bytes aligned to `align` (a power of two), zeroed, and gives their
     /// address. ENOMEM when the reservation has no room: the program is started again.
     pub fn reserve(&mut self, size: usize, align: usize) -> Result<usize, SysError> {
-        let full = SysError { call: "reserving the program's data", errno: Errno::NoMem.raw().into(), at: self.end, len: size };
+        let full = SysError { call: "reserving the program's data", errno: Errno::NOMEM.raw_os_error().into(), at: self.end, len: size };
         // The base is page aligned, so an aligned offset is an aligned address up to a page;
         // a larger alignment is taken of the address itself.
         let base = self.base();
         if !align.is_power_of_two() {
-            return Err(SysError { errno: Errno::Inval.raw().into(), ..full });
+            return Err(SysError { errno: Errno::INVAL.raw_os_error().into(), ..full });
         }
         let address = base.checked_add(self.end).and_then(|v| v.div_ceil(align).checked_mul(align)).ok_or(full)?;
         let at = address - base;
@@ -1806,10 +1839,10 @@ impl Data {
     pub fn fill(&mut self, address: usize, bytes: &[u8]) -> Result<(), SysError> {
         let base = self.base.addr().get();
         let Some(at) = address.checked_sub(base) else {
-            return Err(SysError { call: "filling the program's data", errno: Errno::Fault.raw().into(), at: address, len: bytes.len() });
+            return Err(SysError { call: "filling the program's data", errno: Errno::FAULT.raw_os_error().into(), at: address, len: bytes.len() });
         };
         if at.checked_add(bytes.len()).is_none_or(|end| end > self.end) {
-            return Err(SysError { call: "filling the program's data", errno: Errno::Fault.raw().into(), at: address, len: bytes.len() });
+            return Err(SysError { call: "filling the program's data", errno: Errno::FAULT.raw_os_error().into(), at: address, len: bytes.len() });
         }
         // SAFETY: `at + bytes.len() <= self.end <= self.len` (checked above), so `self.base + at`
         // stays within the live, never-unmapped data allocation.
@@ -1830,7 +1863,7 @@ impl Data {
         if offset.checked_add(8).is_none_or(|end| end > self.end) {
             return Err(SysError {
                 call: "rebasing the program's data",
-                errno: Errno::Fault.raw().into(),
+                errno: Errno::FAULT.raw_os_error().into(),
                 at: offset,
                 len: 8,
             });
@@ -1857,7 +1890,7 @@ impl Data {
         #[cfg(unix)]
         // SAFETY: `self.base..self.base + self.len` came from `mmap` in `Data::map` and belongs
         // exclusively to `self`.
-        let _ = unsafe { blaze_sys::posix::io::munmap(self.base, self.len) };
+        let _ = unsafe { rustix::mm::munmap(self.base.as_ptr().cast(), self.len) };
         #[cfg(windows)]
         // SAFETY: `self.base` came from `VirtualAlloc(MEM_RESERVE)` in `Data::map` and belongs
         // exclusively to `self`.
@@ -1871,7 +1904,7 @@ impl Data {
 }
 
 #[cfg(unix)]
-use blaze_sys::posix::thread as os_pthread;
+use libc as os_pthread;
 
 /// One value handed from a thread to another that waits for it, with nothing of the Rust
 /// runtime under it: a pthread mutex and condition variable on Unix, or `SRWLOCK` +

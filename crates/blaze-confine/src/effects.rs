@@ -1,6 +1,6 @@
 //! 0-dependency syscall effect taxonomy and compile-time minimal sandbox synthesizer.
 //!
-//! `#![no_std]`, zero `unsafe`, zero heap allocation, zero dependencies beyond `core`.
+//! `#![no_std]`, zero `unsafe` and zero heap allocation in production.
 //!
 //! [`DomainMask`] mirrors `blaze-ty::syscall_ty::SyscallSet` bit-for-bit across the 8 kernel
 //! authority domains (`CLOCK`, `RNG`, `VM`, `STAT` tail-resumptive; `FS`, `NET`, `PROC`, `SYNC`
@@ -10,7 +10,7 @@
 //!    the exact rules required by `allowed`.
 //! 2. **Linux seccomp syscall allow/deny sets** ([`is_linux_syscall_allowed`],
 //!    [`denied_linux_syscalls`]): architecture-exact syscall numbers for both `aarch64` and
-//!    `x86_64`, matching [`crate::linux::nr`].
+//!    `x86_64`, checked against libc's syscall constants.
 //! 3. **Linux Classic-BPF seccomp bytecode** ([`compile_seccomp_bpf`], [`eval_seccomp_bpf`]):
 //!    cross-platform zero-allocation Classic-BPF compiler and bounded `#![no_std]` VM evaluator.
 
@@ -264,25 +264,6 @@ pub struct WindowsConfinementPolicy {
     pub active_process_limit: u32,
 }
 
-impl WindowsConfinementPolicy {
-    /// Converts this confinement policy into Windows [`crate::windows::confine::JobLimits`]
-    /// capped at `job_memory_bytes`.
-    #[cfg(target_os = "windows")]
-    // #[blaze::noalloc]
-    // #[blaze::nopanic]
-    pub const fn job_limits(self, job_memory_bytes: usize) -> crate::windows::confine::JobLimits {
-        crate::windows::confine::JobLimits {
-            kill_on_close: self.kill_on_job_close,
-            die_on_unhandled_exception: true,
-            active_process_limit: Some(self.active_process_limit),
-            job_memory_limit: Some(job_memory_bytes),
-            process_memory_limit: None,
-            job_time_limit_100ns: None,
-            restrict_ui: self.restrict_ui,
-        }
-    }
-}
-
 /// Synthesizes a minimal Windows Job Object + AppContainer confinement policy permitting only
 /// the kernel domains in `allowed`.
 // #[blaze::noalloc]
@@ -338,7 +319,7 @@ impl LinuxSyscallSpec {
     }
 }
 
-/// Architecture-exact Linux syscall classification table, matching `crate::linux::nr`.
+/// Architecture-exact Linux syscall classification table, checked against libc's syscall constants.
 pub const LINUX_SYSCALL_TABLE: &[LinuxSyscallSpec] = &[
     // CLOCK
     LinuxSyscallSpec { name: "clock_gettime", domain: DomainMask::CLOCK, x86_64: 228, aarch64: 113 },
@@ -1227,49 +1208,48 @@ mod tests {
 
     #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
     #[test]
-    fn linux_syscall_table_matches_crate_linux_nr() {
-        use crate::linux::nr;
+    fn linux_syscall_table_matches_host_syscalls() {
 
         #[cfg(target_arch = "aarch64")]
         let arch = SeccompArch::Aarch64;
         #[cfg(target_arch = "x86_64")]
         let arch = SeccompArch::X86_64;
 
-        let expected: &[(&str, usize)] = &[
-            ("clock_gettime", nr::CLOCK_GETTIME),
-            ("getrandom", nr::GETRANDOM),
-            ("mmap", nr::MMAP),
-            ("munmap", nr::MUNMAP),
-            ("mprotect", nr::MPROTECT),
-            ("madvise", nr::MADVISE),
-            ("statx", nr::STATX),
-            ("newfstatat", nr::NEWFSTATAT),
-            ("getpid", nr::GETPID),
-            ("openat", nr::OPENAT),
-            ("openat2", nr::OPENAT2),
-            ("read", nr::READ),
-            ("write", nr::WRITE),
-            ("fsync", nr::FSYNC),
-            ("renameat2", nr::RENAMEAT2),
-            ("renameat", nr::RENAMEAT),
-            ("unlinkat", nr::UNLINKAT),
-            ("getdents64", nr::GETDENTS64),
-            ("flock", nr::FLOCK),
-            ("socket", nr::SOCKET),
-            ("connect", nr::CONNECT),
-            ("bind", nr::BIND),
-            ("listen", nr::LISTEN),
-            ("accept4", nr::ACCEPT4),
-            ("sendmsg", nr::SENDMSG),
-            ("recvmsg", nr::RECVMSG),
-            ("clone", nr::CLONE),
-            ("clone3", nr::CLONE3),
-            ("execveat", nr::EXECVEAT),
-            ("waitid", nr::WAITID),
-            ("kill", nr::KILL),
-            ("futex", nr::FUTEX),
-            ("sched_yield", nr::SCHED_YIELD),
-            ("clock_nanosleep", nr::CLOCK_NANOSLEEP),
+        let expected: &[(&str, libc::c_long)] = &[
+            ("clock_gettime", libc::SYS_clock_gettime),
+            ("getrandom", libc::SYS_getrandom),
+            ("mmap", libc::SYS_mmap),
+            ("munmap", libc::SYS_munmap),
+            ("mprotect", libc::SYS_mprotect),
+            ("madvise", libc::SYS_madvise),
+            ("statx", libc::SYS_statx),
+            ("newfstatat", libc::SYS_newfstatat),
+            ("getpid", libc::SYS_getpid),
+            ("openat", libc::SYS_openat),
+            ("openat2", libc::SYS_openat2),
+            ("read", libc::SYS_read),
+            ("write", libc::SYS_write),
+            ("fsync", libc::SYS_fsync),
+            ("renameat2", libc::SYS_renameat2),
+            ("renameat", libc::SYS_renameat),
+            ("unlinkat", libc::SYS_unlinkat),
+            ("getdents64", libc::SYS_getdents64),
+            ("flock", libc::SYS_flock),
+            ("socket", libc::SYS_socket),
+            ("connect", libc::SYS_connect),
+            ("bind", libc::SYS_bind),
+            ("listen", libc::SYS_listen),
+            ("accept4", libc::SYS_accept4),
+            ("sendmsg", libc::SYS_sendmsg),
+            ("recvmsg", libc::SYS_recvmsg),
+            ("clone", libc::SYS_clone),
+            ("clone3", libc::SYS_clone3),
+            ("execveat", libc::SYS_execveat),
+            ("waitid", libc::SYS_waitid),
+            ("kill", libc::SYS_kill),
+            ("futex", libc::SYS_futex),
+            ("sched_yield", libc::SYS_sched_yield),
+            ("clock_nanosleep", libc::SYS_clock_nanosleep),
         ];
         for &(name, nr_val) in expected {
             assert_eq!(linux_syscall_nr(name, arch), Some(ok(u32::try_from(nr_val))), "mismatch for {name}");

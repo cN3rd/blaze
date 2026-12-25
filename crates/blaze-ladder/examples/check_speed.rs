@@ -17,7 +17,7 @@
 //! and splits the time between the world's answers, hashing them and the rest; each pass prints
 //! the sums. Fills per round (the records front2 makes between rounds) are not counted.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 // #![blaze::host_glue]
 
 use std::collections::BTreeSet;
@@ -257,18 +257,24 @@ fn rate(count: usize, total_ns: u64) -> f64 {
 }
 
 /// Peak resident set so far, in MB (macOS reports `ru_maxrss` in bytes).
+#[allow(unsafe_code, reason = "libc getrusage has no safe rustix wrapper")]
 fn maxrss_mb() -> f64 {
-    let Ok(ru) = blaze_sys::posix::thread::process_rusage() else { return -1.0 };
+    // SAFETY: the OS writes a full rusage record into the live local.
+    let mut ru: libc::rusage = unsafe { core::mem::zeroed() };
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut ru) } != 0 { return -1.0 }
     #[cfg(target_os = "macos")]
-    let (rss, unit) = (ru.max_rss_bytes, 1.0);
+    let (rss, unit) = (ru.ru_maxrss, 1.0);
     #[cfg(target_os = "linux")]
-    let (rss, unit) = (ru.max_rss_kb, 1024.0);
+    let (rss, unit) = (ru.ru_maxrss, 1024.0);
     let mb = count_f64(rss.unsigned_abs()) * unit / 1e6;
     if rss < 0 { -mb } else { mb }
 }
 
+#[allow(unsafe_code, reason = "libc getloadavg has no safe rustix wrapper")]
 fn load() -> f64 {
-    blaze_sys::posix::proc::load_average().map_or(-1.0, |[one, _, _]| one)
+    let mut averages = [0.0f64; 3];
+    // SAFETY: the caller holds three writable doubles and libc fills at most three.
+    if unsafe { libc::getloadavg(averages.as_mut_ptr(), 3) } == 3 { averages[0] } else { -1.0 }
 }
 
 /// p-th percentile (nearest rank) of sorted values.

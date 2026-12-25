@@ -2736,9 +2736,8 @@ pub(super) mod std_readiness_tests {
                     c"__floatuntisf",
                 ] {
                     if s == Symbol::of_name(must_ok_msg(name.to_str(), "ASCII runtime symbol")) {
-                        use blaze_sys::posix::thread::{RTLD_DEFAULT, dlsym};
                         // SAFETY: the name is NUL-terminated and the search handle is valid.
-                        let address = unsafe { dlsym(RTLD_DEFAULT, name.as_ptr()) };
+                        let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
                         return (!address.is_null()).then_some(addr_u64(address));
                     }
                 }

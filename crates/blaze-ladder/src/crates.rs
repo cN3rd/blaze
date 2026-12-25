@@ -34,7 +34,19 @@ pub(crate) const AARCH64_LINUX: &str = "aarch64-unknown-linux-gnu";
 pub(crate) const X86_64_LINUX: &str = "x86_64-unknown-linux-gnu";
 
 /// The host target the ladder runs on.
-pub const TRIPLE: &str = blaze_sys::host::TRIPLE;
+pub const TRIPLE: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    AARCH64_DARWIN
+} else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+    AARCH64_LINUX
+} else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    X86_64_LINUX
+} else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+    "x86_64-pc-windows-msvc"
+} else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+    "aarch64-pc-windows-msvc"
+} else {
+    "unknown-unknown-unknown"
+};
 
 /// The profile's atoms, beside the target's: the ladder builds as `dev`.
 const PROFILE: &[(&str, Option<&str>)] = &[("debug_assertions", None)];

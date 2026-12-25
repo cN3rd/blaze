@@ -799,7 +799,7 @@ pub(crate) fn create_private_cfg_dir<'a>(
         .filter(|home| home.starts_with('/') && !home.bytes().any(|b| b.is_ascii_whitespace()))
         .map(|home| { join_parts(&[home, "/", blaze_paths::home::ROOT, "/cfg-tmp"], alloc) });
     #[cfg(unix)]
-    let expected_uid = blaze_sys::posix::thread::geteuid();
+    let expected_uid = rustix::process::geteuid().as_raw();
     #[cfg(not(unix))]
     let expected_uid = 0u32;
     {

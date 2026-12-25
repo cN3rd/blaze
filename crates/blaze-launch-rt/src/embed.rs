@@ -111,7 +111,7 @@ impl<'a> BootImage<'a> {
         let view = self.view();
         let start = idx(view.header.geometry.area_start);
         let invalid = |at, len| SysError {
-            call: "install BZEX01 extent", errno: blaze_sys::Errno::Inval.raw().into(), at, len,
+            call: "install BZEX01 extent", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at, len,
         };
         let exec_len = idx(view.header.code_exec_len);
         let exec_end = start.checked_add(exec_len).ok_or_else(|| invalid(start, exec_len))?;
@@ -192,7 +192,7 @@ impl<'a> BootImage<'a> {
         let start = idx(view.header.geometry.area_start);
         for index in 0..view.fix_count() {
             let invalid = SysError {
-                call: "rebase BZEX01 fix row", errno: blaze_sys::Errno::Inval.raw().into(), at: index, len: 8,
+                call: "rebase BZEX01 fix row", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at: index, len: 8,
             };
             let fix = view.fix_entry(index).map_err(|error| {
                 if let BzexError::BadSection { what } = error {
@@ -359,7 +359,7 @@ impl OutsideResolver for HostResolver {
         }
         // SAFETY: `RTLD_DEFAULT` searches loaded process images and `cname` is a live NUL-terminated string.
         let at = unsafe {
-            blaze_sys::posix::thread::dlsym(blaze_sys::posix::thread::RTLD_DEFAULT, cname.as_ptr())
+            libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr())
         };
         crate::native_lib::dlsym_addr(at)
     }
@@ -753,7 +753,7 @@ impl RuntimeResources {
         // Transfer ownership to teardown before making that fallible call.
         if self.bzex_data.is_some() {
             return Err(SysError {
-                call: "BZEX01 data already mapped", errno: blaze_sys::Errno::Inval.raw().into(), at: 0, len: size,
+                call: "BZEX01 data already mapped", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at: 0, len: size,
             });
         }
         self.bzex_data.insert(Data::map(map_len)?).reserve(size, 1)
@@ -1008,7 +1008,7 @@ impl EmbeddedRuntime {
 
         image.rebase(driver.code_mut(), data_base, outside_addrs.as_slice(), |off, delta| {
             resources.bzex_data.as_mut().ok_or(SysError {
-                call: "rebase BZEX01 without data", errno: blaze_sys::Errno::Inval.raw().into(), at: off, len: 8,
+                call: "rebase BZEX01 without data", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at: off, len: 8,
             })?.add_u64_le(off, delta)
         }).map_err(EmbedError::Sys)?;
 
@@ -2320,7 +2320,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(10);
         while rounds.load(Ordering::Relaxed) == 0 {
             assert!(Instant::now() < deadline, "worker did not start");
-            let _ = blaze_sys::posix::proc::sched_yield();
+            std::thread::yield_now();
         }
 
         let a_v2 = emit_ret_const(10);
@@ -2383,7 +2383,7 @@ mod tests {
         while rt.waiting_batches() > 0 {
             settled += rt.collect_retired().expect("collect");
             assert!(Instant::now() < deadline, "batches failed to settle");
-            let _ = blaze_sys::posix::proc::sched_yield();
+            std::thread::yield_now();
         }
         assert!(settled >= 1);
         assert_eq!((rt.call_i64("fn_a", &[]).unwrap(), rt.call_i64("fn_b", &[]).unwrap()), (100, 200));

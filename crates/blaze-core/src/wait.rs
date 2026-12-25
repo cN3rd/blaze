@@ -585,7 +585,7 @@ impl parking::Futex for ThreadPark<'_> {
 #[cfg(target_os = "linux")]
 pub fn exited(
     what: &'static str,
-    pid: blaze_sys::posix::types::pid_t,
+    pid: libc::pid_t,
     deadline: Option<Deadline>,
     clock: &impl Clock,
 ) -> Result<Waited<()>, WaitError> {
@@ -601,7 +601,7 @@ pub fn exited(
 #[cfg(target_os = "linux")]
 pub(crate) fn reap(
     what: &'static str,
-    pid: blaze_sys::posix::types::pid_t,
+    pid: libc::pid_t,
     deadline: Option<Deadline>,
     clock: &impl Clock,
 ) -> Result<Waited<(core::ffi::c_int, blaze_sys::linux::Rusage)>, WaitError> {

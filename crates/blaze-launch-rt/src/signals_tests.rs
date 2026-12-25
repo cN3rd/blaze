@@ -214,7 +214,7 @@ fn native_mask() {
         let mut previous = core::mem::MaybeUninit::<ProgramAction>::uninit();
         (&raw mut (*act).sa_sigaction).write(os::SIG_ERR);
         assert_eq!(sigaction(os::SIGBUS, act, ptr::null_mut()), -1);
-        assert_eq!(super::errno(), i32::from(blaze_sys::Errno::Inval.raw()));
+        assert_eq!(super::errno(), i32::from(rustix::io::Errno::INVAL.raw_os_error()));
         assert_eq!(sigaction(os::SIGBUS, &original, previous.as_mut_ptr()), 0);
         let previous = previous.assume_init();
         assert_eq!(previous.sa_sigaction, os::SIG_IGN);

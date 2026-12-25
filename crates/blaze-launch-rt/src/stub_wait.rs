@@ -53,7 +53,6 @@ use blaze_sys::Fd;
 #[cfg(unix)]
 use blaze_sys::posix::io::{MapFlags, Prot, mmap, munmap, write};
 #[cfg(unix)]
-use blaze_sys::posix::signal::exit_now;
 
 use crate::sys::SysError;
 
@@ -731,7 +730,8 @@ pub fn stop_said() -> ! {
 fn exit_process_now(status: i32) -> ! {
     #[cfg(unix)]
     {
-        exit_now(status)
+        // SAFETY: `_exit` is async-signal-safe and cannot run stale at-exit handlers.
+        unsafe { libc::_exit(status) }
     }
     #[cfg(windows)]
     {

@@ -6,7 +6,7 @@ use blaze_code::record::Symbol as CodeSymbol;
 use blaze_launch::wire::fault::{Fault, Placed, Signal, Spot};
 use blaze_launch::wire::run::{Symbol, Up};
 use blaze_launch::wire::{RecordId, split};
-use blaze_sys::posix::signal::{SIGABRT, SIGSEGV, SIGTRAP};
+use libc::{SIGABRT, SIGSEGV, SIGTRAP};
 
 use super::fault_report::{Kind, Row, Struck, fault_frame, fault_of};
 

@@ -266,7 +266,7 @@ fn a_forked_child_runs_its_code_and_holds_no_write_view() {
         if io::close(writer).is_err() {
             signal::exit_now(201);
         }
-        if retry_interrupted(|| io::read(reader.fd(), &mut [0])) != Ok(1) {
+        if retry_interrupted(|| io::read(reader.fd(), &mut [0]), |e| *e == blaze_sys::Errno::Intr) != Ok(1) {
             signal::exit_now(202);
         }
         // SAFETY: mincore probes exactly one aligned page, even if absent, and
@@ -281,10 +281,10 @@ fn a_forked_child_runs_its_code_and_holds_no_write_view() {
     // Close the writer even on failure so the child sees EOF instead of
     // waiting forever. Reap before reporting any parent-side failure.
     let rewritten = code.write(0, &replacement);
-    let sent = rewritten.is_ok().then(|| retry_interrupted(|| io::write(writer.fd(), &[0])));
+    let sent = rewritten.is_ok().then(|| retry_interrupted(|| io::write(writer.fd(), &[0]), |e| *e == blaze_sys::Errno::Intr));
     let closed = io::close(writer);
     let reader_closed = io::close(reader);
-    let (waited, proc::WaitStatus(status)) = retry_interrupted(|| proc::wait_pid(pid, proc::WaitFlags::NONE))
+    let (waited, proc::WaitStatus(status)) = retry_interrupted(|| proc::wait_pid(pid, proc::WaitFlags::NONE), |e| *e == blaze_sys::Errno::Intr)
         .unwrap_or_else(|err| panic!("waitpid: {}", std::io::Error::from_raw_os_error(err.raw().into())))
         .expect("waitpid with no WNOHANG returns a child");
     assert_eq!(waited, pid, "waitpid");

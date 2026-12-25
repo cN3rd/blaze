@@ -1857,7 +1857,7 @@ pub fn confinement_digest(text: &[u8]) -> Digest {
 }
 
 /// Maps hermetic child capabilities (`allow_net`, `allow_procs`) into a minimal
-/// [`blaze_sys::effects::DomainMask`] covering baseline filesystem/clock/rng/vm/stat/sync
+/// [`blaze_confine::effects::DomainMask`] covering baseline filesystem/clock/rng/vm/stat/sync
 /// authority while omitting `NET` and `PROC` unless explicitly requested.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 // #[blaze::noalloc]
@@ -1865,8 +1865,8 @@ pub fn confinement_digest(text: &[u8]) -> Digest {
 pub const fn domain_mask_for_hermetic(
     allow_net: bool,
     allow_procs: bool,
-) -> blaze_sys::effects::DomainMask {
-    use blaze_sys::effects::DomainMask;
+) -> blaze_confine::effects::DomainMask {
+    use blaze_confine::effects::DomainMask;
     let mut mask = DomainMask::CLOCK
         .union(DomainMask::RNG)
         .union(DomainMask::VM)
@@ -1883,41 +1883,41 @@ pub const fn domain_mask_for_hermetic(
 }
 
 /// Renders a default-deny macOS Seatbelt SBPL profile for `mask` directly into `out` via
-/// [`blaze_sys::effects::synthesize_seatbelt_sbpl`] with zero heap allocation.
+/// [`blaze_confine::effects::synthesize_seatbelt_sbpl`] with zero heap allocation.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn render_effect_seatbelt_sbpl(
-    mask: blaze_sys::effects::DomainMask,
+    mask: blaze_confine::effects::DomainMask,
     out: &mut impl core::fmt::Write,
 ) -> core::fmt::Result {
-    blaze_sys::effects::synthesize_seatbelt_sbpl(mask, out)
+    blaze_confine::effects::synthesize_seatbelt_sbpl(mask, out)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl<'a> HermeticSpec<'a> {
-    /// Returns the minimal [`blaze_sys::effects::DomainMask`] required by this hermetic spec:
+    /// Returns the minimal [`blaze_confine::effects::DomainMask`] required by this hermetic spec:
     /// never grants `NET`, and grants `PROC` only when [`Self::starts_programs`] is true.
     // #[blaze::noalloc]
     // #[blaze::nopanic]
-    pub const fn domain_mask(&self) -> blaze_sys::effects::DomainMask {
+    pub const fn domain_mask(&self) -> blaze_confine::effects::DomainMask {
         domain_mask_for_hermetic(false, !self.helpers.is_empty() || !self.helper_folders.is_empty())
     }
 
     /// Renders a default-deny macOS Seatbelt SBPL profile for this spec's [`Self::domain_mask`]
-    /// directly into `out` via [`blaze_sys::effects::synthesize_seatbelt_sbpl`] with zero heap
+    /// directly into `out` via [`blaze_confine::effects::synthesize_seatbelt_sbpl`] with zero heap
     /// allocation.
     pub fn seatbelt_sbpl(&self, out: &mut impl core::fmt::Write) -> core::fmt::Result {
         render_effect_seatbelt_sbpl(self.domain_mask(), out)
     }
 
     /// Compiles a Linux Classic-BPF seccomp filter enforcing this spec's [`Self::domain_mask`] on
-    /// `arch` via [`blaze_sys::effects::compile_seccomp_bpf`] with zero heap allocation.
+    /// `arch` via [`blaze_confine::effects::compile_seccomp_bpf`] with zero heap allocation.
     // #[blaze::noalloc]
     // #[blaze::nopanic]
     pub const fn seccomp_bpf(
         &self,
-        arch: blaze_sys::effects::SeccompArch,
-    ) -> blaze_sys::effects::BpfProgram {
-        blaze_sys::effects::compile_seccomp_bpf(self.domain_mask(), arch)
+        arch: blaze_confine::effects::SeccompArch,
+    ) -> blaze_confine::effects::BpfProgram {
+        blaze_confine::effects::compile_seccomp_bpf(self.domain_mask(), arch)
     }
 }
 
@@ -1928,7 +1928,7 @@ mod effect_policy_tests {
     use blaze_core::wait::Deadline;
     use blaze_own::FixedString;
     use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
-    use blaze_sys::effects::{
+    use blaze_confine::effects::{
         BpfVerdict, DomainMask, SeccompArch, audit_arch, eval_seccomp_bpf, linux_syscall_nr,
     };
 

@@ -133,7 +133,7 @@ mod tests {
     fn the_unwind_symbols_resolve() {
         for name in [c"__register_frame", c"__deregister_frame", c"_Unwind_Resume"] {
             // SAFETY: `RTLD_DEFAULT` searches loaded images and `name` is a live C string.
-            let found = unsafe { blaze_sys::posix::thread::dlsym(blaze_sys::posix::thread::RTLD_DEFAULT, name.as_ptr()) };
+            let found = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
             assert!(!found.is_null(), "{name:?} is not in this process");
         }
         println!("unwind symbols: __register_frame, __deregister_frame, _Unwind_Resume resolve");

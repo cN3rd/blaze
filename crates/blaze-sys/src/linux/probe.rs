@@ -1852,16 +1852,16 @@ impl KernelFacts {
         self.ring_futex
     }
 
-    /// These facts as a child confined by `filter` ([`super::confine::build`]) finds them: what
+    /// These facts as a child confined by `filter` ([`blaze_confine::linux::confine::build`]) finds them: what
     /// the parent sends in its start message in place of its own facts, so the child chooses
     /// from facts (the wait slot's direct form, no ring), never from a mark. The filter answers
-    /// `io_uring_setup` with `EPERM` ([`super::confine::deny::EPERM`]), so the ring and the
+    /// `io_uring_setup` with `EPERM` ([`blaze_confine::linux::confine::deny::EPERM`]), so the ring and the
     /// ring futex read denied; without `processes` it answers `clone3` with `ENOSYS`, so
     /// `clone3` reads absent. Every other fact is the kernel's, which the filter allows.
     /// A test holds this to `build`: each call it refuses is a fact here, or none probes it.
     // #[blaze::noalloc]
     // #[blaze::nopanic]
-    pub const fn under(self, filter: super::confine::Filter) -> KernelFacts {
+    pub const fn under(self, filter: blaze_confine::linux::confine::Filter) -> KernelFacts {
         let mut facts = self;
         facts.ring = RingFacts::without(RingState::Denied(Errno::Perm));
         facts.ring_futex = RingFutex::Denied;
@@ -2015,7 +2015,7 @@ mod tests {
     /// rest the kernel's; the result round-trips through the start message's encoding.
     #[test]
     fn facts_under_the_confinement_filter() {
-        use super::super::confine::{Filter, deny};
+        use blaze_confine::linux::confine::{Filter, deny};
         use super::super::slot::{Wait, WaitForm};
         assert!(
             deny::EPERM.iter().any(|&nr| super::raw::unsigned(nr) == super::super::nr::IO_URING_SETUP),

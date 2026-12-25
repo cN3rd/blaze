@@ -13,6 +13,7 @@ borrow flow rows and builder	crates/blaze-flow	blaze_flow::flow
 calling conventions and argument placement	crates/blaze-abi	blaze_abi
 cli parsing, man pages, and completions	crates/blaze-std	bstd::cli
 codemod (syntax-aware rust rewrites)	crates/blaze-codemod	blaze_codemod
+confinement policy and syscall authority	crates/blaze-confine	blaze_confine::effects
 context cache deterministic CBOR	crates/blaze-ctx	blaze_ctx::cache_wire
 control-flow analysis and basic-block layout	crates/blaze-cfg-layout	blaze_cfg_layout
 cpu LIR optimization and verified rewrites	crates/blaze-lir	blaze_lir::simplify

@@ -335,7 +335,7 @@ impl Ids {
 
 struct Spawned {
     tag: Tag,
-    pid: blaze_sys::posix::types::pid_t,
+    pid: libc::pid_t,
     /// Open until its input is all written.
     stdin: Option<OwnedFd>,
     written: usize,

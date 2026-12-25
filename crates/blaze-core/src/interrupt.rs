@@ -799,7 +799,7 @@ mod native {
             #[cfg(target_os = "macos")]
             {
                 let _ = sig::errno_ptr();
-                let _ = sig::kill(blaze_sys::posix::thread::getpid(), 0);
+                let _ = sig::kill(rustix::process::getpid().as_raw_pid(), 0);
             }
             let (read_fd, write_fd) = match crate::raw::pipe() {
                 Ok(pair) => pair,
@@ -1417,7 +1417,7 @@ mod tests {
             let sent_ns_sender = std::sync::Arc::clone(&sent_ns);
             let sender = std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(10));
-                let self_pid = blaze_sys::posix::thread::getpid();
+                let self_pid = rustix::process::getpid().as_raw_pid();
                 let at = u64::try_from(clock.now().as_nanos()).unwrap_or(u64::MAX);
                 sent_ns_sender.store(at, Ordering::Release);
                 let _ = sig::kill(self_pid, sig::SIGINT);
@@ -1468,7 +1468,7 @@ mod tests {
             let sent_ns_sender = std::sync::Arc::clone(&sent_ns);
             let sender = std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(10));
-                let self_pid = blaze_sys::posix::thread::getpid();
+                let self_pid = rustix::process::getpid().as_raw_pid();
                 let at = u64::try_from(clock.now().as_nanos()).unwrap_or(u64::MAX);
                 sent_ns_sender.store(at, Ordering::Release);
                 let _ = sig::kill(self_pid, sig::SIGINT);

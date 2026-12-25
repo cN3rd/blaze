@@ -137,7 +137,7 @@ mod unix {
 
     /// The user the process runs as, for what it trusts as its own.
     pub(crate) fn euid() -> uid_t {
-        blaze_sys::posix::thread::geteuid()
+        rustix::process::geteuid().as_raw()
     }
 
     /// `SIGKILL` to `pid`. Memory-safe for any pid; the caller names a child it has not reaped,
@@ -236,7 +236,7 @@ mod unix {
         core::ffi::c_int::try_from(into.len()).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "a preadv of more buffers than an int counts")
         })?;
-        blaze_sys::posix::types::off_t::try_from(at).map_err(|_| {
+        libc::off_t::try_from(at).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "a preadv at an offset past off_t")
         })?;
         // SAFETY: both IoSliceMut types have the Unix iovec ABI. The exclusive borrow covers
@@ -273,7 +273,7 @@ mod unix {
     }
 
     /// The `timespec` of `seconds` and `nanos` (below 10^9).
-    pub(crate) fn timespec(seconds: blaze_sys::posix::types::time_t, nanos: u32) -> blaze_sys::Timespec {
+    pub(crate) fn timespec(seconds: libc::time_t, nanos: u32) -> blaze_sys::Timespec {
         // Keep out-of-range values invalid and away from UTIME_NOW and UTIME_OMIT.
         blaze_sys::Timespec { sec: seconds, nsec: i64::from(nanos.min(1_000_000_000)) }
     }
@@ -368,7 +368,7 @@ mod unix {
     /// `fchmodat2`, which some seccomp filters refuse.
     #[cfg(target_os = "macos")]
     pub(crate) fn chmod_no_follow(path: &CStr, mode: u32) -> io::Result<()> {
-        let mode = blaze_sys::posix::types::mode_t::try_from(mode)
+        let mode = libc::mode_t::try_from(mode)
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         // SAFETY: a NUL-terminated path borrowed across the call.
         checked(unsafe {
@@ -504,7 +504,7 @@ mod unix {
     /// `pid`'s physical footprint now and the most it has been: `proc_pid_rusage`'s
     /// `RUSAGE_INFO_V4`.
     #[cfg(target_os = "macos")]
-    pub(crate) fn footprint(pid: blaze_sys::posix::types::pid_t) -> io::Result<(u64, u64)> {
+    pub(crate) fn footprint(pid: libc::pid_t) -> io::Result<(u64, u64)> {
         use blaze_sys::posix::thread::{RUSAGE_INFO_V4, proc_pid_rusage, rusage_info_v4};
         let mut info = rusage_info_v4 { uuid: [0; 16], words: [0; 35] };
         // SAFETY: info is writable for the full RUSAGE_INFO_V4 structure.
@@ -519,7 +519,7 @@ mod unix {
     /// This process's physical footprint now and at most ([`footprint`] of itself).
     #[cfg(target_os = "macos")]
     pub(crate) fn own_footprint() -> io::Result<(u64, u64)> {
-        footprint(blaze_sys::posix::thread::getpid())
+        footprint(rustix::process::getpid().as_raw_pid())
     }
 
     /// This process's resident set now (`/proc/self/statm`'s second field, in pages, read into

@@ -117,23 +117,14 @@ pub fn ensure_jit_rlimit_stack() -> bool {
     #[cfg(target_os = "linux")]
     {
         let target = u64::try_from(JIT_ENTRY_STACK_BYTES).unwrap_or(u64::MAX);
-        let Ok(cur) = blaze_sys::linux::host::prlimit64(0, blaze_sys::linux::host::Resource::STACK, None) else {
-            return false;
-        };
-        if cur.rlim_cur != blaze_sys::linux::host::RLIM_INFINITY && cur.rlim_cur < target {
-            let raised = if cur.rlim_max == blaze_sys::linux::host::RLIM_INFINITY {
-                target
-            } else {
-                target.min(cur.rlim_max)
-            };
-            if raised > cur.rlim_cur {
-                let next = blaze_sys::linux::host::Rlimit { rlim_cur: raised, rlim_max: cur.rlim_max };
-                return blaze_sys::linux::host::prlimit64(
-                    0,
-                    blaze_sys::linux::host::Resource::STACK,
-                    Some(&next),
-                )
-                .is_ok();
+        let cur = rustix::process::getrlimit(rustix::process::Resource::Stack);
+        if let Some(current) = cur.current {
+            let raised = target.min(cur.maximum.unwrap_or(target));
+            if raised > current {
+                return rustix::process::setrlimit(
+                    rustix::process::Resource::Stack,
+                    rustix::process::Rlimit { current: Some(raised), ..cur },
+                ).is_ok();
             }
         }
     }
@@ -150,21 +141,14 @@ pub fn current_thread_stack_bytes() -> Option<usize> {
     }
     #[cfg(target_os = "linux")]
     {
-        if blaze_sys::linux::sample::gettid() == blaze_sys::posix::thread::getpid() {
+        if rustix::thread::gettid() == rustix::process::getpid() {
             // The Linux main thread's `[stack]` VMA grows lazily on page faults up to `RLIMIT_STACK`.
-            return blaze_sys::linux::host::prlimit64(0, blaze_sys::linux::host::Resource::STACK, None)
-                .ok()
-                .map(|lim| {
-                    if lim.rlim_cur == blaze_sys::linux::host::RLIM_INFINITY {
-                        usize::MAX
-                    } else {
-                        usize::try_from(lim.rlim_cur).unwrap_or(usize::MAX)
-                    }
-                });
+            let lim = rustix::process::getrlimit(rustix::process::Resource::Stack);
+            return Some(lim.current.map_or(usize::MAX, |limit| usize::try_from(limit).unwrap_or(usize::MAX)));
         }
-        blaze_sys::posix::thread::this_thread_stack()
+        crate::sys::stack()
             .ok()
-            .map(|range| range.high.saturating_sub(range.low))
+            .map(|(low, high)| high.saturating_sub(low))
     }
     #[cfg(target_os = "windows")]
     {
@@ -3428,7 +3412,7 @@ impl RecordSource for Folder<'_> {
         let len = crate::native_lib::record_path(self.path, id, &mut path)?;
         let missing = |errno| RunModeError::Missing { record: id, errno };
         #[cfg(unix)]
-        let invalid = i32::from(blaze_sys::Errno::Inval.raw());
+        let invalid = i32::from(rustix::io::Errno::INVAL.raw_os_error());
         #[cfg(target_os = "windows")]
         let invalid = 87;
         #[cfg(unix)]
@@ -3466,7 +3450,7 @@ impl RecordSource for Folder<'_> {
             while filled < size {
                 let tail = scratch.as_mut_slice().get_mut(filled..).ok_or_else(|| missing(invalid))?;
                 match blaze_sys::posix::io::read(fd.fd(), tail) {
-                    Ok(0) => return Err(missing(i32::from(blaze_sys::Errno::Io.raw()))),
+                    Ok(0) => return Err(missing(i32::from(rustix::io::Errno::IO.raw_os_error()))),
                     Ok(n) => filled += n,
                     Err(blaze_sys::Errno::Intr) => continue,
                     Err(err) => return Err(missing(i32::from(err.raw()))),
@@ -4207,7 +4191,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
                     let page = crate::sys::page().map_err(RunModeError::Sys)?;
                     match crate::poll::use_reserved_poll_page(self.code.code.data_base(), page) {
                         Ok(addr) => Some(addr),
-                        Err(err) if err.errno == i32::from(blaze_sys::Errno::Busy.raw()) => {
+                        Err(err) if err.errno == i32::from(rustix::io::Errno::BUSY.raw_os_error()) => {
                             Some(crate::poll::poll_page_addr())
                         }
                         Err(err) => return Err(RunModeError::Sys(err)),
@@ -4694,10 +4678,8 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
 fn now() -> Nanos {
     #[cfg(unix)]
     {
-        match blaze_sys::posix::io::clock_gettime(blaze_sys::posix::io::ClockId::Monotonic) {
-            Ok(at) => Nanos(at.sec.cast_unsigned() * 1_000_000_000 + at.nsec.cast_unsigned()),
-            Err(_) => Nanos(0),
-        }
+        let at = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        Nanos(at.tv_sec.cast_unsigned() * 1_000_000_000 + at.tv_nsec.cast_unsigned())
     }
     #[cfg(target_os = "windows")]
     {
@@ -4710,8 +4692,10 @@ fn now() -> Nanos {
 #[cfg(unix)]
 fn stop_process(line: &[u8]) -> ! {
     // A broken stderr cannot report its own failure or prevent the terminal exit.
-    let _ = blaze_sys::posix::io::write(blaze_sys::Fd::STDERR, line);
-    blaze_sys::posix::signal::exit_now(STOPPED)
+    // SAFETY: line stays readable through write(2), which is async-signal-safe.
+    let _ = unsafe { libc::write(libc::STDERR_FILENO, line.as_ptr().cast(), line.len()) };
+    // SAFETY: `_exit` terminates the whole process without running handlers or destructors.
+    unsafe { libc::_exit(STOPPED) }
 }
 
 /// A line in a fixed buffer: the stop's words, made without allocating.
@@ -5253,7 +5237,7 @@ pub struct MmapBundleSlice(std::rc::Rc<crate::bundle_mmap::MmapBundleSlice>);
 
 #[cfg(unix)]
 impl MmapBundleSlice {
-    pub fn map_fd(fd: blaze_sys::Fd, offset: u64, len: usize, page: usize) -> Result<Self, blaze_sys::Errno> {
+    pub fn map_fd(fd: &impl std::os::fd::AsFd, offset: u64, len: usize, page: usize) -> Result<Self, rustix::io::Errno> {
         let mapping = crate::bundle_mmap::MmapBundleSlice::map_fd(fd, offset, len, page)?;
         Ok(Self(std::rc::Rc::new(mapping)))
     }
@@ -6949,7 +6933,6 @@ mod boot_image_rt {
         }
         #[cfg(unix)]
         {
-            use std::os::fd::AsRawFd as _;
             use std::os::unix::fs::MetadataExt as _;
             if meta.mode() & 0o7777 != 0o444 {
                 return Err(err("cached program extent must have mode 0444"));
@@ -6958,9 +6941,9 @@ mod boot_image_rt {
             // verification without moving the caller's shared file offset.
             let page = crate::sys::page().map_err(RunModeError::Sys)?;
             let snapshot = crate::bundle_mmap::MmapBundleSlice::map_fd(
-                blaze_sys::Fd::new(file.as_raw_fd()), 0, size, page,
+                &file, 0, size, page,
             ).map_err(|cause| RunModeError::Sys(crate::sys::SysError {
-                call: "map cached program snapshot", errno: i32::from(cause.raw()), at: 0, len: size,
+                call: "map cached program snapshot", errno: cause.raw_os_error(), at: 0, len: size,
             }))?;
             Ok(MappedExtent { snapshot })
         }
@@ -7607,7 +7590,6 @@ mod boot_image_rt_tests {
     #[cfg(unix)]
     #[test]
     fn snapshot_rejects_reencoded_native_and_pins_the_original() {
-        use std::os::fd::AsRawFd as _;
         use std::os::unix::fs::FileExt as _;
         use blaze_export::bundle::{BundleError, Trailer};
         use blaze_launch::bundle_archive::{NativeArtifactInput, NativeArtifactKind, encode_into};
@@ -7638,7 +7620,7 @@ mod boot_image_rt_tests {
         let map = |payload: &[u8]| {
             file.write_all_at(payload, trailer.payload_offset).expect("rewrite bundle");
             MmapBundleSlice::map_fd(
-                blaze_sys::Fd::new(file.as_raw_fd()), trailer.payload_offset, payload.len(),
+                &file, trailer.payload_offset, payload.len(),
                 crate::sys::page().expect("page size"),
             ).expect("snapshot bundle")
         };

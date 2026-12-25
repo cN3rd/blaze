@@ -1102,7 +1102,7 @@ extern "C" fn span_leave(current_sp: usize) -> usize {
 pub(crate) fn abort_process() -> ! {
     #[cfg(unix)]
     {
-        blaze_sys::posix::signal::abort()
+        std::process::abort()
     }
     #[cfg(target_os = "windows")]
     {
@@ -1278,8 +1278,8 @@ pub unsafe extern "C-unwind" fn unwind_raise_exception(exception: *mut core::ffi
     let _ = unsafe { restore_unwind_frames() };
     // SAFETY: `RTLD_DEFAULT` searches loaded images for the system's `_Unwind_RaiseException`.
     let raw = unsafe {
-        blaze_sys::posix::thread::dlsym(
-            blaze_sys::posix::thread::RTLD_DEFAULT,
+        libc::dlsym(
+            libc::RTLD_DEFAULT,
             c"_Unwind_RaiseException".as_ptr(),
         )
     };

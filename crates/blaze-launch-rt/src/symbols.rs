@@ -29,7 +29,7 @@ use blaze_sys::Errno;
 use blaze_sys::linux::fdctl::{MemfdFlags, memfd_create};
 use blaze_sys::posix::proc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD};
 use blaze_sys::posix::thread::{dl_iterate_phdr, dl_phdr_info};
-use blaze_sys::posix::types::{c_int, c_void, size_t};
+use libc::{c_int, c_void, size_t};
 use parking_lot::Mutex;
 use blaze_own::{Alloc, AllocFailure, cap};
 use core::ffi::CStr;

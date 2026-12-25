@@ -147,7 +147,6 @@ pub fn record() -> Result<PathBuf, NoRecord> {
 
 #[cfg(unix)]
 mod os {
-    use blaze_sys::{Errno, posix::thread};
     use std::{
         ffi::{CStr, OsStr},
         os::unix::ffi::OsStrExt as _,
@@ -166,21 +165,22 @@ mod os {
 
     #[expect(unsafe_code, reason = "getpwuid_r fills the passwd entry and borrows the caller's string buffer")]
     pub(super) fn record() -> Result<PathBuf, NoRecord> {
-        let uid = thread::geteuid();
-        let hint = thread::sysconf(thread::_SC_GETPW_R_SIZE_MAX);
+        let uid = unsafe { libc::geteuid() };
+        let hint = unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) };
         let mut len = usize::try_from(hint).ok().filter(|&it| it > 0).unwrap_or(FIRST).min(MOST);
         let mut interrupted = 0;
         loop {
             // alloc: once per ask, only when no variable names the home
             let mut buffer: Vec<core::ffi::c_char> = vec![0; len];
-            let mut entry = thread::passwd::ZERO;
-            let mut found: *mut thread::passwd = core::ptr::null_mut();
+            // SAFETY: all-zero passwd contains only integral and nullable pointer fields.
+            let mut entry: libc::passwd = unsafe { core::mem::zeroed() };
+            let mut found: *mut libc::passwd = core::ptr::null_mut();
             // SAFETY: `entry`, `buffer` (of `buffer.len()` bytes) and `found` are live and
             // exclusively borrowed for the call; `getpwuid_r` writes the entry into `entry`,
             // its strings into `buffer`, and `&mut entry` or null into `found`, and keeps none
             // of them. `buffer` stays live while we read `entry.pw_dir` below.
             let said = unsafe {
-                thread::getpwuid_r(uid, &raw mut entry, buffer.as_mut_ptr(), buffer.len(), &raw mut found)
+                libc::getpwuid_r(uid, &raw mut entry, buffer.as_mut_ptr(), buffer.len(), &raw mut found)
             };
             match said {
                 0 if found.is_null() => return Err(NoRecord::NoEntry { uid }),
@@ -196,11 +196,11 @@ mod os {
                     }
                     return Ok(PathBuf::from(OsStr::from_bytes(dir)));
                 }
-                errno if errno == i32::from(Errno::Range.raw()) && len < MOST => len = (len * 2).min(MOST),
-                errno if errno == i32::from(Errno::Range.raw()) => return Err(NoRecord::TooLong { uid, bytes: len }),
-                errno if errno == i32::from(Errno::Intr.raw()) && interrupted < INTERRUPTED_MOST => interrupted += 1,
+                errno if errno == libc::ERANGE && len < MOST => len = (len * 2).min(MOST),
+                errno if errno == libc::ERANGE => return Err(NoRecord::TooLong { uid, bytes: len }),
+                errno if errno == libc::EINTR && interrupted < INTERRUPTED_MOST => interrupted += 1,
                 // What some systems say for "no such user" in place of a null result.
-                errno if errno == i32::from(Errno::NoEnt.raw()) || errno == i32::from(Errno::Srch.raw()) => {
+                errno if errno == libc::ENOENT || errno == libc::ESRCH => {
                     return Err(NoRecord::NoEntry { uid });
                 }
                 errno => return Err(NoRecord::Failed { uid, errno }),

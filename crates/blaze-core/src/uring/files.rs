@@ -264,7 +264,7 @@ fn push_temporary(into: &mut PathsArena<'_>, path: &Path) -> io::Result<u32> {
     put(into, b".")?;
     put_decimal(
         into,
-        u64::try_from(blaze_sys::posix::thread::getpid()).map_err(invalid_number)?,
+        u64::try_from(rustix::process::getpid().as_raw_pid()).map_err(invalid_number)?,
     )?;
     put(into, b"-")?;
     put_decimal(into, n)?;

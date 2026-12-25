@@ -65,19 +65,18 @@ pub(crate) fn parse_uuid(source: &'static str, text: &[u8]) -> Result<Boot, NoBo
 /// The running machine's boot, read once by a native driver or bundle launcher.
 #[cfg(target_os = "macos")]
 pub fn system() -> Result<Boot, NoBoot> {
-    use blaze_sys::{Errno, posix::thread::sysctl_bytes};
     const SOURCE: &str = "sysctl kern.bootsessionuuid";
-    let refused = |errno: Errno| NoBoot {
+    let refused = |error: std::io::Error| NoBoot {
         source: SOURCE,
-        why: std::io::Error::from_raw_os_error(i32::from(errno.raw())).to_string(),
+        why: error.to_string(),
     };
     let mut buf = [0u8; 64];
-    let len = match sysctl_bytes(c"kern.bootsessionuuid", &mut buf) {
-        Ok(Some(len)) => len,
-        // No such name on this macOS: the `ENOENT` the call answered.
-        Ok(None) => return Err(refused(Errno::NoEnt)),
-        Err(errno) => return Err(refused(errno)),
+    let mut len = buf.len();
+    // SAFETY: the name is NUL-terminated, and len bounds the writable stack buffer.
+    let result = unsafe {
+        libc::sysctlbyname(c"kern.bootsessionuuid".as_ptr(), buf.as_mut_ptr().cast(), &raw mut len, core::ptr::null_mut(), 0)
     };
+    if result != 0 { return Err(refused(std::io::Error::last_os_error())) }
     let text = buf.get(..len).ok_or_else(|| NoBoot {
         source: SOURCE,
         why: format!("sysctl returned {len} bytes for a {}-byte buffer", buf.len()),

@@ -29,9 +29,9 @@ pub mod types;
 /// interruption. Never use this for close, which may already have released its fd.
 // #[blaze::noalloc]
 // #[blaze::nopanic]
-pub(crate) fn retry_intr<T, 
+pub(crate) fn retry_intr<T,
 // #[blaze::noalloc]
- 
+
 // #[blaze::nopanic]
  F: FnMut() -> Result<T, crate::Errno>>(
     mut operation: F,

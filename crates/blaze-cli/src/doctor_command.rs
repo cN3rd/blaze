@@ -582,14 +582,15 @@ fn toolchain_facts(cx: &Cx, fs: &Fs, user_home: Option<&str>) -> Looked {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn native_stat(raw: &str) -> Result<blaze_sys::posix::proc::stat, blaze_sys::Errno> {
-    let mut buffer = [0; 4096];
-    let path = blaze_sys::Path::in_buffer(raw.as_bytes(), &mut buffer)?;
-    blaze_sys::posix::proc::stat_at(blaze_sys::posix::io::CWD, path, 0)
+fn native_stat(raw: &str) -> Result<rustix::fs::Stat, rustix::io::Errno> {
+    if raw.len() >= 4096 {
+        return Err(rustix::io::Errno::NAMETOOLONG);
+    }
+    rustix::fs::statat(rustix::fs::CWD, raw, rustix::fs::AtFlags::empty())
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn native_device(meta: &blaze_sys::posix::proc::stat) -> u64 {
+fn native_device(meta: &rustix::fs::Stat) -> u64 {
     #[cfg(target_os = "linux")]
     { meta.st_dev }
     #[cfg(target_os = "macos")]
@@ -611,7 +612,7 @@ fn native_facts(snapshot: &mut DoctorSnapshot, home: Option<HomeRoot<'_>>, tmp: 
         #[cfg(target_os = "macos")]
         { snapshot.home_mode = Some(u32::from(meta.st_mode)); }
     }
-    let uid = blaze_sys::posix::thread::geteuid();
+    let uid = rustix::process::geteuid().as_raw();
     let access = |relative| {
         let full = home.format_subpath(relative, frame);
         match native_stat(full.as_str()) {
@@ -620,7 +621,7 @@ fn native_facts(snapshot: &mut DoctorSnapshot, home: Option<HomeRoot<'_>>, tmp: 
                 Some(meta.st_uid == uid && mode & 0o170000 == 0o040000
                     && mode & 0o700 == 0o700 && mode & 0o002 == 0)
             }
-            Err(blaze_sys::Errno::NoEnt) => None,
+            Err(rustix::io::Errno::NOENT) => None,
             Err(_) => Some(false),
         }
     };

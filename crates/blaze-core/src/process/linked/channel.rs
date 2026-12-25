@@ -482,7 +482,7 @@ impl Channel {
         want_read: bool,
         want_write: bool,
         wake: Option<&WakePipe>,
-        extra_read: Option<Fd>,
+        extra_read: Option<std::os::fd::RawFd>,
         deadline: Deadline,
         clock: &impl Clock,
     ) -> Result<PollReady, ChannelError> {
@@ -518,7 +518,7 @@ impl Channel {
             None
         };
         let wake_idx = wake.map(|w| add(Fd::new(w.read.as_raw_fd()), PollEvents::IN)).transpose()?;
-        let extra_idx = extra_read.map(|fd| add(fd, PollEvents::IN)).transpose()?;
+        let extra_idx = extra_read.map(|fd| add(Fd::new(fd), PollEvents::IN)).transpose()?;
         let interrupt_idx = interrupt_fd.map(|fd| add(Fd::new(fd), PollEvents::IN)).transpose()?;
         let active = poll.get_mut(..count).ok_or_else(overflow)?;
         // wakes: the kernel, when the peer writes/reads/closes, a worker rings `wake`, `extra_read`

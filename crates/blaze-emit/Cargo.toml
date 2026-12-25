@@ -49,7 +49,7 @@ blaze-ra = { workspace = true, features = ["test-support"] }
 blaze-sim.workspace = true
 
 [target.'cfg(all(target_arch = "aarch64", target_os = "macos"))'.dev-dependencies]
-blaze-sys.workspace = true
+libc.workspace = true
 
 [lints]
 workspace = true

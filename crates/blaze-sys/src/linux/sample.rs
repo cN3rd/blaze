@@ -385,7 +385,7 @@ pub fn stop(slot: &Slot) -> Result<(), SampleError> {
 // #[blaze::nopanic]
 fn unregister<
 // #[blaze::noalloc]
- 
+
 // #[blaze::nopanic]
  D: FnOnce(TimerId) -> Result<(), Errno>>(
     registry: &[AtomicPtr<Slot>],

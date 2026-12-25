@@ -1341,7 +1341,7 @@ fn prepare_jit_launcher_geometry(
     );
     let sidecar_path = home_root.format_subpath(sidecar_rel.as_str(), frame);
     #[cfg(unix)]
-    let pid = u32::try_from(blaze_sys::posix::thread::getpid()).unwrap_or(0);
+    let pid = u32::try_from(rustix::process::getpid().as_raw_pid()).unwrap_or(0);
     #[cfg(windows)]
     let pid = blaze_sys::windows::threading::get_current_process_id();
     #[cfg(not(any(unix, windows)))]

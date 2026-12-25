@@ -10,7 +10,7 @@ use core::fmt;
 use blaze_own::cap::String;
 use blaze_own::{Alloc, DropWith};
 
-use crate::{SpawnAnswer, SpawnRequest};
+use super::{SpawnAnswer, SpawnRequest};
 
 /// The bytes behind a request's `reads` and `present`, by guest path.
 pub trait Files {

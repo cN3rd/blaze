@@ -27,6 +27,8 @@ testing = []
 
 [target.'cfg(unix)'.dependencies]
 blaze-sys.workspace = true
+rustix.workspace = true
+libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 blaze-sys.workspace = true

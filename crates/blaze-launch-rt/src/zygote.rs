@@ -1268,9 +1268,9 @@ fn sandbox(profile: &str, temp: &[u8], alloc: Alloc<'_>) -> Option<i32> {
         let Ok(temp_c) = core::ffi::CStr::from_bytes_with_nul(temp) else {
             return Some(i32::from(Errno::Inval.raw()));
         };
-        match blaze_sys::linux::confine::enter_test_sandbox(temp_c, &[], None, None) {
+        match blaze_confine::linux::confine::enter_test_sandbox(temp_c, &[], None, None) {
             Ok(_) => None,
-            Err(blaze_sys::linux::confine::TestConfineError::AbiTooOld { .. }) => Some(i32::from(Errno::NoSys.raw())),
+            Err(blaze_confine::linux::confine::TestConfineError::AbiTooOld { .. }) => Some(i32::from(Errno::NoSys.raw())),
             Err(err) => Some(i32::from(err.raw_errno())),
         }
     }

@@ -17,7 +17,7 @@ use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap};
 use crate::TestValue;
 use crate::guarded::{Scratch, guard};
-use blaze_spawn::{Executor, Files, MACHINE_V1, NoSandbox, Personality, SpawnAnswer, SpawnRefused, SpawnRequest, Status, Tool, Written};
+use blaze_build_script::spawn::{Executor, Files, MACHINE_V1, NoSandbox, Personality, SpawnAnswer, SpawnRefused, SpawnRequest, Status, Tool, Written};
 
 use crate::record::{DirStore, native_world};
 use crate::sandbox::Read;

@@ -1446,7 +1446,7 @@ mod tests {
     fn a_directory_that_cannot_be_listed_is_an_error() {
         use std::os::unix::fs::PermissionsExt as _;
         // The caller's effective user.
-        if blaze_sys::posix::thread::geteuid() == 0 {
+        if rustix::process::geteuid().as_raw() == 0 {
             eprintln!("skipped: root opens a directory of mode 000");
             return;
         }

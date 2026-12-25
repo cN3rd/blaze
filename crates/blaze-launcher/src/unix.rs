@@ -7,7 +7,6 @@
 //! `--bundle=all` and `--bundle=hot` binaries boot here via `read_bundle` -> `start_bundle`.
 
 // The launcher's own messages go to its stderr, as a loader's do: it has no other channel.
-use blaze_own::cap::VecCompat;
 use crate::comptime;
 
 use std::ffi::{CStr, CString, OsStr, OsString, c_char};
@@ -21,9 +20,7 @@ use std::time::{Duration, Instant};
 
 use blaze_launch::wire::run::{COMPLETION_FRAME_MAX, COMPLETION_PREFIX, PANIC_PAYLOAD_MAX, PanicPayload, TestCompletion};
 use blaze_launch_rt::run_mode::{Bind, BindError, Dlsym, End, STOPPED};
-use blaze_sys::posix::io::{ClockId, clock_gettime, close_on_exec, nanosleep, set_close_on_exec, write};
-use blaze_sys::posix::signal::exit_now;
-use blaze_sys::{Errno, Fd, Timespec};
+use rustix::io::Errno;
 use blaze_text::adapt::PutDisplay as _;
 use blaze_text::{Put, Show, Writes};
 
@@ -32,7 +29,6 @@ use blaze_text::{Put, Show, Writes};
 const CANNOT_RUN: i32 = 127;
 
 /// The process's standard error: the launcher's one channel, as a loader's.
-const STDERR: Fd = Fd::new(2);
 
 #[cfg(target_os = "linux")]
 fn proc_self_exe() -> &'static CStr {
@@ -46,24 +42,22 @@ fn proc_self_exe() -> &'static CStr {
 /// # Safety
 /// Called only on the initial thread, before any other thread can access the environment.
 unsafe fn take_launch_var(name: &CStr) -> Option<OsString> {
-    use blaze_sys::posix::proc::{getenv, unsetenv};
-
     // SAFETY: name is NUL-terminated, and the process is single-threaded.
-    let raw = unsafe { getenv(name.as_ptr()) };
+    let raw = unsafe { libc::getenv(name.as_ptr()) };
     if raw.is_null() {
         return None;
     }
     // SAFETY: copy the NUL-terminated value before unsetenv invalidates the pointer.
     let value = OsString::from_vec(unsafe { CStr::from_ptr(raw) }.to_bytes().to_vec());
     // SAFETY: the caller guarantees exclusive access to the process environment.
-    if unsafe { unsetenv(name.as_ptr()) } != 0 {
+    if unsafe { libc::unsetenv(name.as_ptr()) } != 0 {
         stop(CANNOT_RUN, "could not clear the private program settings");
     }
     Some(value)
 }
 
 fn report_error(why: &str) {
-    use blaze_own::{DropWith, LinearGuard, SharedAlloc, cap::String};
+    use blaze_own::{SharedAlloc, cap::String};
     use blaze_report::frame::{self, Caps, Choice};
 
     let alloc = SharedAlloc::global().local();
@@ -71,7 +65,10 @@ fn report_error(why: &str) {
         let mut vars = blaze_own::cap::Vec::new();
         vars.extend(std::env::vars_os());
         let var = |key: &str| vars.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str());
-        let width = blaze_sys::tty::get_winsize(STDERR).ok().map(|size| size.cols);
+        let mut size = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
+        // SAFETY: stderr is an open terminal and the kernel writes one winsize.
+        let width = (unsafe { libc::ioctl(libc::STDERR_FILENO, libc::TIOCGWINSZ, &raw mut size) } == 0)
+            .then_some(size.ws_col);
         if var("BLAZE_UI") == Some("plain") || var("TF_BUILD").is_some() {
             Caps::LINES
         } else {
@@ -89,10 +86,15 @@ fn report_error(why: &str) {
 fn say(parts: &[&[u8]]) {
     for part in parts {
         let mut rest: &[u8] = part;
+        let mut interrupted = 0u8;
         while !rest.is_empty() {
-            match retry_intr(|| write(STDERR, rest)) {
+            match rustix::io::write(rustix::stdio::stderr(), rest) {
                 Ok(0) => return,
-                Ok(wrote) => rest = rest.get(wrote..).unwrap_or(&[]),
+                Ok(wrote) => {
+                    rest = rest.get(wrote..).unwrap_or(&[]);
+                    interrupted = 0;
+                }
+                Err(rustix::io::Errno::INTR) if interrupted < 64 => interrupted += 1,
                 Err(_) => return,
             }
         }
@@ -117,10 +119,10 @@ fn stop_now(status: i32, why: &str) -> ! {
 
 fn finish_now(status: i32) -> ! {
     // SAFETY: flushes every C stdio stream; it takes no memory of ours.
-    if unsafe { blaze_sys::posix::io::fflush(core::ptr::null_mut()) } != 0 {
+    if unsafe { libc::fflush(core::ptr::null_mut()) } != 0 {
         say(&[b"blaze: failed to flush C stdio before exit\n"]);
     }
-    exit_now(status)
+    unsafe { libc::_exit(status) }
 }
 
 /// What a sidecar says.
@@ -172,36 +174,42 @@ fn sanitize_meta_value(raw: &str) -> String {
         .collect()
 }
 
-fn write_meta_file_nofollow(path: &Path, content: &[u8]) -> std::io::Result<()> {
-    use blaze_sys::posix::io::{OpenFlags, ftruncate, open};
-    use blaze_sys::posix::proc;
-    use std::os::fd::FromRawFd as _;
+pub(super) fn retry_rustix<T>(mut call: impl FnMut() -> rustix::io::Result<T>) -> rustix::io::Result<T> {
+    for _ in 0..1024 {
+        match call() {
+            Err(rustix::io::Errno::INTR) => {}
+            other => return other,
+        }
+    }
+    call()
+}
+
+fn open_regular_marker(path: &Path) -> std::io::Result<OwnedFd> {
+    use rustix::fs::{self, Mode, OFlags};
 
     let name = CString::new(path.as_os_str().as_bytes())
         .map_err(|why| std::io::Error::new(std::io::ErrorKind::InvalidInput, why))?;
-    let cpath = blaze_sys::Path::new(&name);
-    let flags = OpenFlags::WRITE
-        | OpenFlags::CLOSE_ON_EXEC
-        | OpenFlags::NO_FOLLOW
-        | OpenFlags::NONBLOCK
-        | OpenFlags::NO_CONTROLLING_TTY;
-    let error = |why: Errno| std::io::Error::from_raw_os_error(i32::from(why.raw()));
+    let flags = OFlags::WRONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY;
+    let error = std::io::Error::from;
     // Validate an existing inode (regular file, single link) before truncating it.
-    let fd = match retry_intr(|| open(cpath, flags | OpenFlags::CREATE | OpenFlags::EXCLUSIVE, 0o600)) {
+    let fd = match retry_rustix(|| fs::openat(fs::CWD, name.as_c_str(), flags | OFlags::CREATE | OFlags::EXCL, Mode::from_bits_truncate(0o600))) {
         Ok(fd) => fd,
-        Err(Errno::Exist) => {
-            let fd = retry_intr(|| open(cpath, flags, 0)).map_err(error)?;
-            let status = retry_intr(|| proc::stat_fd(fd.fd())).map_err(error)?;
-            if status.st_mode & proc::S_IFMT != proc::S_IFREG || status.st_nlink != 1 {
+        Err(rustix::io::Errno::EXIST) => {
+            let fd = retry_rustix(|| fs::openat(fs::CWD, name.as_c_str(), flags, Mode::empty())).map_err(error)?;
+            let status = retry_rustix(|| fs::fstat(&fd)).map_err(error)?;
+            if status.st_mode & 0o170000 != 0o100000 || status.st_nlink != 1 {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
-            retry_intr(|| ftruncate(fd.fd(), 0)).map_err(error)?;
+            retry_rustix(|| fs::ftruncate(&fd, 0)).map_err(error)?;
             fd
         }
         Err(why) => return Err(error(why)),
     };
-    // SAFETY: `into_raw` transfers ownership of the newly opened descriptor to `File`.
-    let mut file = unsafe { std::fs::File::from_raw_fd(fd.into_raw()) };
+    Ok(fd)
+}
+
+fn write_meta_file_nofollow(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::from(open_regular_marker(path)?);
     file.write_all(content)
 }
 
@@ -274,11 +282,11 @@ fn launcher_path() -> std::io::Result<PathBuf> {
     #[cfg(target_os = "linux")]
     {
         let mut buf = [0u8; 4096];
-        let len = retry_intr(|| {
-            blaze_sys::posix::io::readlink(blaze_sys::Path::new(proc_self_exe()), &mut buf)
-                .map(|exe| exe.len())
-        })
-        .map_err(|why| std::io::Error::from_raw_os_error(i32::from(why.raw())))?;
+        let len = retry_rustix(|| rustix::fs::readlinkat_raw(rustix::fs::CWD, proc_self_exe(), &mut buf[..]))
+            .map_err(std::io::Error::from)?;
+        if len == buf.len() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "executable path exceeds bounded readlink buffer"));
+        }
         let path = buf.get(..len).ok_or(std::io::ErrorKind::InvalidData)?;
         Ok(PathBuf::from(OsStr::from_bytes(path)))
     }
@@ -297,22 +305,18 @@ fn sidecar_path_for(exe: &Path) -> PathBuf {
 /// Private startup reads only. The public runtime receives a file, never the
 /// ability to open a caller-selected path outside the guest filesystem policy.
 fn open_launch_file(path: &Path) -> std::io::Result<std::fs::File> {
-    use blaze_sys::posix::io::{OpenFlags, open};
-    use blaze_sys::posix::proc;
-    use std::os::fd::FromRawFd as _;
+    use rustix::fs::{self, Mode, OFlags};
 
     let path = CString::new(path.as_os_str().as_bytes())
         .map_err(|why| std::io::Error::new(std::io::ErrorKind::InvalidInput, why))?;
-    let flags = OpenFlags::READ | OpenFlags::CLOSE_ON_EXEC | OpenFlags::NO_FOLLOW | OpenFlags::NONBLOCK;
-    let fd = retry_intr(|| open(blaze_sys::Path::new(&path), flags, 0))
-        .map_err(|why| std::io::Error::from_raw_os_error(i32::from(why.raw())))?;
-    let status = retry_intr(|| proc::stat_fd(fd.fd()))
-        .map_err(|why| std::io::Error::from_raw_os_error(i32::from(why.raw())))?;
-    if status.st_mode & proc::S_IFMT != proc::S_IFREG {
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let fd = retry_rustix(|| fs::openat(fs::CWD, path.as_c_str(), flags, Mode::empty()))
+        .map_err(std::io::Error::from)?;
+    let status = retry_rustix(|| fs::fstat(&fd)).map_err(std::io::Error::from)?;
+    if status.st_mode & 0o170000 != 0o100000 {
         return Err(std::io::ErrorKind::InvalidData.into());
     }
-    // SAFETY: into_raw transfers the newly opened descriptor to its sole owner.
-    Ok(unsafe { std::fs::File::from_raw_fd(fd.into_raw()) })
+    Ok(std::fs::File::from(fd))
 }
 
 fn open_boot_image(path: &Path) -> std::fs::File {
@@ -345,11 +349,9 @@ fn read_optional_row_sidecar(exe: &Path) -> Result<Option<(String, String)>, Str
             return Err(format!("could not read the test configuration for `{}`: {why}", exe.display()));
         }
     }
-    let path = CString::new(exe.as_os_str().as_bytes()).map_err(|why| why.to_string())?;
-    let mut buf = [0u8; 4096];
-    let bytes = blaze_sys::posix::proc::realpath_into(blaze_sys::Path::new(&path), &mut buf)
+    let canonical = std::fs::canonicalize(exe)
         .map_err(|why| format!("could not resolve the program path: {why}"))?;
-    let canon = Path::new(OsStr::from_bytes(bytes));
+    let canon = canonical.as_path();
     if canon != exe {
         let resolved = sidecar_path_for(canon);
         match read_config(canon) {
@@ -518,8 +520,7 @@ fn exec_jit_built(blaze: &Path, exe: &Path, raw_manifest: &str) -> ! {
     let arg0_c = to_cstr("argv[0]", arg0_bytes);
     let manifest_c = to_cstr("manifest", manifest_hex);
 
-    use blaze_own::{DropWith, LinearGuard, SharedAlloc, cap::Vec as CapVec};
-    let alloc = SharedAlloc::global().local();
+    use blaze_own::cap::Vec as CapVec;
     let mut args = CapVec::new();
     let mut argv = CapVec::new();
     args.push(blaze_c.clone());
@@ -563,7 +564,7 @@ unsafe fn execv_inherit_env(path: *const c_char, argv: *const *const c_char) -> 
     #[cfg(target_os = "macos")]
     {
         // SAFETY: the caller's contract for `path`, `argv`, and single-threaded environment access.
-        unsafe { blaze_sys::posix::proc::execv(path, argv) };
+        unsafe { libc::execv(path, argv) };
         std::io::Error::last_os_error()
     }
     #[cfg(target_os = "linux")]
@@ -574,8 +575,8 @@ unsafe fn execv_inherit_env(path: *const c_char, argv: *const *const c_char) -> 
         let envp = if envp.is_null() { EMPTY_ENV.as_ptr() } else { envp };
         // SAFETY: the caller's contract for `path` and `argv`; `envp` is a live NULL-terminated
         // array (either the non-null runtime `environ` or the static empty terminator).
-        let errno = unsafe { blaze_sys::posix::proc::execve_raw(path, argv, envp) };
-        std::io::Error::from_raw_os_error(i32::from(errno.raw()))
+        unsafe { libc::execve(path, argv, envp) };
+        std::io::Error::last_os_error()
     }
 }
 
@@ -628,33 +629,7 @@ enum MarkerSink {
 
 impl MarkerSink {
     fn open_file(path: &Path) -> std::io::Result<Self> {
-        use blaze_sys::posix::io::{OpenFlags, ftruncate, open};
-        use blaze_sys::posix::proc;
-        use std::os::fd::FromRawFd as _;
-
-        let name = CString::new(path.as_os_str().as_bytes())
-            .map_err(|why| std::io::Error::new(std::io::ErrorKind::InvalidInput, why))?;
-        let path = blaze_sys::Path::new(&name);
-        let flags = OpenFlags::WRITE | OpenFlags::CLOSE_ON_EXEC | OpenFlags::NO_FOLLOW
-            | OpenFlags::NONBLOCK | OpenFlags::NO_CONTROLLING_TTY;
-        let error = |why: Errno| std::io::Error::from_raw_os_error(i32::from(why.raw()));
-        // test_drive normally supplies an absent path. A retried row can leave a
-        // marker behind. Verify that inode before truncating it, even on a retry.
-        let fd = match retry_intr(|| open(path, flags | OpenFlags::CREATE | OpenFlags::EXCLUSIVE, 0o600)) {
-            Ok(fd) => fd,
-            Err(Errno::Exist) => {
-                let fd = retry_intr(|| open(path, flags, 0)).map_err(error)?;
-                let status = retry_intr(|| proc::stat_fd(fd.fd())).map_err(error)?;
-                if status.st_mode & proc::S_IFMT != proc::S_IFREG || status.st_nlink != 1 {
-                    return Err(std::io::ErrorKind::InvalidData.into());
-                }
-                retry_intr(|| ftruncate(fd.fd(), 0)).map_err(error)?;
-                fd
-            }
-            Err(why) => return Err(error(why)),
-        };
-        // SAFETY: into_raw transfers the newly opened descriptor to its sole owner.
-        Ok(Self::File(unsafe { OwnedFd::from_raw_fd(fd.into_raw()) }))
+        Ok(Self::File(open_regular_marker(path)?))
     }
 
     fn send(&self, completion: TestCompletion<'_>) -> Result<(), String> {
@@ -667,7 +642,7 @@ impl MarkerSink {
         };
         let raw = fd.as_raw_fd();
         while !rest.is_empty() {
-            match retry_intr(|| write(Fd::new(raw), rest)) {
+            match retry_rustix(|| rustix::io::write(fd, rest)) {
                 Ok(0) => return Err(format!("test marker write on descriptor {raw} made no progress")),
                 Ok(n) => {
                     rest = rest
@@ -908,26 +883,24 @@ fn run_mode(
 ) -> ! {
     use blaze_launch::{grants, telemetry};
     use blaze_launch_rt::run_mode::{self, EntryForm, Folder, Handed, LauncherOwn, ObservedBind, Start};
-    use blaze_sys::posix::net::{SOCK_STREAM, SOL_SOCKET, SO_TYPE, getsockopt_int};
     use std::os::fd::FromRawFd;
 
     // Claim the inherited socket before telemetry can open a replacement descriptor or
     // spawn a viewer. The control thread needs it throughout the run, descendants do not.
-    let control = Fd::new(3);
     let invalid = "invalid connection to Blaze. Start the program with `blaze run`.";
     if fd.as_encoded_bytes() != b"3" {
         stop(CANNOT_RUN, invalid);
     }
-    match retry_intr(|| getsockopt_int(control, SOL_SOCKET, SO_TYPE)) {
-        Ok(SOCK_STREAM) => {}
+    // SAFETY: the parent transferred ownership of inherited descriptor 3.
+    let stream = unsafe { UnixStream::from_raw_fd(3) };
+    match retry_rustix(|| rustix::net::sockopt::socket_type(&stream)) {
+        Ok(rustix::net::SocketType::STREAM) => {}
         Ok(_) => stop(CANNOT_RUN, invalid),
         Err(why) => stop(CANNOT_RUN, &format!("{invalid} Could not read fd 3 socket type: {why}")),
     }
-    if let Err(why) = retry_intr(|| set_close_on_exec(control, true)) {
+    if let Err(why) = retry_rustix(|| rustix::io::fcntl_setfd(&stream, rustix::io::FdFlags::CLOEXEC)) {
         stop(CANNOT_RUN, &format!("{invalid} Could not mark fd 3 close-on-exec: {why}"));
     }
-    // SAFETY: descriptor 3 is open, inherited exclusively by the launcher at startup.
-    let stream = unsafe { UnixStream::from_raw_fd(3) };
     if !stream.peer_addr().is_ok_and(|peer| peer.is_unnamed()) {
         stop(CANNOT_RUN, "no connection to Blaze. Start the program with `blaze run`.");
     }
@@ -1009,17 +982,23 @@ fn run_mode(
                 };
                 // `fd` must be open, and is marked close-on-exec at once, so no subprocess
                 // spawned by the test inherits the launcher-owned unwind channel.
-                match retry_intr(|| close_on_exec(Fd::new(fd))) {
-                    Ok(_) => {}
-                    Err(Errno::BadF) => stop(CANNOT_RUN, "BLAZE_LAUNCH_UNWOUND_FILE fd is not open"),
-                    Err(why) => stop(CANNOT_RUN, &format!("could not read BLAZE_LAUNCH_UNWOUND_FILE fd {fd} flags: {why}")),
+                // SAFETY: F_GETFD checks an untrusted numeric fd without borrowing it.
+                let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+                if flags < 0 {
+                    let why = std::io::Error::last_os_error();
+                    if why.raw_os_error() == Some(libc::EBADF) {
+                        stop(CANNOT_RUN, "BLAZE_LAUNCH_UNWOUND_FILE fd is not open");
+                    }
+                    stop(CANNOT_RUN, &format!("could not read BLAZE_LAUNCH_UNWOUND_FILE fd {fd} flags: {why}"));
                 }
-                if let Err(why) = retry_intr(|| set_close_on_exec(Fd::new(fd), true)) {
+                // SAFETY: F_GETFD proved fd open; no thread can close it during startup.
+                let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+                if let Err(why) = retry_rustix(|| rustix::io::fcntl_setfd(borrowed, rustix::io::FdFlags::CLOEXEC)) {
                     stop(CANNOT_RUN, &format!("BLAZE_LAUNCH_UNWOUND_FILE fd {fd} could not be marked close-on-exec: {why}"));
                 }
                 // SAFETY: `fd` is > 3 (disjoint from stdio 0..=2 and control socket 3, and
                 // `start.form` is not `Comptime` so disjoint from FD 4), was verified open by
-                // `close_on_exec` and marked `FD_CLOEXEC`, and was inherited exclusively for this
+                // `F_GETFD` and marked `FD_CLOEXEC`, and was inherited exclusively for this
                 // launcher.
                 MarkerSink::Fd(unsafe { OwnedFd::from_raw_fd(fd) })
             } else {
@@ -1165,7 +1144,7 @@ fn run_mode(
                 stop(CANNOT_RUN, "Linux test helpers require stub, socket and extent directories together")
             }
         };
-        let temp_mount = match blaze_sys::linux::confine::enter_test_sandbox(
+        let temp_mount = match blaze_confine::linux::confine::enter_test_sandbox(
             temp_c.as_c_str(),
             keep_ro,
             Some(cwd_c.as_c_str()),
@@ -1189,14 +1168,11 @@ fn run_mode(
                 .unwrap_or_else(|| String::from("program"));
             // The wall clock's milliseconds since 1970; a clock that does not read stops the run
             // (rule `no-fallback`: never a made-up start time in the meta file).
-            let now_ms = match clock_gettime(ClockId::Realtime) {
-                Ok(now) => u64::try_from(now.sec)
-                    .unwrap_or(0)
-                    .saturating_mul(1_000)
-                    .saturating_add(u64::try_from(now.nsec / 1_000_000).unwrap_or(0)),
-                Err(why) => stop(CANNOT_RUN, &format!("{}: the wall clock does not read: {why}", telemetry::VAR)),
+            let now_ms = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+                Ok(now) => u64::try_from(now.as_millis()).unwrap_or(u64::MAX),
+                Err(why) => stop(CANNOT_RUN, &format!("{}: the wall clock precedes the Unix epoch: {why}", telemetry::VAR)),
             };
-            let pid = blaze_sys::posix::thread::getpid();
+            let pid = std::process::id();
             let safe_pkg = sanitize_meta_value(&pkg);
             let meta_text = format!("pid={pid}\npackage={safe_pkg}\nstarted_ms={now_ms}\n");
             if let Err(why) = write_meta_file_nofollow(&meta_path, meta_text.as_bytes()) {
@@ -1469,14 +1445,14 @@ fn run_viewer_daemon(shared: blaze_own::SharedAlloc<'static>) -> ! {
 
 fn wait_for_viewer_poll(
     mut elapsed: impl FnMut() -> Duration,
-    mut sleep: impl FnMut(Timespec) -> Result<(), Errno>,
+    mut sleep: impl FnMut(Duration) -> Result<(), Errno>,
 ) -> Result<(), Errno> {
     retry_intr(|| {
         let remaining = Duration::from_millis(25).saturating_sub(elapsed());
         if remaining.is_zero() {
             return Ok(());
         }
-        sleep(Timespec::from_duration(remaining))
+        sleep(remaining)
     })
 }
 
@@ -1491,10 +1467,10 @@ mod viewer_tests {
         let result = wait_for_viewer_poll(
             || elapsed.get(),
             |delay| {
-                requests.push(delay.nsec);
+                requests.push(delay.as_nanos());
                 if requests.len() == 1 {
                     elapsed.set(Duration::from_millis(9));
-                    return Err(Errno::Intr);
+                    return Err(Errno::INTR);
                 }
                 Ok(())
             },
@@ -1555,7 +1531,10 @@ fn ensure_viewer_and_open_explore() -> ! {
             // Bounded wait (20 * 25ms = 500ms) for the local viewer to bind.
             for _ in 0..20 {
                 let start = Instant::now();
-                if let Err(why) = wait_for_viewer_poll(|| start.elapsed(), nanosleep) {
+                if let Err(why) = wait_for_viewer_poll(|| start.elapsed(), |delay| {
+                    std::thread::sleep(delay);
+                    Ok(())
+                }) {
                     reap_failed(&mut viewer);
                     stop(CANNOT_RUN, &format!("the wait for the local viewer to bind could not sleep: {why}"));
                 }
@@ -1618,7 +1597,7 @@ const BUNDLE_CAPABILITY_MARKER_INDEX: usize = 31;
 const _: () = assert!(BUNDLE_CAPABILITY_MARKER_INDEX < BUNDLE_CAPABILITY.len());
 
 pub(crate) fn retry_intr<T>(operation: impl FnMut() -> Result<T, Errno>) -> Result<T, Errno> {
-    bstd::safety::eintr_retry(1024, operation, |why| *why == Errno::Intr)
+    bstd::safety::eintr_retry(1024, operation, |why| *why == Errno::INTR)
 }
 
 enum BundleReadError {
@@ -1627,6 +1606,7 @@ enum BundleReadError {
     Open(Errno),
     Stat(Errno),
     ExecutableSize(i64, core::num::TryFromIntError),
+    InvalidMtime(i128, core::num::TryFromIntError),
     Read(Errno),
     NotRegular,
     ReadRange,
@@ -1642,11 +1622,11 @@ fn write_errno<P: Put + ?Sized>(out: &mut P, operation: &str, errno: Errno) {
     out.str("cannot ");
     out.str(operation);
     out.str(": ");
-    out.str(errno.name());
-    out.str(" (");
-    out.int(errno.raw());
-    out.str("): ");
-    out.str(errno.what());
+    out.str(&std::io::Error::from(errno).to_string());
+}
+
+fn sys_errno(error: rustix::io::Errno) -> Errno {
+    error
 }
 
 impl Show for BundleReadError {
@@ -1662,6 +1642,9 @@ impl Show for BundleReadError {
             }
             Self::ExecutableSize(size, why) => {
                 out.str("invalid bundle executable size ").int(size).str(": ").put_display(&why);
+            }
+            Self::InvalidMtime(value, why) => {
+                out.str("invalid bundle executable mtime nanoseconds ").put_display(&value).str(": ").put_display(&why);
             }
             Self::ReadRange => {
                 out.str("unexpected end of bundle executable");
@@ -1689,16 +1672,16 @@ impl Show for BundleReadError {
     }
 }
 
-fn read_bundle_at(fd: Fd, mut at: u64, mut out: &mut [u8]) -> Result<(), BundleReadError> {
+fn read_bundle_at(fd: &OwnedFd, mut at: u64, mut out: &mut [u8]) -> Result<(), BundleReadError> {
     while !out.is_empty() {
-        match retry_intr(|| blaze_sys::posix::io::pread(fd, out, at)) {
+        match retry_rustix(|| rustix::io::pread(fd, &mut *out, at)) {
             Ok(0) => return Err(BundleReadError::ReadRange),
             Ok(n) => {
                 at = at.checked_add(blaze_own::blaze_int::Cast::<usize, u64>::widen(n))
                     .ok_or(BundleReadError::OffsetOverflow)?;
                 out = out.get_mut(n..).ok_or(BundleReadError::ReadRange)?;
             }
-            Err(why) => return Err(BundleReadError::Read(why)),
+            Err(why) => return Err(BundleReadError::Read(sys_errno(why))),
         }
     }
     Ok(())
@@ -1718,7 +1701,7 @@ fn bundle_marker_cache_dir_for_home<'a>(home: Option<&[u8]>, buf: &'a mut [u8; 4
         }
     }
     let tmp = b"/tmp/blaze-bundle-verified-";
-    let uid = blaze_sys::posix::thread::geteuid();
+    let uid = rustix::process::geteuid().as_raw();
     let mut uid_hex = [0u8; 8];
     const_hex::encode_to_slice(uid.to_be_bytes(), &mut uid_hex)
         .expect("four bytes take eight hex digits");
@@ -1746,7 +1729,7 @@ fn read_bundle(
     _exe: &Path,
 ) -> Result<Option<(blaze_launch_rt::run_mode::MmapBundleSlice, blaze_launch_rt::run_mode::VerifiedBundleProof)>, BundleReadError> {
     use blaze_launch_rt::run_mode::{BundleStamp, MmapBundleSlice, VerifiedBundleProof};
-    use blaze_sys::posix::{io, proc};
+    use rustix::fs::{self, Mode, OFlags};
 
     let byte = BUNDLE_CAPABILITY.get(BUNDLE_CAPABILITY_MARKER_INDEX).ok_or(BundleReadError::ReadRange)?;
     // SAFETY: this byte of the static array is initialized and live. Volatile
@@ -1759,22 +1742,27 @@ fn read_bundle(
     // A package upgrade may already have replaced or unlinked the pathname.
     // Linux keeps the running executable available through procfs.
     #[cfg(target_os = "linux")]
-    let path = blaze_sys::Path::new(proc_self_exe());
+    let path = proc_self_exe();
     #[cfg(target_os = "macos")]
-    let mut path = [0u8; 4096];
+    let path_buf = CString::new(_exe.as_os_str().as_bytes())
+        .map_err(|_| BundleReadError::Path(Errno::INVAL))?;
     #[cfg(target_os = "macos")]
-    let path = blaze_sys::Path::in_buffer(_exe.as_os_str().as_bytes(), &mut path)
-        .map_err(BundleReadError::Path)?;
-    let flags = io::OpenFlags::READ.with(io::OpenFlags::CLOSE_ON_EXEC).with(io::OpenFlags::NONBLOCK);
-    let file = retry_intr(|| io::open(path, flags, 0)).map_err(BundleReadError::Open)?;
-    let status = retry_intr(|| proc::stat_fd(file.fd())).map_err(BundleReadError::Stat)?;
-    if status.st_mode & proc::S_IFMT != proc::S_IFREG {
+    if path_buf.as_bytes().len() >= 4096 { return Err(BundleReadError::Path(Errno::NAMETOOLONG)) }
+    #[cfg(target_os = "macos")]
+    let path = path_buf.as_c_str();
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let file = retry_rustix(|| fs::openat(fs::CWD, path, flags, Mode::empty()))
+        .map_err(|e| BundleReadError::Open(sys_errno(e)))?;
+    let status = retry_rustix(|| fs::fstat(&file)).map_err(|e| BundleReadError::Stat(sys_errno(e)))?;
+    if status.st_mode & 0o170000 != 0o100000 {
         return Err(BundleReadError::NotRegular);
     }
+    let mtime_nsec = i64::try_from(status.st_mtime_nsec)
+        .map_err(|why| BundleReadError::InvalidMtime(i128::from(status.st_mtime_nsec), why))?;
     let file_len = u64::try_from(status.st_size)
         .map_err(|why| BundleReadError::ExecutableSize(status.st_size, why))?;
     let Some(trailer) = blaze_export::bundle::locate(file_len, true, |at, out| {
-        read_bundle_at(file.fd(), at, out)
+        read_bundle_at(&file, at, out)
     })
         .map_err(|why| match why {
             blaze_export::bundle::LocateError::Read(why) => why,
@@ -1790,7 +1778,7 @@ fn read_bundle(
     }
     let page = blaze_launch_rt::sys::page().map_err(BundleReadError::PageSize)?;
     // Zero-copy read-only private `mmap` directly from the executable's page cache (Rule 51).
-    let slice = MmapBundleSlice::map_fd(file.fd(), trailer.payload_offset, payload_len, page)
+    let slice = MmapBundleSlice::map_fd(&file, trailer.payload_offset, payload_len, page)
         .map_err(BundleReadError::Map)?;
     let stamp = blaze_core::boot::system().ok().map(|boot| BundleStamp {
         boot_id: boot.0,
@@ -1802,7 +1790,7 @@ fn read_bundle(
         ino: status.st_ino,
         size: file_len,
         mtime_sec: status.st_mtime,
-        mtime_nsec: status.st_mtime_nsec,
+        mtime_nsec,
         payload_offset: trailer.payload_offset,
         payload_len: trailer.payload_len,
         digest_prefix: trailer.digest_prefix,

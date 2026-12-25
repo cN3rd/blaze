@@ -228,7 +228,7 @@ pub(crate) fn listen(root: &Path, at: &Address, options: &crate::sockopt::Tcp) -
                     return Err(error);
                 }
             };
-            Ok(Listener::Unix { listener, path: Some((path, made)), user: blaze_sys::posix::thread::geteuid() })
+            Ok(Listener::Unix { listener, path: Some((path, made)), user: rustix::process::geteuid().as_raw() })
         }
         Address::Inherited { fd, at } => inherited(root, *fd, at),
         Address::Tcp(address) => {
@@ -262,7 +262,7 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
         // A link above `/tmp` is followed: what matters is the directory the name is looked up
         // in, which nobody else may replace entries of.
         let is = std::fs::metadata(tmp)?;
-        let user = blaze_sys::posix::thread::geteuid();
+        let user = rustix::process::geteuid().as_raw();
         if (is.uid() != user && is.uid() != 0)
             || (is.mode() & 0o002 != 0 && is.mode() & 0o1000 == 0)
         {
@@ -358,7 +358,7 @@ fn inherited(root: &Path, fd: RawFd, at: &crate::FileName) -> io::Result<Listene
         // alloc: an error path.
         return Err(refused(format!("bound at {:?}, not there", String::from_utf8_lossy(&bound))));
     }
-    Ok(Listener::Unix { listener: UnixListener::from(copy), path: None, user: blaze_sys::posix::thread::geteuid() })
+    Ok(Listener::Unix { listener: UnixListener::from(copy), path: None, user: rustix::process::geteuid().as_raw() })
 }
 
 /// Whether the stream socket `fd` listens, by `SO_ACCEPTCONN` (`option` reads a socket option).
@@ -390,7 +390,7 @@ fn accepting(
     // Larger than `socket_fdinfo` (792 bytes): the call refuses a smaller buffer only.
     let mut info = [0u64; 256];
     let size = c_int::try_from(core::mem::size_of_val(&info)).map_err(io::Error::other)?;
-    let pid = blaze_sys::posix::thread::getpid();
+    let pid = rustix::process::getpid().as_raw_pid();
     // SAFETY: `info` is valid for writes of `size` bytes, and the call writes at most that.
     let got = unsafe {
         blaze_sys::posix::thread::proc_pidfdinfo(

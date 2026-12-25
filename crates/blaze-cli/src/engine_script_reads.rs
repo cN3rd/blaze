@@ -1385,9 +1385,8 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
 /// watched ancestor directories.
 #[cfg(unix)]
 fn absent_direct(root_abs: &str, path: &str) -> bool {
-    use blaze_sys::Errno;
-    use blaze_sys::posix::io::CWD;
-    use blaze_sys::posix::proc::{AT_SYMLINK_NOFOLLOW, S_IFDIR, S_IFLNK, S_IFMT, stat_at};
+    use rustix::fs::{self, AtFlags};
+    use rustix::io::Errno;
 
     if path.is_empty() || path.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
         return false;
@@ -1434,17 +1433,17 @@ fn absent_direct(root_abs: &str, path: &str) -> bool {
         let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(slice) else {
             return false;
         };
-        match stat_at(CWD, blaze_sys::Path::new(cstr), AT_SYMLINK_NOFOLLOW) {
+        match fs::statat(fs::CWD, cstr, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(st) => {
-                let kind = st.st_mode & S_IFMT;
-                if kind == S_IFLNK {
+                let kind = st.st_mode & libc::S_IFMT;
+                if kind == libc::S_IFLNK {
                     return false;
                 }
-                if kind != S_IFDIR {
+                if kind != libc::S_IFDIR {
                     return next < path.len();
                 }
             }
-            Err(Errno::NoEnt | Errno::NotDir) => return true,
+            Err(Errno::NOENT | Errno::NOTDIR) => return true,
             Err(_) => return false,
         }
         end = next + 1;

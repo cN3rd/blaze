@@ -195,9 +195,8 @@ impl SlotBackend for FileBackend {
             options.read(true).write(true).create(true).truncate(false);
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             {
-                use blaze_sys::posix::io::OpenFlags;
                 use std::os::unix::fs::OpenOptionsExt;
-                options.custom_flags(i32::from_ne_bytes((OpenFlags::NO_FOLLOW | OpenFlags::NONBLOCK).bits().to_ne_bytes()));
+                options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
                 options.mode(0o600);
             }
             let file = options.open(&path)?;
@@ -241,26 +240,16 @@ impl Drop for LockedFile {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn try_lock(file: &File) -> io::Result<SlotTry> {
-    use std::os::fd::AsRawFd;
-
-    use blaze_sys::posix::io::{LockOp, flock};
-    use blaze_sys::{Errno, Fd};
-
-    match crate::raw::retry_intr(|| flock(Fd::new(file.as_raw_fd()), LockOp::EXCLUSIVE | LockOp::NONBLOCK)) {
+    match crate::raw::retry_io(|| rustix::fs::flock(file, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(io::Error::from)) {
         Ok(()) => Ok(SlotTry::Acquired),
-        Err(Errno::Again) => Ok(SlotTry::Contended),
-        Err(error) => Err(io::Error::from_raw_os_error(i32::from(error.raw()))),
+        Err(error) if error.raw_os_error() == Some(libc::EWOULDBLOCK) => Ok(SlotTry::Contended),
+        Err(error) => Err(error),
     }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn unlock(file: &File) {
-    use std::os::fd::AsRawFd;
-
-    use blaze_sys::Fd;
-    use blaze_sys::posix::io::{LockOp, flock};
-
-    let _ = crate::raw::retry_intr(|| flock(Fd::new(file.as_raw_fd()), LockOp::UNLOCK));
+    let _ = crate::raw::retry_io(|| rustix::fs::flock(file, rustix::fs::FlockOperation::Unlock).map_err(io::Error::from));
 }
 
 #[cfg(windows)]

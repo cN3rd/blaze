@@ -35,7 +35,7 @@
 //! (REFUSED is the work list, PANICKED a reported bug: neither fails the run), 2 when the run
 //! could not start or finish.
 //!
-//! `fork`, `pipe`, `poll`, `waitpid` and `kill` are libc's, here only: bstd's process
+//! `fork` is libc's; `pipe`, `poll`, `waitpid` and `kill` are rustix's, here only: bstd's process
 //! capability starts a program (spawn and exec), and a fork that keeps the parent's memory is
 //! what this tool is for. A tool, not blaze's runtime.
 
@@ -55,7 +55,8 @@ use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, RunError, build_over, run_built};
 use blaze_scope::apart::ApartError;
-use blaze_sys::{Errno, Fd};
+use rustix::fd::OwnedFd;
+use rustix::io::Errno;
 use rungs::x;
 
 /// Why the run stopped.
@@ -112,12 +113,12 @@ enum Ended {
 }
 
 /// Writes all of `bytes` to `fd`; false when a write failed. Only `write`: async-signal-safe.
-fn write_all(fd: Fd, mut bytes: &[u8]) -> bool {
+fn write_all(fd: &OwnedFd, mut bytes: &[u8]) -> bool {
     while !bytes.is_empty() {
-        match blaze_sys::posix::io::write(fd, bytes) {
+        match rustix::io::write(fd, bytes) {
             Ok(0) => return false,
             Ok(n) => bytes = &bytes[n..],
-            Err(Errno::Intr) => {}
+            Err(Errno::INTR) => {}
             Err(_) => return false,
         }
     }
@@ -125,28 +126,17 @@ fn write_all(fd: Fd, mut bytes: &[u8]) -> bool {
 }
 
 /// Reads what `fd` (non-blocking) holds now into `text`; true at end of file.
-fn drain(fd: Fd, text: &mut Vec<u8>) -> Result<bool, Stop> {
+fn drain(fd: &OwnedFd, text: &mut Vec<u8>) -> Result<bool, Stop> {
     let mut buf = [0u8; 4096];
     loop {
-        match blaze_sys::posix::io::read(fd, &mut buf) {
+        match rustix::io::read(fd, &mut buf) {
             Ok(0) => return Ok(true),
             Ok(n) => text.extend_from_slice(&buf[..n]),
-            Err(Errno::Again) => return Ok(false),
-            Err(Errno::Intr) => {}
+            Err(Errno::AGAIN) => return Ok(false),
+            Err(Errno::INTR) => {}
             Err(error) => return Err(Stop::System("reading the rung's verdict", error)),
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-use blaze_sys::posix::proc::fork;
-
-// Linux's blaze_sys::posix::proc::fork uses raw clone and forbids child allocator
-// use. The real rungs allocate, so call libc's fork with its atfork handlers.
-#[cfg(target_os = "linux")]
-// SAFETY: Linux unistd.h declares fork(void) returning pid_t, a signed C int.
-unsafe extern "C" {
-    fn fork() -> core::ffi::c_int;
 }
 
 /// `rung(name)` in a forked child, its verdict read from a pipe by `deadline`.
@@ -158,15 +148,19 @@ unsafe extern "C" {
 /// and `_exit`: all async-signal-safe, and no allocation, so the loop itself is sound even
 /// forked from a threaded process (the unit test's harness) when `rung` is.
 fn in_child(name: &str, deadline: Duration, rung: &mut dyn FnMut(&str) -> (&'static str, String)) -> Result<Ended, Stop> {
-    let (read_owned, write_owned) = blaze_sys::posix::io::pipe().map_err(|e| Stop::System("creating the verdict pipe", e))?;
-    let read_end = read_owned.fd();
-    blaze_sys::posix::io::set_nonblocking(read_end, true).map_err(|e| Stop::System("setting the verdict pipe to non-blocking", e))?;
+    let (read_owned, write_owned) = rustix::pipe::pipe().map_err(|e| Stop::System("creating the verdict pipe", e))?;
+    rustix::io::fcntl_setfd(&read_owned, rustix::io::FdFlags::CLOEXEC)
+        .and_then(|_| rustix::io::fcntl_setfd(&write_owned, rustix::io::FdFlags::CLOEXEC))
+        .map_err(|e| Stop::System("setting close-on-exec on the verdict pipe", e))?;
+    let flags = rustix::fs::fcntl_getfl(&read_owned).map_err(|e| Stop::System("reading the verdict pipe flags", e))?;
+    rustix::fs::fcntl_setfl(&read_owned, flags | rustix::fs::OFlags::NONBLOCK)
+        .map_err(|e| Stop::System("setting the verdict pipe to non-blocking", e))?;
     // What the parent buffered for standard output is written before the fork (the child never
     // writes it again: it leaves by `_exit`, which flushes nothing).
     std::io::stdout().flush().map_err(|e| Stop::Io("flushing standard output", e))?;
     // SAFETY: run checks for a single thread before forking. In the threaded harness
     // the child only runs the signal-safe fake rungs, writes its verdict and exits.
-    let pid = unsafe { fork() };
+    let pid = unsafe { libc::fork() };
     if pid < 0 {
         return Err(Stop::Io("fork", std::io::Error::last_os_error()));
     }
@@ -175,36 +169,38 @@ fn in_child(name: &str, deadline: Duration, rung: &mut dyn FnMut(&str) -> (&'sta
         // a panic of `rung` included (caught here; where panics abort, the abort's signal is
         // the parent's CRASHED line).
         drop(read_owned);
-        let write_end = write_owned.fd();
         let said = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rung(name)));
         let code = match said {
             Ok((word, rest)) => {
                 let sep: &[u8] = if rest.is_empty() { b"" } else { b" " };
-                let whole = write_all(write_end, word.as_bytes()) && write_all(write_end, sep) && write_all(write_end, rest.as_bytes()) && write_all(write_end, b"\n");
+                let whole = write_all(&write_owned, word.as_bytes()) && write_all(&write_owned, sep) && write_all(&write_owned, rest.as_bytes()) && write_all(&write_owned, b"\n");
                 if whole { 0 } else { 102 }
             }
             Err(_) => 101,
         };
-        blaze_sys::posix::signal::exit_now(code)
+        unsafe { libc::_exit(code) }
     }
     // THE PARENT.
     drop(write_owned);
+    let Some(pid) = rustix::process::Pid::from_raw(pid) else {
+        return Err(Stop::System("validating the rung's child PID", Errno::INVAL));
+    };
     let started = Instant::now();
     let mut text = Vec::new();
     let mut eof = false;
     let outcome = loop {
-        let reaped = match blaze_sys::posix::proc::wait_pid(pid, blaze_sys::posix::proc::WaitFlags::NO_HANG) {
+        let reaped = match rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::NOHANG) {
             Ok(result) => result,
-            Err(Errno::Intr) => None,
+            Err(Errno::INTR) => None,
             Err(error) => return Err(Stop::System("waitpid for the rung's child", error)),
         };
         if let Some((_, waited)) = reaped {
             // Everything it wrote is in the pipe: its write end closed when it ended.
-            drain(read_end, &mut text)?;
-            if let Some(signal) = waited.signal() {
+            drain(&read_owned, &mut text)?;
+            if let Some(signal) = waited.terminating_signal() {
                 return Ok(Ended::Signal(signal));
             }
-            if let Some(status) = waited.exit_code() {
+            if let Some(status) = waited.exit_status() {
                 return Ok(match text.iter().position(|&b| b == b'\n') {
                     Some(end) if status == 0 => Ended::Said(String::from_utf8_lossy(&text[..end]).into_owned()),
                     Some(_) | None => Ended::Silent(status),
@@ -217,15 +213,18 @@ fn in_child(name: &str, deadline: Duration, rung: &mut dyn FnMut(&str) -> (&'sta
         }
         // Wait for the pipe (or, once it is at its end, only for time), 50 ms at most, so the
         // child's end and the deadline are both seen promptly.
-        let timeout = blaze_sys::Timespec::from_duration(left.clamp(Duration::from_millis(1), Duration::from_millis(50)));
-        let mut poll = [blaze_sys::posix::io::PollFd::new(read_end, blaze_sys::posix::io::PollEvents::IN)];
+        let timeout = rustix::time::Timespec {
+            tv_sec: 0,
+            tv_nsec: i64::from(left.clamp(Duration::from_millis(1), Duration::from_millis(50)).subsec_nanos()),
+        };
+        let mut poll = [rustix::event::PollFd::new(&read_owned, rustix::event::PollFlags::IN)];
         let fds = if eof { &mut poll[..0] } else { &mut poll[..] };
-        match blaze_sys::posix::io::poll(fds, Some(timeout)) {
-            Ok(_) | Err(Errno::Intr) => {}
+        match rustix::event::poll(fds, Some(&timeout)) {
+            Ok(_) | Err(Errno::INTR) => {}
             Err(error) => break Err(Stop::System("polling the rung's verdict", error)),
         }
         if !eof {
-            match drain(read_end, &mut text) {
+            match drain(&read_owned, &mut text) {
                 Ok(done) => eof = done,
                 Err(error) => break Err(error),
             }
@@ -233,14 +232,14 @@ fn in_child(name: &str, deadline: Duration, rung: &mut dyn FnMut(&str) -> (&'sta
     };
     // On timeout or pipe failure, `pid` is still our unreaped child and cannot be reused.
     // It may have exited since the last waitpid, in which case we still need to reap it.
-    match blaze_sys::posix::signal::kill(pid, blaze_sys::posix::signal::SIGKILL) {
-        Ok(()) | Err(Errno::Srch) => {}
+    match rustix::process::kill_process(pid, rustix::process::Signal::KILL) {
+        Ok(()) | Err(Errno::SRCH) => {}
         Err(error) => return Err(Stop::System("killing the rung's child", error)),
     }
     loop {
-        match blaze_sys::posix::proc::wait_pid(pid, blaze_sys::posix::proc::WaitFlags::NONE) {
+        match rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::empty()) {
             Ok(Some(_)) => return outcome,
-            Ok(None) | Err(Errno::Intr) => {}
+            Ok(None) | Err(Errno::INTR) => {}
             Err(error) => return Err(Stop::System("waitpid after kill", error)),
         }
     }
@@ -447,15 +446,15 @@ mod tests {
             match name {
                 "x-1-passes" => ("PASS", String::new()),
                 "x-2-sleeps" => {
-                    let timeout = blaze_sys::Timespec::from_duration(Duration::from_secs(30));
-                    match blaze_sys::posix::io::poll(&mut [], Some(timeout)) {
+                    let timeout = rustix::time::Timespec { tv_sec: 30, tv_nsec: 0 };
+                    match rustix::event::poll(&mut [], Some(&timeout)) {
                         Ok(_) => {}
-                        Err(Errno::Intr) => blaze_sys::posix::signal::exit_now(103),
-                        Err(_) => blaze_sys::posix::signal::exit_now(104),
+                        Err(Errno::INTR) => unsafe { libc::_exit(103) },
+                        Err(_) => unsafe { libc::_exit(104) },
                     }
                     ("PASS", String::new())
                 }
-                _ => blaze_sys::posix::signal::abort(),
+                _ => unsafe { libc::abort() },
             }
         };
         use blaze_own::{DropWith, LinearGuard, cap};

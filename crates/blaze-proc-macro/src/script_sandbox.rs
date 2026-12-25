@@ -634,7 +634,7 @@ pub struct Script {
     pub c_probes: Option<crate::probe_clang::CProbeSetting>,
     /// The deterministic sandbox's executor, chosen once per command by its setting; `None`:
     /// the sandbox is off (D92, D94), and a spawn that needs it is refused by name.
-    pub spawner: Option<Arc<dyn blaze_spawn::Executor + Send + Sync>>,
+    pub spawner: Option<Arc<dyn blaze_build_script::spawn::Executor + Send + Sync>>,
     /// The run's base key, which seeds a spawn's clock and randomness (`SpawnRequest::step`);
     /// set by `ScriptRuntime::fresh` from the base it was handed.
     pub step: ContentId,
@@ -742,7 +742,7 @@ pub enum SpawnRefusal {
     /// The spawn request is not the shim's encoding.
     Malformed(Malformed),
     /// A program that runs only in the deterministic sandbox, which is off here (D92, D94).
-    NoSandbox { program: String, args: Arc<[String]>, why: blaze_spawn::NoSandbox },
+    NoSandbox { program: String, args: Arc<[String]>, why: blaze_build_script::spawn::NoSandbox },
     /// The executor refused the spawn: its refusal's Display.
     Executor(String),
     /// A derived fact (pkg-config, `sw_vers`, a compiler's identity) not answered: why.

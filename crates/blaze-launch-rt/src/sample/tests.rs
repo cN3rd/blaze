@@ -418,8 +418,8 @@ fn macos_sampler_samples_a_running_thread_and_resumes_it() {
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_timer_samples_its_own_thread() {
-    use blaze_sys::linux::{ClockId, clock_gettime};
-    use blaze_sys::posix::signal::SIGPROF;
+    use rustix::time::{ClockId, clock_gettime};
+    use libc::SIGPROF;
     use super::linux::Table;
 
     let plan = Plan { period_ns: 1_000_000, deadline_ns: 10_000_000_000, max_samples: 20 };
@@ -430,8 +430,8 @@ fn linux_timer_samples_its_own_thread() {
         let (low, high) = crate::sys::stack().expect("the worker's stack");
         let ticket = table.register_current(5).expect("the worker registers");
         for _ in 0..1_000_000_000u64 {
-            let Ok(spent) = clock_gettime(ClockId::ThreadCpu) else { continue };
-            if spent.sec > 0 || spent.nsec >= 60_000_000 {
+            let spent = clock_gettime(ClockId::ThreadCPUTime);
+            if spent.tv_sec > 0 || spent.tv_nsec >= 60_000_000 {
                 break;
             }
         }

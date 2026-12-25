@@ -160,7 +160,7 @@ fn open(path: &Path) -> io::Result<File> {
 fn create(path: &Path, initial: &[u64], layout: core::alloc::Layout) -> io::Result<()> {
     // Another thread can be creating the same file. Only clean up a name we
     // exclusively acquired, even if a previous process left one behind.
-    let pid = blaze_sys::posix::thread::getpid();
+    let pid = rustix::process::getpid().as_raw_pid();
     let mut attempt = 0u64;
     let (temp, mut file) = loop {
         let mut temp = OsString::from(path.as_os_str());
@@ -326,7 +326,7 @@ mod tests {
     fn a_competing_creator_keeps_its_unpublished_file() {
         let held = dir("race");
         let path = held.join("machine.1");
-        let pid = blaze_sys::posix::thread::getpid();
+        let pid = rustix::process::getpid().as_raw_pid();
         let other = held.join(format!("machine.1.{pid}.new"));
         crate::ok(std::fs::write(&other, b"unfinished"));
         let shared = crate::ok(Shared::open_or_create(&path, &HEADER, LEN, 2));

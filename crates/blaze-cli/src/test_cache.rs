@@ -1565,7 +1565,7 @@ mod x86;
 fn is_pure_sysconf_record(view: &RecordView<'_>, target: usize) -> bool {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        use blaze_sys::posix::thread::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
+        use libc::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
         proves_calls(view, target, |[selector, ..]| {
             matches!(selector.and_then(|n| i32::try_from(n).ok()), Some(_SC_PAGESIZE | _SC_NPROCESSORS_ONLN))
         })
@@ -4074,7 +4074,7 @@ mod tests {
     fn libc_purity_requires_literal_arguments_at_every_call() {
         use blaze_code::a64::{self as arm, Reg};
         use blaze_code::record::Word;
-        use blaze_sys::posix::thread::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
+        use libc::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
         use blaze_tier::record::{Emitted, Reloc, encoded, seal};
         use RelocKind::{Abs64, Branch26, GotPage21, GotPageOff12};
 

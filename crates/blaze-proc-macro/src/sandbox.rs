@@ -274,7 +274,7 @@ impl Files {
         };
         let real = match fs::canonicalize(&root.join(rel)) {
             Ok(real) => real,
-            Err(err) if err.raw_os_error() == Some(i32::from(blaze_sys::Errno::Loop.raw())) => return Ok(Real::Loop),
+            Err(err) if err.raw_os_error() == Some(libc::ELOOP) => return Ok(Real::Loop),
             Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(Real::Missing),
             Err(err) => return Err(format!("cannot resolve {}: {err}", shown())),
         };

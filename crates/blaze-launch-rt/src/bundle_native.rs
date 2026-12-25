@@ -30,7 +30,7 @@ use blaze_sys::posix::proc::{
     stat_fd, unlink_at,
 };
 use blaze_sys::posix::thread::{geteuid, getpid};
-use blaze_sys::posix::types::mode_t;
+use libc::mode_t;
 use blaze_sys::{Errno, Fd, Path};
 
 use crate::native_lib::{DlNatives, PATH_MOST};
@@ -565,55 +565,51 @@ pub fn materialize_native_to_cache(
 #[cfg(target_os = "linux")]
 fn try_materialize_memfd(
     verified: VerifiedNative<'_>,
-) -> Result<Option<OwnedFd>, BundleNativeError> {
-    use blaze_sys::posix::io::{MemfdFlags, Seals, add_seals, memfd_create};
+) -> Result<Option<std::os::fd::OwnedFd>, BundleNativeError> {
+    use std::os::fd::AsRawFd as _;
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
     use blaze_sys::posix::proc::stat_at;
 
     let entry = verified.entry;
-    let mut name_buf = [0u8; 256];
-    let name_path = Path::in_buffer(entry.name().as_bytes(), &mut name_buf)
-        .map_err(|_| BundleNativeError::PathTooLong)?;
+    if entry.name().len() >= 256 || entry.name().as_bytes().contains(&0) {
+        return Err(BundleNativeError::PathTooLong);
+    }
 
-    let exec_flags = MemfdFlags::CLOSE_ON_EXEC
-        .with(MemfdFlags::ALLOW_SEALING)
-        .with(MemfdFlags::EXEC);
-    let fd = match memfd_create(name_path, exec_flags) {
+    let exec_flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING | MemfdFlags::EXEC;
+    let fd = match memfd_create(entry.name(), exec_flags) {
         Ok(fd) => fd,
-        Err(Errno::Inval) => {
+        Err(rustix::io::Errno::INVAL) => {
             // Pre-Linux-6.3 kernels do not recognize `MFD_EXEC`; retry without it.
-            let legacy_flags = MemfdFlags::CLOSE_ON_EXEC.with(MemfdFlags::ALLOW_SEALING);
-            match memfd_create(name_path, legacy_flags) {
+            let legacy_flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING;
+            match memfd_create(entry.name(), legacy_flags) {
                 Ok(fd) => fd,
-                Err(Errno::Perm | Errno::Acces | Errno::NoSys | Errno::Inval) => return Ok(None),
+                Err(rustix::io::Errno::PERM | rustix::io::Errno::ACCESS | rustix::io::Errno::NOSYS | rustix::io::Errno::INVAL) => return Ok(None),
                 Err(err) => {
                     return Err(BundleNativeError::Io {
                         op: "memfd_create",
-                        errno: i32::from(err.raw()),
+                        errno: err.raw_os_error(),
                     });
                 }
             }
         }
-        Err(Errno::Perm | Errno::Acces | Errno::NoSys) => return Ok(None),
+        Err(rustix::io::Errno::PERM | rustix::io::Errno::ACCESS | rustix::io::Errno::NOSYS) => return Ok(None),
         Err(err) => {
             return Err(BundleNativeError::Io {
                 op: "memfd_create",
-                errno: i32::from(err.raw()),
+                errno: err.raw_os_error(),
             });
         }
     };
 
-    write_all(fd.fd(), entry.payload())?;
-    let seals = Seals::SHRINK
-        .with(Seals::GROW)
-        .with(Seals::WRITE)
-        .with(Seals::SEAL);
-    if add_seals(fd.fd(), seals).is_err() {
+    write_all(Fd::new(fd.as_raw_fd()), entry.payload())?;
+    let seals = SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL;
+    if fcntl_add_seals(&fd, seals).is_err() {
         // Never pass an unsealed memfd to `dlopen`; fall back to the verified disk cache.
         return Ok(None);
     }
     // Verify `/proc/self/fd/<fd>` is mounted and visible before handing off to `dlopen`.
     let mut proc_buf = [0u8; 48];
-    let path = crate::native_lib::format_proc_fd_path(fd.fd().raw(), &mut proc_buf)
+    let path = crate::native_lib::format_proc_fd_path(fd.as_raw_fd(), &mut proc_buf)
         .ok_or(BundleNativeError::PathTooLong)?;
     let mut cbuf = [0u8; 64];
     let proc_path = Path::in_buffer(path, &mut cbuf)

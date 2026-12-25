@@ -11,11 +11,9 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-// The meter's clock around each call: blaze-sys's one path for both systems,
-// `posix::io::clock_gettime(ClockId::Monotonic)` (Linux: the raw system call, macOS:
-// libSystem's through the cold table). Unix only: only Unix's calls are timed ([`timed`]).
+// The meter's monotonic clock around each call. Unix only: only Unix's calls are timed.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use blaze_sys::posix::io::{ClockId, clock_gettime};
+use rustix::time::{ClockId, clock_gettime};
 
 /// Which call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,20 +108,15 @@ pub struct Calls {
 
 /// The monotonic clock now, in nanoseconds. Cost: one `clock_gettime` (on Linux the system
 /// call, a few hundred nanoseconds: nothing next to the `mmap`/`madvise` it brackets). A clock
-/// that refuses (a seccomp filter) is a stop naming it, as `std::time::Instant::now`'s was:
-/// a meter that read 0 would report a wrong time and say nothing.
+/// that refuses cannot produce a valid sample.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[inline]
 fn monotonic_ns() -> u64 {
-    match clock_gettime(ClockId::Monotonic) {
-        Ok(now) => {
-            // CLOCK_MONOTONIC returns nonnegative seconds and normalized nanoseconds.
-            let sec = u64::from_ne_bytes(now.sec.to_ne_bytes());
-            let nsec = u64::from_ne_bytes(now.nsec.to_ne_bytes());
-            sec.saturating_mul(1_000_000_000).saturating_add(nsec)
-        }
-        Err(errno) => panic!("blaze-mem's syscall meter (syscalls.rs): clock_gettime(CLOCK_MONOTONIC) refused: {errno:?}"),
-    }
+    let now = clock_gettime(ClockId::Monotonic);
+    // CLOCK_MONOTONIC returns nonnegative seconds and normalized nanoseconds.
+    let sec = u64::from_ne_bytes(now.tv_sec.to_ne_bytes());
+    let nsec = u64::from_ne_bytes(now.tv_nsec.to_ne_bytes());
+    sec.saturating_mul(1_000_000_000).saturating_add(nsec)
 }
 
 /// Runs `call`, a system call of `kind`, counting it and its time.

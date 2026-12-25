@@ -5,7 +5,7 @@
 
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_launch::wire::RecordId;
-use blaze_sys::posix::signal::{SIGSEGV, SIGTRAP};
+use libc::{SIGSEGV, SIGTRAP};
 
 use super::fault_report::{Kind, Row, Struck, code_window};
 

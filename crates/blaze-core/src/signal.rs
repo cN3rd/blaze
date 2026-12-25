@@ -3,7 +3,7 @@
 //! exits print the same as cargo.
 
 #[cfg(unix)]
-use blaze_sys::posix::signal as sig;
+use libc as sig;
 
 /// `, SIGSEGV: invalid memory reference` for `SIGSEGV`: what cargo-util's
 /// `exit_status_to_string` writes after `signal: {signal}`. Empty for a signal it does not

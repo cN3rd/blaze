@@ -23,8 +23,8 @@ use blaze_sys::Timespec;
 use blaze_sys::posix::net::sockaddr;
 use blaze_sys::posix::proc::stat;
 #[cfg(target_os = "linux")]
-use blaze_sys::posix::types::sighandler_t;
-use blaze_sys::posix::types::{clockid_t, mode_t, pid_t, socklen_t};
+use libc::sighandler_t;
+use libc::{clockid_t, mode_t, pid_t, socklen_t};
 
 // ---- Opaque pointer-only C structs (forwarded as raw pointers by interposition shims) ----
 

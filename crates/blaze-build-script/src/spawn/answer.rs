@@ -9,7 +9,7 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
 
-use crate::{Malformed, Put, RecordBytes, Take, guest_path_ok};
+use super::{Malformed, Put, RecordBytes, Take, guest_path_ok};
 
 /// The answer record's layout word.
 const LAYOUT: u64 = u64::from_le_bytes(*b"bzspawn1");

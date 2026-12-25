@@ -318,8 +318,8 @@ impl Native {
             let name = root.file_name().and_then(|s| s.to_str()).and_then(blaze_core::FileName::new)
                 .ok_or(io::ErrorKind::InvalidInput)?;
             let mut bytes = [0; 8];
-            use blaze_sys::linux::{RandomFlags, getrandom};
-            if getrandom(&mut bytes, RandomFlags::NONE).map_err(io::Error::other)? != bytes.len() {
+            if rustix::rand::getrandom(&mut bytes[..], rustix::rand::GetRandomFlags::empty())
+                .map_err(io::Error::other)? != bytes.len() {
                 return Err(io::Error::other("short blazed journal identifier"));
             }
             // The existing cursor codec calls its (journal ID, sequence)

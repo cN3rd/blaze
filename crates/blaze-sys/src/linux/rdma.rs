@@ -61,7 +61,7 @@ fn scan_uverbs(entries: Entries<'_>) -> UverbsBatch {
 // #[blaze::nopanic]
 fn walk_uverbs<
 // #[blaze::noalloc]
- 
+
 // #[blaze::nopanic]
  F: FnMut() -> Result<UverbsBatch, Errno>>(
     mut next: F,

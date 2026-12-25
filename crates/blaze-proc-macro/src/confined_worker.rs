@@ -11,7 +11,7 @@
 //!   (`(deny default)`, zero ambient filesystem writes, zero network, read+map-exec strictly on the
 //!   verified macro `.dylib`, exec on the worker binary, read-only on `MACOS_SYSTEM`, `/dev/null`).
 //! - **Linux:** Landlock ABI >= 3 + seccomp `Filter { processes: false }` + `Rlimit`s via
-//!   [`blaze_sys::linux::confine`] (zero ambient writes, zero network, zero process spawning).
+//!   [`blaze_confine::linux::confine`] (zero ambient writes, zero network, zero process spawning).
 //! - **IPC:** Every `blaze_proc_macro_expand` invocation and all six [`BlazePmHostCallbacks`]
 //!   callbacks (`dispatch`, `reply`, `output`, `env_var`, `current_dir`, `comptime_frame`) are
 //!   framed over inherited FD [`PM_WORKER_FD`] (4) into the host's [`CallContext`] (`Server` +
@@ -1102,10 +1102,10 @@ fn spawn_confined_worker_process(
     alloc: Alloc<'_>,
 ) -> Result<blaze_core::linked::Started, SandboxError> {
     use blaze_sys::linux::{
-        AccessFs, AccessNet, CWD, OpenFlags, PathBeneath, RulesetAttr, SockFilter,
-        confine::{self, ChildConfine, Filter, MOST_FILTER, Resource, Rlimit},
+        AccessFs, AccessNet, CWD, OpenFlags, PathBeneath, RulesetAttr,
         landlock_abi, landlock_add_rule_path, landlock_create_ruleset, openat,
     };
+    use blaze_confine::linux::{SockFilter, confine::{self, ChildConfine, Filter, MOST_FILTER, Resource, Rlimit}};
     use bstd::procs::hermetic::{
         ElfClosureTarget, LANDLOCK_LEAST_ABI, LANDLOCK_SYSTEM, grant_elf_closure_rules,
     };
@@ -1182,7 +1182,7 @@ fn spawn_confined_worker_process(
         (Resource::Core, Rlimit { soft: 0, hard: 0 }),
     ];
     let confine = ChildConfine {
-        ruleset: ruleset.fd(),
+        ruleset: ruleset.fd().raw(),
         filter,
         limits: &limits,
         exec_fd: None,

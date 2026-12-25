@@ -1149,7 +1149,21 @@ pub(crate) fn portable_selection(isa: Isa) -> DirectIselOpts<'static> {
 pub fn export_machine(isa: Isa) -> Machine {
     let mut machine = blaze_emit::opt::portable_machine(isa);
     if isa.os == Os::MacOs && isa.arch == Arch::Arm64 {
-        let (sme, sme2, cssc, sha3) = blaze_sys::host::macos_arm64_optional_features();
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        let (sme, sme2, cssc, sha3) = {
+            let has = |name: &core::ffi::CStr| {
+                let mut value = 0u32;
+                let mut len = core::mem::size_of::<u32>();
+                // SAFETY: name is NUL-terminated and the output buffer is live and sized.
+                unsafe { libc::sysctlbyname(name.as_ptr(), (&raw mut value).cast(), &raw mut len, core::ptr::null_mut(), 0) == 0 }
+                    && len == core::mem::size_of::<u32>()
+                    && value != 0
+            };
+            (has(c"hw.optional.arm.FEAT_SME"), has(c"hw.optional.arm.FEAT_SME2"),
+             has(c"hw.optional.arm.FEAT_CSSC"), has(c"hw.optional.arm.FEAT_SHA3"))
+        };
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        let (sme, sme2, cssc, sha3) = (false, false, false, false);
         if sme {
             machine.features |= Machine::SME;
         }

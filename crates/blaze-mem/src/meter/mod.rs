@@ -14,7 +14,7 @@
 //!   (blaze-core `lock.rs` and `wait.rs`).
 //! - **Read from the system at the snapshot**: this thread's instructions, cycles, user and
 //!   system time and page faults ([`System`]). macOS: `thread_selfcounts(THSC_TIME_CPI)`, a
-//!   private call (blaze-sys `macos::thread_counts`, rule 45), gives the first four in one
+//!   private call (`thread_selfcounts`, looked up in libSystem), gives the first four in one
 //!   system call; macOS keeps no fault count per thread, so faults are
 //!   [`Why::NotPerThread`] there (the process's are in [`Process`]). Linux:
 //!   `getrusage(RUSAGE_THREAD)` gives the times and faults, and a `perf_event_open` group (opened
@@ -42,7 +42,7 @@
 //! (`getrusage` and the perf group's `read`). Nothing of the meter enters a key or a record
 //! (rule 25): it has no serialized form.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 use core::cell::Cell;
 use core::cmp::Reverse;
@@ -1068,12 +1068,14 @@ pub enum Why {
     /// The system refused the call: its errno's name (`ENOTSUP` where the hardware has no
     /// counters, `EACCES` at a perf paranoid level that forbids them).
     Refused(&'static str),
+    /// The OS's numeric error when no static error name is available at this boundary.
+    RefusedOs(i32),
     /// The system counts this for the process only (macOS's page faults).
     NotPerThread,
     /// No call for it is built on this system.
     NotOnThisSystem,
-    /// The counters answered zero instructions and cycles for a thread that ran: macOS
-    /// "may leave [them] 0 on certain hardware" (sys/resource_private.h).
+    /// The counters answered zero instructions and cycles despite a live thread.
+    /// Some macOS hardware and virtualized Linux PMUs return zero for both.
     ZeroOnThisHardware,
     /// The tests' switch ([`testing::stop`]) turned readings off.
     Stopped,
@@ -1083,6 +1085,7 @@ impl Why {
     pub const fn says(self) -> &'static str {
         match self {
             Why::Refused(errno) => errno,
+            Why::RefusedOs(_) => "OS refused call",
             Why::NotPerThread => "not kept per thread here",
             Why::NotOnThisSystem => "not built on this system",
             Why::ZeroOnThisHardware => "zero on this hardware",
@@ -1200,6 +1203,7 @@ impl System {
     }
 }
 
+#[allow(unsafe_code, reason = "Linux perf_event_open and getrusage have no safe rustix interface")]
 mod os;
 
 /// The next thread serial ([`Whose::thread`]); 0 is "none yet".

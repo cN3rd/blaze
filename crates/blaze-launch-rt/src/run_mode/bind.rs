@@ -107,7 +107,7 @@ impl Bind for Dlsym {
         {
             // SAFETY: `RTLD_DEFAULT` searches all loaded images and `cname` is NUL-terminated.
             let address = unsafe {
-                blaze_sys::posix::thread::dlsym(blaze_sys::posix::thread::RTLD_DEFAULT, cname.as_ptr())
+                libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr())
             };
             crate::native_lib::dlsym_addr(address).ok_or(BindError::NotFound)
         }
@@ -499,7 +499,7 @@ unsafe extern "C" fn traced_close(fd: c_int) -> c_int {
 unsafe extern "C" fn traced_connect(
     fd: c_int,
     addr: *const blaze_sys::posix::net::sockaddr,
-    len: blaze_sys::posix::types::socklen_t,
+    len: libc::socklen_t,
 ) -> c_int {
     let lr = caller_return_addr();
     let start = now_ns();
@@ -524,7 +524,7 @@ unsafe extern "C" fn traced_getenv(name: *const c_char) -> *mut c_char {
     let lr = caller_return_addr();
     let start = now_ns();
     // SAFETY: forwarded from caller with POSIX `getenv` contract.
-    let ret = unsafe { blaze_sys::posix::proc::getenv(name) };
+    let ret = unsafe { libc::getenv(name) };
     let end = now_ns();
     emit_lossy(Event::io(
         current_thread_id(),
@@ -629,14 +629,14 @@ fn clear_lock_holder(mutex_addr: u64, tid: u32) {
 
 #[cfg(unix)]
 // SAFETY: Caller keeps the initialized mutex live and obeys its type's locking rules.
-unsafe extern "C" fn traced_mutex_lock(mutex: *mut blaze_sys::posix::thread::pthread_mutex_t) -> c_int {
+unsafe extern "C" fn traced_mutex_lock(mutex: *mut libc::pthread_mutex_t) -> c_int {
     let lr = caller_return_addr();
     let tid = current_thread_id();
     let addr = wide(mutex.addr());
     let (prev_holder_tid, prev_holder_pc) = read_lock_holder(addr);
     let start = now_ns();
     // SAFETY: forwarded from caller with POSIX `pthread_mutex_lock` contract.
-    let ret = unsafe { blaze_sys::posix::thread::pthread_mutex_lock(mutex) };
+    let ret = unsafe { libc::pthread_mutex_lock(mutex) };
     let end = now_ns();
     if ret == 0 {
         set_lock_holder(addr, tid, lr);
@@ -655,11 +655,11 @@ unsafe extern "C" fn traced_mutex_lock(mutex: *mut blaze_sys::posix::thread::pth
 
 #[cfg(unix)]
 // SAFETY: Caller owns the initialized mutex and keeps it live through release.
-unsafe extern "C" fn traced_mutex_unlock(mutex: *mut blaze_sys::posix::thread::pthread_mutex_t) -> c_int {
+unsafe extern "C" fn traced_mutex_unlock(mutex: *mut libc::pthread_mutex_t) -> c_int {
     let addr = wide(mutex.addr());
     clear_lock_holder(addr, current_thread_id());
     // SAFETY: forwarded from caller with POSIX `pthread_mutex_unlock` contract.
-    unsafe { blaze_sys::posix::thread::pthread_mutex_unlock(mutex) }
+    unsafe { libc::pthread_mutex_unlock(mutex) }
 }
 
 /// The most data rows (`How::Data`) one system's table may hold: [`Table::bind`] keeps each

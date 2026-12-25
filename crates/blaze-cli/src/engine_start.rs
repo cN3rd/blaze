@@ -3321,8 +3321,13 @@ pub(crate) fn run_tests_status(
         let grants_digest = crate::test_cache::grants_digest(test_grants_wire.as_deref());
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         let grants_digest = {
-            use blaze_sys::posix::thread::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE, sysconf};
-            crate::test_cache::execution_digest(grants_digest, sysconf(_SC_PAGESIZE), sysconf(_SC_NPROCESSORS_ONLN))
+            // rustix does not expose the online-processor sysconf selector. Preserve
+            // the exact libc answers in the execution cache key, including -1.
+            #[allow(unsafe_code, reason = "sysconf reads two integer process configuration selectors")]
+            let (page_size, online_cpus) = unsafe {
+                (libc::sysconf(libc::_SC_PAGESIZE), libc::sysconf(libc::_SC_NPROCESSORS_ONLN))
+            };
+            crate::test_cache::execution_digest(grants_digest, page_size, online_cpus)
         };
         let staged_doctest = crate::doctest::is_staged_manifest(crate::units::active_manifest_path(frame));
         let mut curr_root = decoded_curr_root;

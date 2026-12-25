@@ -39,7 +39,7 @@ blaze-paths.workspace = true
 blaze-proc-macro = { workspace = true, features = ["runtime"] }
 blaze-report.workspace = true
 blaze-std = { path = "../blaze-std", default-features = false }
-blaze-sys.workspace = true
+rustix.workspace = true
 blaze-text.workspace = true
 toml.workspace = true
 blaze-tool-rt = { workspace = true, features = ["host-path"] }

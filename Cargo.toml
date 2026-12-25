@@ -402,10 +402,10 @@ blaze-script = { path = "crates/blaze-script" }
 blaze-sfi-verify = { path = "crates/blaze-sfi-verify" }
 blaze-sim = { path = "crates/blaze-sim" }
 blaze-solve = { path = "crates/blaze-solve" }
-blaze-spawn = { path = "crates/blaze-spawn" }
 blaze-std = { path = "crates/blaze-std" }
 blaze-surface = { path = "crates/blaze-surface" }
 blaze-sys = { path = "crates/blaze-sys" }
+blaze-confine = { path = "crates/blaze-confine" }
 blaze-tab = { path = "crates/blaze-tab" }
 blaze-tbd = { path = "crates/blaze-tbd" }
 blaze-text = { path = "crates/blaze-text" }
@@ -438,6 +438,9 @@ indexmap = { version = "2.15.0", default-features = false }
 papaya = "0.2.5"
 hmac = { version = "0.12.1", default-features = false }
 libc = "0.2.191"
+memmap2 = "0.9.12"
+rustix = { version = "1.1.7", default-features = false, features = ["event", "fs", "mm", "mount", "net", "param", "pipe", "process", "rand", "std", "stdio", "system", "thread", "time"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 memchr = { version = "2.7", default-features = false }
 miniz_oxide = { version = "0.9.1", default-features = false }
 objc2-core-foundation = "0.3.2"

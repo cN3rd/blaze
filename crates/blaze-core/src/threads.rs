@@ -1742,7 +1742,7 @@ enum Stage {
     Killed,
     /// Started and not yet reaped: its pid is no one else's.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    Running(blaze_sys::posix::types::pid_t),
+    Running(libc::pid_t),
     /// Exited, or never started: nothing to kill.
     Exited,
 }
@@ -1761,7 +1761,7 @@ impl Life {
 
     /// `pid` started: killed at once where a kill came first.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn started(&self, pid: blaze_sys::posix::types::pid_t) {
+    fn started(&self, pid: libc::pid_t) {
         let mut stage = lock(&self.0);
         if let Stage::Killed = *stage {
             crate::process::kill(pid);

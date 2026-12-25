@@ -1005,7 +1005,7 @@ pub const MACOS_MIN: &str = "11.0";
 /// Step-A build-script determinism variables, sorted by name (Rule 25, Rule 30):
 /// - `LANG=C` and `LC_ALL=C`: locale-independent collation, diagnostics, and tool output;
 /// - `SOURCE_DATE_EPOCH=0`: deterministic clock for clang (`__DATE__`/`__TIME__`) and tools;
-/// - `TZ=UTC0`: unambiguous POSIX UTC timezone (matches `blaze-spawn`'s fixed environment);
+/// - `TZ=UTC0`: unambiguous POSIX UTC timezone (matches `spawn`'s fixed environment);
 /// - `ZERO_AR_DATE=1`: zero timestamps in Apple `ar`/`ranlib` archives.
 pub const DETERMINISTIC_SCRIPT_ENV: [(&str, &str); 5] = [
     ("LANG", "C"),

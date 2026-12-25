@@ -45,6 +45,9 @@ blaze-keyed.workspace = true
 const-hex.workspace = true
 # Safe POSIX syscalls (`openat`, `fchmod`, `stat_at`, `kill`).
 blaze-sys.workspace = true
+libc.workspace = true
+rustix.workspace = true
+blaze-confine.workspace = true
 # The system, reached only through bstd: the files, the output, the host's core count, frames.
 blaze-std = { path = "../blaze-std", default-features = false }
 # `outline`: a file's text to its items, the `FileItems` task's work.
