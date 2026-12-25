@@ -45,18 +45,6 @@ compiler, launcher and fact shim to the same release and native triple. Use the
 matching BZEX01 sysroot with its embedded BZWC01 segments. The loader must
 accept its target and toolchain pin. A signature alone cannot prove ABI compatibility.
 
-## Native Zig compiler (`compiler/`)
-
-The legacy C99 Stage-0 bootstrap (`tools/mblaze/`) has been removed in favor of
-the native Zig `0.17.1` `blaze` compiler under `compiler/` (zero C, zero LLVM,
-zero external linker). Build and verify from source with:
-
-```bash
-cd compiler
-zig build -Doptimize=ReleaseFast
-zig build test
-```
-
 ## Trust boundaries
 
 - PR jobs can restore caches. Only pushes to `main` save them. Release skips
