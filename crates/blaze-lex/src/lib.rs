@@ -54,11 +54,14 @@
 
 #[cfg(test)]
 extern crate std;
+#[cfg(test)]
+extern crate alloc;
 
 pub mod classify;
 mod cpu;
 pub mod lexer;
 pub mod monoid;
+pub mod simd;
 mod opaque;
 pub mod skip;
 pub mod utf8;
@@ -67,7 +70,7 @@ mod vector;
 #[cfg(test)]
 mod tests;
 
-pub use blaze_memchr::simd::{count_newlines, for_each_newline, simd_backend_name};
+pub use self::simd::{count_newlines, for_each_newline, simd_backend_name};
 pub use classify::{Masks, classify};
 pub use cpu::Cpu;
 pub use lexer::{Base, DocStyle, FrontmatterAllowed, LiteralKind, Token, TokenKind, Tokens, tokenize};

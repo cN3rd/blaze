@@ -20,6 +20,7 @@
 #![deny(blaze::process_static)]
 
 use core::ops::Range;
+use sha2::Digest as _;
 
 pub const SUPER_BLOB: u32 = 0xFADE_0CC0;
 pub const CODE_DIRECTORY: u32 = 0xFADE_0C02;
@@ -46,7 +47,7 @@ pub fn page_count(limit: usize) -> usize {
 
 /// SHA-256 digest of a single code page for a `CS_CodeDirectory` slot.
 pub fn page_digest(page: &[u8]) -> [u8; HASH] {
-    blaze_sha256::digest(page)
+    <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(page))
 }
 
 /// Refresh one CodeDirectory hash in an already validated signature; return its write range.
@@ -100,7 +101,7 @@ pub fn hash_page_with_overlay(
     if start >= end || start % PAGE != 0 || u32::try_from(payload.len()).is_err() {
         return None;
     }
-    let mut hash = blaze_sha256::Sha256::new();
+    let mut hash = sha2::Sha256::default();
     let mut cursor = start;
     let mut previous_end = 0;
     for patch in patches {
@@ -122,7 +123,7 @@ pub fn hash_page_with_overlay(
         }
     }
     hash.update(payload.get(cursor..end)?);
-    Some(hash.finish())
+    Some(sha2::Digest::finalize(hash).into())
 }
 
 #[cfg(test)]

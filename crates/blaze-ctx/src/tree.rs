@@ -1000,9 +1000,9 @@ pub fn classify_domain(hint: &str) -> &'static str {
         | "blaze-launch-rt" | "blaze-launcher" | "blaze-inproc" | "blaze-inproc-rt" | "blaze-spawn"
         | "blaze-proc-macro" | "blaze-macro-run" | "blaze-comptime" | "blaze-comptime-sys"
         | "blaze-hvbox" => return "runtime-and-exec",
-        "blaze-ctx" | "blaze-data" | "blaze-cbor" | "blaze-json" | "blaze-tab" | "blaze-toml" | "blaze-base64"
-        | "blaze-parquet" | "blaze-arrow-ipc" | "blaze-squeeze" | "blaze-deflate" | "blaze-zstd" | "blaze-tar"
-        | "blaze-semver" | "blaze-text" | "blaze-text-size" | "blaze-tokens" => return "data-and-formats",
+        "blaze-ctx" | "blaze-data" | "blaze-cbor" | "blaze-json" | "blaze-tab" | "blaze-toml"
+        | "blaze-parquet" | "blaze-arrow-ipc" | "blaze-squeeze" | "blaze-zstd" | "blaze-tar"
+        | "blaze-text" | "blaze-tokens" => return "data-and-formats",
         "blaze-cas" | "blaze-keyed" | "blaze-format" | "blaze-format-core" | "blaze-record" | "blaze-remote"
         | "blaze-fetch" | "blaze-cert" | "blaze-store-check" | "blaze-reclaim" | "blaze-roots" | "blaze-facts"
         | "blaze-id" | "blaze-ids" | "blaze-world" | "blaze-unit-graph"
@@ -1010,11 +1010,11 @@ pub fn classify_domain(hint: &str) -> &'static str {
         | "blaze-new" | "blaze-build-script" => return "storage-and-cache",
         "blaze-std" | "blaze-own" | "blaze-mem" | "blaze-columns" | "blaze-kit" | "blaze-swiss"
         | "blaze-hash" | "blaze-hashcons" | "blaze-radix" | "blaze-sort" | "blaze-memchr" | "blaze-int"
-        | "blaze-bytes" | "blaze-blake3" | "blaze-sha256" | "blaze-ed25519" | "blaze-rng"
+        | "blaze-bytes" | "blaze-blake3" | "blaze-ed25519" | "blaze-rng"
         | "blaze-unicode" | "blaze-spin" | "blaze-queue" | "blaze-sys" | "blaze-apple-sdk"
-        | "blaze-cast" | "blaze-cond" | "blaze-algebra" | "blaze-math" | "blaze-glob" | "blaze-phf"
+        | "blaze-cast" | "blaze-cond" | "blaze-algebra" | "blaze-math" | "blaze-phf"
         | "paths" | "stdx" => return "std-and-memory",
-        "blaze-http" | "blaze-h1" | "blaze-h2" | "blaze-url" | "blaze-git" | "blaze-git-fetch" | "blaze-sql"
+        "blaze-http" | "blaze-h1" | "blaze-h2" | "blaze-git" | "blaze-git-fetch" | "blaze-sql"
         | "blaze-sqlite" | "blaze-pg" | "blaze-protocol" => return "network-and-db",
         "blaze-ecs" | "blaze-ecs-wasm" | "blaze-ui" | "blaze-ui-wasm" | "blaze-site" | "blaze-site-wasm"
         | "blaze-vt" | "blaze-screen" | "blaze-cad" | "blaze-cad-cloth" | "blaze-cad-field" | "blaze-cad-mesh"
@@ -1155,7 +1155,6 @@ pub fn classify_domain(hint: &str) -> &'static str {
     }
 
     if has("http")
-        || has("blaze-url")
         || has("blaze-git")
         || has("git-status")
         || has("sql")

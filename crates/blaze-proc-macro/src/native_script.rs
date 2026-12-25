@@ -732,7 +732,7 @@ fn store_out_dir_checked<'a>(
                 }
                 let limit = file.len.checked_add(1).ok_or_else(|| named("output length overflow".to_owned()))?;
                 let mut input = input.take(limit);
-                let mut sha = blaze_sha256::Sha256::new();
+                let mut sha = crate::Sha256::new();
                 loop {
                     cx.check().map_err(|e| named(format!("{e:?}")))?;
                     let n = input.read(buffer).map_err(read_error)?;
@@ -771,7 +771,7 @@ fn store_out_dir_checked<'a>(
                 return Err(named(format!("expected {} bytes, found {n}", file.len)));
             }
             scan(snapshot.as_slice())?;
-            let digest = blaze_sha256::digest(snapshot.as_slice());
+            let digest = <[u8; 32]>::from(crate::sha256(snapshot.as_slice()));
             let leaf = blaze_hex::Hex(&digest).to_string();
             let to = bstd::path::Path::new(&leaf).map_err(|e| named(e.to_string()))?;
             let present = dest.stat(&cx, &to).map_err(|e| named(e.to_string()))?.is_some();
@@ -980,7 +980,7 @@ mod stored_tests {
         const MIB: usize = 1 << 20;
         let started = Instant::now();
         let (root, out, files) = folders("big");
-        let mut expected = blaze_sha256::Sha256::new();
+        let mut expected = crate::Sha256::new();
         {
             let mut file = std::fs::File::create(format!("{out}/librocksdb.a")).required("the big file");
             let mut chunk = vec![0u8; MIB];
@@ -1061,7 +1061,7 @@ mod stored_tests {
         assert_eq!(bytes, bytes_again, "two runs from two folders write equal record bytes");
         assert_eq!(listed.iter().map(|f| (f.0.as_str(), f.1, f.2)).collect::<std::vec::Vec<_>>(), [("bindings.rs", 22, FileMode::Plain), ("sub/tool", 10, FileMode::Executable)]);
         assert_eq!(read_back, [b"pub const X: u32 = 1;\n".to_vec(), b"#!/bin/sh\n".to_vec()]);
-        let mut sha = blaze_sha256::Sha256::new();
+        let mut sha = crate::Sha256::new();
         sha.update(b"pub const X: u32 = 1;\n");
         assert_eq!(listed[0].3, sha.finish());
     }
@@ -1072,7 +1072,7 @@ mod stored_tests {
         let (root, out, files) = folders("corrupt-area");
         let source = root.join("out/input");
         std::fs::write(&source, b"abc").required("input");
-        let target = std::path::Path::new(&files).join(format!("{}", blaze_hex::Hex(&blaze_sha256::digest(b"abc"))));
+        let target = std::path::Path::new(&files).join(format!("{}", blaze_hex::Hex(&crate::sha256(b"abc"))));
         let alloc = blaze_own::testing::heap().alloc();
         let try_store = || store(&out, &files, &mut Outputs::new_in("/out", alloc));
         std::fs::write(&target, b"xyz").required("corruption");
@@ -1109,7 +1109,7 @@ mod stored_tests {
         store(&out, &files, &mut Outputs::new_in("/out", alloc)).required("store");
         writer.write_all(b"def").required("append after publication");
         drop(writer);
-        let leaf = blaze_hex::Hex(&blaze_sha256::digest(b"abc")).to_string();
+        let leaf = blaze_hex::Hex(&<[u8; 32]>::from(crate::sha256(b"abc"))).to_string();
         assert_eq!(std::fs::read(root.join("files").join(leaf)).required("stored bytes"), b"abc");
         std::fs::remove_dir_all(root).required("cleanup");
     }
@@ -2461,7 +2461,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
             let path = bstd::path::Path::new(under).map_err(|e| NativeScriptError::Files { folder: c.sysroot.to_owned(), why: e.to_string() })?;
             let mut bytes = Bytes::new_in(sys_cx.frame(), "a sysroot header a native script's compile read");
             sys_root.read_all(&sys_cx, &path, &mut bytes).map_err(|e| NativeScriptError::Files { folder: c.sysroot.to_owned(), why: format!("{under}: {e}") })?;
-            *digest = blaze_sha256::digest(bytes.as_slice());
+            *digest = <[u8; 32]>::from(crate::sha256(bytes.as_slice()));
         }
     }
     let mut keyed = GuardedVec::with_capacity(headers.len(), alloc);

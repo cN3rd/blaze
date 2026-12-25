@@ -36,7 +36,6 @@ blaze-hex.workspace = true
 
 [dev-dependencies]
 # `Oid`: a git unit in the Fetch task's test.
-blaze-git-fetch.workspace = true
 # `check` and `control`: the property tests (condition.rs, verified.rs, table.rs, view_tests.rs)
 # and their planted-bug controls.
 blaze-sim.workspace = true

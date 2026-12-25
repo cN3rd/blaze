@@ -89,7 +89,7 @@ use blaze_script::{
     json,
     read_text_lossy, run_within,
 };
-use blaze_sha256::Sha256;
+use sha2::{Digest as _, Sha256};
 use blaze_toolchain::{Shelf, ToolchainId, ToolchainView, shelf};
 
 #[path = "thirdparty/atomic.rs"]
@@ -1629,12 +1629,12 @@ fn git_bytes(root: &Path, argv: &[&str]) -> Result<Vec<u8>, String> {
 
 /// The sha256 of the file at `path`, streamed through a fixed buffer.
 fn sha256_file(path: &Path) -> Result<[u8; 32], String> {
-    let mut hasher = Sha256::new();
+    let mut hasher = Sha256::default();
     file_chunks::visit(path, |chunk| {
         hasher.update(chunk);
         Ok(())
     })?;
-    Ok(hasher.finish())
+    Ok(hasher.finalize().into())
 }
 
 /// The checkout's tree, and the digest of what differs from it when anything does: `git diff
@@ -1652,22 +1652,24 @@ fn named_tree(root: &Path) -> Result<(String, Option<String>), String> {
     if diff.is_empty() && untracked.is_empty() {
         return Ok((tree, None));
     }
-    let mut hasher = Sha256::new();
+    let mut hasher = Sha256::default();
     hasher.update(&diff);
     for path in untracked.split(|byte| *byte == 0).filter(|path| !path.is_empty()) {
         let full = root.join(OsStr::from_bytes(path));
         let kind = full.symlink_metadata().map_err(|e| format!("{}: {e}", full.display()))?.file_type();
-        hasher.update(path).update(&[0]);
+        hasher.update(path);
+        hasher.update(&[0]);
         if kind.is_symlink() {
             let target = full.read_link().map_err(|e| format!("{}: {e}", full.display()))?;
-            hasher.update(target.as_os_str().as_bytes()).update(&[0]);
+            hasher.update(target.as_os_str().as_bytes());
+            hasher.update(&[0]);
         } else if kind.is_file() {
             hasher.update(&sha256_file(&full)?);
         } else {
             return Err(format!("{}: cannot hash special file", full.display()));
         }
     }
-    Ok((tree, Some(hex(&hasher.finish()))))
+    Ok((tree, Some(hex(&<[u8; 32]>::from(hasher.finalize())))))
 }
 
 /// The run: every project's steps, then the quote on standard output and in `<work>/quote.txt`.

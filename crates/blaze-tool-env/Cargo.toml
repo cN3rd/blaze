@@ -38,7 +38,7 @@ blaze-blake3.workspace = true
 blaze-env = { workspace = true, features = ["commands"] }
 blaze-mem.workspace = true
 blaze-own.workspace = true
-blaze-sha256.workspace = true
+sha2.workspace = true
 blaze-std.workspace = true
 blaze-text.workspace = true
 blaze-tool-rt.workspace = true

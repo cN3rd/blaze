@@ -3014,15 +3014,28 @@ mod tests {
 #[cfg(test)]
 mod magazine_tests {
     use core::alloc::{Allocator, Layout};
+    use core::ptr::NonNull;
     use std::{sync::mpsc, thread};
 
-    use blaze_own::{DropWith, LinearGuard, cap};
+    use blaze_own::{DropWith, LinearGuard, SharedAlloc, cap};
 
     use super::{LiveAtDrop, Root, RootOpts, SHARDS, Shard, Tag};
     use crate::{ok, some};
 
     #[test]
     fn root_sharded_magazines_multithread_alloc_cross_free_and_drop() {
+        struct Held<'a> {
+            ptr: NonNull<u8>,
+            layout: Layout,
+            fill: u8,
+            shared: SharedAlloc<'a>,
+        }
+        impl Drop for Held<'_> {
+            fn drop(&mut self) {
+                // SAFETY: this handle owns its allocation until dropped.
+                unsafe { self.shared.deallocate(self.ptr, self.layout) };
+            }
+        }
         assert_eq!(SHARDS, 128);
         assert_eq!(align_of::<Shard>(), 128);
         assert!(size_of::<Root>() <= 64 << 10);
@@ -3047,14 +3060,13 @@ mod magazine_tests {
                             let fill = u8::try_from((tid.wrapping_add(i).wrapping_add(round)) & 0xff).unwrap_or(0);
                             // SAFETY: `ptr` is uniquely owned and `sz` bytes long.
                             unsafe { core::ptr::write_bytes(ptr.as_ptr(), fill, sz) };
-                            let item = (ptr, layout, fill);
+                            let item = Held { ptr, layout, fill, shared };
                             {  held.push(item); }
                         }
                         for item in held.as_slice() {
-                            let (ptr, layout, fill) = *item;
                             // SAFETY: `ptr` is still live with `layout.size()` initialized bytes.
-                            let bytes = unsafe { core::slice::from_raw_parts(ptr.as_ptr(), layout.size()) };
-                            assert!(bytes.iter().all(|&b| b == fill), "data integrity on thread {tid}");
+                            let bytes = unsafe { core::slice::from_raw_parts(item.ptr.as_ptr(), item.layout.size()) };
+                            assert!(bytes.iter().all(|&b| b == item.fill), "data integrity on thread {tid}");
                         }
                         held.clear();
                     }

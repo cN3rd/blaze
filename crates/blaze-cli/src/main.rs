@@ -15,7 +15,7 @@
 //!
 //! After the command: `--color=auto|always|never` (auto: frames on a terminal or under
 //! `CLICOLOR_FORCE`, lines otherwise; blaze_report::frame::detect), `--stats` (the profile's
-//! summary line on stderr), `--origin <folder> --origin-key <hex>` (the shared cache).
+//! summary line on stderr).
 
 #![feature(macro_attr, allocator_api, alloc_error_hook, register_tool, custom_inner_attributes, const_type_name)]
 #![register_tool(blaze)]
@@ -49,7 +49,6 @@ mod fetch;
 mod fix;
 mod front_load;
 mod gc;
-mod git_replay;
 mod grant_spec;
 pub(crate) use blaze_tool_rt::guarded;
 mod home;
@@ -72,25 +71,22 @@ mod sdk;
 mod not_checked;
 mod par_split;
 mod patch_command;
-mod peer;
 mod pgo_store;
 mod phases;
-mod prebuilt_run;
 mod cap_sandbox;
 mod print;
 mod producers;
-mod profile_cmd;
 mod program;
 mod pkg_picker;
 mod pkg_selector;
-// Remote GitHub repository checkout cache (`github:owner/repo[@rev]`, `https://github.com/...`).
-mod remote_checkout;
 // `--grant <parameter>=<scope>` as bstd's host's `(kind, name)` (run.md; D104 lane's finding).
 mod host_grants;
 // Live incremental hot-reload watcher & atomic slot-patching driver (`blaze run --live` / `--hot`).
 mod hot_reload;
 // `blaze run` of a Rust-edition program: in its own process, under the run parent (D103).
 mod own_process;
+// The local std shard image the global check maps (engine_check/global.rs).
+mod std_image;
 // The run parent's sans-IO half; its driver loop waits on the bstd surface its head names.
 #[expect(dead_code, reason = "called once the driver loop lands (run_parent.rs head, NOT HERE 1 to 3)")]
 mod run_parent;
@@ -126,7 +122,6 @@ mod source_tree;
 mod store;
 mod store_usage;
 mod sweep;
-mod sysroot_stream;
 // The sweep's change detection from the system's journal of changes (plan row S1).
 mod journal_sweep;
 // The journal's checkpoint: a certificate's places, so a no-op replays only what came since (D150).
@@ -322,22 +317,11 @@ pub enum CliError {
     /// Capability grant specification (`--grants` / `--grant`) failed to classify, load, parse,
     /// validate, or encode (grant_spec.rs).
     GrantSpec(grant_spec::GrantSpecError),
-    /// Attested prebuilt resolution refused execution (`SecurityRefusal`, `--require-attested`, or
-    /// transport error; `prebuilt_run.rs`).
-    Prebuilt(blaze_own::fixed::FixedString<256>),
     /// Compiler-enforced capability sandbox (`--allow-read`/`--allow-write`/`--allow-net`/
     /// `--allow-env`/`--allow-run`, `.blzcap` manifest; `cap_sandbox.rs`) refused configuration.
     CapSandbox(blaze_own::fixed::FixedString<256>),
     /// Portable `.blzpgo` profile (`--pgo-profile`) failed to load, verify, or merge (`pgo_store.rs`).
     PgoProfile(blaze_own::fixed::FixedString<256>),
-    Profile(blaze_own::Box<profile_cmd::ProfileCliError, blaze_own::Alloc<'static>>),
-    /// Zero-tarball streaming Remote CAS (`--remote-cache` / `BLAZE_REMOTE_CACHE`) refused configuration or transport (`store/remote_cas_client.rs`).
-    RemoteCas(blaze_own::fixed::FixedString<256>),
-    /// Remote GitHub repository checkout preparation failed (remote_checkout.rs). Boxed in the
-    /// process heap (`CliError`'s size cap).
-    RemoteCheckout(blaze_own::Box<remote_checkout::RemoteCheckoutError, blaze_own::Alloc<'static>>),
-    /// A named origin's read path stopped the command (store.rs; a miss is not this).
-    Remote(store::RemoteError),
     /// The one store under the home refused (store.rs `StoreFailure`: no `HOME`, the open, a
     /// put, the commit).
     Store(store::StoreFailure),
@@ -391,12 +375,11 @@ pub enum CliError {
     TestPool(blaze_run::zygote::PoolError),
     /// `blaze run`'s live status line failed (run_line.rs): its thread, or a write of it.
     RunLine(run_line::RunLineError),
-    /// `blaze peer` failed (peer.rs).
-    Peer(peer::PeerError),
+    /// The local std shard image failed to load or publish (std_image.rs). Boxed in the
+    /// process heap (`CliError`'s size cap).
+    StdImage(blaze_own::Box<std_image::StdImageError, blaze_own::Alloc<'static>>),
     /// `blaze self` failed (bin_shelf.rs). Boxed in the process heap (`CliError`'s size cap).
     SelfShelf(blaze_own::Box<bin_shelf::BinShelfError, blaze_own::Alloc<'static>>),
-    /// `blaze sysroot` failed (sysroot_stream.rs). Boxed in the process heap (`CliError`'s size cap).
-    Sysroot(blaze_own::Box<sysroot_stream::SysrootError, blaze_own::Alloc<'static>>),
     /// `run` or `test` could not start from the engine's answer (engine_start.rs).
     Start(engine_start::StartError),
     /// `blaze build` failed to build or write the executable (build/mod.rs).
@@ -472,13 +455,8 @@ impl fmt::Display for CliError {
             CliError::RunPackage(why) => write!(f, "{why}"),
             CliError::HostGrant(error) => write!(f, "{error}"),
             CliError::GrantSpec(error) => write!(f, "{error}"),
-            CliError::Prebuilt(msg) => f.write_str(msg.as_str()),
             CliError::CapSandbox(msg) => f.write_str(msg.as_str()),
-            CliError::Profile(error) => fmt::Display::fmt(&**error, f),
             CliError::PgoProfile(msg) => f.write_str(msg.as_str()),
-            CliError::RemoteCas(msg) => f.write_str(msg.as_str()),
-            CliError::RemoteCheckout(error) => write!(f, "{error}"),
-            CliError::Remote(error) => write!(f, "{error}"),
             CliError::Store(failure) => write!(f, "{failure}"),
             CliError::RecordEncode(error) => fmt::Display::fmt(error, f),
             CliError::NotRun(error) => fmt::Display::fmt(error, f),
@@ -505,9 +483,8 @@ impl fmt::Display for CliError {
             CliError::PackagePicker(error) => write!(f, "{error}"),
             CliError::ClangShelf(error) => write!(f, "{error}"),
             CliError::RunLine(error) => write!(f, "{error}"),
-            CliError::Peer(error) => write!(f, "{error}"),
             CliError::SelfShelf(error) => write!(f, "{error}"),
-            CliError::Sysroot(error) => write!(f, "{error}"),
+            CliError::StdImage(error) => write!(f, "{error}"),
             CliError::CpuSlots(error) => write!(f, "could not reserve CPU slots: {error}"),
             CliError::Interrupted(by) => write!(f, "interrupted by {}", by.name()),
             CliError::Signals(error) => write!(f, "command signal handler: {error}"),
@@ -588,17 +565,12 @@ pub(crate) struct Flags<'a> {
     /// `--offline`: forbid network access (e.g. on-demand clang shelf fetch fails loudly naming
     /// `blaze warm-toolchain` and the expected shelf path).
     pub(crate) offline: bool,
-    /// Resolved before prebuilt selection, reused by the source checkout.
-    github_commit: Option<blaze_git::Oid>,
-    refresh_github: bool,
     /// `--each`: every consequence finding (a task waiting on a failed one, an item not
     /// checked) drawn one by one as well as counted under its cause (print.rs `Shown::each`).
     each: bool,
     /// `--verbose` / `-v`: print verbose diagnostic notes (including per-file notes for
     /// cfg-excluded modules, `engine_body_plan.rs`).
     verbose: bool,
-    origin: Option<&'a str>,
-    origin_key: Option<&'a str>,
     /// `--grant name=value` pairs for backward-compatible `bstd` hosted grants (run.md).
     grants: std::vec::Vec<(&'a str, &'a str)>,
     /// Raw `--grants <spec>` arguments (inline `{...}`, `@file.json`, or `@-`).
@@ -692,16 +664,8 @@ pub(crate) struct Flags<'a> {
     pub(crate) lto_mode: Option<blaze_api::LtoMode>,
     /// `--allow-unsafe`: allow `unsafe` code in capability-checked builds/runs/tests/checks.
     pub(crate) allow_unsafe: bool,
-    /// `--from-source` / `--require-attested`: prebuilt policy for remote `blaze run` (`prebuilt_run.rs`).
-    pub(crate) prebuilt_policy: blaze_fetch::attested::PrebuiltPolicy,
     /// `--pgo-profile <path.blzpgo>`: external portable `.blzpgo` profile to lattice-merge (`pgo_store.rs`).
     pub(crate) pgo_profile: Option<&'a str>,
-    /// `--emit-stream-bundle <dir>`: emit startup-priority `BZST01` chunks + `monorepo-index.bzmi` (`build/mod.rs`).
-    pub(crate) emit_stream_bundle: Option<&'a str>,
-    /// `--remote-cache <url>`: zero-tarball streaming Remote CAS endpoint (`store/remote_cas_client.rs`).
-    pub(crate) remote_cache: Option<&'a str>,
-    /// `--peer <url>`: P2P cryptographic chunk swarm peer URLs (`prebuilt_run.rs`).
-    pub(crate) swarm_peers: std::vec::Vec<&'a str>,
     /// `--allow-read=<paths>`: capability sandbox read-path allowlist (`cap_sandbox.rs`).
     pub(crate) cap_allow_read: std::vec::Vec<&'a str>,
     /// `--allow-write=<paths>`: capability sandbox write-path allowlist (`cap_sandbox.rs`).
@@ -747,12 +711,8 @@ impl<'a> Flags<'a> {
             color: Choice::Auto,
             stats: false,
             offline: false,
-            github_commit: None,
-            refresh_github: false,
             each: false,
             verbose: false,
-            origin: None,
-            origin_key: None,
             grants: std::vec::Vec::new(),
             grants_specs: std::vec::Vec::new(),
             raw_grants: std::vec::Vec::new(),
@@ -793,11 +753,7 @@ impl<'a> Flags<'a> {
             link_mode: None,
             lto_mode: None,
             allow_unsafe: false,
-            prebuilt_policy: blaze_fetch::attested::PrebuiltPolicy::PreferPrebuilt,
             pgo_profile: None,
-            emit_stream_bundle: None,
-            remote_cache: None,
-            swarm_peers: std::vec::Vec::new(),
             cap_allow_read: std::vec::Vec::new(),
             cap_allow_write: std::vec::Vec::new(),
             cap_allow_net: std::vec::Vec::new(),
@@ -826,26 +782,12 @@ impl<'a> Flags<'a> {
         self.targets.len().max(1)
     }
 
-    pub(crate) fn validate_offline_origin(&self) -> Result<(), CliError> {
-        if self.offline && self.origin.and_then(|raw| raw.split_once("://")).map_or(false, |(scheme, _)| {
-            scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
-        }) {
-            return Err(CliError::Usage("--offline requires a local folder for --origin"));
-        }
-        Ok(())
-    }
-
-    fn github_run(&self) -> bool {
-        self.subcommand == "run" && self.dir.map_or(false, blaze_fetch::github::is_remote_spec)
-    }
-
     /// Formats the invoked subcommand plus relevant target, safety, and passthrough arguments
     /// (without a leading `"blaze "`) for actionable remedy hints.
     pub(crate) fn rerun_command_in<'f>(&self, frame: &'f Frame) -> &'f str {
         let sub = if self.subcommand.is_empty() { "check" } else { self.subcommand };
         let has_extra = self.dir.is_some()
             || self.offline
-            || self.refresh_github
             || self.manifest_path.is_some()
             || !self.packages.is_empty()
             || self.select.package.is_some()
@@ -858,8 +800,6 @@ impl<'a> Flags<'a> {
             || self.output.is_some()
             || self.out_dir.is_some()
             || self.target.is_some()
-            || self.emit_stream_bundle.is_some()
-            || self.remote_cache.is_some()
             || self.jit
             || self.aot_experimental
             || self.lto_mode.is_some()
@@ -880,9 +820,6 @@ impl<'a> Flags<'a> {
         }
         if self.offline {
             out.push_str(" --offline");
-        }
-        if self.refresh_github {
-            out.push_str(" --refresh");
         }
         if let Some(manifest) = self.manifest_path {
             out.push_str(" --manifest-path");
@@ -937,14 +874,6 @@ impl<'a> Flags<'a> {
         } else if let Some(target) = self.target {
             out.push_str(" --target");
             push_shell_arg(&mut out, target);
-        }
-        if let Some(dir) = self.emit_stream_bundle {
-            out.push_str(" --emit-stream-bundle");
-            push_shell_arg(&mut out, dir);
-        }
-        if let Some(url) = self.remote_cache {
-            out.push_str(" --remote-cache");
-            push_shell_arg(&mut out, url);
         }
         if let Some(emit) = self.emit {
             out.push_str(" --emit=");
@@ -1198,12 +1127,6 @@ fn parse_command_words<'a>(
     if parsed.flag("offline") {
         flags.offline = true;
     }
-    if parsed.flag("refresh") {
-        if flags.offline || !flags.github_run() {
-            return Err(CliError::Usage("--refresh requires an online GitHub run"));
-        }
-        flags.refresh_github = true;
-    }
     if parsed.flag("each") {
         flags.each = true;
     }
@@ -1297,30 +1220,8 @@ fn parse_command_words<'a>(
     if parsed.flag("allow-unsafe") {
         flags.allow_unsafe = true;
     }
-    let reflect_requires_source = flags.subcommand == "run" && flags.no_reflect_patches;
-    let require_attested = parsed.flag("require-attested");
-    if reflect_requires_source && require_attested {
-        return Err(CliError::Usage("--no-reflect-patches requires a source build and conflicts with --require-attested"));
-    }
-    match (parsed.flag("from-source") || reflect_requires_source, require_attested) {
-        (true, true) => {
-            return Err(CliError::Usage("`blaze run` takes `--from-source` or `--require-attested`, not both"));
-        }
-        (true, false) => flags.prebuilt_policy = blaze_fetch::attested::PrebuiltPolicy::FromSource,
-        (false, true) => flags.prebuilt_policy = blaze_fetch::attested::PrebuiltPolicy::RequireAttestedPrebuilt,
-        (false, false) => {}
-    }
     if let Some(path) = parsed.opt("pgo-profile") {
         flags.pgo_profile = Some(path);
-    }
-    if let Some(dir) = parsed.opt("emit-stream-bundle") {
-        flags.emit_stream_bundle = Some(dir);
-    }
-    if let Some(url) = parsed.opt("remote-cache") {
-        flags.remote_cache = Some(url);
-    }
-    for peer in parsed.opt_all("peer", frame).map_err(|_| CliError::Text { what: "cannot allocate --peer list" })? {
-        flags.swarm_peers.push(peer);
     }
     for paths in parsed.opt_all("allow-read", frame).map_err(|_| CliError::Text { what: "cannot allocate --allow-read list" })? {
         flags.cap_allow_read.push(paths);
@@ -1359,13 +1260,6 @@ fn parse_command_words<'a>(
     if let Some(word) = parsed.opt("status-every") {
         let seconds = word.parse::<core::num::NonZeroU32>().map_err(|_| CliError::Usage("--status-every takes a count of seconds of at least 1"))?;
         flags.status_every = Some(seconds);
-    }
-    if let Some(origin) = parsed.opt("origin") {
-        flags.origin = Some(origin);
-    }
-    flags.validate_offline_origin()?;
-    if let Some(key) = parsed.opt("origin-key") {
-        flags.origin_key = Some(key);
     }
     // D189 step 4: the block-scopes differential reports inside the names oracle, so without
     // the oracle it would have no place to report and is refused (rule 3).
@@ -1998,7 +1892,7 @@ fn command(
         None
     };
     if expanded_json_args.is_none()
-        && !matches!(spec.name, "warm-toolchain" | "__complete" | "self" | "sysroot" | "profile")
+        && !matches!(spec.name, "warm-toolchain" | "__complete" | "self")
         && args.each().skip(2).take_while(|a| *a != "--").any(|a| matches!(a, "-h" | "--help"))
     {
         return print_help(cx, Some(spec.name), out);
@@ -2011,13 +1905,11 @@ fn command(
     } else {
         None
     };
-    if !program_flags.as_ref().map_or(false, Flags::github_run) {
-        #[cfg(windows)]
-        if show_windows_banner(spec.name) {
-            let _ = err.line(cx, WINDOWS_EXPERIMENTAL_BANNER);
-        }
-        env_cmd::maybe_warn_outdated_blaze(cx, effective_args, fs, env, &clock, err);
+    #[cfg(windows)]
+    if show_windows_banner(spec.name) {
+        let _ = err.line(cx, WINDOWS_EXPERIMENTAL_BANNER);
     }
+    env_cmd::maybe_warn_outdated_blaze(cx, effective_args, fs, env, &clock, err);
     if let Some(tool) = tool_dispatch::SiblingTool::from_subcommand(spec.name) {
         return tool_dispatch::dispatch_sibling_tool(cx, tool, args, env, err, heap);
     }
@@ -2057,9 +1949,7 @@ fn command(
         "engine-keys" => engine_dry::run(cx, args, fs, env, host, rng, out, err, phases, heap, engine_dry::Mode::Keys),
         // `run` and `test` start from the engine's answer (engine_start.rs, D147): the engine's
         // check, then the program or the tests over what it stored.
-        "run" => own_process::with_fleet_origin(cx, effective_args, fs, env, net, heap, || {
-            engine_start::command(cx, effective_args, fs, env, net, host, &clock, rng, out, err, phases, heap, Command::Run)
-        }),
+        "run" => engine_start::command(cx, effective_args, fs, env, net, host, &clock, rng, out, err, phases, heap, Command::Run),
         "test" => engine_start::command(cx, effective_args, fs, env, net, host, &clock, rng, out, err, phases, heap, Command::Test),
         // The commands are `check`, `build`, `run` and `test` (1:1 with Cargo).
         "build" => build::command(cx, effective_args, fs, env, net, host, &clock, rng, out, err, phases, heap),
@@ -2080,17 +1970,7 @@ fn command(
             Ok(Status::OK)
         }
         "warm-toolchain" => engine_check::warm_toolchain(cx, args, fs, env, net, host, &clock, rng, out, err, phases, heap),
-        "install" => profile_cmd::run_install(cx, args, fs, env, host, &clock, rng, out, err, heap),
-        "profile" => profile_cmd::run_profile(cx, args, fs, env, out, heap),
-        "sysroot" => sysroot_stream::run(cx, args, fs, env, host, &clock, rng, out, err, heap),
-        "store" => {
-            if args.get(2) == Some("publish") {
-                store::publish_command::run(cx, args, fs, env, &clock, host, rng, out, err, heap)
-            } else {
-                store_usage::command(cx, args, fs, env, out, heap)
-            }
-        }
-        "peer" => peer::run(cx, args, fs, env, net, &clock, rng, out),
+        "store" => store_usage::command(cx, args, fs, env, out, heap),
         "rpc" => rpc_command(cx, args, fs, env, net, host, &clock, rng, out, err, phases, heap),
         "self" => bin_shelf::run_self_command(cx, args, fs, env, net, host, &clock, rng, out, err, phases, heap),
         _unknown => Err(parse_error_to_cli(bstd::cli::CliError::UnknownSubcommand {
@@ -2127,9 +2007,7 @@ fn rpc_error_code(error: &CliError) -> &'static str {
         | CliError::FetchStalled { .. }
         | CliError::FactShim { .. }
         | CliError::Sdk(_)
-        | CliError::Sysroot(_)
-        | CliError::RemoteCheckout(_)
-        | CliError::Remote(_)
+        | CliError::StdImage(_)
         | CliError::Store(_)
         | CliError::RecordEncode(_)
         | CliError::NotRun(_)
@@ -2147,13 +2025,9 @@ fn rpc_error_code(error: &CliError) -> &'static str {
         | CliError::Panicked { .. }
         | CliError::Draw(_)
         | CliError::Lints(_)
-        | CliError::Peer(_)
         | CliError::PackagePicker(_)
-        | CliError::Prebuilt(_)
         | CliError::CapSandbox(_)
         | CliError::PgoProfile(_)
-        | CliError::Profile(_)
-        | CliError::RemoteCas(_)
         | CliError::ClangShelf(_)
         | CliError::Signals(_) => "command_error",
     }
@@ -3525,21 +3399,6 @@ use std::fmt::Write as _;
         let empty = args_of(&[]);
         assert!(flags(&empty).expect("empty args").dir.is_none());
 
-        for origin in ["http://example.org", "https://example.org", "HTTPS://example.org"] {
-            let offline = args_of(&["blaze", "run", "--origin", origin, "--offline"]);
-            match flags(&offline) {
-                Err(CliError::Usage(why)) => assert_eq!(why, "--offline requires a local folder for --origin"),
-                Err(error) => panic!("unexpected error for {origin}: {error}"),
-                Ok(_) => panic!("accepted remote origin {origin} offline"),
-            }
-        }
-        let local = args_of(&["blaze", "run", "--offline", "--origin", "./cache"]);
-        assert_eq!(flags(&local).expect("local origin").origin, Some("./cache"));
-        let option = args_of(&["blaze", "run", "--origin", "https://github.com/a/b", "--", "github:a/b"]);
-        assert!(!flags(&option).expect("option and passthrough").github_run());
-        let positional = args_of(&["blaze", "run", "--bin", "rg", "github:BurntSushi/ripgrep"]);
-        assert!(flags(&positional).expect("GitHub positional").github_run());
-
         let build = args_of(&["blaze", "build", "app_dir", "-p", "a", "--package=b", "--bin", "main", "-o", "./out", "--workers", "4", "--stats"]);
         let mut pkgs = std::vec::Vec::new();
         let parsed = parse_flags(&build, |name| pkgs.push(name)).expect("build flags");
@@ -3646,17 +3505,7 @@ use std::fmt::Write as _;
                 let args = Io::simulated(world).need_args().expect("args");
                 let parsed = flags(&args).expect("parsed command");
                 assert_eq!(parsed.reflect_patches(), expected, "{sub}");
-                if sub == "run" && expected == ComptimePatch::Off {
-                    assert!(parsed.prebuilt_policy == blaze_fetch::attested::PrebuiltPolicy::FromSource);
-                }
             }
-        }
-        let mut world = SimWorld::new(1, Limits::USUAL);
-        world.args = ["blaze", "run", "--no-reflect-patches", "--require-attested"].into_iter().map(Into::into).collect();
-        let args = Io::simulated(world).need_args().expect("args");
-        match bstd::test::expect_err(flags(&args)) {
-            CliError::Usage(message) => assert!(message.contains("--no-reflect-patches")),
-            other => panic!("expected Usage, got {other:?}"),
         }
     }
 
@@ -3664,27 +3513,6 @@ use std::fmt::Write as _;
         let mut world = SimWorld::new(1, Limits::USUAL);
         world.args = words.iter().map(|&word| word.into()).collect();
         Io::simulated(world).need_args().expect("target arguments")
-    }
-
-    #[test]
-    fn github_run_stays_lazy_and_preserves_guest_flags() {
-        for guest in ["--version", "--emit=bundle"] {
-            let args = target_args(&["blaze", "run", "github:BurntSushi/ripgrep", "--", guest]);
-            let parsed = flags(&args).expect("GitHub run with guest argument");
-            assert!(parsed.github_run());
-            assert_eq!(parsed.bundle, None);
-            assert_eq!(parsed.program.as_slice(), &[guest]);
-        }
-    }
-
-    #[test]
-    fn github_run_rejects_build_only_bundle_flags() {
-        for option in ["--bundle=all", "--emit=bundle"] {
-            let args = target_args(&["blaze", "run", option, "github:BurntSushi/ripgrep"]);
-            let Err(error) = flags(&args) else { panic!("accepted {option}") };
-            assert!(matches!(&error, CliError::Usage(_) | CliError::UsageText(_)), "{option}");
-            bstd::error::ignored(error, crate::Ignore::AssertedFailure);
-        }
     }
 
     #[test]
@@ -4175,10 +4003,7 @@ use std::fmt::Write as _;
         assert_eq!(parse_rerun(&["blaze", "build"]), "build");
         assert_eq!(parse_rerun(&["blaze", "run"]), "run");
         assert_eq!(parse_rerun(&["blaze", "run", "--offline"]), "run --offline");
-        assert_eq!(
-            parse_rerun(&["blaze", "run", "--refresh", "github:a/b", "--", "--offline"]),
-            "run github:a/b --refresh -- --offline"
-        );
+        assert_eq!(parse_rerun(&["blaze", "run", "app", "--", "--offline"]), "run app -- --offline");
         assert_eq!(parse_rerun(&["blaze", "test"]), "test");
         assert_eq!(parse_rerun(&["blaze", "run", "--", "seize"]), "run -- seize");
         assert_eq!(parse_rerun(&["blaze", "check", "--no-reflect-patches"]), "check --no-reflect-patches");

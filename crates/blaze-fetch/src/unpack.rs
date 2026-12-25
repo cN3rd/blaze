@@ -3,29 +3,19 @@
 //! bytes once, straight into the record.
 //!
 //! - [`crate_record`]: a `.crate` whose SHA-256 is compared to the lock's before decoding.
-//!   It is inflated a piece at a time (blaze-deflate's gzip, bounded in output and ratio) and
+//!   It is inflated a piece at a time (flate2 gzip, bounded in output and ratio) and
 //!   each piece read as tar (blaze-tar: checksums, no absolute path or `..`, no device, links
 //!   only inside, sizes bounded) into the record, so no whole tar is ever held. Every entry
 //!   must lie under `name-version/`, which is stripped. A hard link is refused; a symbolic link
 //!   is kept when its target stays inside the folder.
-//! - [`git_record_in`]: the answer to a git `fetch` of one commit: the pack taken out of its
-//!   side band and indexed in place (each object's id computed from its bytes, the trailer's
-//!   SHA-1 checked, sizes and the base cache bounded), the tree of the pinned commit walked, so
-//!   every file is bound to the commit id the lock names, and each blob read straight into its
-//!   place in a record sized exactly before a byte is written. Submodule gitlinks (`0o160000`)
-//!   are recorded as [`Mode::Submodule`] entries carrying their 20-byte pinned commit id so they
-//!   are covered by the tree digest and any read beneath them fails closed.
+//! - [`git_record_in`]: the tar `git archive` wrote for one pinned commit, placed as a crate's
+//!   entries are, the record keyed by the commit id.
 
 #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
-use blaze_deflate::{GzipDecoder, Limits as Inflate};
-use blaze_git_fetch::{
-    CacheStats, Found, Index, Kind as GitKind, Mode as GitMode, Oid, PackError, PackLimits, PackWhy, PktWhy, TreeError,
-    TreeLimits, TreeWhy,
-    store::{ObjectDb, ObjectSource, StoreWhy},
-};
+use std::io::Read as _;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_own::{Alloc, AllocFailure, DropWith, Int as _, LinearGuard, Vec};
 use blaze_tar::{Event, Kind as TarKind, Links, Reader};
@@ -39,6 +29,13 @@ use crate::{Plant, planted};
 /// practice).
 pub const PIECE: usize = 16 << 10;
 
+#[derive(Clone, Copy)]
+pub(crate) struct Inflate {
+    pub most_out: u64,
+    pub most_ratio: u64,
+    pub most_header: u32,
+}
+
 /// Every bound of an unpacking (rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Limits {
@@ -48,26 +45,15 @@ pub struct Limits {
     pub most_inflated: u64,
     /// Inflated bytes per compressed byte: past it, a bomb.
     pub most_ratio: u64,
-    pub git_pack: PackLimits,
-    pub git_tree: TreeLimits,
 }
 
 impl Limits {
     /// For real crates and repositories: a crate at most 512 MiB of files (crates.io refuses
-    /// uploads past 10 MiB compressed unless raised), 200,000 files, 4 KiB paths; a git tree at
-    /// most 2 GiB of objects, read through a base cache of at most 32 MiB.
+    /// uploads past 10 MiB compressed unless raised), 200,000 files, 4 KiB paths .
     pub const REAL: Limits = Limits {
         pack: pack::Limits { most_files: 200_000, most_bytes: 2 << 30, most_path: 4096 },
         most_inflated: 512 << 20,
         most_ratio: 1032,
-        git_pack: PackLimits {
-            most_objects: 2_000_000,
-            most_object: 512 << 20,
-            most_total: 2 << 30,
-            most_depth: 4096,
-            most_cache: 32 << 20,
-        },
-        git_tree: TreeLimits { most_files: 200_000, most_path: 4096, most_depth: 128 },
     };
 
     // Callers may tighten the shipped budgets, including when estimating a reservation.
@@ -78,14 +64,6 @@ impl Limits {
         self.pack.most_files = self.pack.most_files.min(max.pack.most_files);
         self.pack.most_path = self.pack.most_path.min(max.pack.most_path);
         self.pack.most_bytes = self.pack.most_bytes.min(max.pack.most_bytes);
-        self.git_tree.most_files = self.git_tree.most_files.min(self.pack.most_files);
-        self.git_tree.most_path = self.git_tree.most_path.min(self.pack.most_path);
-        self.git_tree.most_depth = self.git_tree.most_depth.min(max.git_tree.most_depth);
-        self.git_pack.most_objects = self.git_pack.most_objects.min(max.git_pack.most_objects);
-        self.git_pack.most_object = self.git_pack.most_object.min(max.git_pack.most_object);
-        self.git_pack.most_total = self.git_pack.most_total.min(max.git_pack.most_total);
-        self.git_pack.most_depth = self.git_pack.most_depth.min(max.git_pack.most_depth);
-        self.git_pack.most_cache = self.git_pack.most_cache.min(max.git_pack.most_cache);
         self
     }
 }
@@ -95,7 +73,7 @@ pub use blaze_pack::Cut;
 /// Why an archive made no record.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum UnpackError {
-    Gzip(blaze_deflate::Error),
+    Gzip(std::io::ErrorKind),
     /// Bytes after the gzip member: a `.crate` is exactly one.
     AfterGzip { extra: u64 },
     Tar(blaze_tar::Error),
@@ -103,36 +81,7 @@ pub enum UnpackError {
     Outside { path: Cut },
     HardLink { path: Cut },
     Pack(PackRefused),
-    GitAnswer(PktWhy),
-    GitPack(PackError),
-    GitStore(StoreWhy),
-    GitTree(TreeError),
-    /// The pack holds no commit of the pinned id.
-    NoCommit,
     Alloc(AllocFailure),
-}
-
-fn is_pack_alloc(why: &PackWhy) -> bool {
-    match why {
-        PackWhy::Alloc(_) => true,
-        PackWhy::Inflate(e) => matches!(e.why, blaze_deflate::Why::Alloc(_)),
-        PackWhy::Short
-        | PackWhy::Magic
-        | PackWhy::Version { .. }
-        | PackWhy::Checksum
-        | PackWhy::ObjectsOver { .. }
-        | PackWhy::Header
-        | PackWhy::Type { .. }
-        | PackWhy::ObjectOver { .. }
-        | PackWhy::TotalOver { .. }
-        | PackWhy::Size { .. }
-        | PackWhy::BaseOffset { .. }
-        | PackWhy::Delta(_)
-        | PackWhy::MissingBase { .. }
-        | PackWhy::DepthOver { .. }
-        | PackWhy::Trailing { .. }
-        | PackWhy::Id { .. } => false,
-    }
 }
 
 impl UnpackError {
@@ -142,32 +91,14 @@ impl UnpackError {
         match self {
             UnpackError::Alloc(_)
             | UnpackError::Pack(PackRefused::Alloc(_))
-            | UnpackError::GitAnswer(PktWhy::Alloc(_)) => true,
-            UnpackError::Gzip(e) => matches!(e.why, blaze_deflate::Why::Alloc(_)),
+            => true,
+            UnpackError::Gzip(_) => false,
             UnpackError::Tar(e) => matches!(e.why, blaze_tar::Why::Reserve { .. }),
-            UnpackError::GitPack(e) => is_pack_alloc(&e.why),
-            UnpackError::GitStore(StoreWhy::Entry(why)) => is_pack_alloc(why),
-            UnpackError::GitStore(StoreWhy::Loose(e)) => matches!(e.why, blaze_deflate::Why::Alloc(_)),
-            UnpackError::GitTree(e) => match &e.why {
-                TreeWhy::Alloc(_) => true,
-                TreeWhy::Read(why) => is_pack_alloc(why),
-                TreeWhy::Missing { .. }
-                | TreeWhy::NotKind { .. }
-                | TreeWhy::Commit
-                | TreeWhy::Entry
-                | TreeWhy::Name
-                | TreeWhy::Mode { .. }
-                | TreeWhy::PathOver { .. }
-                | TreeWhy::FilesOver { .. }
-                | TreeWhy::DepthOver { .. } => false,
-            },
             UnpackError::AfterGzip { .. }
             | UnpackError::Outside { .. }
             | UnpackError::HardLink { .. }
             | UnpackError::Pack(_)
-            | UnpackError::GitAnswer(_)
-            | UnpackError::GitStore(_)
-            | UnpackError::NoCommit => false,
+            => false,
         }
     }
 }
@@ -181,49 +112,16 @@ impl Show for UnpackError {
             UnpackError::Outside { path } => out.str("the entry ").show(path).str(" is outside the crate's folder"),
             UnpackError::HardLink { path } => out.str("the entry ").show(path).str(" is a hard link, which a crate does not hold"),
             UnpackError::Pack(why) => out.str("the record: ").show(why),
-            UnpackError::GitAnswer(why) => out.str("git's answer: ").str(pkt_why(why)),
-            UnpackError::GitPack(e) => out.str("git's pack: ").put_display(e),
-            UnpackError::GitStore(why) => out.str("git's object store: ").str(store_why(why)),
-            UnpackError::GitTree(e) => out.str("git's tree: ").put_display(e),
-            UnpackError::NoCommit => out.str("the pack holds no commit of the pinned id"),
             UnpackError::Alloc(e) => out.put_display(e),
         };
     }
 }
 
-fn store_why(why: &StoreWhy) -> &'static str {
-    match why {
-        StoreWhy::IdxShort => "a pack index cut short",
-        StoreWhy::IdxMagic => "a pack index with no signature",
-        StoreWhy::IdxVersion { .. } => "a pack index not of version 2",
-        StoreWhy::IdxFanout { .. } => "a pack index fan-out out of order",
-        StoreWhy::IdxOver { .. } => "a pack index with more objects than allowed",
-        StoreWhy::IdxOffset { .. } => "a pack index offset past its pack",
-        StoreWhy::Entry(_) => "a malformed or oversized pack entry",
-        StoreWhy::LooseHeader => "a loose object with a malformed header",
-        StoreWhy::Loose(_) => "a loose object that failed to inflate",
-        StoreWhy::Id { .. } => "an object whose bytes do not hash to its id",
-    }
-}
-
-/// What is wrong with a pkt-line stream, in words.
-pub(crate) fn pkt_why(why: &PktWhy) -> &'static str {
-    match why {
-        PktWhy::Length => "a line's length is not four hex digits, or runs past the answer",
-        PktWhy::Truncated => "it ended inside a line or before its flush",
-        PktWhy::Remote => "the server sent an error on side band 3",
-        PktWhy::Band { .. } => "a side-band line on no band 1, 2 or 3",
-        PktWhy::Unexpected => "a line not the protocol's at that point",
-        PktWhy::Alloc(_) => "no memory for its lines",
-    }
-}
-
-/// What a record holds, and for a git commit how its pack's base cache did.
+/// What a record holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Made {
     pub files: u32,
     pub bytes: u64,
-    pub cache: Option<CacheStats>,
 }
 
 /// The room a `.crate`'s record takes, known before a byte is inflated.
@@ -307,7 +205,7 @@ pub(crate) struct VerifiedCrate<'b> {
 
 impl<'b> VerifiedCrate<'b> {
     pub(crate) fn verify(archive: &'b [u8], sha256: [u8; 32]) -> Result<Self, [u8; 32]> {
-        let got = blaze_sha256::digest(archive);
+        let got = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(archive));
         if got != sha256 && !planted(Plant::StoreBeforeChecksum)
             && !crate::fetch::local_planted(crate::fetch::LocalPlant::AdoptBeforeChecksum)
         {
@@ -364,7 +262,7 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
     top.push('-');
     Ok::<_, blaze_own::AllocFailure>(top.push_str(version)).map_err(UnpackError::Alloc)?;
     let mut into = TarInto::new(reader, builder, Some(top.as_str()));
-    gzip_member(archive, inflate, alloc, |piece| into.take(piece), |why| why)?;
+    gzip_member(archive, inflate, |piece| into.take(piece), |why| why)?;
     into.finish()
 }
 
@@ -382,32 +280,69 @@ pub(crate) fn tar_limits(pack: pack::Limits, most_entry: u64, most_total: u64) -
 }
 
 /// Consume exactly one gzip member. Even after the tar ends, verify the member's trailer.
+fn bounded_gzip_header(input: &[u8], most: u32) -> bool {
+    let Some(header) = input.get(..usize::try_from(most).unwrap_or(usize::MAX).min(input.len())) else {
+        return false;
+    };
+    let Some(&flags) = header.get(3) else { return false };
+    if header.len() < 10 || flags & 0xe0 != 0 {
+        return false;
+    }
+    let mut at = 10usize;
+    if flags & 4 != 0 {
+        let Some(extra_len) = header.get(at..at + 2) else { return false };
+        at = at.saturating_add(2).saturating_add(usize::from(u16::from_le_bytes([extra_len[0], extra_len[1]])));
+        if at > header.len() { return false; }
+    }
+    for bit in [8, 16] {
+        if flags & bit != 0 {
+            let Some(rest) = header.get(at..) else { return false };
+            let Some(nul) = rest.iter().position(|&byte| byte == 0) else { return false };
+            at = at.saturating_add(nul).saturating_add(1);
+        }
+    }
+    if flags & 2 != 0 {
+        at = at.saturating_add(2);
+    }
+    at <= header.len()
+}
+
 pub(crate) fn gzip_member<E>(
     archive: &[u8],
     inflate: Inflate,
-    alloc: Alloc<'_>,
     mut take: impl FnMut(&[u8]) -> Result<(), E>,
     error: impl Fn(UnpackError) -> E,
 ) -> Result<(), E> {
-    let mut gzip = GzipDecoder::new_in(inflate, alloc);
-    let mut piece = Vec::new_in(alloc);
-    let mut remaining = archive;
-    let bad_length = || error(UnpackError::Pack(PackRefused::Form { why: "gzip input length out of bounds" }));
+    if !bounded_gzip_header(archive, inflate.most_header) {
+        return Err(error(UnpackError::Gzip(std::io::ErrorKind::InvalidData)));
+    }
+    let most = inflate.most_out.min(
+        u64::try_from(archive.len()).unwrap_or(u64::MAX)
+            .saturating_mul(inflate.most_ratio).saturating_add(4096),
+    );
+    let mut gzip = flate2::bufread::GzDecoder::new(archive);
+    let mut piece = [0u8; PIECE];
+    let mut written = 0u64;
     loop {
-        piece.clear();
-        let input = remaining.get(..PIECE).unwrap_or(remaining);
-        let fed = gzip.feed(input, &mut piece).map_err(|e| error(UnpackError::Gzip(e)))?;
-        if fed.consumed > input.len() {
-            return Err(bad_length());
+        let mut filled = 0;
+        while filled < piece.len() {
+            let n = gzip.by_ref().take(most.saturating_sub(written).saturating_add(1))
+                .read(&mut piece[filled..]).map_err(|e| error(UnpackError::Gzip(e.kind())))?;
+            if n == 0 {
+                break;
+            }
+            written = written.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+            if written > most {
+                return Err(error(UnpackError::Gzip(std::io::ErrorKind::InvalidData)));
+            }
+            filled += n;
         }
-        remaining = remaining.get(fed.consumed..).ok_or_else(bad_length)?;
-        take(&piece)?;
-        if fed.done || input.is_empty() {
+        if filled == 0 {
             break;
         }
+        take(&piece[..filled])?;
     }
-    gzip.finish().map_err(|e| error(UnpackError::Gzip(e)))?;
-    let extra = archive.len().widen_to::<u64>().checked_sub(gzip.stream_len()).ok_or_else(bad_length)?;
+    let extra = u64::try_from(gzip.into_inner().len()).unwrap_or(u64::MAX);
     if extra != 0 {
         return Err(error(UnpackError::AfterGzip { extra }));
     }
@@ -430,7 +365,7 @@ impl<'a, 't, S: Sink> TarInto<'a, 't, S> {
 
     pub(crate) fn finish(self) -> Result<(S, Made), UnpackError> {
         self.reader.finish().map_err(UnpackError::Tar)?;
-        finish_record(self.builder, None)
+        finish_record(self.builder)
     }
 
     pub(crate) fn take(&mut self, mut bytes: &[u8]) -> Result<(), UnpackError> {
@@ -454,10 +389,10 @@ impl<'a, 't, S: Sink> TarInto<'a, 't, S> {
     }
 }
 
-fn finish_record<S: Sink>(builder: Builder<'_, S>, cache: Option<CacheStats>) -> Result<(S, Made), UnpackError> {
+fn finish_record<S: Sink>(builder: Builder<'_, S>) -> Result<(S, Made), UnpackError> {
     let (files, bytes) = builder.counts();
     let record = builder.finish().map_err(UnpackError::Pack)?;
-    Ok((record, Made { files, bytes, cache }))
+    Ok((record, Made { files, bytes }))
 }
 
 /// One streaming event emitted by [`stream_tar_gz_strip_first`] after stripping the leading
@@ -649,7 +584,7 @@ where
     let mut files = 0u32;
     let mut total_bytes = 0u64;
 
-    gzip_member(archive, inflate, alloc, |piece| {
+    gzip_member(archive, inflate, |piece| {
         let mut remaining = piece;
         while !ended && !remaining.is_empty() {
             let step = reader.step(remaining).map_err(|e| TarGzError::Unpack(UnpackError::Tar(e)))?;
@@ -781,7 +716,7 @@ where
     if in_file {
         on_event(TarGzEvent::FileEnd).map_err(TarGzError::Callback)?;
     }
-    Ok(Made { files, bytes: total_bytes, cache: None })
+    Ok(Made { files, bytes: total_bytes })
 }
 
 /// One tar entry into `builder`, the one rule of every archive a record is made from (a
@@ -831,302 +766,25 @@ pub(crate) fn place<S: Sink>(builder: &mut Builder<'_, S>, entry: &blaze_tar::En
     }
 }
 
-#[derive(Clone, Copy)]
-enum ListedPayload {
-    Blob(Found),
-    Submodule(Oid),
-}
-
-/// One file (or gitlink submodule) of a git commit, listed before the record is sized.
-#[derive(Clone, Copy)]
-struct Listed<T> {
-    path_at: u32,
-    path_len: u16,
-    mode: Mode,
-    payload: T,
-}
-
-impl<T> Listed<T> {
-    fn new(offset: usize, path: &str, mode: Mode, payload: T) -> Result<Self, UnpackError> {
-        if crate::tree::bad_path(path).is_some() {
-            return Err(UnpackError::Outside { path: Cut::of(path.as_bytes()) });
-        }
-        if offset.saturating_add(path.len()) > crate::tree::MAX_PATH_BYTES {
-            return Err(UnpackError::Pack(PackRefused::Form { why: "git path table too large" }));
-        }
-        let (Ok(path_at), Ok(path_len)) = (u32::try_from(offset), u16::try_from(path.len())) else {
-            return Err(UnpackError::Pack(PackRefused::Form { why: "path table offset or length overflow" }));
-        };
-        Ok(Self { path_at, path_len, mode, payload })
-    }
-
-    fn path<'n>(&self, names: &'n [u8]) -> Result<&'n str, UnpackError> {
-        let Ok(at) = usize::try_from(self.path_at) else {
-            return Err(UnpackError::Pack(PackRefused::Form { why: "path offset overflow" }));
-        };
-        let end = at.saturating_add(usize::from(self.path_len));
-        let Some(bytes) = names.get(at..end) else {
-            return Err(UnpackError::Pack(PackRefused::Form { why: "path slice out of bounds" }));
-        };
-        core::str::from_utf8(bytes).map_err(|cause| UnpackError::Pack(PackRefused::PathEncoding(cause)))
-    }
-}
-
-#[cfg(all(test, target_pointer_width = "64"))]
-#[test]
-fn git_listing_rejects_offsets_that_would_alias_earlier_paths() {
-    let offset = usize::try_from(u32::MAX).expect("64-bit offset") + 1;
-    assert!(matches!(
-        Listed::new(offset, "src/lib.rs", Mode::File, ()),
-        Err(UnpackError::Pack(PackRefused::Form { .. }))
-    ));
-}
-
-/// The record of `commit` read on demand from a bare git repository's object database (loose
-/// objects and all indexed packfiles, reading only objects reachable from `commit`).
-/// Written into `out`: a reservation's bytes ([`pack::Fixed`]) or the heap.
-/// Produces bytes identical to [`git_record_in`] for the same commit (rule 25).
-pub fn git_db_record_in<'a, D: ObjectSource<Alloc<'a>>, S: Sink>(
-    commit: Oid,
-    packs: &[(&[u8], u64)],
-    source: &mut D,
+/// The record of git commit `commit` from `tar`, the tree `git archive <commit>` wrote: every
+/// entry placed as a crate's is (no absolute path or `..`, links only inside, sizes bounded),
+/// keyed by the commit. The local `git` that fetched the commit checked its objects' ids.
+pub fn git_record_in<'a, S: Sink>(
+    commit: crate::Oid,
+    tar: &[u8],
     limits: &Limits,
     out: S,
     alloc: Alloc<'a>,
 ) -> Result<(S, Made), UnpackError> {
     let limits = &limits.bounded();
-    let mut db = ObjectDb::new(packs, limits.git_pack, alloc).map_err(|(_, why)| UnpackError::GitStore(why))?;
-    let mut listed = CapVec::new();
-    let mut names = CapVec::new();
-    let mut no_commit = false;
-    let mut store_err: Option<StoreWhy> = None;
-    let mut alloc_err: Option<AllocFailure> = None;
-    let mut path_error = None;
-
-    let walked = blaze_git_fetch::walk_with(
-        commit,
-        limits.git_tree,
-        alloc,
-        |oid, want, path, buf| match db.read_object(&oid, source, buf) {
-            Ok(Some(kind)) if kind == want => Ok(()),
-            Ok(Some(_)) if want == GitKind::Commit && path.is_empty() => {
-                no_commit = true;
-                Err(blaze_git_fetch::TreeError::new_for_store(path, blaze_git_fetch::TreeWhy::NotKind { oid, want }))
-            }
-            Ok(None) if want == GitKind::Commit && path.is_empty() => {
-                no_commit = true;
-                Err(blaze_git_fetch::TreeError::new_for_store(path, blaze_git_fetch::TreeWhy::Missing { oid }))
-            }
-            Ok(Some(_)) => Err(blaze_git_fetch::TreeError::new_for_store(path, blaze_git_fetch::TreeWhy::NotKind { oid, want })),
-            Ok(None) => Err(blaze_git_fetch::TreeError::new_for_store(path, blaze_git_fetch::TreeWhy::Missing { oid })),
-            Err((_, why)) => {
-                store_err = Some(why);
-                Err(blaze_git_fetch::TreeError::new_for_store(path, blaze_git_fetch::TreeWhy::Missing { oid }))
-            }
-        },
-        |path, git_mode, oid| {
-            let mode = match git_mode {
-                GitMode::File => Mode::File,
-                GitMode::Exec => Mode::Exec,
-                GitMode::Symlink => Mode::Link,
-                GitMode::Submodule => Mode::Submodule,
-            };
-            let row = match Listed::new(names.len(), path, mode, oid) {
-                Ok(row) => row,
-                Err(err) => {
-                    path_error = Some(err);
-                    return Err(blaze_git_fetch::TreeError::new_for_store(
-                        path.as_bytes(),
-                        blaze_git_fetch::TreeWhy::PathOver { most: u16::MAX },
-                    ));
-                }
-            };
-            let appended = { names.try_extend_from_slice(path.as_bytes()) };
-            if let Err(why) = appended {
-                alloc_err = Some(why);
-                return Err(blaze_git_fetch::TreeError::new_for_store(
-                    path.as_bytes(),
-                    blaze_git_fetch::TreeWhy::Alloc(why),
-                ));
-            }
-            listed.push(row);
-            Ok(())
-        },
-    );
-    if let Some(why) = alloc_err {
-        return Err(UnpackError::Alloc(why));
-    }
-    if let Some(err) = path_error {
-        return Err(err);
-    }
-    if no_commit {
-        return Err(UnpackError::NoCommit);
-    }
-    if let Some(why) = store_err {
-        return Err(UnpackError::GitStore(why));
-    }
-    walked.map_err(UnpackError::GitTree)?;
-
-    let mut source_id = [0u8; 32];
-    for (dst, byte) in source_id.iter_mut().zip(commit.0.iter()) {
-        *dst = *byte;
-    }
-    let mut builder =
-        Builder::with_sink(pack::Kind::Git, source_id, limits.pack, 0, out, alloc).map_err(UnpackError::Pack)?;
-    let mut blob = Vec::new_in(alloc);
-    for row in listed.iter() {
-        let path = row.path(names.as_slice())?;
-        if row.mode == Mode::Submodule {
-            builder.file(path, Mode::Submodule, &row.payload.0).map_err(UnpackError::Pack)?;
-            continue;
-        }
-        match db.read_object(&row.payload, source, &mut blob) {
-            Ok(Some(GitKind::Blob)) => {}
-            Ok(Some(_)) => {
-                return Err(UnpackError::GitTree(blaze_git_fetch::TreeError::new_for_store(
-                    path.as_bytes(),
-                    blaze_git_fetch::TreeWhy::NotKind { oid: row.payload, want: GitKind::Blob },
-                )));
-            }
-            Ok(None) => {
-                return Err(UnpackError::GitTree(blaze_git_fetch::TreeError::new_for_store(
-                    path.as_bytes(),
-                    blaze_git_fetch::TreeWhy::Missing { oid: row.payload },
-                )));
-            }
-            Err((_, why)) => return Err(UnpackError::GitStore(why)),
-        }
-        if row.mode == Mode::Link {
-            check_target(path, &blob)?;
-        }
-        builder.file(path, row.mode, &blob).map_err(UnpackError::Pack)?;
-    }
-    drop(blob);
-    drop(listed);
-    drop(names);
-    finish_record(builder, None)
-}
-
-/// The record of `commit` from `pack`, raw git packfile bytes (either stripped from an HTTPS
-/// `fetch` side band or read from a local bare repository such as cargo's `git/db`).
-pub fn git_pack_record<'a>(
-    commit: Oid,
-    pack: &[u8],
-    limits: &Limits,
-    alloc: Alloc<'a>,
-) -> Result<(Vec<u8, Alloc<'a>>, Made), UnpackError> {
-    git_pack_record_in(commit, pack, limits, Vec::new_in(alloc), alloc)
-}
-
-/// [`git_pack_record`], written into `out`: a reservation's bytes ([`pack::Fixed`]) or the heap.
-pub fn git_pack_record_in<'a, S: Sink>(
-    commit: Oid,
-    pack: &[u8],
-    limits: &Limits,
-    out: S,
-    alloc: Alloc<'a>,
-) -> Result<(S, Made), UnpackError> {
-    let limits = &limits.bounded();
-    let mut index = Index::new_in(pack, limits.git_pack, alloc).map_err(UnpackError::GitPack)?;
-    // The commit is the lock's id, found only if an object of the pack hashes to it.
-    let root = if planted(Plant::CommitFromServer) {
-        index.objects().find(|object| object.kind == GitKind::Commit).map(|object| object.oid)
-    } else {
-        Some(commit)
-    };
-    let root = match root.and_then(|root| index.find(&root)) {
-        Some(found) if found.kind == GitKind::Commit => found.oid,
-        Some(_) | None => return Err(UnpackError::NoCommit),
-    };
-    // Every file listed first, so the record is sized exactly before a byte is written.
-    let mut listed = CapVec::new();
-    let mut names = CapVec::new();
-    let mut total = 0u64;
-    let mut failed: Option<UnpackError> = None;
-    blaze_git_fetch::files(&mut index, root, limits.git_tree, alloc, |file| {
-        if failed.is_some() {
-            return;
-        }
-        let (mode, payload, size) = match (file.mode, file.object) {
-            (GitMode::File, Some(object)) => (Mode::File, ListedPayload::Blob(object), object.size),
-            (GitMode::Exec, Some(object)) => (Mode::Exec, ListedPayload::Blob(object), object.size),
-            (GitMode::Symlink, Some(object)) => (Mode::Link, ListedPayload::Blob(object), object.size),
-            (GitMode::Submodule, None) => {
-                if planted(Plant::DropSubmodule) {
-                    return;
-                }
-                (Mode::Submodule, ListedPayload::Submodule(file.oid), 20)
-            }
-            // Unreachable from `blaze_git_fetch::files`, which only emits `None` for `Submodule`.
-            (GitMode::File | GitMode::Exec | GitMode::Symlink, None)
-            | (GitMode::Submodule, Some(_)) => {
-                failed = Some(UnpackError::Pack(PackRefused::Form { why: "git mode and payload disagree" }));
-                return;
-            }
-        };
-        let row = match Listed::new(names.len(), file.path, mode, payload) {
-            Ok(row) => row,
-            Err(err) => {
-                failed = Some(err);
-                return;
-            }
-        };
-        total = total.saturating_add(size);
-        if total > limits.pack.most_bytes {
-            failed = Some(UnpackError::Pack(PackRefused::BytesOver { most: limits.pack.most_bytes }));
-            return;
-        }
-        {
-            if let Err(why) = names.try_extend_from_slice(file.path.as_bytes()) {
-                failed = Some(UnpackError::Alloc(why));
-            } else { listed.push(row); }
-        }
-    })
-    .map_err(UnpackError::GitTree)?;
-    if let Some(err) = failed {
-        return Err(err);
-    }
+    let most = limits.pack.most_bytes;
     let mut source = [0u8; 32];
     for (dst, byte) in source.iter_mut().zip(commit.0.iter()) {
         *dst = *byte;
     }
-    let mut builder =
-        Builder::with_sink(pack::Kind::Git, source, limits.pack, total, out, alloc).map_err(UnpackError::Pack)?;
-    for row in listed.iter() {
-        let path = row.path(names.as_slice())?;
-        match row.payload {
-            ListedPayload::Blob(object) => {
-                let slot = builder.slot(path, row.mode, object.size).map_err(UnpackError::Pack)?;
-                index.read(object, slot).map_err(UnpackError::GitPack)?;
-                if row.mode == Mode::Link {
-                    check_target(path, slot)?;
-                }
-            }
-            ListedPayload::Submodule(oid) => {
-                builder.file(path, Mode::Submodule, &oid.0).map_err(UnpackError::Pack)?;
-            }
-        }
-    }
-    let cache = index.stats();
-    drop(index);
-    drop(listed);
-    drop(names);
-    finish_record(builder, Some(cache))
-}
-
-/// The record of `commit` from `answer`, the body of git's `fetch` answer for it.
-/// Written into `out`: a reservation's bytes ([`pack::Fixed`]) or the heap.
-pub fn git_record_in<'a, S: Sink>(
-    commit: Oid,
-    answer: &[u8],
-    most_pack: u64,
-    limits: &Limits,
-    out: S,
-    alloc: Alloc<'a>,
-) -> Result<(S, Made), UnpackError> {
-    let mut bytes = Vec::new_in(alloc);
-    blaze_git_fetch::fetched_pack(answer, most_pack.min(crate::fetch::Limits::REAL.git_most), &mut bytes).map_err(UnpackError::GitAnswer)?;
-    let made = git_pack_record_in(commit, &bytes, limits, out, alloc);
-    drop(bytes);
-    made
+    let room = u64::try_from(tar.len()).unwrap_or(u64::MAX).min(most);
+    let builder = Builder::with_sink(pack::Kind::Git, source, limits.pack, room, out, alloc).map_err(UnpackError::Pack)?;
+    let mut into = TarInto::new(Reader::new(tar_limits(limits.pack, most, most)), builder, None);
+    into.take(tar)?;
+    into.finish()
 }

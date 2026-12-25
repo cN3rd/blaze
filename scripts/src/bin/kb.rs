@@ -1165,7 +1165,7 @@ fn encode_jsonl_lines(values: &[Value]) -> String {
 // ---------------------------------------------------------------------------
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(&blaze_sha256::digest(bytes)).to_string()
+    blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

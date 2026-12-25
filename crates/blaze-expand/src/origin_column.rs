@@ -424,11 +424,23 @@ impl<'a> OriginColumn {
     /// built in this column's allocator, sorted by bytes, each once.
     pub fn write(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ColumnError> {
         let start = out.len();
-        let mut pending = out;
-        {
-            self.write_in(|bytes| {  pending.extend_from_slice(bytes) }, alloc)?;
+        struct Restore<'a> {
+            bytes: &'a mut Vec<u8>,
+            start: usize,
+            committed: bool,
         }
-        let _ = pending;
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                if !self.committed {
+                    self.bytes.truncate(self.start);
+                }
+            }
+        }
+        let mut pending = Restore { bytes: out, start, committed: false };
+        {
+            self.write_in(|bytes| { pending.bytes.extend_from_slice(bytes) }, alloc)?;
+        }
+        pending.committed = true;
         Ok(())
     }
 

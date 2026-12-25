@@ -15,7 +15,7 @@
 //! | [`ChunkedBitSet`] | a bit set in 2,048-bit chunks, uniform chunks one word, mixed chunks shared between copies | rustc's `ChunkedBitSet` |
 //! | [`Heap4`] | a 4-ary min-heap in one vector: `blaze_own::Heap4`, re-exported (its one home, rule 30) | `BinaryHeap<Reverse<T>>` |
 //! | [`TimerWheel`] | a hierarchical timer wheel, O(1) insert and cancel by a generational handle | a heap of deadlines |
-//! | [`codec`], [`Dict`] | zigzag, LEB128 and a delta column on them; a dictionary column builder (bit-packing and Parquet's hybrid live in blaze-parquet) | ad hoc encoders, `IndexSet` interners |
+//! | [`codec`], [`Dict`] | zigzag, LEB128 and a delta column on them; a dictionary column builder | ad hoc encoders, `IndexSet` interners |
 //! | [`StaticSearch`] | a read-only sorted set laid out as an implicit B-tree of 16 keys a node | `binary_search` |
 //!
 //! # Rules every type here keeps
@@ -40,7 +40,7 @@
 //! # Callers
 //!
 //! Moved (2026-11-15): blaze-graph's batch order and blaze-protocol's node order (Kahn's ready
-//! set) to [`Heap4`]; blaze-parquet's thrift zigzag and
+//! set) to [`Heap4`]; Thrift's zigzag and
 //! varint to [`codec`]; blaze-typeck's toy variable table to [`UnionFind`]. Left for when their
 //! crates come back from the parked list (the root manifest's `exclude`): blaze-codegen's
 //! `BinaryHeap` (src/driver/support.rs) to [`Heap4`], and blaze-link's `SmallVec`s

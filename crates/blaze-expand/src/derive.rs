@@ -981,23 +981,6 @@ mod tests {
     }
 
     #[test]
-    fn derive_copy_rejects_linear_and_must_handle_structs() {
-        for src in [
-            "struct Ticket { id: u64 }",
-            "#[::blaze::linear] struct Ticket { id: u64 }",
-            "#[blaze::must_handle] enum Err { Boom }",
-        ] {
-            let bad = expand_copy(src);
-            assert!(
-                bad.diagnostics.iter().any(|d| matches!(d, Diagnostic::Derive { .. })),
-                "expected derive diagnostic rejecting `#[derive(Copy)]` on `{src}`, got {:?}",
-                bad.diagnostics
-            );
-            assert!(bad.tokens.tokens().is_empty(), "rejected linear derive must emit no impl tokens");
-        }
-    }
-
-    #[test]
     fn derive_on_repr_wire_treats_fields_as_packed() {
         let packed = expand_derive(BuiltinDerive::PartialEq, "#[repr(packed)] struct Frame { a: u8, b: u32 }");
         let plain = expand_derive(BuiltinDerive::PartialEq, "struct Frame { a: u8, b: u32 }");

@@ -44,7 +44,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     let clock = io.need_clock().expect("clock");
     let err = io.need_err().expect("stderr");
     let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 31 }, heap.alloc()).expect("store");
-    let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+    let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
     let journal = crate::journal_sweep::take(&cx, &fs, home.dir(), home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
     let lines = crate::engine_lines::Lines::new_in(alloc).record();
     let leaves = Rows::new_in(frame);
@@ -280,7 +280,7 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     let clock = io.need_clock().expect("clock");
     let err = io.need_err().expect("stderr");
     let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 37 }, heap.alloc()).expect("store");
-    let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+    let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
     let journal = crate::journal_sweep::take(&cx, &fs, home.dir(), home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
     let lines = crate::engine_lines::Lines::new_in(alloc).record();
     let leaves = Rows::new_in(frame);

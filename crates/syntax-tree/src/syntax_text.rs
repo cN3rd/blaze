@@ -3,7 +3,7 @@ use std::string::String;
 
 use crate::{
     cursor::{SyntaxNode, SyntaxToken},
-    TextRange, TextSize,
+    checked_text_range, checked_text_slice, TextRange, TextSize,
 };
 
 #[derive(Clone)]
@@ -30,7 +30,7 @@ impl SyntaxText {
     fn as_str(&self) -> &str {
         let Some(text) = self.node
             .flat_tree()
-            .and_then(|tree| self.range.checked_slice(tree.text()))
+            .and_then(|tree| checked_text_slice(self.range, tree.text()))
         else {
             panic!("syntax text must span a valid UTF-8 slice of its tree's source");
         };
@@ -58,12 +58,12 @@ impl SyntaxText {
         let (start, end) = range.bounds();
         let start = start.unwrap_or_default();
         let end = end.unwrap_or(self.len());
-        let relative = TextRange::checked_new(start, end)?;
+        let relative = checked_text_range(start, end)?;
         if relative.end() > self.len() {
             return None;
         }
         let range = relative.checked_add(self.range.start())?;
-        range.checked_slice(self.node.flat_tree()?.text())?;
+        checked_text_slice(range, self.node.flat_tree()?.text())?;
         // clone: the slice holds its node, a count bump
         Some(SyntaxText { node: self.node.clone(), range })
     }
@@ -73,7 +73,7 @@ impl SyntaxText {
         F: FnMut(T, &str) -> Result<T, E>,
     {
         self.tokens_with_ranges().try_fold(init, move |acc, (token, range)| {
-            let Some(chunk) = range.checked_slice(token.text()) else {
+            let Some(chunk) = checked_text_slice(range, token.text()) else {
                 panic!("a text chunk must span a valid UTF-8 slice of its token");
             };
             f(acc, chunk)

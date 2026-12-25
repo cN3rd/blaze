@@ -66,7 +66,6 @@ use crate::compile_stats::{CompileTopStats, format_top_fn_tables};
 use crate::engine_check::{Standing, StoreMapped, check_for_start};
 use crate::engine_records::EngineRecords;
 use crate::engine_start::{RunProcs, StartError, body_ids, end_procs, start_facts, write_start_profile};
-use crate::git_replay::{CommandReplay, ReplayCommandKind, ReplayVerdict};
 use crate::guarded::format_into;
 use crate::graph::TargetTriple;
 use crate::job_texts::ProcsByNeed as _;
@@ -372,15 +371,6 @@ fn build_target(
     let multi = shared_store.is_some();
     // A standalone artifact carries no live launcher/store references. Its PGO and checked
     // inputs are included after standing has opened and validated their current snapshots.
-    let replay = if mode == BuildMode::StandaloneAot
-        && flags.emit_stream_bundle.is_none()
-        && !multi
-        && flags.output.is_some()
-    {
-        CommandReplay::open(cx, args, fs, env, host, rng, flags, ReplayCommandKind::Build)
-    } else {
-        None
-    };
     let view = flags.view.unwrap_or(blaze_report::frame::plain::View::Person);
     let status_every = flags.status_every.map(|s| core::time::Duration::from_secs(u64::from(s.get())));
     let line = crate::run_line::LineOpts::from_env(env, err, flags.color, blaze_screen::Command::Build, view, status_every.is_some())?;
@@ -428,17 +418,9 @@ fn build_target(
             };
             watch.see(blaze_screen::Step::Target(picked_target.as_str()));
             let output_flag = output_path_in(flags, target, picked.bin, frame);
-            let bundle_dir = flags.emit_stream_bundle.map(|dir| {
-                if multi {
-                    blaze_own::text::format(frame, core::format_args!("{}/{}", dir.trim_end_matches('/'), target.as_str())).into_bump_str()
-                } else {
-                    dir
-                }
-            });
             match mode {
                 BuildMode::JitOnCall => {
-                    // build_jit_program doesn't lock internally. Even without a stream bundle,
-                    // launcher reuse, direct cloning and write_executable must exclude AOT
+                    // build_jit_program doesn't lock internally. Launcher reuse, direct cloning and write_executable must exclude AOT
                     // and replay writers. The call is the narrowest publication boundary here.
                     let output = link::LockedOutput::acquire(cx, fs, output_flag.unwrap_or(picked.bin), heap)?;
                     let summary = build_jit_program(
@@ -456,14 +438,7 @@ fn build_target(
                         phases,
                         watch,
                     )?;
-                    let stream = match bundle_dir {
-                        Some(dir) => Some((dir, output.snapshot(cx, fs, frame, heap)?)),
-                        None => None,
-                    };
                     drop(output);
-                    if let Some((bundle_dir, artifact)) = stream {
-                        emit_built_stream_bundle(cx, fs, bundle_dir, &picked, target, artifact.as_slice(), flags.quiet, out, frame)?;
-                    }
                     phases.multi_target = crate::multi_target::active_stats();
                     write_start_profile(cx, root, phases, frame)?;
                     watch.see(blaze_screen::Step::Says);
@@ -488,15 +463,10 @@ fn build_target(
                         blaze_api::LinkMode::Full => select_incremental_layout(true, false),
                     };
                     let lto_mode = flags.lto_mode.unwrap_or(blaze_api::LtoMode::Thin);
-                    let replay = replay.map(|replay| replay.with_workers(standing.workers));
-                    let capture = match bundle_dir {
-                        Some(dir) => Some(ExportCapture::Stream(dir)),
-                        None => replay.as_ref().map(ExportCapture::Replay),
-                    };
-                    let Some(mut summary) = export_program(
+                    let Some(summary) = export_program(
                         cx, standing, &picked, fs, output_flag, target, flags.opt_all, flags.fast_dev,
                         failure_policy, incremental_layout, link_mode, lto_mode, flags.pgo_profile,
-                        started_ns, phases, bg, capture,
+                        started_ns, phases, bg,
                     )? else {
                         write_start_profile(cx, root, phases, frame)?;
                         watch.see(blaze_screen::Step::Says);
@@ -505,9 +475,6 @@ fn build_target(
                         }
                         return Ok(Status::OK);
                     };
-                    if let Some((bundle_dir, artifact)) = summary.stream.take() {
-                        emit_built_stream_bundle(cx, fs, bundle_dir, &picked, target, artifact.as_slice(), flags.quiet, out, frame)?;
-                    }
                     phases.multi_target = crate::multi_target::active_stats();
                     write_start_profile(cx, root, phases, frame)?;
                     watch.see(blaze_screen::Step::Says);
@@ -519,54 +486,6 @@ fn build_target(
         })
     });
     lined.map_err(CliError::RunLine)?
-}
-
-/// Emits a canonical `BZST01` streaming bundle from the completed executable snapshot and writes
-/// `monorepo-index.bzmi` into `bundle_dir` (`blaze build --emit-stream-bundle <DIR>`).
-#[expect(clippy::too_many_arguments, reason = "explicit capabilities and build metadata at command edge (rule 75)")]
-fn emit_built_stream_bundle(
-    cx: &Cx,
-    fs: &Fs,
-    bundle_dir: &str,
-    picked: &run_package::Program<'_>,
-    target: TargetTriple,
-    artifact_bytes: &[u8],
-    quiet: bool,
-    out: &Out,
-    frame: &Frame,
-) -> Result<(), CliError> {
-    let target_triple = target.as_str();
-    let emitted = crate::prebuilt_run::emit_stream_bundle_to_dir(
-        cx,
-        fs,
-        bundle_dir,
-        picked.package,
-        picked.bin,
-        target_triple,
-        artifact_bytes,
-        &[],
-        frame,
-    )?;
-    if !quiet {
-        let mut msg = blaze_own::fixed::FixedString::<256>::new();
-        use blaze_text::Writes as _;
-        let _ = msg
-            .str("emitted BZST01 stream bundle ")
-            .str(picked.bin)
-            .str("-")
-            .str(target_triple)
-            .str(" (")
-            .int(emitted.chunk_count)
-            .str(" chunks, startup=")
-            .int(emitted.startup_bytes)
-            .str("B, total=")
-            .int(emitted.total_bytes)
-            .str("B) -> ")
-            .str(bundle_dir)
-            .str("\n");
-        out.write_all(cx, msg.as_bytes()).map_err(CliError::Out)?;
-    }
-    Ok(())
 }
 
 /// Wall-clock phase durations (in nanoseconds) recorded across one `blaze build` / `blaze export`.
@@ -583,16 +502,9 @@ struct ExportPhaseTimes {
     io_ns: u64,
 }
 
-/// A stream bundle requires a fresh link and therefore excludes replay.
-enum ExportCapture<'a> {
-    Replay(&'a CommandReplay),
-    Stream(&'a str),
-}
-
 /// Summary metrics and any requested snapshot, independent of the output lock.
 struct ExportSummary<'f> {
     output: &'f str,
-    stream: Option<(&'f str, bstd::mem::Bytes<'f>)>,
     exported: Exported,
     data_count: usize,
     tls_count: usize,
@@ -852,7 +764,6 @@ fn export_program<'f>(
     started_at: bstd::clock::Instant,
     phases: &mut Phases,
     watch: &(dyn blaze_screen::Watch + Sync),
-    capture: Option<ExportCapture<'_>>,
 ) -> Result<Option<ExportSummary<'f>>, CliError> {
     match export_program_core(
         cx,
@@ -869,11 +780,9 @@ fn export_program<'f>(
         started_at,
         phases,
         watch,
-        capture,
         ExportOutputMode::Link { incremental_layout, link_mode },
     )? {
         ExportOutcome::Linked(summary) => Ok(Some(summary)),
-        ExportOutcome::Replayed => Ok(None),
         ExportOutcome::Overlay(_) => Err(CliError::Text { what: "unexpected overlay outcome in link mode" }),
     }
 }
@@ -957,7 +866,6 @@ pub(crate) fn emit_overlay_for_workspace(
                 started_ns,
                 phases,
                 &blaze_screen::Unwatched,
-                None,
                 ExportOutputMode::Overlay {
                     target_bin: req.target_bin,
                     slots_path: req.slots_path,
@@ -966,7 +874,7 @@ pub(crate) fn emit_overlay_for_workspace(
                 },
             )? {
                 ExportOutcome::Overlay(report) => Ok(Ok(report)),
-                ExportOutcome::Linked(_) | ExportOutcome::Replayed => {
+                ExportOutcome::Linked(_) => {
                     Err(CliError::Text { what: "unexpected link outcome in overlay mode" })
                 }
             }
@@ -981,7 +889,6 @@ enum ExportOutputMode<'a> {
 
 enum ExportOutcome<'f> {
     Linked(ExportSummary<'f>),
-    Replayed,
     Overlay(EmittedOverlay),
 }
 
@@ -1001,7 +908,6 @@ fn export_program_core<'f>(
     started_at: bstd::clock::Instant,
     phases: &mut Phases,
     watch: &(dyn blaze_screen::Watch + Sync),
-    capture: Option<ExportCapture<'_>>,
     output_mode: ExportOutputMode<'_>,
 ) -> Result<ExportOutcome<'f>, CliError> {
     let (frame, heap) = (standing.frame, standing.heap);
@@ -1226,47 +1132,6 @@ fn export_program_core<'f>(
     let persisted_pgo = load_export_pgo(lent, build_shape, prefetched_ext_pgo.as_deref(), &mut dep_typed_program, heap)?;
     drop(prefetched_ext_pgo);
     let closed_crates_digest = crate::test_cache::closed_crates_digest_of_list(&builder, list, &ids, &standing.tools, heap.alloc());
-    let (replay, bundle_dir) = match capture {
-        Some(ExportCapture::Replay(replay)) => (Some(replay), None),
-        Some(ExportCapture::Stream(dir)) => (None, Some(dir)),
-        None => (None, None),
-    };
-    let replay = replay.filter(|_| native_export.image.is_none()
-        && native_export.exports.is_empty()
-        && native_export.items.is_empty()
-        && native_export.inits.is_empty()
-        && cfg!(unix));
-    let pending_replay = if let (Some(replay), ExportOutputMode::Link { incremental_layout, .. }) = (replay, &output_mode) {
-        let lto_mode_byte: u8 = match lto_mode {
-            blaze_api::LtoMode::Thin => 0,
-            blaze_api::LtoMode::Full => 1,
-        };
-        // Older receipts could contain another build's output from an unlocked full link.
-        let mut frozen = blaze_ids::Hasher::new("blaze-cli git replay export inputs 3");
-        frozen
-            .update(today.certificate.bytes())
-            .update(&closed_crates_digest)
-            .update(&build_shape.0)
-            .update(&[u8::from(incremental_layout.enabled), lto_mode_byte])
-            .update(&incremental_layout.min_slot_cap.to_le_bytes())
-            .update(&incremental_layout.overflow_pool_bytes.to_le_bytes())
-            .opt_part(persisted_pgo.as_ref().map(ResolvedBpg1::as_slice));
-        let frozen = frozen.finish().0;
-        match replay.probe(&frozen) {
-            ReplayVerdict::Hit(key, receipt) => {
-                crate::check_cancelled()?;
-                let output = link::LockedOutput::acquire(cx, fs, output_path, heap)?;
-                if replay.materialize(&receipt, std::path::Path::new(output.path())) {
-                    return Ok(ExportOutcome::Replayed);
-                }
-                Some((replay, key, frozen))
-            }
-            ReplayVerdict::Miss(key) => Some((replay, key, frozen)),
-            ReplayVerdict::Bypass(_) => None,
-        }
-    } else {
-        None
-    };
     let export_verified_id = blaze_ids::ContentId::of(EXPORT_VERIFIED_DOMAIN, &today.name.id().0);
     let mut verified = crate::test_cache::VerifiedCache::new(heap.alloc());
     verified
@@ -1749,17 +1614,6 @@ fn export_program_core<'f>(
     };
     phases.mark_cx(cx, "export_io", frame);
     let link_ns = phases.since(link_began);
-    // Read our own published bytes before another writer can replace the executable.
-    if let Some((replay, key, frozen)) = pending_replay {
-        replay.store_build(key, std::path::Path::new(linked.output.path()), &frozen);
-    }
-    let stream = match bundle_dir {
-        Some(dir) => {
-            let dir: &'f str = frame.alloc_str(dir);
-            Some((dir, linked.output.snapshot(cx, fs, frame, heap)?))
-        }
-        None => None,
-    };
     drop(linked.output);
     let phase_times = ExportPhaseTimes {
         front_ns,
@@ -1814,7 +1668,6 @@ fn export_program_core<'f>(
     };
     Ok(ExportOutcome::Linked(ExportSummary {
         output: output_path,
-        stream,
         exported: linked.exported,
         data_count,
         tls_count,

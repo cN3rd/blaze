@@ -13,8 +13,6 @@ pub mod cli_util;
 pub mod guarded;
 pub mod sibling;
 
-#[cfg(feature = "auth")]
-pub mod auth;
 pub mod entry;
 pub mod env_files;
 pub mod home;

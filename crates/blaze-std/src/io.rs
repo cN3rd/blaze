@@ -66,7 +66,6 @@ use crate::{
     disk::{Disk, DiskCounts},
     env::{Env, Vars},
     fs::Fs,
-    gpu::Gpu,
     host::{Exit, Host, HostFacts},
     hosted::SimHost,
     keys::Keys,
@@ -1336,19 +1335,6 @@ impl Io {
         self.net().ok_or(Missing { capability: "net" })
     }
 
-    /// The graphics device, if this world has one: a native macOS world does; the simulation
-    /// and other targets do not yet ([`Gpu`], a placeholder until the GPU plan's device).
-    pub fn gpu(&self) -> Option<Gpu> {
-        let native = self.world().lock().driver.sim().is_none();
-        Gpu::offered(native)
-    }
-
-    /// The graphics device, which `main` requires (a whole `gpu` grant): refused by name where
-    /// the world has none (the simulation, and every target but native macOS for now).
-    pub fn need_gpu(&self) -> Result<Gpu, Missing> {
-        self.gpu().ok_or(Missing { capability: "gpu" })
-    }
-
     /// The terminal as a device, if the host offers one (the simulation does).
     pub fn term(&self) -> Option<Term> {
         self.capability(|it| it.term, Term::new)
@@ -1533,19 +1519,6 @@ impl Io {
 
     pub fn need_notify(&self) -> Result<Notify, Missing> {
         self.notify().ok_or(Missing { capability: "notify" })
-    }
-
-    /// Requests the host makes for the program, if it offers that (a wasm worker's `fetch`;
-    /// today the simulation's routes alone). A program that has a `Net` makes its own with
-    /// [`Http::over`]. Behind bstd's `net` feature.
-    #[cfg(feature = "requests")]
-    pub fn http(&self) -> Option<crate::requests::Http> {
-        self.offered(|it| it.http).then(|| crate::requests::Http::host(self.clone()))
-    }
-
-    #[cfg(feature = "requests")]
-    pub fn need_http(&self) -> Result<crate::requests::Http, Missing> {
-        self.http().ok_or(Missing { capability: "http" })
     }
 
     /// Streams the host carries for the program, if it offers that (a browser's WebTransport;

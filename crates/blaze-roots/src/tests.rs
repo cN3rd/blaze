@@ -29,7 +29,7 @@ fn double_stars_are_wildcards_only_outside_escapes_and_classes() {
         assert!(glob.matches(path), "{pattern} against {name}");
     }
     for pattern in [r"\\**", r"\***", "[**]**", "[]**]x**", "[a-z]**"] {
-        assert_eq!(Glob::new(pattern), Err(crate::GlobError::MixedDoubleStar));
+        assert!(matches!(Glob::new(pattern), Err(crate::GlobError::MixedDoubleStar)));
     }
 }
 
@@ -37,12 +37,28 @@ fn double_stars_are_wildcards_only_outside_escapes_and_classes() {
 fn anchored_globs_agree_with_path_patterns_at_component_boundaries() {
     for pattern in ["*", "*é", "*/x", "*é/x", "**/é", "**/é/x", "**", "é/x"] {
         let Ok(glob) = Glob::new(pattern) else { panic!("invalid glob {pattern}") };
-        let Ok(oracle) = blaze_glob::path::PathPattern::new(pattern) else { panic!("invalid pattern {pattern}") };
+        let Ok(oracle) = globset::GlobBuilder::new(pattern).literal_separator(true).backslash_escape(true).build() else { panic!("invalid pattern {pattern}") };
+        let oracle = oracle.compile_matcher();
         for name in ["", "x", "é", "aé", "é/x", "aé/x", "a/é", "a/é/x", "a/b/é/x", "a/b/x"] {
             let Ok(path) = RelPath::new(name, 64) else { panic!("invalid path {name}") };
-            assert_eq!(glob.matches(path), oracle.matches(name), "{pattern} against {name}");
+            assert_eq!(glob.matches(path), !name.is_empty() && oracle.is_match(name), "{pattern} against {name}");
         }
     }
+}
+
+#[test]
+fn path_globs_keep_separator_case_and_trailing_globstar_rules() {
+    let path = |name| RelPath::new(name, 256).expect("valid relative path");
+    let Ok(single) = Glob::new("src/*.rs") else { panic!("valid glob") };
+    assert!(single.matches(path("src/main.rs")));
+    assert!(!single.matches(path("src/nested/main.rs")));
+    assert!(!single.matches(path("SRC/main.rs")));
+
+    let Ok(recursive) = Glob::new("src/**") else { panic!("valid globstar") };
+    assert!(!recursive.matches(path("src")));
+    assert!(recursive.matches(path("src/nested/main.rs")));
+    assert!(recursive.reaches(path("src/nested")));
+    assert!(!recursive.reaches(path("other")));
 }
 
 fn heap() -> Alloc<'static> {
@@ -325,16 +341,13 @@ fn globs_match_by_segments() {
     assert!(!g.matches(path("other/lib.rs")));
     assert!(g.reaches(path("src/a")));
     assert!(!g.reaches(path("other")));
-    assert_eq!(Glob::new("a**"), Err(crate::GlobError::MixedDoubleStar));
-    assert_eq!(Glob::new("../x"), Err(crate::GlobError::NotRelative));
-    // The language is blaze-glob's path patterns: a class, and a class never closed refused.
+    assert!(matches!(Glob::new("a**"), Err(crate::GlobError::MixedDoubleStar)));
+    assert!(matches!(Glob::new("../x"), Err(crate::GlobError::NotRelative)));
+    // Classes match path components; an unclosed class is refused.
     let Ok(class) = Glob::new("src/[ab].rs") else { panic!("invalid class glob") };
     assert!(class.matches(path("src/b.rs")));
-    assert_eq!(
-        Glob::new("src/[ab.rs"),
-        Err(crate::GlobError::Pattern(blaze_glob::path::PathPatternError::UnclosedClass { at: 4 }))
-    );
-    assert_eq!(Glob::new(""), Err(crate::GlobError::Pattern(blaze_glob::path::PathPatternError::Empty)));
+    assert!(matches!(Glob::new("src/[ab.rs"), Err(crate::GlobError::Pattern(_))));
+    assert!(matches!(Glob::new(""), Err(crate::GlobError::Empty)));
 }
 
 #[test]

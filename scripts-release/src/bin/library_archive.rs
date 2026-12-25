@@ -775,7 +775,7 @@ fn verify_selftest() -> Result<(), String> {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  blaze-v0.1-z\n",
         "{}  blaze-v0.1-z.gz\n",
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  sysroot-v0.1-a.bzex01\n",
-    ), blaze_hex::Hex(&blaze_sha256::digest(gzip)));
+    ), blaze_hex::Hex(&<sha2::Sha256 as sha2::Digest>::digest(gzip)));
     let want_b3 = format!(concat!(
         "{}  blaze-v0.1-z.gz\n",
         "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  sysroot-v0.1-a.bzex01\n",
@@ -859,7 +859,7 @@ mod tests {
         fs::write(tmp.join("blaze-v0.1-z.gz"), b"asset").expect("asset");
         let (sha, b3, count) = write_sums(tmp.path()).expect("sums");
         assert_eq!(count, 2);
-        let expected = format!("{}  {name}", blaze_hex::Hex(&blaze_sha256::digest(b"library")));
+        let expected = format!("{}  {name}", blaze_hex::Hex(&<sha2::Sha256 as sha2::Digest>::digest(b"library")));
         assert!(fs::read_to_string(&sha).expect("SHA256SUMS").lines().any(|row| row == expected.as_str()));
         assert!(!fs::read_to_string(b3).expect("B3SUMS").contains(name.as_str()));
         fs::write(tmp.join(format!("{name}.sha256")), format!("{}  {name}\n", "0".repeat(64))).expect("sidecar");

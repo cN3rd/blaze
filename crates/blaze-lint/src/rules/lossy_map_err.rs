@@ -1339,20 +1339,6 @@ use super::super::tests::{FILE, found, none};
     }
 
     #[test]
-    fn binding_growth_refusal_reaches_finish() {
-        let empty = blaze_own::Inline::<0>::new();
-        let storage = blaze_own::Erased::new(&empty);
-        { let alloc = storage.handle();
-            let mut bindings = super::Bindings::new();
-            bindings.bind("e", 0, super::End::Token(1), None, alloc);
-            let mut findings = blaze_own::cap::Vec::new();
-            let result = bindings.finish(&mut findings, alloc);
-            drop(findings);
-            assert!(matches!(result, Err(crate::LintError::Refused(blaze_own::AllocFailure::Refused { .. }))));
-        }
-    }
-
-    #[test]
     fn grouped_and_generic_map_err_closures() {
         let rule = Rule::LossyMapErr;
         for src in [

@@ -225,7 +225,7 @@ pub(super) fn status_files(link: bool) -> std::vec::Vec<(std::string::String, st
     let body = format!("tree {tree}\nauthor A <a@b> 1 +0000\ncommitter A <a@b> 1 +0000\n\nfixture\n");
     let alloc = blaze_own::testing::heap().alloc();
     let mut object = blaze_own::Vec::new_in(alloc);
-    blaze_deflate::zlib(format!("commit {}\0{body}", body.len()).as_bytes(), blaze_deflate::Level::Fast, alloc, &mut object).unwrap();
+    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::ZlibEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(format!("commit {}\0{body}", body.len()).as_bytes())?; object.extend_from_slice(&encoder.finish()?); Ok(()) })().unwrap();
     vec![
         (".git/HEAD".into(), format!("{commit}\n").into_bytes()),
         (format!(".git/objects/{}/{}", &commit[..2], &commit[2..]), object.to_vec()),

@@ -5,7 +5,7 @@
 
 use blaze_own::cap::{BrandedVec, Vec as CapVec};
 use blaze_own::{Alloc, BTreeMap, BrandedAlloc, DropWith, LinearGuard, String, Vec, replace_linear, take_option};
-use blaze_semver::{Limits as VersionLimits, Version, VersionReq};
+use semver::{Version, VersionReq};
 use blaze_toml::{Document, Item, Kind, Limits, Origin};
 use edition::PackageEdition;
 
@@ -13,7 +13,7 @@ use super::meta::{AUTHORS, LICENSE_FILE, META_KEYS, README};
 use super::{DepKind, ExtraKind, Feature, LayoutError, ManifestId, Span, Text};
 
 type It<'d, 't, 'id> = Item<'d, 't, 'id>;
-type Release<'a> = (Text<'a>, Version<Alloc<'a>>);
+type Release<'a> = (Text<'a>, Version);
 
 /// Keep partially parsed rows owned across every validation exit.
 fn pending_rows<'a, T>(alloc: Alloc<'a>) -> CapVec<T> {
@@ -68,19 +68,27 @@ impl Drop for RawWorkspace<'_> {
     }
 }
 
-fn exclusion_pattern<'p, 'a>(pattern: &'p str, at: Span) -> Result<blaze_glob::PathPattern<'p>, LayoutError<'a>> {
-    use blaze_glob::PathPatternError;
-    blaze_glob::PathPattern::new(pattern).map_err(|error| LayoutError::Expected {
-        at,
-        key: "workspace.exclude",
-        kind: match error {
-            PathPatternError::Empty => "a nonempty path pattern",
-            PathPatternError::UnclosedClass { .. } => "a pattern with a closing `]` for each character class",
-            PathPatternError::UnknownClass { .. } => "a pattern with known POSIX character classes",
-            PathPatternError::TrailingEscape { .. } => "a pattern without a trailing escape",
-            PathPatternError::SlashInToken { .. } => "a pattern with unescaped slashes outside character classes",
-        },
-    })
+fn exclusion_pattern<'a>(pattern: &str, at: Span) -> Result<globset::GlobMatcher, LayoutError<'a>> {
+    if pattern.is_empty() {
+        return Err(LayoutError::Expected { at, key: "workspace.exclude", kind: "a nonempty path pattern" });
+    }
+    globset::GlobBuilder::new(pattern).literal_separator(true).backslash_escape(true).case_insensitive(false)
+        .build().map(|glob| glob.compile_matcher()).map_err(|error| LayoutError::Expected {
+            at,
+            key: "workspace.exclude",
+            kind: match error.kind() {
+                globset::ErrorKind::UnclosedClass => "a pattern with a closing `]` for each character class",
+                globset::ErrorKind::DanglingEscape => "a pattern without a trailing escape",
+                globset::ErrorKind::InvalidRange(_, _) => "a character class with ordered bounds",
+                globset::ErrorKind::InvalidRecursive
+                | globset::ErrorKind::UnopenedAlternates
+                | globset::ErrorKind::UnclosedAlternates
+                | globset::ErrorKind::NestedAlternates
+                | globset::ErrorKind::TooManyNestedAlternates
+                | globset::ErrorKind::Regex(_) => "a valid path pattern",
+                _ => "a valid path pattern",
+            },
+        })
 }
 
 impl<'a> RawWorkspace<'a> {
@@ -105,7 +113,7 @@ impl<'a> RawWorkspace<'a> {
                         let tail = dir.strip_prefix(base).ok_or_else(invalid)?.trim_start_matches('/');
                         let direct = subtree.strip_suffix("/**").ok_or_else(invalid)?;
                         // A trailing `/**` requires at least one more segment.
-                        if exclusion_pattern(direct, *at)?.matches(tail) || exclusion_pattern(subtree, *at)?.matches(tail) {
+                        if exclusion_pattern(direct, *at)?.is_match(tail) || exclusion_pattern(subtree, *at)?.is_match(tail) {
                             excluded = true;
                             break;
                         }
@@ -361,7 +369,7 @@ pub(super) struct RawDep<'a> {
     pub package: Option<Text<'a>>,
     pub version: Option<Text<'a>>,
     /// A path dependency's parsed constraint, shared by all inheriting members.
-    pub requirement: Option<VersionReq<Alloc<'a>>>,
+    pub requirement: Option<VersionReq>,
     pub path: Option<Text<'a>>,
     pub git: Option<(Text<'a>, GitRef<'a>)>,
     pub registry: Option<Text<'a>>,
@@ -677,7 +685,7 @@ impl<'s, 'a> Reader<'s, 'a> {
 
     fn release(&self, item: It<'_, '_, '_>, key: &'static str) -> Result<Release<'a>, LayoutError<'a>> {
         let text = self.text(item, key)?;
-        let version = Version::parse_in(&text, VersionLimits::CARGO, self.alloc)
+        let version = Version::parse(&text)
             .map_err(|error| super::invalid_version(self.line(item), key, error))?;
         Ok((text, version))
     }
@@ -992,7 +1000,7 @@ impl<'s, 'a> Reader<'s, 'a> {
         let version = if shorthand { Some(dep) } else { dep.get("version") };
         let requirement = if let Some(item) = version {
             let text = self.text(item, "version")?;
-            let req = VersionReq::parse_in(&text, VersionLimits::CARGO, self.alloc)
+            let req = VersionReq::parse(&text)
                 .map_err(|error| super::invalid_version(self.line(item), "version", error))?;
             raw.version = Some(text);
             Some(req)
@@ -1206,13 +1214,13 @@ mod tests {
         for (header, field) in [("[package]\nname = 'p'", "package.version"), ("[workspace.package]", "workspace.package.version")] {
             for bad in ["", "1.2", "01.2.3", "18446744073709551616.0.0", "1.2.3-01", "1.2.3+"] {
                 let text = format!("{header}\nversion = '{bad}'");
-                assert!(matches!(parse(&text), Err(LayoutError::Expected { key, .. }) if key == field), "{text}");
+                assert!(matches!(parse(&text), Err(LayoutError::Semver { key, .. }) if key == field), "{text}");
             }
             assert!(parse(&format!("{header}\nversion = '1.2.3-alpha.1+001'")).is_ok());
         }
         for bad in ["''", "'==1'", "{ version = '>=1, ' }", "{ version = '18446744073709551616' }"] {
             let text = format!("[package]\nname = 'p'\n[dependencies]\nx = {bad}");
-            assert!(matches!(parse(&text), Err(LayoutError::Expected { key: "version", .. })), "{text}");
+            assert!(matches!(parse(&text), Err(LayoutError::Semver { key: "version", .. })), "{text}");
         }
     }
 

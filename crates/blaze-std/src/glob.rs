@@ -1,7 +1,7 @@
 //! Unix shell glob matching (`Pattern`, `GlobSet`) and capability-confined directory globbing
 //! (`glob_dir`) over [`crate::fs::Dir`].
 //!
-//! Re-exports [`blaze_glob::Pattern`] (O(t * n) non-backtracking matcher — one home, rule 30) and
+//! Uses the upstream [`glob::Pattern`] matcher and
 //! adds:
 //! - [`GlobSet`]: multi-pattern include/exclude matching (`!pattern` negation rules, last match
 //!   wins, like `.gitignore` / `Bun.Glob` sets).
@@ -13,7 +13,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-pub use blaze_glob::{Pattern, PatternError, Refusal};
+pub use glob::{Pattern, PatternError};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Vec, cap};
 
 use crate::{
@@ -25,18 +25,18 @@ use crate::{
 /// A set of include/exclude glob rules evaluated in order (last matching rule wins, or any
 /// include matches if no exclude overrides it).
 #[derive(Debug)]
-pub struct GlobSet<'a, A: Allocator> {
-    rules: Vec<GlobRule<'a, A>, A>,
+pub struct GlobSet<A: Allocator> {
+    rules: Vec<GlobRule, A>,
 }
 
 #[derive(Debug)]
-struct GlobRule<'a, A: Allocator> {
-    pattern: Pattern<'a, A>,
+struct GlobRule {
+    pattern: Pattern,
     exclude: bool,
 }
 
 /// Error returned while compiling a [`GlobSet`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum GlobSetError {
     Pattern { index: usize, error: PatternError },
     Alloc(AllocFailure),
@@ -44,7 +44,7 @@ pub enum GlobSetError {
 
 impl fmt::Display for GlobSetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             GlobSetError::Pattern { index, error } => {
                 write!(f, "bstd::glob: pattern #{index}: {error}")
             }
@@ -55,9 +55,9 @@ impl fmt::Display for GlobSetError {
 
 impl core::error::Error for GlobSetError {}
 
-impl<'a, A: Allocator + Copy> GlobSet<'a, A> {
+impl<A: Allocator + Copy> GlobSet<A> {
     /// Compile a slice of glob patterns. Patterns starting with `!` are exclusion rules.
-    pub fn new(patterns: &[&'a str], alloc: A) -> Result<Self, GlobSetError> {
+    pub fn new(patterns: &[&str], alloc: A) -> Result<Self, GlobSetError> {
         let mut rules = Vec::new_in(alloc);
         for (index, &raw) in patterns.iter().enumerate() {
             let (exclude, body) = match raw.strip_prefix('!') {
@@ -65,7 +65,7 @@ impl<'a, A: Allocator + Copy> GlobSet<'a, A> {
                 None => (false, raw),
             };
             let pattern =
-                Pattern::new_in(body, alloc).map_err(|error| GlobSetError::Pattern { index, error })?;
+                Pattern::new(body).map_err(|error| GlobSetError::Pattern { index, error })?;
             rules.push(GlobRule { pattern, exclude });
         }
         Ok(Self { rules })
@@ -111,10 +111,10 @@ impl core::error::Error for GlobDirError {}
 
 /// Walk `dir` iteratively (zero recursion, bounded by `max_entries`) using `Dir::own_entries` and
 /// `Dir::entries`, returning all relative [`Path`]s matching `pattern` in sorted lexicographic order.
-pub fn glob_dir<P: Rights, A: Allocator + Copy>(
+pub fn glob_dir<P: Rights>(
     cx: &Cx,
     dir: &Dir<P>,
-    pattern: &Pattern<'_, A>,
+    pattern: &Pattern,
     max_entries: usize,
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<Path>, GlobDirError> {
@@ -197,7 +197,7 @@ mod tests {
         root.publish(&cx, &Path::new("README.md").expect("p"), Content::bytes(b""), Durable::No)
             .expect("write");
 
-        let pat = Pattern::new_in("**/*.rs", h.alloc()).expect("pat");
+        let pat = Pattern::new("**/*.rs").expect("pat");
         let alloc = h.alloc();
         let found = { glob_dir(&cx, &root, &pat, 1024, alloc) }.expect("walk");
         let found = found;

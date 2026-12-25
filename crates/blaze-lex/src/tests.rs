@@ -383,7 +383,7 @@ fn every_path_is_the_same_on_a_sample_of_the_trees() -> Result<(), String> {
 
 #[test]
 fn shared_byte_scanner_preserves_tokens_and_newline_offsets() {
-    use blaze_memchr::simd::{count_newlines_with_stats, is_hardware_simd_active, simd_width};
+    use crate::simd::{count_newlines_with_stats, is_hardware_simd_active, simd_width};
 
     let expected_backend = if cfg!(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little")) {
         "neon-16"

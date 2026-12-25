@@ -5577,7 +5577,7 @@ mod reach_shard_tests {
         let clock = io.need_clock().expect("clock");
         let err = io.need_err().expect("stderr");
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 41 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
 
         // 4 shards of REACH_SHARD_PAGES (2,048 pages total).
         let total_pages = REACH_SHARD_PAGES * 4;
@@ -5657,7 +5657,7 @@ mod reach_shard_tests {
         let clock = io.need_clock().expect("clock");
         let err = io.need_err().expect("stderr");
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 43 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
 
         let shard_count = 16usize;
         let total_pages = REACH_SHARD_PAGES * shard_count;
@@ -5795,7 +5795,7 @@ mod reach_shard_tests {
         let erased = blaze_own::Erased::new(frame);
 
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 47 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
         let tools = Tools([Tool(ContentId([9; 32])); blaze_drive::key::KINDS]);
         let phase = Phase::new(Stage::Bodies, 0);
 
@@ -5975,7 +5975,7 @@ mod reach_shard_tests {
 
         // Reopen store after GC and verify every single row & radix shard of v2 decodes cleanly!
         let lent2 = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 48 }, heap.alloc()).expect("reopen after gc");
-        let mut store2 = CommandStore::new(&cx, &lent2, false, 0, None, clock, &err, erased.handle()).expect("store2");
+        let mut store2 = CommandStore::new(&cx, &lent2, false, 0, clock, &err, erased.handle()).expect("store2");
         let (decoded_v2, root_v2) = load_answer(&cx, &mut store2, enc_v2.root, alloc).expect("store read").expect("radix answer survives gc");
         assert!(root_v2.is_radix());
         assert_eq!(decoded_v2.answer.rows.len(), 200, "all 200 rows survived GC");
@@ -6025,7 +6025,7 @@ mod reach_shard_tests {
         let frame = cx.frame();
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 53 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
         let tools = Tools([Tool(ContentId([7; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::ToolchainId([2; 32]);
         let journal = crate::journal_sweep::take(&cx, &fs, &wt_a_dir, home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
@@ -6166,7 +6166,7 @@ mod reach_shard_tests {
         drop(loaded);
         drop(store);
         unroot_checkout(&lent, "/wt_a", frame).expect("unroot wt_a");
-        let mut store2 = CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("store2");
+        let mut store2 = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("store2");
         assert_eq!(read_base_aux(&mut store2, slot_prefix.as_str(), frame).expect("slot aux"), BaseAux::default());
         assert_eq!(read_base_aux(&mut store2, wt_b_root.as_str(), frame).expect("wt_b aux after clean"), aux);
     }
@@ -6198,7 +6198,7 @@ mod reach_shard_tests {
         let frame = cx.frame();
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 71 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("command store");
         let empty = Kept::new_in(alloc);
         let enc = pages::encode_at_bits(&empty, 1, alloc);
         for (k, b) in enc.puts.iter() {
@@ -6278,7 +6278,7 @@ mod reach_shard_tests {
         // wait: content pages are `0..32768`, so reach shards `0x00..0x3f` hold content pages and
         // `0x40..0x7f` hold readers pages!). Add readers edges so shard `0x4a` has a live page.
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 89 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
         let payload = blaze_drive::key::content_key(b"radix-evict-payload");
         store.put(&cx, payload, b"radix-evict-payload").expect("put payload");
         let mut cold = Kept::new_in(alloc);
@@ -6415,7 +6415,7 @@ mod reach_shard_tests {
         let lent2 = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 90 }, heap.alloc()).expect("reopen");
         let _ = lent2.compact_foreground(32).expect("compact swept 4a..7f");
         lent2.commit().expect("commit compact");
-        let mut store2 = CommandStore::new(&cx2, &lent2, false, 0, None, clock, &err, erased2.handle()).expect("store2");
+        let mut store2 = CommandStore::new(&cx2, &lent2, false, 0, clock, &err, erased2.handle()).expect("store2");
 
         // `big` pointer and `big.answer` (with all 256 radix leaf shards) survived compaction,
         // while shard 0x4a's pages and `beside_key`s were swept!
@@ -6533,7 +6533,7 @@ mod reach_shard_tests {
         let frame = cx.frame();
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 88 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
         let toolchain = blaze_toolchain::ToolchainId([2; 32]);
         let tools = Tools([Tool(ContentId([7; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new_in(frame);
@@ -6731,7 +6731,7 @@ mod reach_shard_tests {
         let frame = cx.frame();
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 59 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
         let tools = Tools([Tool(ContentId([9; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::ToolchainId([3; 32]);
         let journal = crate::journal_sweep::take(&cx, &fs, &wt_a_dir, home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
@@ -6895,7 +6895,7 @@ mod reach_shard_tests {
         let frame = cx.frame();
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 91 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
         let toolchain = blaze_toolchain::ToolchainId([4; 32]);
         let tools = Tools([Tool(ContentId([5; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new_in(frame);
@@ -7211,7 +7211,7 @@ mod reach_shard_tests {
         let frame = cx.frame();
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 92 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("store");
         let toolchain = blaze_toolchain::ToolchainId([1; 32]);
         let target = crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin);
         let tools = Tools([Tool(ContentId([31; 32])); blaze_drive::key::KINDS]);
@@ -7327,7 +7327,7 @@ mod reach_shard_tests {
         //    `rec_old` is genuinely swept from the store!
         {
             let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 93 }, heap.alloc()).expect("store");
-            let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("store");
+            let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("store");
             store.toolchain_crates(&[tc_old_subject, tc_new_subject]);
             let old_bytes = test_scope_record(tc_old, &[], alloc);
             store.put(&cx, rec_old, &old_bytes).expect("put old scope");
@@ -7414,7 +7414,7 @@ mod reach_shard_tests {
             let frame2 = cx2.frame();
             let erased2 = blaze_own::Erased::new(frame2);
             let lent2 = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 95 }, heap.alloc()).expect("reopen2");
-            let mut store2 = CommandStore::new(&cx2, &lent2, false, 0, None, clock.clone(), &err, erased2.handle()).expect("store2");
+            let mut store2 = CommandStore::new(&cx2, &lent2, false, 0, clock.clone(), &err, erased2.handle()).expect("store2");
             store2.toolchain_crates(&[tc_old_subject, tc_new_subject]);
             let child = Key(ContentId::of("tc new expansion", b"expansion"));
             store2.put(&cx2, child, b"expansion").expect("put expansion");
@@ -7486,7 +7486,7 @@ mod reach_shard_tests {
         let erased = blaze_own::Erased::new(frame);
         let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 1 }, heap.alloc()).expect("open");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("store");
 
         let tools = Tools([Tool(ContentId([1; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::PINNED;
@@ -7629,7 +7629,7 @@ mod reach_shard_tests {
             kept.answer.serial = Gen(1);
             {
                 let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 97 }, heap.alloc()).expect("store");
-                let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+                let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
                 store.put(&cx, Key(ir.0), &air).expect("AIR");
                 store.put(&cx, expansion, &expansions[0].1).expect("expansion");
                 for (name, stage) in [(sig, Stage::Heads), (body, Stage::Bodies), (scope, Stage::Names)] {
@@ -7793,7 +7793,7 @@ mod reach_shard_tests {
             let _ = lent.compact_foreground(32).expect("compact");
             lent.commit().expect("commit compaction");
             assert!(lent.tag_of(&blaze_cas::Key(junk.0)).expect("probe").is_none(), "GC must sweep the control");
-            let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("command store");
+            let mut store = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("command store");
             let loaded = if scoped {
                 open_named_base(&cx, &mut store, &lent, second.as_str(), ReachCheck::Sharded(second.as_str()), &tools, None, true, alloc, frame)
             } else {

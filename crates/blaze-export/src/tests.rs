@@ -3226,7 +3226,7 @@ fn export_dylib_macos_and_linux_exports_func_and_static() -> TestResult {
         for page in 0..n_slots {
             let from = page * sign::PAGE;
             let to = (from + sign::PAGE).min(sig_off);
-            let want = blaze_sha256::digest(&dylib_a[from..to]);
+            let want = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&dylib_a[from..to]));
             let slot_at = hash_off + page * sign::HASH;
             assert_eq!(&cd[slot_at..slot_at + sign::HASH], &want[..], "page {page} SHA-256 mismatch");
         }

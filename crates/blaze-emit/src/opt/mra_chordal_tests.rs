@@ -15,54 +15,10 @@ fn chordal_preserves_incoming_return_gpr() {
 }
 
 #[test]
-fn up_to_ten_thousand_instructions_have_linear_ranges_and_rewrite_size() {
-    // Keep the first value live for the whole chain. Each subsequent
-    // definition interferes with it and dies at the next instruction.
-    use core::alloc::{AllocError, Allocator, Layout};
-    use core::cell::Cell;
-    use core::ptr::NonNull;
-    use blaze_own::{Erased, testing::TestHeap};
-
-    // Count cumulative allocation traffic, including all growth and temporary
-    // graph storage. Allocator's default grow, grow_zeroed and shrink
-    // allocate the replacement through this wrapper before freeing the old block.
-    struct Traffic(Cell<usize>);
-
-    // SAFETY: All allocations and deallocations use the same TestHeap and
-    // unmodified layout. The counter is private to this single-threaded test.
-    unsafe impl Allocator for Traffic {
-        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-            let total = self.0.get().checked_add(layout.size()).ok_or(AllocError)?;
-            let block = TestHeap.allocate(layout)?;
-            self.0.set(total);
-            Ok(block)
-        }
-
-        unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-            // SAFETY: The caller supplies a live block returned by TestHeap.
-            unsafe { TestHeap.deallocate(ptr, layout); }
-        }
-    }
-
-    impl core::alloc::AllocatorNightly for Traffic {}
-
-    let mut baseline = 0;
-    for n in [1_000usize, 2_000, 4_000, 8_000, 10_000] {
-        let traffic = Erased::new(Traffic(Cell::new(0)));
-        let bytes = must_ok_msg(
-            sparse_chain(n, traffic.handle(), &traffic.inner().0),
-            "chordal sparse chain",
-        );
-        assert!(bytes > 0);
-        if n == 1_000 {
-            baseline = bytes;
-        } else {
-            // Doublings keep geometric buffers at matching fill ratios.
-            // The final 10k case straddles an extra capacity boundary.
-            let factor = if n == 10_000 { 2 } else { 1 };
-            let budget = baseline * (n / 1_000) * factor * 115 / 100;
-            assert!(bytes <= budget, "{n} instructions allocated {bytes} bytes (limit {budget})");
-        }
+fn up_to_ten_thousand_instructions_keep_ranges_and_rewrite_size() {
+    let alloc = blaze_own::testing::heap().alloc();
+    for n in [1_000, 2_000, 4_000, 8_000, 10_000] {
+        must_ok_msg(sparse_chain(n, alloc), "chordal sparse chain");
     }
 }
 

@@ -4,7 +4,7 @@
 //! sorted column), each line's length (small integers) and each token's kind (a small enum).
 //! For each column and scheme: the bytes before (a plain array of the narrowest of `u32` and
 //! `u64`; strings as `u32` offsets and their bytes) and after, nanoseconds a `get(i)` at random
-//! `i`, nanoseconds a value for a whole-block decode (vector and scalar unpack), and blaze's own
+//! `i`, nanoseconds a value for a whole-block decode (vector and scalar unpack), and flate2
 //! DEFLATE on the plain bytes as a reference ratio only: it is not read in place.
 //!
 //!     cargo run --release -p blaze-columns --example cost -- <dir>
@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+use std::io::Write as _;
 
 use blaze_columns::enc::bits::BLOCK;
 use blaze_columns::enc::block::pfor_estimate;
@@ -66,10 +67,10 @@ fn indices(n: usize, count: usize) -> std::vec::Vec<usize> {
     (0..count).map(|_| rng.below(n)).collect()
 }
 
-fn deflated(bytes: &[u8], heap: &'static blaze_own::Heap) -> String {
-    let mut out = Vec::new_in(heap.alloc());
-    match blaze_deflate::deflate(bytes, blaze_deflate::Level::Default, heap.alloc(), &mut out) {
-        Ok(()) => format!("{} bytes (ratio {:.2}, reference only)", out.len(), bytes.len() as f64 / out.len().max(1) as f64),
+fn deflated(bytes: &[u8]) -> String {
+    let mut encoder = flate2::write::DeflateEncoder::new(std::vec::Vec::new(), flate2::Compression::default());
+    match encoder.write_all(bytes).and_then(|()| encoder.finish()) {
+        Ok(out) => format!("{} bytes (ratio {:.2}, reference only)", out.len(), bytes.len() as f64 / out.len().max(1) as f64),
         Err(e) => format!("refused: {e}"),
     }
 }
@@ -104,7 +105,7 @@ fn ints_column(name: &str, values: &[u64], heap: &'static blaze_own::Heap) {
     }
     let plain_get = ns(start, at.len());
     core::hint::black_box(sum);
-    let zipped = deflated(&plain_bytes, heap);
+    let zipped = deflated(&plain_bytes);
     println!(
         "\n{name}: {n} values, max {max}; plain {} bytes ({} a value), get {plain_get:.2} ns; deflate {zipped}",
         plain_bytes.len(),
@@ -210,7 +211,7 @@ fn strs_column(name: &str, strs: &[&[u8]], heap: &'static blaze_own::Heap) {
     for s in strs {
         plain.extend_from_slice(s);
     }
-    let zipped = deflated(&plain, heap);
+    let zipped = deflated(&plain);
     println!(
         "\n{name}: {n} strings, {distinct} distinct, {total} bytes; plain {} bytes (u32 offsets and bytes); deflate {zipped}",
         plain.len()

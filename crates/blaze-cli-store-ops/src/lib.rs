@@ -9,9 +9,7 @@ pub mod bin_shelf;
 pub mod bootstrap_tags;
 pub mod code_store;
 pub mod env_secret;
-pub mod git_replay;
 pub mod record_codec;
-pub mod remote_cas_client;
 pub mod singleflight;
 pub mod store_usage;
 

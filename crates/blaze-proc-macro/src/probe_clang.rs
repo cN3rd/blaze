@@ -876,7 +876,7 @@ impl HermeticClangProbe {
                 }
                 let clang_rel = bstd::path::Path::new(prog.shelf_path)
                     .map_err(|e| fail(own_fmt(format_args!("invalid shelf path `{}`: {e}", prog.shelf_path), alloc)))?;
-                let mut hasher = blaze_sha256::Sha256::new();
+                let mut hasher = crate::Sha256::new();
                 let exec = bstd::procs::hermetic::VerifiedExec::open_and_seal(
                     vcx,
                     &self.shelf_dir_cap,
@@ -1895,11 +1895,11 @@ use crate::TestValue as _;
         let raw_json = blaze_pins::CLANG_ANSWERS_JSON;
         let table = Table::parse(raw_json.as_bytes(), alloc).required("table parses");
         let flag_src: &[u8] = b"int main(void) { return 0; }";
-        let flag_sha = blaze_sha256::digest(flag_src);
+        let flag_sha = <[u8; 32]>::from(crate::sha256(flag_src));
         let mut flag_hex = [0; 64];
         let flag_hex = blaze_hex::encode_array_str(&flag_sha, &mut flag_hex);
         let family_src: &[u8] = b"#ifdef __clang__\n#pragma message \"clang\"\n#endif\n\n#ifdef __GNUC__\n#pragma message \"gcc\"\n#endif\n\n#ifdef __EMSCRIPTEN__\n#pragma message \"emscripten\"\n#endif\n\n#ifdef __VXWORKS__\n#pragma message \"VxWorks\"\n#endif\n";
-        let family_sha = blaze_sha256::digest(family_src);
+        let family_sha = <[u8; 32]>::from(crate::sha256(family_src));
         let mut family_hex = [0; 64];
         let family_hex = blaze_hex::encode_array_str(&family_sha, &mut family_hex);
 
@@ -1925,7 +1925,7 @@ use crate::TestValue as _;
                     let rel = {
                         super::placeholder_filename(s, alloc).as_str().to_owned()
                     };
-                    let sha = blaze_sha256::digest(bytes);
+                    let sha = <[u8; 32]>::from(crate::sha256(bytes));
                     spawned_args.push(format!("{out_dir}/{rel}"));
                     file_map.push((rel, sha, bytes));
                 } else if s.starts_with(c_tasks_probe::OUTPUT) {
@@ -1998,7 +1998,7 @@ use crate::TestValue as _;
         // because driver diagnostics get the requested `argv[0]` natively at launch.
         {
             let marker_src: &[u8] = b"clang-23: marker\n#pragma message \"clang\"\n";
-            let marker_sha = blaze_sha256::digest(marker_src);
+            let marker_sha = <[u8; 32]>::from(crate::sha256(marker_src));
             let marker_out = "/target/debug/build/marker-1/out";
             let marker_path = format!("{marker_out}/1detect_compiler_family.c");
             let marker_args = ["-E", marker_path.as_str()];
@@ -2100,7 +2100,7 @@ use crate::TestValue as _;
         let cache = CacheAdapter(&store);
         let pin = [7u8; 32];
         let src = b"int main(void) { return 0; }";
-        let sha = blaze_sha256::digest(src);
+        let sha = <[u8; 32]>::from(crate::sha256(src));
         let dig = |r: &str| (r == "flag_check.c").then_some(sha);
         let mut bytes = |r: &str| (r == "flag_check.c").then_some(src.as_slice());
 
@@ -2268,7 +2268,7 @@ use crate::TestValue as _;
             let pin_file = std::env::temp_dir().join(&pin_name);
             let pin_rel = bstd::path::Path::new(&pin_name).required("pin rel");
             std::fs::write(&pin_file, b"original-verified-bytes").required("write original");
-            let mut hashed = blaze_sha256::Sha256::new();
+            let mut hashed = crate::Sha256::new();
             let vex = bstd::procs::hermetic::VerifiedExec::open_and_seal(
                 &tmp_cx,
                 &tmp_dir,
@@ -2276,7 +2276,7 @@ use crate::TestValue as _;
                 |chunk| { hashed.update(chunk); },
             )
             .required("open_and_seal VerifiedExec");
-            assert_eq!(hashed.finish(), blaze_sha256::digest(b"original-verified-bytes"));
+            assert_eq!(hashed.finish(), crate::sha256(b"original-verified-bytes"));
             // In-place write AND atomic path replacement on disk cannot alter the sealed memfd.
             {
                 use std::io::Write as _;
@@ -3708,7 +3708,8 @@ use crate::TestValue as _;
     #[test]
     fn elf_inode_records_match_cold_hash_invalidate_on_mutation_and_scale_concurrently() {
         let alloc = blaze_own::testing::heap().alloc();
-        let rec_root = std::env::temp_dir().join(format!("blaze-cprobe-elfrec-{}", std::process::id()));
+        let rec_root = std::env::current_dir().required("test working directory")
+            .join(format!(".blaze-cprobe-elfrec-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&rec_root);
         std::fs::create_dir_all(&rec_root).required("create rec_root");
         let (io, rec_root_cap) = crate::record::native_world(&rec_root).required("rec native world");
@@ -3952,7 +3953,8 @@ use crate::TestValue as _;
         } else {
             b"/lib64/ld-linux-x86-64.so.2"
         };
-        let tmp_dir = std::env::temp_dir().join(format!("blaze-cprobe-mut-{}", std::process::id()));
+        let tmp_dir = std::env::current_dir().required("test working directory")
+            .join(format!(".blaze-cprobe-mut-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir).required("create tmp_dir");
         let tmp_dir_bytes = tmp_dir.to_str().required("utf8 tmp_dir").as_bytes();
@@ -4017,7 +4019,7 @@ use crate::TestValue as _;
         std::fs::write(&so_path, build_so(b"PAYLOAD_AAAA")).required("write so A");
 
         let hash_closure = |r: &bstd::procs::hermetic::RootReader, d: Option<&bstd::fs::Dir<bstd::fs::ReadWrite>>| -> [u8; 32] {
-            let mut h = blaze_sha256::Sha256::new();
+            let mut h = crate::Sha256::new();
             let ok = bstd::procs::hermetic::feed_nix_runtime_closure_with(
                 r,
                 d,

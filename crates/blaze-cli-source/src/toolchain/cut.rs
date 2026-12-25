@@ -53,11 +53,9 @@ const CUT_FRAME_RESERVE: usize = 1 << 30;
 const MAX_CRATE_ARCHIVE_BYTES: u64 = 128 << 20;
 /// Same archive cap as `usize` for in-memory buffer length checks.
 #[cfg(feature = "fetch")]
-const MAX_CRATE_ARCHIVE_USIZE: usize = 128 << 20;
 
 /// Maximum HTTP stream events per `.crate` download (bounded loop invariant).
 #[cfg(feature = "fetch")]
-const MAX_HTTP_EVENTS: usize = 1 << 20;
 
 /// Per-chunk and idle timeout for downloading a missing `.crate` archive.
 #[cfg(feature = "fetch")]
@@ -106,12 +104,6 @@ pub(super) struct CutWorkspaceRequest<'a> {
     pub(super) sources_dir: Option<&'a Path>,
     pub(super) cargo_home: Option<&'a Path>,
     pub(super) offline: bool,
-    #[cfg(feature = "fetch")]
-    pub(super) cert_file: Option<&'a str>,
-    #[cfg(feature = "fetch")]
-    pub(super) cert_dir: Option<&'a str>,
-    #[cfg(feature = "fetch")]
-    pub(super) heap: &'static blaze_own::Heap,
 }
 
 /// Complete, verified output produced by a workspace toolchain cut (or injectable test cutter).
@@ -172,14 +164,14 @@ impl<'f> AnswerDocs<'f> {
 /// Lazily initialized shared HTTPS driver reused across missing `.crate` downloads in one cut.
 struct CrateHttpClient {
     #[cfg(feature = "fetch")]
-    handle: Option<blaze_http::driver::Handle>,
+    agent: Option<ureq::Agent>,
 }
 
 impl CrateHttpClient {
     fn new() -> CrateHttpClient {
         CrateHttpClient {
             #[cfg(feature = "fetch")]
-            handle: None,
+            agent: None,
         }
     }
 
@@ -193,89 +185,25 @@ impl CrateHttpClient {
         req: &CutWorkspaceRequest<'_>,
     ) -> Result<Vec<u8>, CutError> {
         let url = format!("https://static.crates.io/crates/{name}/{name}-{version}.crate");
-        let shared = req.heap.shared();
-        if self.handle.is_none() {
-            let places = blaze_http::roots::Places {
-                cert_file: req.cert_file.map(std::ffi::OsStr::new),
-                cert_dir: req.cert_dir.map(std::ffi::OsStr::new),
-            };
-            let tls = blaze_http::roots::system(places, req.heap.alloc())
-                .map_err(|e| CutError::new(format!("{what}: TLS roots for {url}: {e}")))?;
-            let proxies = blaze_http::proxy_env::from_env(shared)
-                .map_err(|e| CutError::new(format!("{what}: HTTP proxy env for {url}: {e}")))?;
-            let config = blaze_http::Config {
-                proxies,
-                ..blaze_http::Config::new(blaze_http::ConfigOpts {
-                    tls,
-                    user_agent: "blaze-toolchain-ensure",
-                    timeout: CRATE_HTTP_TIMEOUT,
-                    alloc: shared,
-                })
-            };
-            let spawned = blaze_http::driver::Handle::spawn(blaze_http::Client::new(config), 2)
-                .map_err(|e| CutError::new(format!("{what}: HTTP driver spawn for {url}: {e}")))?;
-            self.handle = Some(spawned);
-        }
-        let Some(handle) = self.handle.as_ref() else {
-            return Err(CutError::new(format!("{what}: HTTP driver missing for {url}")));
-        };
-        let request = blaze_http::Request {
-            method: blaze_http::Method::Get,
-            url: blaze_own::String::from_str_in(&url, shared),
-            range: None,
-            headers: blaze_own::Vec::new_in(shared),
-            body: blaze_own::Vec::new_in(shared),
-            gzip: false,
-            most: MAX_CRATE_ARCHIVE_BYTES,
-            https_only: true,
-        };
-        let mut answer = handle.ask(request);
-        let mut saw_head = false;
-        let mut completed = false;
+        use std::io::Read as _;
+        let _ = req;
+        let agent = self.agent.get_or_insert_with(|| {
+            ureq::Agent::config_builder()
+                .https_only(true)
+                .user_agent("blaze-toolchain-ensure")
+                .timeout_global(Some(CRATE_HTTP_TIMEOUT))
+                .build()
+                .into()
+        });
+        let mut answer = agent.get(&url).call().map_err(|e| CutError::new(format!("{what}: GET {url} failed: {e}")))?;
         let mut archive = Vec::new();
-        for _ in 0..MAX_HTTP_EVENTS {
-            let next = answer
-                .next(CRATE_HTTP_TIMEOUT)
-                .map_err(|e| CutError::new(format!("{what}: downloading {url}: {e}")))?;
-            let Some(event) = next else {
-                return Err(CutError::new(format!(
-                    "{what}: HTTP driver stopped before completing {url}"
-                )));
-            };
-            match event {
-                blaze_http::Event::Head { status, .. } => {
-                    saw_head = true;
-                    if status != 200 {
-                        return Err(CutError::new(format!("{what}: GET {url} returned HTTP {status}")));
-                    }
-                }
-                blaze_http::Event::Body { bytes, .. } => {
-                    if !saw_head {
-                        return Err(CutError::new(format!(
-                            "{what}: received body before HTTP response head for {url}"
-                        )));
-                    }
-                    if archive.len().saturating_add(bytes.len()) > MAX_CRATE_ARCHIVE_USIZE {
-                        return Err(CutError::new(format!(
-                            "{what}: GET {url} exceeded {MAX_CRATE_ARCHIVE_BYTES} byte archive cap"
-                        )));
-                    }
-                    archive.extend_from_slice(bytes.as_slice());
-                }
-                blaze_http::Event::Done { .. } => {
-                    completed = true;
-                    break;
-                }
-                blaze_http::Event::Failed { error, .. } => {
-                    return Err(CutError::new(format!("{what}: GET {url} failed: {error}")));
-                }
-            }
-        }
-        if !completed {
-            return Err(CutError::new(format!(
-                "{what}: GET {url} exceeded {MAX_HTTP_EVENTS} stream events without completing"
-            )));
-        }
+        answer
+            .body_mut()
+            .with_config()
+            .limit(MAX_CRATE_ARCHIVE_BYTES)
+            .reader()
+            .read_to_end(&mut archive)
+            .map_err(|e| CutError::new(format!("{what}: downloading {url}: {e}")))?;
         let found = Digest::of(Algo::Sha256, &archive);
         if found.bytes() != expected_sha256 {
             return Err(CutError::new(format!(

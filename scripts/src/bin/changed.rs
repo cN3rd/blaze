@@ -607,7 +607,7 @@ struct RoutePlan {
 }
 
 const CANARY_CRATES: &[&str] = &[
-    "blaze-air", "blaze-regex-dfa",
+    "blaze-air",
     "blaze-ladder", "blaze-typeck", "blaze-borrow", "blaze-lir", "blaze-emit", "blaze-build",
     "blaze-zir", "blaze-scope", "blaze-ty", "blaze-solve", "blaze-consteval", "blaze-own",
 ];
@@ -968,7 +968,7 @@ fn selftest_route() -> Result<(), String> {
     let cases = [
         ("blaze-own", "lib.rs", true),
         ("blaze-air", "record.rs", true),
-        ("blaze-regex-dfa", "lib.rs", true),
+        ("blaze-typeck", "regex_dfa.rs", true),
         ("blaze-lir", "simplify.rs", true),
         ("blaze-emit", "arm64.rs", true),
         ("blaze-borrow", "lib.rs", true),

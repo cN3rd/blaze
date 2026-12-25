@@ -538,14 +538,36 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         }
         // Pop an idle prefix directly. Past a pinned entry, compact once in FIFO order,
         // even if dropping an evicted payload unwinds. The map owns the live entries.
-        let relay = self;
-        let mut scanned = 0usize;
+        struct Compact<'b, 'a, J, E, M: KeptEntry> {
+            relay: &'b mut Relay<'a, J, E, M>,
+            scanned: usize,
+        }
+        impl<J, E, M: KeptEntry> Drop for Compact<'_, '_, J, E, M> {
+            fn drop(&mut self) {
+                let relay = &mut self.relay;
+                let mut write = self.scanned;
+                for read in (0..self.scanned).rev() {
+                    if let Some(key) = relay.kept_order.get(read).copied().filter(|key| relay.entries.contains_key(key)) {
+                        write -= 1;
+                        if let Some(slot) = relay.kept_order.get_mut(write) {
+                            *slot = key;
+                        }
+                    }
+                }
+                for _ in 0..write {
+                    let _ = relay.kept_order.pop_front();
+                }
+            }
+        }
+        let mut compact = Compact { relay: self, scanned: 0 };
+        let relay = &mut *compact.relay;
+        let scanned = &mut compact.scanned;
         while relay.held > target {
-            let key = *relay.kept_order.get(scanned).ok_or(RelayError::Pool(PoolError::Capacity("eviction queue")))?;
+            let key = *relay.kept_order.get(*scanned).ok_or(RelayError::Pool(PoolError::Capacity("eviction queue")))?;
             let invalid = RelayError::InconsistentEntry(key);
             let id = relay.pool.find(key).ok_or(invalid)?;
             if relay.pinned(id) || !relay.pool.can_evict(id) {
-                scanned += 1;
+                *scanned += 1;
                 continue;
             }
             let blaze_own::btree::Entry::Occupied(entry) = relay.entries.entry(key) else {
@@ -554,12 +576,12 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
             let remaining = relay.held.checked_sub(entry.get().charge).ok_or(invalid)?;
             // Commit only after every lookup, and debit before the payload can unwind.
             relay.pool.evict_ready(id).ok_or(invalid)?;
-            if scanned == 0 {
+            if *scanned == 0 {
                 if relay.kept_order.pop_front() != Some(key) {
                     return Err(invalid);
                 }
             } else {
-                scanned += 1;
+                *scanned += 1;
             }
             let removed = entry.remove();
             relay.held = remaining;

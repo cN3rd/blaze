@@ -577,7 +577,7 @@ pub fn macho(file: &[u8]) -> Result<MachoFacts, CheckError> {
     let table = sign::hash_offset(signature_bytes, code.len(), text.file_size, true);
     field(table == Some(file_index("CS_CodeDirectory hashes", cd + hash_offset)?), "noncanonical ad-hoc signature", sig)?;
     for (page, (actual, expected)) in (0..slots).zip(code.chunks(sign::PAGE).zip(hashes.chunks_exact(sign::HASH))) {
-        if blaze_sha256::digest(actual) != expected {
+        if <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(actual)) != expected {
             return Err(CheckError::PageHash { page });
         }
     }

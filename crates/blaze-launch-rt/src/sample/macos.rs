@@ -21,7 +21,7 @@
 //! why, and sample/tests.rs resolves each at run time. The launcher is an arm64 process, not
 //! arm64e, so the registers `thread_get_state` gives carry no pointer signature.
 
-use blaze_own::{LinearGuard, SharedAlloc};
+use blaze_own::SharedAlloc;
 use core::ffi::{CStr, c_int};
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
@@ -33,6 +33,27 @@ use super::{Bounds, CodeRange, Direct, Pace, Plan, Regs, Rotation, SampleError, 
 
 /// A Mach port name (`mach_port_t`, `thread_act_t`).
 type Port = u32;
+
+struct ControlPort(Option<Port>);
+
+impl Drop for ControlPort {
+    fn drop(&mut self) {
+        if let Some(port) = self.0.take() {
+            super::register::record_leave(release_port(port, u32::MAX));
+        }
+    }
+}
+
+struct SuspendedPort(Option<Port>);
+
+impl Drop for SuspendedPort {
+    fn drop(&mut self) {
+        if let Some(port) = self.0.take() {
+            // SAFETY: the suspended thread must resume on unwind.
+            let _ = unsafe { thread_resume(port) };
+        }
+    }
+}
 
 /// `<mach/kern_return.h>`.
 const KERN_SUCCESS: c_int = 0;
@@ -276,9 +297,9 @@ pub fn run<C: Clock>(
 ) -> Result<Summary, SampleError> {
     let plan = plan.checked()?;
     // A failing or unwinding clock must also return the control thread's right.
-    let me = current_port(u32::MAX)?;
-    let summary = passes(threads, ring, code, plan, clock, *me)?;
-    release_port(me, u32::MAX)?;
+    let mut me = ControlPort(Some(current_port(u32::MAX)?));
+    let summary = passes(threads, ring, code, plan, clock, me.0.expect("live control port"))?;
+    release_port(me.0.take().expect("live control port"), u32::MAX)?;
     Ok(summary)
 }
 
@@ -360,7 +381,7 @@ fn sample_one(
         return Err(SampleError::Kernel { call: "thread_suspend", code: suspended, thread });
     }
     // From here to the resume: no lock, no allocation, no early return, nothing that can panic.
-    let stopped = port;
+    let mut stopped = SuspendedPort(Some(port));
     let mut state: State = [0; size_of::<State>() / size_of::<u64>()];
     let mut count = words;
     // SAFETY: the pinned port is suspended. The architecture's state flavor
@@ -378,7 +399,7 @@ fn sample_one(
     };
     // SAFETY: the pinned port has exactly one outstanding suspend. Dismiss
     // before resuming so that an error cannot trigger a second resume.
-    let resumed = unsafe { thread_resume(stopped) };
+    let resumed = unsafe { thread_resume(stopped.0.take().expect("suspended port")) };
     if resumed != KERN_SUCCESS && !gone(resumed) {
         return Err(SampleError::Kernel { call: "thread_resume", code: resumed, thread });
     }

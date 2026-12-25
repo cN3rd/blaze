@@ -2,27 +2,28 @@
 //! zero panicking slice indexes, and zero unsafe:
 //!
 //! - **BLAKE3**: [`Blake3`], [`BLAKE3_LEN`], [`blake3`] (from `blaze-ids`).
-//! - **SHA-256**: [`Sha256`], [`SHA256_LEN`], [`sha256`] (from `blaze-sha256`, hardware SHA-NI /
-//!   ARMv8 SHA2 when enabled by the target).
+//! - **SHA-256**: [`Sha256`], [`SHA256_LEN`], [`sha256`] (from RustCrypto `sha2`).
 //! - **SHA-512**: [`sha512`] (from `blaze-ed25519`).
 //! - **SHA-3 & SHAKE (FIPS 202)**: [`Sha3_256`], [`SHA3_256_LEN`], [`sha3_256`], [`Sha3_512`],
 //!   [`SHA3_512_LEN`], [`sha3_512`], [`Shake128`], [`Shake256`], [`XofReader`], [`shake128`],
 //!   [`shake256`] (from `blaze-pqc`).
 //! - **HMAC-SHA256** (RFC 2104): [`HmacSha256`], [`hmac_sha256`], and constant-time comparison
 //!   [`ct_eq`].
-//! - **Checksums**: [`Crc32`] (IEEE / ISO 3309), [`Adler32`] (from `blaze-deflate`), hardware
+//! - **Checksums**: [`Crc32`] (IEEE / ISO 3309), [`Adler32`] (from `adler2`), hardware
 //!   accelerated [`crc32c`] / [`crc32c_extend`] (from `blaze-ids`), and fast non-cryptographic
 //!   [`Xxh32`] / [`xxh32`] and [`Xxh64`] / [`xxh64`].
 
-pub use blaze_deflate::{Adler32, Crc32};
-pub use blaze_ed25519::sha512;
+pub use adler2::Adler32;
+pub use crc32fast::Hasher as Crc32;
+pub use sha2::Digest as _;
 pub use blaze_ids::b3::{Hasher as Blake3, OUT_LEN as BLAKE3_LEN, hash as blake3};
 pub use blaze_ids::crc32c::{crc32c, extend as crc32c_extend};
-pub use blaze_pqc::sha3::{
-    SHA3_256_LEN, SHA3_512_LEN, Sha3_256, Sha3_512, Shake128, Shake256, XofReader, sha3_256,
-    sha3_512, shake128, shake256,
-};
-pub use blaze_sha256::{Sha256, digest as sha256};
+pub use sha2::Sha256;
+use sha2::Digest as _;
+
+pub fn sha256(bytes: &[u8]) -> [u8; 32] {
+    <Sha256 as sha2::Digest>::digest(bytes).into()
+}
 
 /// Output length in bytes of SHA-256 and HMAC-SHA256.
 pub const SHA256_LEN: usize = 32;
@@ -57,7 +58,7 @@ impl HmacSha256 {
             *op = b ^ 0x5c;
         }
 
-        let mut inner = Sha256::new();
+        let mut inner = Sha256::default();
         inner.update(&ipad);
         Self { inner, outer_key: opad }
     }
@@ -71,11 +72,11 @@ impl HmacSha256 {
     /// Finalize and return the 32-byte authentication tag.
     #[must_use]
     pub fn finish(self) -> [u8; SHA256_LEN] {
-        let inner_hash = self.inner.finish();
-        let mut outer = Sha256::new();
+        let inner_hash = self.inner.finalize();
+        let mut outer = Sha256::default();
         outer.update(&self.outer_key);
         outer.update(&inner_hash);
-        outer.finish()
+        outer.finalize().into()
     }
 
     /// Finalize and verify against `expected` in constant time.

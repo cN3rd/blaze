@@ -281,7 +281,7 @@ pub fn run_tasks<'a, 'b>(
         if apple {
             let key = crate::native_setting::apple_sdk_key(setting.sdk.host, alloc)
                 .map_err(|e| no_worker(&format!("reading Darwin SDK identity: {e}")))?;
-            if toolchain.sdk != key.as_slice() || blaze_sha256::digest(&key) != sha256 {
+            if toolchain.sdk != key.as_slice() || <[u8; 32]>::from(crate::sha256(&key)) != sha256 {
                 return Err(no_worker("the pinned Darwin SDK identity changed before C task lookup"));
             }
         } else if toolchain.sdk != sha256.as_slice() {
@@ -846,7 +846,7 @@ pub fn tree_tools<'a>(package: &str, host: &'static str, shelf: &str, bump: blaz
                 0 => bump.alloc_str(tool.name),
                 _ => bump.alloc_str(&format!("{}+{program}", tool.name)),
             };
-            keys.push(HostToolKey::of(tool, name, blaze_sha256::digest(&bytes)));
+            keys.push(HostToolKey::of(tool, name, <[u8; 32]>::from(crate::sha256(&bytes))));
         }
     }
     let text = crate::fact_pins::read_apple_userland(alloc).map_err(|e| words(format!("the OS build: {e}")))?;
@@ -1213,7 +1213,7 @@ impl TreeRunner for ShelfTree<'_> {
         external_cfg_dir_owned = if needs_clang_cfg
             && folder.bytes().any(|b| b.is_ascii_whitespace())
         {
-            let work_digest = blaze_sha256::digest(setting.work.as_bytes());
+            let work_digest = <[u8; 32]>::from(crate::sha256(setting.work.as_bytes()));
             let work_hex = blaze_hex::encode(&work_digest);
             let work_tag = work_hex.as_str().get(..12).unwrap_or(work_hex.as_str());
             let short = named.as_str().get(..16).unwrap_or(named.as_str());

@@ -265,7 +265,7 @@ pub fn try_patch_source<'snapshot>(
     source: &[u8],
     sibling: impl Fn(&str) -> Option<&'snapshot [u8]>,
 ) -> Option<BuildScriptPatchOutput> {
-    try_patch_digest(input, &blaze_sha256::digest(source), sibling)
+    try_patch_digest(input, &<[u8; 32]>::from(crate::sha256(source)), sibling)
 }
 
 pub(crate) fn try_patch_digest<'snapshot>(
@@ -284,7 +284,7 @@ pub(crate) fn try_patch_digest<'snapshot>(
     // A known build.rs can still compile arbitrary code through include! or
     // change a probe's outcome if its sibling was replaced.
     let verified = |path: &str, hashes: &[&str]| {
-        let digest = blaze_sha256::digest(sibling(path)?);
+        let digest = <[u8; 32]>::from(crate::sha256(sibling(path)?));
         hashes.iter().any(|hash| blaze_hex::is_encoding(hash, &digest)).then_some(())
     };
     if name == "crossbeam-utils" {

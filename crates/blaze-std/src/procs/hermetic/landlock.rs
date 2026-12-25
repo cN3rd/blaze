@@ -26,6 +26,7 @@
 //! filtered), the kernel's version (`uname`), the pid, and randomness (`getrandom`).
 
 use core::ffi::CStr;
+use sha2::Digest as _;
 
 use blaze_own::{Alloc, SharedAlloc, Vec as OwnVec, planted::NoPlant};
 use blaze_sys::{
@@ -639,7 +640,7 @@ fn walk_nix_elf_closure(
                 Ok(cache_fd) => {
                     if alloc.is_some() {
                         let raw = read_ld_cache_bounded(reader, cx, cache_fd.fd())?;
-                        let sha256 = blaze_sha256::digest(raw.as_slice());
+                        let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(raw.as_slice()));
                         let total_len = u64::try_from(raw.len()).unwrap_or(u64::MAX);
                         feed_framed_digest(b"/etc/ld.so.cache", &sha256, total_len, f);
                         ld_cache_raw = Some(raw);
@@ -2135,7 +2136,7 @@ fn stream_fd_sha256(
     cx: Option<&Cx>,
     fd: Fd,
 ) -> Result<(u64, [u8; 32]), Fault> {
-    let mut hasher = blaze_sha256::Sha256::new();
+    let mut hasher = sha2::Sha256::default();
     let total_len = if let (Some(r), Some(cx)) = (reader, cx) {
         r.stream_fd(cx, fd, "bstd::fs read (nix runtime closure hash)", |chunk| {
             hasher.update(chunk);
@@ -2161,7 +2162,7 @@ fn stream_fd_sha256(
         }
         offset
     };
-    Ok((total_len, hasher.finish()))
+    Ok((total_len, sha2::Digest::finalize(hasher).into()))
 }
 
 fn feed_nix_elf_fd(

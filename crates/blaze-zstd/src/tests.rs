@@ -20,6 +20,16 @@ const REPEAT_JSON_LINE: &[u8] =
     br#"{"id":1234,"name":"blaze-std","ok":true,"tags":["zstd","lz4","snappy"]}"#;
 const PROSE_LINE: &[u8] = b"The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs! Sphinx of black quartz, judge my vow. How vexingly quick daft zebras jump. 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz\n";
 
+#[test]
+fn persisted_frame_bytes_differ_from_libzstd() {
+    let input = repeat_bytes(REPEAT_JSON_LINE, b"\n", 100);
+    let ours = compress(&input, CompressOpts { level: Level::Default, checksum: false }).expect("local frame");
+    let external = zstd::bulk::compress(&input, 3).expect("libzstd frame");
+    assert_ne!(ours.as_slice(), external.as_slice(), "different frame bytes alter the BLZFPK05 record trailer");
+    assert_eq!(zstd::bulk::decompress(ours.as_slice(), input.len()).expect("libzstd decodes local frame"), input);
+    assert_eq!(decompress(&external, ZstdLimits::SHIPPED).expect("local decoder accepts libzstd"), input);
+}
+
 fn repeat_bytes(
     chunk: &[u8],
     suffix: &[u8],

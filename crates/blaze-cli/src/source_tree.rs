@@ -1,5 +1,5 @@
 //! Checkout source reads and live edits. Local checkouts read from the filesystem.
-//! Generated workspaces and remote Git PACKs serve compiler reads from memory.
+//! Generated workspaces serve compiler reads from memory.
 
 use core::cell::RefCell;
 use core::ops::Bound::{Included, Unbounded};
@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub(crate) use blaze_cas::lthash::LtHash;
-use blaze_git::Oid;
 use blaze_ids::ContentId;
 use blaze_own::{DropWith, Heap, LinearGuard};
 use blaze_zir::Edition;
@@ -82,11 +81,6 @@ struct FileMeta {
 
 type Digest = [u8; 32];
 const CONTRIBUTION_DOMAIN: &str = "blaze-source-tree contribution v1";
-const VERIFIED_TREE: &[u8] = b"BlazeVerifiedSourceTree\x01";
-const VERIFIED_HEADER: usize = VERIFIED_TREE.len() + sweep::FILE_DOMAIN.len() + CONTRIBUTION_DOMAIN.len()
-    + 20 + blaze_cas::lthash::BYTES;
-// Path length, executable bit, content ID, contribution and blob length.
-const VERIFIED_ROW: usize = 2 + 1 + 32 + 32 + 8;
 
 pub(crate) fn file_contribution(path: &str, bytes: &[u8], rust: bool) -> Digest {
     let mut hash = blaze_blake3::Hasher::new_derive_key(CONTRIBUTION_DOMAIN);
@@ -285,7 +279,7 @@ impl WorkspaceOverlay {
             let items = rust.map(|rust| summarize_rust(bytes, rust, heap, true)).transpose()?;
             Ok(FileState { contribution: file_contribution(path, bytes, edition.is_some()), edition, items })
         }).transpose()?;
-        // PACK files start with no item summary. Only parse one after a live edit touches it.
+        // Base files start with no item summary. Only parse one after a live edit touches it.
         let base_items = if let (Some(FileState { items: None, edition: Some(edition), .. }), Some(old), Some(mut rust)) =
             (old_state, old_bytes, inferred_rust_file(path))
         {
@@ -410,89 +404,12 @@ struct OverlayHolder {
 /// A checkout snapshot with live file edits.
 pub(crate) struct SourceTree {
     heap: &'static Heap,
-    remote_commit: Option<Oid>,
-    remote_executables: BTreeSet<String>,
     base: BaseIndex,
     overlay: RwLock<OverlayHolder>,
-    /// `true` for local checkouts (disk fallback allowed on uncached misses); `false` for remote
-    /// GitHub PACK v2 checkouts (the PACK remains authoritative for compiler reads).
+    /// `true` for local checkouts (disk fallback allowed on uncached misses); `false` for
+    /// generated workspaces (the tree is authoritative for compiler reads).
     has_disk_backing: bool,
     stats: SourceTreeStats,
-}
-
-/// Only an untracked regular file beside its intended target can be an
-/// interrupted bstd publish: `.<leaf>.[<16 hex nonce>.]<sequence>.bstd-new`.
-fn checkout_temporary(leaf: &str, expected: &[(String, bool)]) -> bool {
-    let Some(tagged) = leaf.strip_prefix('.').and_then(|s| s.strip_suffix(".bstd-new")) else {
-        return false;
-    };
-    let Some((stem, sequence)) = tagged.rsplit_once('.') else { return false };
-    if sequence.starts_with('+') || sequence.parse::<u64>().is_err() {
-        return false;
-    }
-    let tracked_file = |name: &str| {
-        expected.binary_search_by(|(entry, _)| entry.as_str().cmp(name)).is_ok_and(|i| !expected[i].1)
-    };
-    tracked_file(stem) || stem.rsplit_once('.').map_or(false, |(name, nonce)| {
-        nonce.len() == 16 && nonce.bytes().all(|b| b.is_ascii_hexdigit()) && tracked_file(name)
-    })
-}
-
-/// Project links as ordinary files for both virtual reads and native inputs.
-/// Keep the original namespace immutable throughout resolution. In particular,
-/// a link inside an aliased directory is relative to its original parent.
-fn expand_pack_links(
-    files: &mut BTreeMap<String, Vec<u8>>,
-    links: &BTreeMap<String, String>,
-    executables: &mut BTreeSet<String>,
-    mut remaining: u64,
-) -> Result<(), String> {
-    if links.is_empty() {
-        return Ok(());
-    }
-    let limits = blaze_git_fetch::TreeLimits::SHIPPED;
-    let mut resolved = BTreeMap::new();
-    for path in links.keys() {
-        let prefix = dir_prefix(path);
-        if paths_under(files, &prefix).next().is_some() || paths_under(links, &prefix).next().is_some() {
-            return Err(format!("Git symlink also names a directory at {path}"));
-        }
-        let target = crate::remote_checkout::resolve_pack_link(path, links, files)?;
-        resolved.insert(path.clone(), target);
-    }
-    let mut pending: Vec<_> = resolved.iter().map(|(path, target)| (path.clone(), target.clone())).collect();
-    let mut aliases = BTreeMap::new();
-    while let Some((alias, target)) = pending.pop() {
-        if let Some(bytes) = files.get(&target) {
-            remaining = remaining.checked_sub(bstd::int::Cast::<usize, u64>::widen(bytes.len()))
-                .ok_or_else(|| format!("Git working tree exceeds byte limit at {alias}"))?;
-            if executables.contains(&target) {
-                executables.insert(alias.clone());
-            }
-            aliases.insert(alias, bytes.clone());
-            continue;
-        }
-        let prefix = dir_prefix(&target);
-        let mut children = paths_under(files, &prefix).chain(paths_under(&resolved, &prefix)).peekable();
-        if children.peek().is_none() {
-            return Err(format!("missing Git symlink target {target} at {alias}"));
-        }
-        for child in children {
-            let suffix = child.strip_prefix(prefix.as_str())
-                .ok_or_else(|| format!("Git symlink child {child} outside {target} at {alias}"))?;
-            let path = join_rel(&alias, suffix);
-            if path.len() > usize::from(limits.most_path)
-                || path.matches('/').count() > usize::from(limits.most_depth)
-                || files.len() + aliases.len() + pending.len() >= bstd::int::idx(limits.most_files)
-            {
-                return Err(format!("Git symlink expansion exceeds tree limits at {alias}"));
-            }
-            let source = resolved.get(child).map_or(child, String::as_str);
-            pending.push((path, source.to_owned()));
-        }
-    }
-    files.append(&mut aliases);
-    Ok(())
 }
 
 impl SourceTree {
@@ -505,8 +422,6 @@ impl SourceTree {
         let BaseTree { index, overlay } = base;
         Self {
             heap,
-            remote_commit: None,
-            remote_executables: BTreeSet::new(),
             base: index,
             overlay: RwLock::new("checkout source overlay", OverlayHolder {
                 overlay,
@@ -525,281 +440,6 @@ impl SourceTree {
     /// Opens a disk-backed checkout. Disk reads do not populate the live edit overlay.
     pub(crate) fn open_local(_root: &Dir<ReadWrite>, heap: &'static Heap) -> Self {
         Self::from_base(BaseTree::from_files(BTreeMap::new()), true, heap)
-    }
-
-    /// Decodes the selected commit from a Git PACK v2 without unpacking a working tree.
-    pub(crate) fn open_or_import_remote_pack(
-        commit_oid: Oid,
-        pack_bytes: &[u8],
-        heap: &'static Heap,
-    ) -> Result<Self, String> {
-        use blaze_git_fetch::{Index, Mode, PackLimits, TreeLimits, files};
-
-        let alloc = heap.alloc();
-        let limits = PackLimits::SHIPPED;
-        let mut index = Index::new_in(pack_bytes, limits, alloc)
-            .map_err(|error| format!("invalid Git PACK: {error:?}"))?;
-        let mut listed = Vec::new();
-        let mut executables = BTreeSet::new();
-        let mut unsupported = None;
-        files(&mut index, commit_oid, TreeLimits::SHIPPED, alloc, |file| {
-            if unsupported.is_some() {
-                return;
-            }
-            match (file.mode, file.object) {
-                (Mode::File | Mode::Exec | Mode::Symlink, Some(object)) => {
-                    if file.mode == Mode::Exec {
-                        executables.insert(file.path.to_owned());
-                    }
-                    listed.push((file.path.to_owned(), object, file.mode));
-                }
-                (Mode::Submodule, _) => {
-                    unsupported = Some(format!("Git PACK contains an unavailable submodule at {}", file.path));
-                }
-                (Mode::File | Mode::Exec | Mode::Symlink, None) => {
-                    unsupported = Some(format!("Git PACK lacks the blob at {}", file.path));
-                }
-            }
-        }).map_err(|error| format!("could not read tree for {commit_oid}: {error:?}"))?;
-        if let Some(error) = unsupported {
-            return Err(error);
-        }
-
-        let mut files = BTreeMap::new();
-        let mut links = BTreeMap::new();
-        let mut remaining = limits.most_total;
-        for (path, object, mode) in listed {
-            if mode == Mode::Symlink && object.size > u64::from(TreeLimits::SHIPPED.most_path) {
-                return Err(format!("Git symlink target too long at {path}"));
-            }
-            remaining = remaining.checked_sub(object.size)
-                .ok_or_else(|| format!("Git working tree exceeds {} bytes", limits.most_total))?;
-            let size = usize::try_from(object.size)
-                .map_err(|_| format!("Git blob is too large at {path}"))?;
-            let mut bytes = Vec::new();
-            bytes.try_reserve_exact(size)
-                .map_err(|error| format!("could not allocate Git blob at {path}: {error}"))?;
-            bytes.resize(size, 0);
-            index.read(object, &mut bytes)
-                .map_err(|error| format!("could not read Git blob at {path}: {error:?}"))?;
-            if files.contains_key(&path) || links.contains_key(&path) {
-                return Err(format!("Git tree contains a duplicate path at {path}"));
-            }
-            if mode == Mode::Symlink {
-                let target = String::from_utf8(bytes)
-                    .map_err(|_| format!("invalid UTF-8 in Git symlink at {path}"))?;
-                links.insert(path, target);
-            } else {
-                files.insert(path, bytes);
-            }
-        }
-        expand_pack_links(&mut files, &links, &mut executables, remaining)?;
-        Self::remote(BaseTree::from_files(files), commit_oid, executables, heap)
-    }
-
-    fn remote(
-        base: BaseTree,
-        commit_oid: Oid,
-        executables: BTreeSet<String>,
-        heap: &'static Heap,
-    ) -> Result<Self, String> {
-        if let Some(path) = base.index.dirs.keys().find(|path| base.index.files.contains_key(*path)) {
-            return Err(format!("Git tree contains both a file and directory at {path}"));
-        }
-        let mut tree = Self::from_base(base, false, heap);
-        tree.remote_commit = Some(commit_oid);
-        tree.remote_executables = executables;
-        Ok(tree)
-    }
-
-    /// Snapshot only the immutable result of PACK verification, before any live edits.
-    /// Sorted paths include expanded links. One extent checksum covers data and metadata.
-    pub(crate) fn encode_verified(&self) -> Result<Vec<u8>, &'static str> {
-        let guard = self.overlay.read();
-        if !guard.entries.is_empty() {
-            return Err("cannot cache a modified Git checkout");
-        }
-        let commit = self.remote_commit.ok_or("missing verified Git commit")?;
-        let overlay = &guard.overlay;
-        let size = overlay.files.iter().try_fold(VERIFIED_HEADER + 32, |size, (path, bytes)| {
-            size.checked_add(VERIFIED_ROW)?.checked_add(path.len())?.checked_add(bytes.len())
-        }).ok_or("verified Git tree size overflow")?;
-        let mut out = Vec::new();
-        out.try_reserve_exact(size).map_err(|_| "cannot reserve verified Git tree bytes")?;
-        out.extend_from_slice(VERIFIED_TREE);
-        out.extend_from_slice(sweep::FILE_DOMAIN.as_bytes());
-        out.extend_from_slice(CONTRIBUTION_DOMAIN.as_bytes());
-        out.extend_from_slice(&commit.0);
-        out.extend_from_slice(&overlay.root.to_bytes());
-        for (path, bytes) in &overlay.files {
-            let len = u16::try_from(path.len()).map_err(|_| "verified Git path too long")?;
-            out.extend_from_slice(&len.to_le_bytes());
-            out.extend_from_slice(path.as_bytes());
-            out.push(u8::from(self.remote_executables.contains(path)));
-            let meta = self.base.files.get(path).ok_or("missing verified Git file metadata")?;
-            let state = overlay.state.get(path).ok_or("missing verified Git file state")?;
-            out.extend_from_slice(&meta.content_id.0);
-            out.extend_from_slice(&state.contribution);
-            let size = u64::try_from(bytes.len()).map_err(|_| "verified Git file too large")?;
-            out.extend_from_slice(&size.to_le_bytes());
-            out.extend_from_slice(bytes);
-        }
-        let checksum = blaze_blake3::hash(&out);
-        out.extend_from_slice(&checksum);
-        debug_assert_eq!(out.len(), size);
-        Ok(out)
-    }
-
-    /// Restore both digest domains and the accumulated root without opening the
-    /// PACK or computing any per-file hashes. A torn or stale extent is a miss.
-    pub(crate) fn open_verified(commit: Oid, bytes: &[u8], heap: &'static Heap) -> Option<Self> {
-        fn take<'a>(rows: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
-            let prefix = rows.get(..n)?;
-            *rows = rows.get(n..)?;
-            Some(prefix)
-        }
-
-        let (body, checksum) = bytes.split_at(bytes.len().checked_sub(32)?);
-        let limits = blaze_git_fetch::TreeLimits::SHIPPED;
-        let pack = blaze_git_fetch::PackLimits::SHIPPED;
-        let max_body = bstd::int::Cast::<usize, u64>::widen(VERIFIED_HEADER) + pack.most_total
-            + u64::from(limits.most_files) * (bstd::int::Cast::<usize, u64>::widen(VERIFIED_ROW) + u64::from(limits.most_path));
-        if body.len() < VERIFIED_HEADER || bstd::int::Cast::<usize, u64>::widen(body.len()) > max_body {
-            return None;
-        }
-        let mut rows = body.strip_prefix(VERIFIED_TREE)?
-            .strip_prefix(sweep::FILE_DOMAIN.as_bytes())?
-            .strip_prefix(CONTRIBUTION_DOMAIN.as_bytes())?
-            .strip_prefix(&commit.0)?;
-        if &blaze_blake3::hash(body) != checksum {
-            return None;
-        }
-        let Ok(root) = take(&mut rows, blaze_cas::lthash::BYTES)?.try_into() else { return None };
-        let mut remaining = pack.most_total;
-        let mut files = BTreeMap::<String, Vec<u8>>::new();
-        let mut meta = BTreeMap::new();
-        let mut state = BTreeMap::new();
-        let mut executables = BTreeSet::new();
-        while !rows.is_empty() {
-            let len = u16::from_le_bytes(take(&mut rows, 2)?.try_into().ok()?);
-            let path = core::str::from_utf8(take(&mut rows, usize::from(len))?).ok()?;
-            if len > limits.most_path || files.len() >= bstd::int::idx(limits.most_files)
-                || files.last_key_value().map_or(false, |(prev, _)| prev.as_str() >= path)
-                || path.matches('/').count() > usize::from(limits.most_depth)
-                || path.contains(['\\', '\0'])
-                || path.split('/').any(|part| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"))
-            {
-                return None;
-            }
-            match *take(&mut rows, 1)?.first()? {
-                0 => {}
-                1 => { executables.insert(path.to_owned()); }
-                _ => return None,
-            }
-            let content_id = ContentId(take(&mut rows, 32)?.try_into().ok()?);
-            let contribution = take(&mut rows, 32)?.try_into().ok()?;
-            let size = u64::from_le_bytes(take(&mut rows, 8)?.try_into().ok()?);
-            if size > pack.most_object {
-                return None;
-            }
-            remaining = remaining.checked_sub(size)?;
-            let bytes = take(&mut rows, usize::try_from(size).ok()?)?;
-            let edition = inferred_rust_file(path).map(|rust| rust.edition);
-            state.insert(path.to_owned(), FileState { contribution, edition, items: None });
-            meta.insert(path.to_owned(), FileMeta { content_id, stamp: None });
-            files.insert(path.to_owned(), bytes.to_vec());
-        }
-        let base = BaseTree::indexed(files, meta, state, LtHash::from_bytes(root));
-        Self::remote(base, commit, executables, heap).ok()
-    }
-
-    /// Native scripts and path macros can open arbitrary checkout-relative inputs.
-    /// Project the complete verified snapshot only for layouts that need that API.
-    /// Files become visible atomically. The next opener checks every existing entry
-    /// and can complete an interrupted projection without trusting a marker.
-    pub(crate) fn prepare_native_inputs(
-        &self, cx: &bstd::cx::Cx, root: &Dir<ReadWrite>, frame: &Frame,
-    ) -> Result<(), crate::CliError> {
-        use bstd::fs::{Content, Durable, EntryKind, FileMode};
-        use bstd::path::Path;
-        use crate::CliError;
-
-        let Some(commit) = self.remote_commit else { return Ok(()) };
-        let Some(name) = root.name().name() else {
-            return Err(CliError::Text { what: "missing GitHub checkout anchor for native inputs" });
-        };
-        let anchor = name.as_str();
-        // Fs::home names the anchor relative to HOME on native drivers, and
-        // beneath the simulated home prefix on the single simulation driver.
-        let expected_anchor = format!("{}/pack-{commit}", crate::remote_checkout::REMOTE_CHECKOUTS);
-        if !anchor.strip_suffix(expected_anchor.as_str()).map_or(false, |prefix| prefix.is_empty() || prefix.ends_with('/')) {
-            return Err(CliError::Changed { paths: anchor.to_owned() });
-        }
-        let home = root.world().need_fs()?.root();
-        let lock = home.lock_exclusive(cx, &Path::new(&format!("{anchor}.lock"))?)?;
-        let guard = self.overlay.read();
-        if !guard.entries.is_empty() {
-            return Err(CliError::Changed { paths: anchor.to_owned() });
-        }
-        let mut buf = Bytes::new_in(frame, "verifying native checkout input");
-        // BTreeMap order visits each parent before its children.
-        for (dir, expected) in &self.base.dirs {
-            let folder = if dir.is_empty() { anchor.to_owned() } else { format!("{anchor}/{dir}") };
-            let entries = home.entries_confined(cx, &Path::new(&folder)?)?
-                .ok_or_else(|| CliError::Changed { paths: folder.clone() })?;
-            for (leaf, kind) in entries.iter() {
-                // The engine writes profiles and package indexes between runs.
-                // The sandbox excludes this root directory from served inputs.
-                if dir.is_empty() && leaf == crate::clean::CHECKOUT_STATE && kind == EntryKind::Dir {
-                    continue;
-                }
-                match expected.binary_search_by(|(name, _)| name.as_str().cmp(leaf)) {
-                    Ok(i) if kind == (if expected[i].1 { EntryKind::Dir } else { EntryKind::File }) => {}
-                    Err(_) if kind == EntryKind::File && checkout_temporary(leaf, expected) => {
-                        // The checkout lock excludes a live publisher. This can
-                        // also be a second link to an already published file.
-                        root.remove(cx, &Path::new(&join_rel(dir, leaf))?, Durable::No)?;
-                    }
-                    Ok(_) | Err(_) => return Err(CliError::Changed { paths: format!("{folder}/{leaf}") }),
-                }
-            }
-            for (leaf, is_dir) in expected {
-                let rel = join_rel(dir, leaf);
-                let path = Path::new(&rel)?;
-                let existing = entries.find(leaf);
-                if *is_dir {
-                    if existing.is_none() {
-                        root.make_dir(cx, &path, Durable::No)?;
-                    }
-                    continue;
-                }
-                let bytes = guard.overlay.lookup(&rel).ok_or_else(|| CliError::Changed { paths: rel.clone() })?;
-                if let Some(i) = existing {
-                    buf.clear();
-                    if entries.len_of(i) != bstd::int::Cast::<usize, u64>::widen(bytes.len())
-                        || root.read_all_confined(cx, &path, &mut buf)? != bytes.len()
-                        || buf.as_slice() != bytes
-                    {
-                        return Err(CliError::Changed { paths: rel });
-                    }
-                } else if !root.publish_if_absent(cx, &path, Content::bytes(bytes), Durable::No)? {
-                    return Err(CliError::Changed { paths: rel });
-                }
-                if cfg!(unix) {
-                    let mode = if self.remote_executables.contains(&rel) { FileMode::EXECUTABLE } else { FileMode::FILE };
-                    // Repair older checkouts and interruptions between publication
-                    // and chmod. Never chmod an existing, possibly shared inode.
-                    if existing.map_or(0, |i| entries.mode(i) & 0o111) != (mode.bits() & 0o111) {
-                        if existing.is_some() {
-                            root.publish(cx, &path, Content::bytes(bytes), Durable::No)?;
-                        }
-                        root.set_mode(cx, &path, mode, Durable::No)?;
-                    }
-                }
-            }
-        }
-        lock.unlock(cx)?;
-        Ok(())
     }
 
     pub(crate) fn apply_workspace_edit(
@@ -860,7 +500,7 @@ impl SourceTree {
         Ok(())
     }
 
-    /// Returns whether this tree has local disk backing (`false` for zero-unpack remote PACK v2).
+    /// Returns whether this tree has local disk backing (`false` for a generated workspace).
     #[inline]
     pub(crate) fn has_disk_backing(&self) -> bool {
         self.has_disk_backing
@@ -982,7 +622,7 @@ impl SourceTree {
     }
 
     /// Answers a directory listing from `BaseTree` merged with `DirtyOverlay` when complete or
-    /// virtual (remote PACK v2). Returns sorted direct `(name, is_dir)` entries.
+    /// virtual. Returns sorted direct `(name, is_dir)` entries.
     pub(crate) fn list_dir(&self, dir: &str) -> Lookup<Option<Vec<(String, bool)>>> {
         if sweep::split_above(dir).is_some() {
             self.stats.disk_fallbacks.fetch_add(1, Ordering::Relaxed);
@@ -1360,38 +1000,12 @@ fn virtual_dir_meta(dir: &str) -> Meta {
 mod tests {
     use super::{
         ActiveSourceTreeGuard, Arc, BTreeMap, BTreeSet, BaseTree, Bytes, CheckoutBinding,
-        ContentId, Edition, ItemDelta, Lookup, LtHash, Oid, RustFile, SourceTree, VERIFIED_HEADER,
-        VERIFIED_TREE, active_source_tree, expand_pack_links, file_contribution, sweep,
+        ContentId, Edition, ItemDelta, Lookup, LtHash, RustFile, SourceTree,
+        active_source_tree, file_contribution, sweep,
     };
     use blaze_own::testing::heap as test_heap;
     use bstd::io::{Io, Limits, SimWorld};
     use bstd::path::Path;
-
-    #[test]
-    fn remote_github_pack_worker_restores_previous_checkout() {
-        let heap = test_heap();
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let clock = io.need_clock().expect("clock");
-        let session = crate::multi_target::Session::new(2, heap, &clock);
-        let tree = Arc::new(SourceTree::new_virtual(heap));
-        let (checkout, inputs) = {
-            let _tree = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));
-            let _target = session.enter_target(0);
-            (CheckoutBinding::capture(), crate::multi_target::active().expect("caller inputs"))
-        };
-
-        // Model a thread already bound to another checkout when it takes this job.
-        let previous = Arc::new(SourceTree::new_virtual(heap));
-        let _tree = ActiveSourceTreeGuard::enter(Some(Arc::clone(&previous)));
-        let _target = crate::multi_target::Binding::enter(None);
-        {
-            let _worker = checkout.enter();
-            assert!(Arc::ptr_eq(&active_source_tree().expect("worker tree"), &tree));
-            assert!(Arc::ptr_eq(&crate::multi_target::active().expect("worker inputs"), &inputs));
-        }
-        assert!(Arc::ptr_eq(&active_source_tree().expect("previous tree"), &previous));
-        assert!(crate::multi_target::active().is_none());
-    }
 
     #[test]
     fn live_edits_match_cold_lthash_with_constant_delta_work() {
@@ -1634,245 +1248,4 @@ mod tests {
         assert_eq!(tree.drain_deltas(|_| panic!("disk read cannot add a delta")), 0);
     }
 
-    #[test]
-    fn remote_github_verified_tree_restores_digests_without_rehashing() {
-        let heap = test_heap();
-        let commit = Oid([7; 20]);
-        let path = "src/tool.rs";
-        let conflicting = BaseTree::from_files(BTreeMap::from([
-            ("src".to_owned(), Vec::new()),
-            (path.to_owned(), Vec::new()),
-        ]));
-        assert!(SourceTree::remote(conflicting, commit, BTreeSet::new(), heap).is_err());
-        let mut base = BaseTree::from_files(BTreeMap::from([(path.to_owned(), b"fn main() {}".to_vec())]));
-        // Sentinels make rebuilding any of the three hashes observable.
-        base.index.files.get_mut(path).unwrap().content_id = ContentId([1; 32]);
-        base.overlay.state.get_mut(path).unwrap().contribution = [2; 32];
-        base.overlay.root = LtHash::zero();
-        let tree = SourceTree::remote(base, commit, BTreeSet::from([path.to_owned()]), heap)
-            .expect("valid remote paths");
-        let mut record = tree.encode_verified().expect("encode verified tree");
-        let restored = SourceTree::open_verified(commit, &record, heap).expect("verified snapshot");
-        assert_eq!(restored.encode_verified().expect("encode verified tree"), record);
-        assert_eq!(restored.base.dirs, tree.base.dirs);
-        assert!(SourceTree::open_verified(Oid([8; 20]), &record, heap).is_none());
-        for end in 0..record.len() {
-            assert!(SourceTree::open_verified(commit, &record[..end], heap).is_none());
-        }
-        // Recompute the checksum so these failures exercise the decoder itself.
-        let mode = VERIFIED_HEADER + 2 + path.len();
-        for (offset, value) in [
-            (0, b'?'),
-            (VERIFIED_TREE.len() - 1, 2),
-            (VERIFIED_HEADER + 1, 0xff),
-            (VERIFIED_HEADER + 2, b'/'),
-            (mode, 2),
-            (mode + 1 + 64, 0xff),
-            (mode + 1 + 64 + 3, 0x40),
-        ] {
-            let mut bad = record.clone();
-            bad[offset] = value;
-            let (body, checksum) = bad.split_at_mut(record.len() - 32);
-            checksum.copy_from_slice(&blaze_blake3::hash(body));
-            assert!(SourceTree::open_verified(commit, &bad, heap).is_none(), "offset {offset}");
-        }
-        let last_blob_byte = record.len() - 33;
-        record[last_blob_byte] ^= 1;
-        assert!(SourceTree::open_verified(commit, &record, heap).is_none());
-    }
-
-    #[test]
-    fn remote_github_pack_symlinks_enforce_limits() {
-        let mut files = BTreeMap::new();
-        files.insert(String::from("pkg/brew/f"), vec![42u8]);
-        let mut links = BTreeMap::new();
-        let mut exec = BTreeSet::new();
-        links.insert(String::from("HomebrewFormula"), String::from("pkg/brew"));
-        assert!(expand_pack_links(&mut files, &links, &mut exec, 0).is_err());
-        links.insert(String::from("pkg/brew/back"), String::from(".."));
-        assert!(expand_pack_links(&mut files, &links, &mut exec, 1000).is_err());
-        assert_eq!(files.len(), 1);
-
-        // Following back first leaves one component, so the second .. escapes.
-        links.insert(String::from("alias"), String::from("pkg/brew/back/../../pkg"));
-        let error = crate::remote_checkout::resolve_pack_link("alias", &links, &files).unwrap_err();
-        assert!(error.contains("escapes"), "{error}");
-    }
-
-    #[test]
-    fn remote_github_pack_symlinks() {
-        use blaze_git::ObjectKind;
-        use blaze_git::pack_write::{PackWriteOpts, write_pack_from_store};
-        use blaze_git::storage::{MemStore, ObjectStore, Signature, TreeBuildEntry, encode_commit_into, encode_tree_into};
-        use crate::guarded::Scratch;
-
-        fn import(target: &str) -> Result<SourceTree, String> {
-            let heap = test_heap();
-            let alloc = heap.alloc();
-            let mut store = MemStore::new(alloc);
-            let formula = store.write_object(ObjectKind::Blob, b"formula bytes").expect("formula");
-            let file_link = store.write_object(ObjectKind::Blob, b"../formula.rb").expect("file link");
-            let dir_link = store.write_object(ObjectKind::Blob, target.as_bytes()).expect("directory link");
-            let mut scratch = { Scratch::new(alloc) };
-            ({
-                encode_tree_into(&[
-                    TreeBuildEntry { mode: 0o120000, name: b"rg.rb", oid: file_link },
-                ], &mut scratch,
-                alloc)
-            }).expect("brew tree");
-            let brew = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store brew");
-            ({
-                encode_tree_into(&[
-                    TreeBuildEntry { mode: 0o040000, name: b"brew", oid: brew },
-                    TreeBuildEntry { mode: 0o100755, name: b"formula.rb", oid: formula },
-                ], &mut scratch,
-                alloc)
-            }).expect("pkg tree");
-            let pkg = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store pkg");
-            ({
-                encode_tree_into(&[
-                    TreeBuildEntry { mode: 0o120000, name: b"HomebrewFormula", oid: dir_link },
-                    TreeBuildEntry { mode: 0o040000, name: b"pkg", oid: pkg },
-                ], &mut scratch,
-                alloc)
-            }).expect("root tree");
-            let root = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store root");
-            let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1_700_000_000, tz: "+0000" };
-            encode_commit_into(root, &[], author, author, "remote links", &mut scratch);
-            let commit = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("commit");
-            let oids = [commit, root, pkg, brew, formula, file_link, dir_link];
-            let mut pack = blaze_own::Vec::new_in(alloc);
-            write_pack_from_store(&store, &oids, PackWriteOpts::FAST, alloc, &mut pack).expect("write pack");
-            SourceTree::open_or_import_remote_pack(commit, pack.as_slice(), heap)
-        }
-
-        let tree = import("pkg/brew").expect("in-tree directory and file links");
-        let tree = SourceTree::open_verified(tree.remote_commit.unwrap(), &tree.encode_verified().expect("encode verified tree"), test_heap())
-            .expect("restore expanded Git links");
-        assert!(!tree.has_disk_backing());
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("root cx");
-        for path in ["pkg/brew/rg.rb", "HomebrewFormula/rg.rb"] {
-            let mut bytes = Bytes::new_in(cx.frame(), "linked formula");
-            assert!(matches!(tree.read_file(path, &mut bytes), Ok(Lookup::Hit(Some(_)))), "{path}");
-            assert_eq!(bytes.as_slice(), b"formula bytes");
-            assert!(tree.remote_executables.contains(path));
-        }
-        assert_eq!(tree.stats_snapshot().disk_fallbacks, 0);
-        for target in [
-            "/pkg/brew", "C:/pkg/brew", "pkg\\brew", "pkg/../../pkg/brew", "pkg/..",
-            "pkg/brew/rg.rb/..", "HomebrewFormula", "missing", "", "pkg/\0brew",
-        ] {
-            let error = import(target).err().expect("unsafe or cyclic link must fail");
-            assert!(error.contains("HomebrewFormula"), "{target}: {error}");
-        }
-    }
-
-    #[test]
-    fn remote_github_pack_v2_serves_base_tree_with_zero_unpacked_files() {
-        use blaze_git::ObjectKind;
-        use blaze_git::pack_write::{PackWriteOpts, write_pack_from_store};
-        use blaze_git::storage::{MemStore, ObjectStore, Signature, TreeBuildEntry, encode_commit_into, encode_tree_into};
-        use crate::guarded::Scratch;
-
-        let heap = test_heap();
-        let alloc = heap.alloc();
-        let mut store = MemStore::new(alloc);
-        let [_, (_, lib), (_, helper)] = sample_workspace_files();
-        let manifest = br#"[package]
-name = "demo"
-version = "0.1.0"
-edition = "2024"
-[workspace.metadata.blaze]
-lints = "strict"
-[profile.dev]
-overflow-checks = false
-panic = "abort"
-[profile.release]
-overflow-checks = true
-panic = "abort"
-"#;
-        let manifest = store.write_object(ObjectKind::Blob, manifest).expect("manifest blob");
-        let lib = store.write_object(ObjectKind::Blob, lib).expect("lib blob");
-        let helper = store.write_object(ObjectKind::Blob, helper).expect("helper blob");
-        let mut scratch = { Scratch::new(alloc) };
-        ({
-            encode_tree_into(&[
-                TreeBuildEntry { mode: 0o100644, name: b"lib.rs", oid: lib },
-                TreeBuildEntry { mode: 0o100644, name: b"helper.rs", oid: helper },
-            ], &mut scratch,
-            alloc)
-        }).expect("src tree");
-        let src = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store src tree");
-        ({
-            encode_tree_into(&[
-                TreeBuildEntry { mode: 0o100644, name: b"Cargo.toml", oid: manifest },
-                TreeBuildEntry { mode: 0o040000, name: b"src", oid: src },
-            ], &mut scratch,
-            alloc)
-        }).expect("root tree");
-        let root_oid = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store root tree");
-        let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1_700_000_000, tz: "+0000" };
-        encode_commit_into(root_oid, &[], author, author, "remote commit", &mut scratch);
-        let commit_oid = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("store commit");
-        let oids = [commit_oid, root_oid, src, manifest, lib, helper];
-        let mut pack_bytes = blaze_own::Vec::new_in(alloc);
-        write_pack_from_store(&store, &oids, PackWriteOpts::FAST, alloc, &mut pack_bytes).expect("write pack");
-        let tree = Arc::new(
-            SourceTree::open_or_import_remote_pack(commit_oid, pack_bytes.as_slice(), heap)
-                .expect("decode PACK v2"),
-        );
-        assert!(
-            !tree.has_disk_backing(),
-            "RemotePack must have zero unpacked working-tree files on disk"
-        );
-        assert_eq!(tree.base_file_count(), 3);
-
-        // The engine needs lint and profile facts even before layout projects any native inputs.
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let root = io.need_fs().expect("fs").root();
-        let clock = io.need_clock().expect("clock");
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("root cx");
-        let frame = cx.frame();
-        let stamps = sweep::FromMeta::now(&clock);
-        let erased = blaze_own::Erased::new(frame);
-
-        let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));
-        use blaze_ladder::run::OverflowChecks;
-        use blaze_manifest::layout::panic::ProfilePanic;
-        assert_eq!(crate::lints::of_root(&cx, &root, frame).expect("PACK lints").step, blaze_lint::Step::Strict);
-        assert_eq!(crate::program::dev_overflow(&cx, &root, frame).expect("dev overflow"), OverflowChecks::Off);
-        assert_eq!(crate::program::release_overflow(&cx, &root, frame).expect("release overflow"), OverflowChecks::On);
-        assert_eq!(crate::program::dev_profile_panic(&cx, &root, frame).expect("dev panic"), ProfilePanic::Abort);
-        assert_eq!(crate::program::release_profile_panic(&cx, &root, frame).expect("release panic"), ProfilePanic::Abort);
-        assert!(root.stat(&cx, &Path::new("Cargo.toml").expect("manifest")).expect("stat").is_none());
-        let mut rows = sweep::Rows::new_in(frame);
-        let laid = crate::units::lay(
-            &cx,
-            &root,
-            &stamps,
-            &mut rows,
-            blaze_toolchain::PINNED,
-            heap,
-            frame,
-            erased.handle(),
-        )
-        .expect("units::lay over zero-unpack remote PACK v2 BaseTree");
-        assert_eq!(laid.members.len(), 1);
-
-        let mut buf = Bytes::new_in(frame, "remote lib.rs");
-        assert!(
-            sweep::read_checkout_file(&cx, &root, "src/lib.rs", &mut buf).is_ok(),
-            "read remote src/lib.rs"
-        );
-        let remote_text = core::str::from_utf8(buf.as_slice()).expect("remote src/lib.rs utf8");
-        assert!(
-            remote_text.contains("pub mod helper;") && remote_text.contains("helper::value()"),
-            "remote BaseTree src/lib.rs must preserve semantic items: {remote_text:?}"
-        );
-
-        let stats = tree.stats_snapshot();
-        assert!(stats.base_hits > 0, "Remote PACK v2 BaseTree hits MUST be > 0: {stats:?}");
-        assert_eq!(stats.disk_fallbacks, 0, "Remote PACK v2 MUST do 0 disk fallbacks: {stats:?}");
-    }
 }

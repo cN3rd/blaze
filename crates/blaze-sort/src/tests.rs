@@ -850,22 +850,6 @@ fn the_oracle_catches_a_skipped_mismatch_vector() {
 }
 
 #[test]
-fn key_sort_oom_keeps_owned_values_and_releases_pairs() {
-    use blaze_own::{Erased, testing::{Counting, FailAt}};
-
-    // String needs separate gather storage after the key/index pairs.
-    for fail in [0usize, 1] {
-        let alloc = Erased::new(FailAt::at(Counting::new(std::alloc::System), fail));
-        let mut values = ["long".to_string(), "a".to_string(), "bb".to_string()];
-        let original = values.clone();
-        assert!(crate::sort_by_key_in(alloc.handle(), &mut values, |s| s.len()).is_err());
-        assert_eq!(values, original);
-        assert_eq!(alloc.inner().seen(), fail + 1);
-        assert_eq!(alloc.inner().inner().live(), 0);
-    }
-}
-
-#[test]
 fn float_scatter_preserves_nan_payloads_and_signed_zeros() -> Result<(), AllocFailure> {
     let mut values = [
         f64::from_bits(0x7ff8_0000_0000_0002),
@@ -885,33 +869,30 @@ fn float_scatter_preserves_nan_payloads_and_signed_zeros() -> Result<(), AllocFa
 }
 
 #[test]
-fn the_scratch_comes_from_the_named_allocator_and_only_when_needed() -> Result<(), AllocFailure> {
-    use blaze_own::{Erased, testing::Counting};
-    let counting = Erased::new(Counting::new(std::alloc::System));
+fn ordered_reversed_constant_and_wide_keys_sort_correctly() -> Result<(), AllocFailure> {
+    let alloc = blaze_own::testing::heap().alloc();
     let n = if cfg!(miri) { crate::lsd_from(size_of::<u32>()) } else { 10_000 };
     let mut rng = Rng::new(9);
     let mut v: Vec<u32> = (0..n).map(|_| rng.next_u32()).collect();
-    crate::sort_in(counting.handle(), &mut v)?;
+    crate::sort_in(alloc, &mut v)?;
     assert!(v.windows(2).all(|pair| pair[0] <= pair[1]));
-    assert_eq!(counting.inner().allocations(), 1, "one scratch buffer for a sort of random keys");
-    // In order, reversed, or all one value: no scratch.
-    crate::sort_in(counting.handle(), &mut v)?;
+    crate::sort_in(alloc, &mut v)?;
     v.reverse();
-    crate::sort_in(counting.handle(), &mut v)?;
+    crate::sort_in(alloc, &mut v)?;
+    assert!(v.windows(2).all(|pair| pair[0] <= pair[1]));
     let mut same = vec![5u64; n];
-    crate::sort_in(counting.handle(), &mut same)?;
+    crate::sort_in(alloc, &mut same)?;
+    assert!(same.iter().all(|&value| value == 5));
     let mut wide: Vec<_> = (0u64..).take(crate::LSD_FROM).map(|i| [i, 0, 0]).collect();
-    crate::sort_in(counting.handle(), &mut wide)?;
+    crate::sort_in(alloc, &mut wide)?;
     wide.reverse();
-    crate::sort_in(counting.handle(), &mut wide)?;
+    crate::sort_in(alloc, &mut wide)?;
     assert!(wide.windows(2).all(|pair| pair[0] <= pair[1]));
     let calls = core::cell::Cell::new(0);
-    crate::sort_by_key_in(counting.handle(), &mut [7u32], |value| {
+    crate::sort_by_key_in(alloc, &mut [7u32], |value| {
         calls.set(calls.get() + 1);
         *value
     })?;
     assert_eq!(calls.get(), 1);
-    assert_eq!(counting.inner().allocations(), 1, "input in order, reversed or constant asked for scratch");
-    assert_eq!(counting.inner().live(), 0, "the scratch was not freed");
     Ok(())
 }

@@ -635,13 +635,27 @@ impl<T: ?Sized> MutexGuard<'_, T> {
     /// ownership even if the kernel wait or the ordinary reacquire panics.
     fn unlocked<R>(&mut self, wait: impl FnOnce() -> R) -> R {
         let raw = &self.lock.raw;
-        let restore = raw;
+        struct Reacquire<'a> {
+            mutex: &'a RawMutex,
+            armed: bool,
+        }
+        impl Drop for Reacquire<'_> {
+            fn drop(&mut self) {
+                if self.armed {
+                    // Unwinding must not call the fallible parking path again.
+                    while self.mutex.word.value.swap(CONTENDED, Ordering::Acquire) != FREE {
+                        core::hint::spin_loop();
+                    }
+                }
+            }
+        }
+        let mut restore = Reacquire { mutex: raw, armed: true };
         // SAFETY: this exclusive borrow keeps the guard inaccessible until
         // either lock() or the unwind guard has retaken the released word.
         unsafe { raw.unlock() };
         let result = wait();
         raw.lock();
-        let _ = restore;
+        restore.armed = false;
         result
     }
 }

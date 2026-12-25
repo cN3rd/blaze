@@ -6,13 +6,11 @@
 # crate	calls
 bgit	57
 blaze-api	60
-blaze-arrow-ipc	51
 blaze-ask	6
 blaze-audit	30
 blaze-blake3	1
 blaze-build	24
 blaze-build-script	11
-blaze-bzip2	12
 blaze-c	2
 blaze-cas	110
 blaze-causal	14
@@ -63,10 +61,7 @@ blaze-report	10
 blaze-scope	32
 blaze-script	39
 blaze-search	123
-blaze-semver	12
 blaze-sh	22
-blaze-sha1	1
-blaze-sha256	1
 blaze-shell	316
 blaze-sim	38
 blaze-solve	24

@@ -1838,7 +1838,7 @@ mod tests {
         let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 41 }, heap.alloc())?;
         let frame = cx.frame();
         let erased = blaze_own::Erased::new(frame);
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle())?;
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle())?;
 
         let mk_prefix = |i: u8| [i, i.wrapping_mul(3), i.wrapping_mul(7), 0, 0, 0, 0, i];
 

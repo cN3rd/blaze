@@ -7,7 +7,6 @@ bgit	9
 blaze-algebra	27
 blaze-answer	4
 blaze-api	10
-blaze-arrow-ipc	5
 blaze-ask	4
 blaze-audit	4
 blaze-base-tools	4
@@ -97,7 +96,6 @@ blaze-meter	8
 blaze-native	18
 blaze-new	3
 blaze-own	422
-blaze-parquet	6
 blaze-pbr	1
 blaze-pg	6
 blaze-phf	2
@@ -120,11 +118,8 @@ blaze-scope	115
 blaze-screen	64
 blaze-script	8
 blaze-search	16
-blaze-semver	4
 blaze-sfi-verify	1
 blaze-sh	27
-blaze-sha1	1
-blaze-sha256	3
 blaze-shell	54
 blaze-shell-config	1
 blaze-silicon	21
@@ -147,7 +142,6 @@ blaze-tab	5
 blaze-tar	1
 blaze-term-api	8
 blaze-text	18
-blaze-text-size	4
 blaze-tier	18
 blaze-tiling	2
 blaze-toml	6

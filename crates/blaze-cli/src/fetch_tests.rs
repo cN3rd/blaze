@@ -45,7 +45,7 @@ fn archive() -> OwnVec<u8, Alloc<'static>> {
     w.entry("c-1.0.0/src/lib.rs", Make::File { exec: false }, b"pub fn a() {}\n", &mut tar).expect("a source entry");
     w.finish(&mut tar).expect("the tar's end");
     let mut gz = OwnVec::new_in(Alloc::global());
-    blaze_deflate::gzip(tar.as_slice(), blaze_deflate::Level::Fast, Alloc::global(), &mut gz).expect("gzip");
+    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz
 }
 
@@ -170,7 +170,7 @@ fn a_unit_in_cargos_cache_is_adopted_by_the_locks_pin_and_held() {
     let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
     let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
     let crate_bytes = archive();
-    let sha256 = blaze_sha256::digest(crate_bytes.as_slice());
+    let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(crate_bytes.as_slice()));
     let lock = lock_text(&sha256);
     write(&io, &cx, ARCHIVE_AT, crate_bytes.as_slice());
     write(&io, &cx, "one/Cargo.lock", lock.as_str().as_bytes());
@@ -215,11 +215,11 @@ fn a_tampered_archive_in_cargos_cache_is_refused_and_named() {
     let io = Io::simulated(SimWorld::new(19, Limits::USUAL));
     let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
     let pinned = archive();
-    let sha256 = blaze_sha256::digest(pinned.as_slice());
+    let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(pinned.as_slice()));
     let mut tampered = GuardedVec::from_slice_in(pinned.as_slice(), Alloc::global());
     let last = tampered.len() - 1;
     tampered[last] ^= 1;
-    let got = blaze_sha256::digest(tampered.as_slice());
+    let got = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(tampered.as_slice()));
     let lock = lock_text(&sha256);
     write(&io, &cx, ARCHIVE_AT, tampered.as_slice());
     write(&io, &cx, "one/Cargo.lock", lock.as_str().as_bytes());
@@ -282,7 +282,7 @@ fn a_second_worktree_fetches_and_adopts_nothing() {
     let io = Io::simulated(SimWorld::new(23, Limits::USUAL));
     let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
     let crate_bytes = archive();
-    let lock = lock_text(&blaze_sha256::digest(crate_bytes.as_slice()));
+    let lock = lock_text(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(crate_bytes.as_slice())));
     write(&io, &cx, ARCHIVE_AT, crate_bytes.as_slice());
     write(&io, &cx, "one/Cargo.lock", lock.as_str().as_bytes());
     write(&io, &cx, "two/Cargo.lock", lock.as_str().as_bytes());
@@ -305,384 +305,6 @@ fn a_second_worktree_fetches_and_adopts_nothing() {
     fs.root().remove(&cx, &Path::new(ARCHIVE_AT).expect("a path"), Durable::No).expect("cargo's archive deleted");
     let (did, subject) = fetch_c(&io, &cx, "two", lock.as_str().as_bytes(), cx.frame());
     assert!(answered_held(&did, subject), "worktree two answers `c` from the home's store, with no place left to adopt or fetch it from");
-}
-
-fn git_pack_and_idx_of(objects: &[(blaze_git_fetch::Kind, &[u8])]) -> (GuardedVec<u8>, GuardedVec<u8>) {
-    let mut pack = GuardedVec::new_in(Alloc::global());
-    pack.extend_from_slice(b"PACK");
-    pack.extend_from_slice(&2u32.to_be_bytes());
-    pack.extend_from_slice(&u32::try_from(objects.len()).unwrap_or(0).to_be_bytes());
-    let mut entries: std::vec::Vec<(blaze_git_fetch::Oid, u32)> = std::vec::Vec::new();
-    for (kind, bytes) in objects {
-        let offset = u32::try_from(pack.len()).unwrap_or(0);
-        entries.push((blaze_git_fetch::oid_of(*kind, bytes), offset));
-        let number: u8 = match kind {
-            blaze_git_fetch::Kind::Commit => 1,
-            blaze_git_fetch::Kind::Tree => 2,
-            blaze_git_fetch::Kind::Blob => 3,
-            blaze_git_fetch::Kind::Tag => 4,
-        };
-        let mut size = u64::try_from(bytes.len()).unwrap_or(0);
-        let mut byte = (number << 4) | u8::try_from(size & 15).unwrap_or(0);
-        size >>= 4;
-        while size > 0 {
-            pack.push(byte | 0x80);
-            byte = u8::try_from(size & 0x7f).unwrap_or(0);
-            size >>= 7;
-        }
-        pack.push(byte);
-        let mut z = OwnVec::new_in(Alloc::global());
-        assert!(blaze_deflate::zlib(bytes, blaze_deflate::Level::Fast, Alloc::global(), &mut z).is_ok());
-        pack.extend_from_slice(z.as_slice());
-    }
-    let pack_sha = blaze_sha1::digest(pack.as_slice());
-    pack.extend_from_slice(&pack_sha);
-
-    entries.sort_by(|a, b| a.0.0.cmp(&b.0.0));
-    let mut idx = GuardedVec::new_in(Alloc::global());
-    idx.extend_from_slice(&[0xff, b't', b'O', b'c']);
-    idx.extend_from_slice(&2u32.to_be_bytes());
-    for first in 0u8..=255 {
-        let count = entries.iter().filter(|(oid, _)| oid.0[0] <= first).count();
-        idx.extend_from_slice(&u32::try_from(count).unwrap_or(0).to_be_bytes());
-    }
-    for (oid, _) in &entries {
-        idx.extend_from_slice(&oid.0);
-    }
-    for _ in &entries {
-        idx.extend_from_slice(&0u32.to_be_bytes());
-    }
-    for (_, offset) in &entries {
-        idx.extend_from_slice(&offset.to_be_bytes());
-    }
-    idx.extend_from_slice(&pack_sha);
-    let idx_sha = blaze_sha1::digest(idx.as_slice());
-    idx.extend_from_slice(&idx_sha);
-    (pack, idx)
-}
-
-fn git_loose_of(kind: blaze_git_fetch::Kind, body: &[u8]) -> OwnVec<u8, Alloc<'static>> {
-    let mut raw = GuardedVec::new_in(Alloc::global());
-    let header = std::format!("{} {}\0", kind.name(), body.len());
-    raw.extend_from_slice(header.as_bytes());
-    raw.extend_from_slice(body);
-    let mut z = OwnVec::new_in(Alloc::global());
-    assert!(blaze_deflate::zlib(raw.as_slice(), blaze_deflate::Level::Fast, Alloc::global(), &mut z).is_ok());
-    z
-}
-
-fn git_tree_of(entries: &mut [(&str, u32, blaze_git_fetch::Oid)]) -> GuardedVec<u8> {
-    entries.sort_by(|a, b| a.0.cmp(b.0));
-    let mut out = GuardedVec::new_in(Alloc::global());
-    for (name, mode, oid) in entries.iter() {
-        let header = std::format!("{mode:o} {name}\0");
-        out.extend_from_slice(header.as_bytes());
-        out.extend_from_slice(&oid.0);
-    }
-    out
-}
-
-fn git_lock_text(commit: blaze_git_fetch::Oid) -> OwnString<Alloc<'static>> {
-    let mut text = OwnString::new_in(Alloc::global());
-    let s = std::format!(
-        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"g\",\n]\n\n[[package]]\nname = \"g\"\nversion = \"0.1.0\"\nsource = \"git+https://github.com/example/g.git?rev={commit}#{commit}\"\n"
-    );
-    text.str(s.as_str());
-    text
-}
-
-fn unit_g<'f>(units: &'f [Unit<'f, 'static>]) -> Option<&'f Unit<'f, 'static>> {
-    units.iter().find(|unit| matches!(unit, Unit::Git { .. }))
-}
-
-/// Piece 14: a git commit spread across loose objects and multiple `.idx`/`.pack` files in
-/// `<cargo home>/git/db/<repo>-<16hex>/objects` is adopted on demand, equals `git_pack_record`
-/// byte for byte, and is kept in the home's sources store so deleting cargo's git db leaves a
-/// second command answered from the store with no network.
-///
-/// Expected: `test fetch::tests::a_git_commit_in_cargos_git_db_is_adopted_by_the_locks_commit_and_held ... ok`
-#[test]
-fn a_git_commit_in_cargos_git_db_is_adopted_by_the_locks_commit_and_held() {
-    use blaze_git_fetch::{Kind as GitKind, Oid, oid_of};
-
-    let io = Io::simulated(SimWorld::new(29, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let lib = b"pub fn g() -> u32 { 42 }\n";
-    let manifest = b"[package]\nname = \"g\"\nversion = \"0.1.0\"\n";
-    let lib_oid = oid_of(GitKind::Blob, lib);
-    let manifest_oid = oid_of(GitKind::Blob, manifest);
-    let src_tree = git_tree_of(&mut [("lib.rs", 0o100644, lib_oid)]);
-    let src_oid = oid_of(GitKind::Tree, src_tree.as_slice());
-    let root_tree = git_tree_of(&mut [("Cargo.toml", 0o100644, manifest_oid), ("src", 0o40000, src_oid)]);
-    let root_oid = oid_of(GitKind::Tree, root_tree.as_slice());
-    let commit_bytes = std::format!("tree {root_oid}\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\ninit\n");
-    let commit = oid_of(GitKind::Commit, commit_bytes.as_bytes());
-    let lock = git_lock_text(commit);
-
-    // Split across loose commit + 2 separate packfiles to verify whole-ODB adoption.
-    let commit_hex = commit.hex();
-    let loose_at = std::format!(
-        "c/git/db/g-0123456789abcdef/objects/{}/{}",
-        core::str::from_utf8(&commit_hex[..2]).expect("hex"),
-        core::str::from_utf8(&commit_hex[2..]).expect("hex"),
-    );
-    let loose_bytes = git_loose_of(GitKind::Commit, commit_bytes.as_bytes());
-    let (pack1, idx1) = git_pack_and_idx_of(&[(GitKind::Tree, root_tree.as_slice()), (GitKind::Blob, manifest)]);
-    let (pack2, idx2) = git_pack_and_idx_of(&[(GitKind::Tree, src_tree.as_slice()), (GitKind::Blob, lib)]);
-    let pack1_at = "c/git/db/g-0123456789abcdef/objects/pack/pack-0000000000000000000000000000000000000001.pack";
-    let idx1_at = "c/git/db/g-0123456789abcdef/objects/pack/pack-0000000000000000000000000000000000000001.idx";
-    let pack2_at = "c/git/db/g-0123456789abcdef/objects/pack/pack-0000000000000000000000000000000000000002.pack";
-    let idx2_at = "c/git/db/g-0123456789abcdef/objects/pack/pack-0000000000000000000000000000000000000002.idx";
-    write(&io, &cx, &loose_at, loose_bytes.as_slice());
-    write(&io, &cx, pack1_at, pack1.as_slice());
-    write(&io, &cx, idx1_at, idx1.as_slice());
-    write(&io, &cx, pack2_at, pack2.as_slice());
-    write(&io, &cx, idx2_at, idx2.as_slice());
-    write(&io, &cx, "one/Cargo.lock", lock.as_str().as_bytes());
-
-    let fetch_g = |checkout: &'static str| {
-        let mut lockfile = match Lockfile::read(lock.as_str().as_bytes(), blaze_own::testing::heap(), cx.frame()) {
-            Ok(lockfile) => lockfile,
-            Err(words) => panic!("the lock is refused: {}", words.as_str()),
-        };
-        let name = fetch_task::name(unit_g(lockfile.units).expect("the lock's git unit"));
-        match run(&cx, &mut lockfile, &env(&io, checkout), name, cx.frame()) {
-            Ok(did) => (did, name.subject),
-            Err(error) => panic!("the task stopped the command: {error:?}"),
-        }
-    };
-
-    let (did, subject) = fetch_g(CHECKOUT);
-    assert!(answered_held(&did, subject), "the git unit is adopted from cargo's git/db");
-
-    let lockfile = match Lockfile::read(lock.as_str().as_bytes(), blaze_own::testing::heap(), cx.frame()) {
-        Ok(lockfile) => lockfile,
-        Err(words) => panic!("the lock is refused: {}", words.as_str()),
-    };
-    let unit = unit_g(lockfile.units).expect("the lock's git unit");
-    let held = held_bytes(&cx, &store(&io, &cx), unit).expect("the adopted git record is in the sources store");
-    let (full_pack, _) = git_pack_and_idx_of(&[
-        (GitKind::Blob, lib),
-        (GitKind::Blob, manifest),
-        (GitKind::Tree, src_tree.as_slice()),
-        (GitKind::Tree, root_tree.as_slice()),
-        (GitKind::Commit, commit_bytes.as_bytes()),
-    ]);
-    let (direct, _) = blaze_fetch::unpack::git_pack_record(commit, full_pack.as_slice(), &blaze_fetch::fetch::Limits::REAL.unpack, Alloc::global())
-        .expect("direct git_pack_record");
-    assert_eq!(held.as_slice(), direct.as_slice(), "adopted git record equals git_pack_record byte for byte");
-
-    // Delete loose commit and packs; second command serves from the home's sources store.
-    for p in [&loose_at, pack1_at, idx1_at, pack2_at, idx2_at] {
-        io.need_fs().expect("files").root().remove(&cx, &Path::new(p).expect("a path"), Durable::No).expect("deleted");
-    }
-    let (did, subject) = fetch_g(CHECKOUT);
-    assert!(answered_held(&did, subject), "second command serves the git unit from the sources store");
-}
-
-/// Piece 14: a git db lacking the pinned commit or holding a tampered object is refused, named
-/// in `Tried`, and never adopted.
-///
-/// Expected: `test fetch::tests::a_git_db_without_the_pinned_commit_or_tampered_is_refused_and_named ... ok`
-#[test]
-fn a_git_db_without_the_pinned_commit_or_tampered_is_refused_and_named() {
-    use blaze_git_fetch::{Kind as GitKind, Oid, oid_of};
-
-    let io = Io::simulated(SimWorld::new(31, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let commit = Oid([0x44; 20]);
-    let lock = git_lock_text(commit);
-
-    // Folder 1: valid indexed pack of another commit (lacks `commit`).
-    let other_blob = b"pub fn other() {}\n";
-    let (other_pack, other_idx) = git_pack_and_idx_of(&[(GitKind::Blob, other_blob)]);
-    write(&io, &cx, "c/git/db/g-0000000000000001/objects/pack/pack-0000000000000000000000000000000000000001.pack", other_pack.as_slice());
-    write(&io, &cx, "c/git/db/g-0000000000000001/objects/pack/pack-0000000000000000000000000000000000000001.idx", other_idx.as_slice());
-
-    // Folder 2: tampered loose object at `commit`'s path whose bytes do not hash to `commit`.
-    let commit_hex = commit.hex();
-    let tampered_at = std::format!(
-        "c/git/db/g-0000000000000002/objects/{}/{}",
-        core::str::from_utf8(&commit_hex[..2]).expect("hex"),
-        core::str::from_utf8(&commit_hex[2..]).expect("hex"),
-    );
-    let tampered = git_loose_of(GitKind::Commit, b"tree 0000000000000000000000000000000000000000\n");
-    write(&io, &cx, &tampered_at, tampered.as_slice());
-    write(&io, &cx, "one/Cargo.lock", lock.as_str().as_bytes());
-
-    let root = store(&io, &cx);
-    let lockfile = match Lockfile::read(lock.as_str().as_bytes(), blaze_own::testing::heap(), cx.frame()) {
-        Ok(lockfile) => lockfile,
-        Err(words) => panic!("the lock is refused: {}", words.as_str()),
-    };
-    let unit = unit_g(lockfile.units).expect("the lock's git unit");
-    let env = env(&io, CHECKOUT);
-    let mut cargo = CargoCache::new();
-    let mut tries = { let alloc = env.heap.alloc(); crate::guarded::Scratch::new(alloc) };
-    {  tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
-    let adopted = adopt_local(&cx, &root, &mut cargo, &env, unit, &mut tries).expect("no tool error");
-    assert!(!adopted, "missing and tampered git dbs are never adopted");
-    assert!(held_bytes(&cx, &root, unit).is_none(), "nothing written to sources store");
-    let mut words = OwnString::new_in(Alloc::global());
-    words.show(&Tried { unit, tries: tries.as_slice() });
-    let said = words.as_str();
-    assert!(said.contains("g-0000000000000001"), "names missing repo folder: {said}");
-    assert!(said.contains("the pack holds no commit of the pinned id"), "names NoCommit: {said}");
-    assert!(said.contains("g-0000000000000002"), "names tampered repo folder: {said}");
-    assert!(said.contains("an object whose bytes do not hash to its id"), "names SHA-1 mismatch: {said}");
-}
-
-/// Piece 14 security: symlinks placed at a repo folder, `objects/pack`, or `.idx`/`.pack` inside
-/// `<cargo home>/git/db` are refused by kernel-confined traversal and reads rather than followed
-/// outside `CARGO_HOME`.
-///
-/// Expected: `test fetch::tests::a_symlink_inside_cargos_git_db_is_refused_by_confined_reads ... ok`
-#[cfg(unix)]
-#[test]
-fn a_symlink_inside_cargos_git_db_is_refused_by_confined_reads() -> Result<(), crate::CliError> {
-    use blaze_git_fetch::{Kind as GitKind, Oid, oid_of};
-
-    let base = std::env::temp_dir().join(std::format!("blaze-git-db-confined-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let home_dir = base.join("home");
-    let cargo_dir = base.join("cargo");
-    let outside = base.join("outside");
-    let checkout = base.join("work");
-    std::fs::create_dir_all(home_dir.join(blaze_paths::home::SOURCES)).expect("sources");
-    std::fs::create_dir_all(cargo_dir.join("git/db")).expect("git/db");
-    std::fs::create_dir_all(outside.join("objects/pack")).expect("outside");
-    std::fs::create_dir_all(&checkout).expect("checkout");
-
-    let lib = b"pub fn leaked() {}\n";
-    let manifest = b"[package]\nname = \"g\"\nversion = \"0.1.0\"\n";
-    let src_tree = git_tree_of(&mut [("lib.rs", 0o100644, oid_of(GitKind::Blob, lib))]);
-    let root_tree = git_tree_of(&mut [
-        ("Cargo.toml", 0o100644, oid_of(GitKind::Blob, manifest)),
-        ("src", 0o40000, oid_of(GitKind::Tree, src_tree.as_slice())),
-    ]);
-    let commit_bytes = std::format!(
-        "tree {}\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\ninit\n",
-        oid_of(GitKind::Tree, root_tree.as_slice())
-    );
-    let commit = oid_of(GitKind::Commit, commit_bytes.as_bytes());
-    let (pack, idx) = git_pack_and_idx_of(&[
-        (GitKind::Blob, lib),
-        (GitKind::Blob, manifest),
-        (GitKind::Tree, src_tree.as_slice()),
-        (GitKind::Tree, root_tree.as_slice()),
-        (GitKind::Commit, commit_bytes.as_bytes()),
-    ]);
-    let pack_name = "pack-0000000000000000000000000000000000000001.pack";
-    let idx_name = "pack-0000000000000000000000000000000000000001.idx";
-    std::fs::write(outside.join("objects/pack").join(pack_name), pack.as_slice()).expect("write pack");
-    std::fs::write(outside.join("objects/pack").join(idx_name), idx.as_slice()).expect("write idx");
-
-    // 1. Symlinked repo folder under git/db pointing outside.
-    std::os::unix::fs::symlink(&outside, cargo_dir.join("git/db/g-0000000000000001")).expect("symlink repo");
-    // 2. Real repo folder with symlinked `objects/pack` pointing outside.
-    std::fs::create_dir_all(cargo_dir.join("git/db/g-0000000000000002/objects")).expect("real repo");
-    std::os::unix::fs::symlink(outside.join("objects/pack"), cargo_dir.join("git/db/g-0000000000000002/objects/pack")).expect("symlink pack dir");
-    // 3. Real repo folder and `objects/pack`, with symlinked `.idx` and `.pack` pointing outside.
-    std::fs::create_dir_all(cargo_dir.join("git/db/g-0000000000000003/objects/pack")).expect("real pack dir");
-    std::os::unix::fs::symlink(outside.join("objects/pack").join(idx_name), cargo_dir.join("git/db/g-0000000000000003/objects/pack").join(idx_name)).expect("symlink idx");
-    std::os::unix::fs::symlink(outside.join("objects/pack").join(pack_name), cargo_dir.join("git/db/g-0000000000000003/objects/pack").join(pack_name)).expect("symlink pack");
-
-    let io: Io = bstd::test::native(&checkout).expect("native io");
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("root cx");
-    let home_str = home_dir.to_str().expect("utf8 home");
-    let cargo_str = cargo_dir.to_str().expect("utf8 cargo");
-    let native_env = FetchEnv {
-        clock: io.need_clock().expect("clock"),
-        checkout: "",
-        served: crate::engine_script_reads::Served::Simulated,
-        cert_file: None,
-        cert_dir: None,
-        rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
-        home: Some(home_str),
-        blaze_home: None,
-        cargo_home: Some(cargo_str),
-        start: Some(checkout.to_str().expect("utf8 checkout")),
-        toolchain: blaze_toolchain::PINNED,
-        fs: io.need_fs().expect("fs"),
-        sdk: crate::sdk::NONE_IN_TESTS,
-        linux_sysroot: Ok(None),
-        linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
-        exe_dir: Err(crate::fetch::ExeDirWhy::NotRead),
-        lan_peer: crate::fetch::LanPeerConfig::DISABLED,
-        shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
-        target: crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin),
-        target_given: false,
-        target_sysroot_env: None,
-        heap: blaze_own::testing::heap(),
-    };
-    let root = sources_dir(&cx, &native_env).expect("sources dir");
-    let lock = git_lock_text(commit);
-    {
-        let lockfile = match Lockfile::read(lock.as_str().as_bytes(), blaze_own::testing::heap(), cx.frame()) {
-            Ok(lockfile) => lockfile,
-            Err(words) => panic!("lock refused: {}", words.as_str()),
-        };
-        let unit = unit_g(lockfile.units).expect("git unit");
-        let mut cargo = CargoCache::new();
-        let mut tries = { let alloc = native_env.heap.alloc(); crate::guarded::Scratch::new(alloc) };
-        let adopted = adopt_local(&cx, &root, &mut cargo, &native_env, unit, &mut tries)?;
-        assert!(!adopted, "no symlinked repo, pack dir, or pack/idx file may be followed or adopted");
-        assert!(held_bytes(&cx, &root, unit).is_none(), "nothing written to sources store");
-        assert!(
-            tries.iter().any(|t| t.place.contains("g-0000000000000003") && matches!(t.miss, Miss::Unreadable)),
-            "symlinked .idx in g-0000000000000003 must fail closed as Miss::Unreadable"
-        );
-
-        // 4. Real pack-only Cargo git/db (NO loose objects) adopts cleanly over native confined
-        // reads (preserving ENOENT on loose probe before searching packed objects).
-        let real_pack_dir = cargo_dir.join("git/db/g-0000000000000004/objects/pack");
-        std::fs::create_dir_all(&real_pack_dir).expect("real pack-only dir");
-        std::fs::write(real_pack_dir.join(pack_name), pack.as_slice()).expect("write real pack");
-        std::fs::write(real_pack_dir.join(idx_name), idx.as_slice()).expect("write real idx");
-        let mut cargo_ok = CargoCache::new();
-        let mut tries_ok = { let alloc = native_env.heap.alloc(); crate::guarded::Scratch::new(alloc) };
-        let adopted_ok = adopt_local(&cx, &root, &mut cargo_ok, &native_env, unit, &mut tries_ok)?;
-        assert!(adopted_ok, "pack-only Cargo git/db must adopt over native confined reads");
-        let held = held_bytes(&cx, &root, unit).expect("record written");
-        let view = blaze_fetch::PackView::open_source(&unit.source(), &held).expect("record opens");
-        assert_eq!(
-            view.read("src/lib.rs", blaze_own::testing::heap().alloc()).expect("read").map(|f| f.bytes.as_slice().to_vec()),
-            Some(lib.to_vec())
-        );
-
-        // 5. A real .idx whose .pack is replaced by a symlink after indexing fails closed as
-        // Miss::Unreadable (propagating confined pack-read errors rather than reporting PackHeader).
-        let bad_pack_dir = cargo_dir.join("git/db/g-0000000000000005/objects/pack");
-        std::fs::create_dir_all(&bad_pack_dir).expect("bad pack dir");
-        std::fs::write(bad_pack_dir.join(idx_name), idx.as_slice()).expect("write real idx");
-        std::fs::write(bad_pack_dir.join(pack_name), pack.as_slice()).expect("write real pack");
-        let _ = std::fs::remove_dir_all(cargo_dir.join("git/db/g-0000000000000004"));
-        let mut cargo_bad = CargoCache::new();
-        // Prime `cargo_bad`'s index cache for repo `g` with an absent commit so `g-0000000000000005`
-        // is indexed while `.pack` is a regular file, then swap `.pack` for a symlink.
-        let other_lock = git_lock_text(Oid([0xee; 20]));
-        let other_lockfile = match Lockfile::read(other_lock.as_str().as_bytes(), blaze_own::testing::heap(), cx.frame()) {
-            Ok(lockfile) => lockfile,
-            Err(words) => panic!("lock refused: {}", words.as_str()),
-        };
-        let other_unit = unit_g(other_lockfile.units).expect("other git unit");
-        {
-            let mut prime_tries = { let alloc = native_env.heap.alloc(); crate::guarded::Scratch::new(alloc) };
-            assert!(!adopt_local(&cx, &root, &mut cargo_bad, &native_env, other_unit, &mut prime_tries)?);
-        }
-        std::fs::remove_file(bad_pack_dir.join(pack_name)).expect("remove real pack");
-        std::os::unix::fs::symlink(outside.join("objects/pack").join(pack_name), bad_pack_dir.join(pack_name)).expect("symlink pack");
-        let mut tries_bad = { let alloc = native_env.heap.alloc(); crate::guarded::Scratch::new(alloc) };
-        let adopted_bad = adopt_local(&cx, &root, &mut cargo_bad, &native_env, unit, &mut tries_bad)?;
-        assert!(!adopted_bad, "symlinked .pack must be refused");
-        assert!(
-            tries_bad.iter().any(|t| t.place.contains("g-0000000000000005") && matches!(t.miss, Miss::Unreadable)),
-            "symlinked .pack must report Miss::Unreadable"
-        );
-    }
-    drop((root, native_env, cx, io));
-    let _ = std::fs::remove_dir_all(&base);
-    Ok(())
 }
 
 /// Deterministic crash, fault-injection, and tape-driven concurrent-interleaving DST exercising
@@ -1030,6 +652,9 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
             _deadline_ns: u64,
         ) {
             self.in_flight.push_back(ask);
+        }
+        fn git(&mut self, _ask: Ask, _repo: &str, _commit: blaze_fetch::Oid, _most: u64, _deadline_ns: u64) {
+            panic!("this test's lock has no git unit");
         }
         fn wait(&mut self, _until_ns: Option<u64>) -> Woke<'_> {
             self.total_waits += 1;
@@ -1536,6 +1161,9 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
             self.seen_auths.push(auth);
             self.in_flight.push_back((ask, queued_auth));
         }
+        fn git(&mut self, _ask: Ask, _repo: &str, _commit: blaze_fetch::Oid, _most: u64, _deadline_ns: u64) {
+            panic!("this test's lock has no git unit");
+        }
         fn wait(&mut self, _until_ns: Option<u64>) -> Woke<'_> {
             self.last = None;
             let Some((ask, sent)) = self.in_flight.pop_front() else {
@@ -1567,7 +1195,7 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
     let alloc = heap.alloc();
 
     let crate_bytes = archive();
-    let sha256 = blaze_sha256::digest(crate_bytes.as_slice());
+    let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(crate_bytes.as_slice()));
     let units = [Unit::Crate {
         package: LockId(0),
         name: "c",

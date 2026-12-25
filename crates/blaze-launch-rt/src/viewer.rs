@@ -31,6 +31,7 @@
 #![blaze::driver]
 
 use blaze_own::cap::VecCompat;
+use base64::Engine as _;
 mod procfd;
 mod pump;
 mod resources;
@@ -1348,12 +1349,12 @@ pub fn open_browser_url(url: &str) -> bool {
 /// RFC 6455 `Sec-WebSocket-Accept = base64(SHA-1(key || GUID))`.
 /// An invalid encoder result refuses the upgrade.
 pub fn ws_accept_key(key: &str) -> Option<blaze_own::FixedString<28>> {
-    let mut sha1 = blaze_sha1::Sha1::new();
-    sha1.update(key.as_bytes());
-    sha1.update(WS_GUID.as_bytes());
-    // A 20-byte digest is 28 symbols, padded (base64's one home, blaze-base64).
+    let mut sha1 = sha1::Sha1::default();
+    sha1::Digest::update(&mut sha1, key.as_bytes());
+    sha1::Digest::update(&mut sha1, WS_GUID.as_bytes());
+    // A 20-byte digest is 28 padded base64 symbols.
     let mut out = [0u8; 28];
-    let encoded = blaze_base64::STANDARD.encode_into(&sha1.finish(), &mut out);
+    let encoded = base64::engine::general_purpose::STANDARD.encode_slice(&sha1::Digest::finalize(sha1), &mut out);
     let Ok(28) = encoded else {
         report(format_args!("blaze viewer: expected a 28-byte WebSocket accept key, got {encoded:?}"));
         return None;

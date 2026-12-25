@@ -8140,9 +8140,6 @@ fn resolve_check_verify_scope<'a, 'f>(
     heap: &'static blaze_own::Heap,
 ) -> Result<ResolvedVerifyScope<'f>, CliError> {
     if let Some(raw) = dir {
-        if blaze_fetch::remote_spec::is_any_remote_spec(raw) {
-            return Ok(ResolvedVerifyScope::Skip);
-        }
         if crate::single_file::is_script_arg(raw) {
             return Ok(ResolvedVerifyScope::SingleFile(frame.alloc_str(raw)));
         }
@@ -8951,7 +8948,7 @@ pub(crate) fn invalidate_check_verify_cache(
     manifest_path: Option<&str>,
 ) {
     if dir.is_some_and(|raw| {
-        blaze_fetch::remote_spec::is_any_remote_spec(raw) || crate::single_file::is_script_arg(raw)
+        crate::single_file::is_script_arg(raw)
     }) {
         return;
     }

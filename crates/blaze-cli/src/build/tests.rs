@@ -151,13 +151,8 @@ fn usage_message<T>(result: Result<T, CliError>) -> &'static str {
         | CliError::RunPackage(_)
         | CliError::HostGrant(_)
         | CliError::GrantSpec(_)
-        | CliError::Prebuilt(_)
         | CliError::CapSandbox(_)
         | CliError::PgoProfile(_)
-        | CliError::Profile(_)
-        | CliError::RemoteCas(_)
-        | CliError::RemoteCheckout(_)
-        | CliError::Remote(_)
         | CliError::Store(_)
         | CliError::RecordEncode(_)
         | CliError::NotRun(_)
@@ -180,9 +175,8 @@ fn usage_message<T>(result: Result<T, CliError>) -> &'static str {
         | CliError::TestArgs
         | CliError::TestPool(_)
         | CliError::RunLine(_)
-        | CliError::Peer(_)
         | CliError::SelfShelf(_)
-        | CliError::Sysroot(_)
+        | CliError::StdImage(_)
         | CliError::Start(_)
         | CliError::Export(_)
         | CliError::PackagePicker(_)
@@ -3799,7 +3793,6 @@ fn export_completeness_fixture(
                     started,
                     phases,
                     &blaze_screen::Unwatched,
-                    None,
                 )?, "export with replay disabled");
                 if expect_full_drain {
                     assert_eq!(summary.completeness.target_bodies_total, 3);

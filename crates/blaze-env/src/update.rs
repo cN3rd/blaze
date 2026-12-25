@@ -84,7 +84,7 @@ pub fn verify_artifact<'a>(
         });
     }
 
-    let actual_sha = Digest32::from_bytes(blaze_sha256::digest(input.raw_bytes));
+    let actual_sha = Digest32::from_bytes(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(input.raw_bytes)));
     if actual_sha != c.expected_sha256.0 {
         return Err(EnvError::DigestMismatch {
             what: "artifact SHA-256",

@@ -20,7 +20,7 @@ use bstd::term::{Size, Tty};
 use super::protocol::{ClientMsg, DaemonStatus, Frame, OutputStream, ProtocolError, ServerMsg, handshake};
 use super::watch::{Coverage, DirtyWatchSet, OsWatcher};
 use super::{
-    Endpoint, REFUSED, Request, Route, Target, client, invalid, owned, receive, route, secure_socket, send, verify_dir, verify_peer,
+    Endpoint, REFUSED, Request, Route, client, invalid, owned, receive, route, secure_socket, send, verify_dir, verify_peer,
 };
 
 const TIMEOUT: Duration = Duration::from_millis(500);
@@ -363,10 +363,7 @@ fn handle(
                 let result = state.prepare(endpoint, Path::new(cwd.as_str()), &argv)
                     .map_err(|_| io::Error::other(Refused))
                     .and_then(|(cwd, selected)| {
-                        let coverage = match &selected.target {
-                            Target::Workspace => Some(state.coverage.clone()),
-                            Target::Remote => None,
-                        };
+                        let coverage = Some(state.coverage.clone());
                         let env_subset = env_subset.into_iter()
                             .map(|(k, v)| (k.as_str().to_owned(), v.as_str().to_owned()))
                             .collect();

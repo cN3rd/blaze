@@ -137,7 +137,7 @@ fn toolchain_base_populates_cells_and_merges_from_work_rows() {
     let host = io.need_host().expect("host");
     let mut rng = io.need_rng().expect("rng");
     let opened = crate::store::open_for_command(&cx, &fs, &host, &mut rng, opts.place.home_root(), None, &root, A1.dir, &clock, &err, opts.heap).expect("open store");
-    let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, None, clock.clone(), &err, alloc.handle()).expect("store");
+    let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, clock.clone(), &err, alloc.handle()).expect("store");
     let ptr = crate::engine_answer::load_toolchain_base(&cx, &mut store, shelf, opts.place.target, &opts.tools, &frame)
         .expect("load tool-base")
         .expect("tool-base exists")
@@ -199,7 +199,7 @@ fn incremental_edit_and_second_cold_repo_do_not_rewrite_toolchain_base() {
         let host = io.need_host().expect("host");
         let mut rng = io.need_rng().expect("rng");
         let opened = crate::store::open_for_command(&cx, &fs, &host, &mut rng, opts.place.home_root(), None, &root, A1.dir, &clock, &err, opts.heap).expect("open store");
-        let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, None, clock.clone(), &err, alloc.handle()).expect("store");
+        let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, clock.clone(), &err, alloc.handle()).expect("store");
         let ptr = crate::engine_answer::load_toolchain_base(&cx, &mut store, shelf, opts.place.target, &opts.tools, &frame)
             .expect("load tool-base")
             .expect("tool-base exists")
@@ -396,7 +396,7 @@ fn toolchain_base_populates_by_file_and_retires_stale_cratescopes_on_layout_chan
         let host = io.need_host().expect("host");
         let mut rng = io.need_rng().expect("rng");
         let opened = crate::store::open_for_command(&cx, &fs, &host, &mut rng, opts.place.home_root(), None, &root, A1.dir, &clock, &err, opts.heap).expect("open store");
-        let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, None, clock.clone(), &err, alloc.handle()).expect("store");
+        let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, clock.clone(), &err, alloc.handle()).expect("store");
         let ptr = crate::engine_answer::load_toolchain_base(&cx, &mut store, shelf, opts.place.target, &opts.tools, &frame)
             .expect("load tool-base")
             .expect("tool-base exists")
@@ -560,7 +560,7 @@ fn toolchain_base_populates_by_file_and_retires_stale_cratescopes_on_layout_chan
         let host = io.need_host().expect("host");
         let mut rng = io.need_rng().expect("rng");
         let opened = crate::store::open_for_command(&cx, &fs, &host, &mut rng, opts.place.home_root(), None, &root, A1.dir, &clock, &err, opts.heap).expect("open store");
-        let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, None, clock.clone(), &err, alloc.handle()).expect("store");
+        let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, clock.clone(), &err, alloc.handle()).expect("store");
         let ptr = crate::engine_answer::load_toolchain_base(&cx, &mut store, shelf, opts.place.target, &opts.tools, &frame)
             .expect("load tool-base")
             .expect("tool-base exists")

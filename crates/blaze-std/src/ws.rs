@@ -6,10 +6,11 @@
 //!   `Text`/`Binary` messages, permits interleaved control frames per RFC 6455 §5.4, validates
 //!   UTF-8 on `Text` and `Close` reasons, and enforces [`WsLimits`] before allocating payloads.
 //! - Computes the RFC 6455 §1.3 `Sec-WebSocket-Accept` header via [`accept_key`] using a
-//!   `blaze_sha1` and `blaze_base64::STANDARD`.
+//!   `sha1` and `base64::engine::general_purpose::STANDARD`.
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero panicking slice indexing.
 
 use blaze_own::cap::VecCompat;
+use base64::Engine as _;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -704,12 +705,12 @@ fn decode_close_payload<A: Allocator + Copy>(
 /// `Base64(SHA-1(client_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))`.
 #[must_use]
 pub fn accept_key(client_key: &str) -> [u8; 28] {
-    let mut sha1 = blaze_sha1::Sha1::new();
-    sha1.update(client_key.as_bytes());
-    sha1.update(WS_ACCEPT_GUID);
-    let digest = sha1.finish();
+    let mut sha1 = sha1::Sha1::default();
+    sha1::Digest::update(&mut sha1, client_key.as_bytes());
+    sha1::Digest::update(&mut sha1, WS_ACCEPT_GUID);
+    let digest = sha1::Digest::finalize(sha1);
     let mut out = [0u8; 28];
-    let Ok(_) = blaze_base64::STANDARD.encode_into(&digest, &mut out) else {
+    let Ok(_) = base64::engine::general_purpose::STANDARD.encode_slice(&digest, &mut out) else {
         return out;
     };
     out

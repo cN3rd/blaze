@@ -18,7 +18,6 @@
 //! effects (a bind of a UDP socket, a send to an address, a receive with its sender).
 
 mod datagrams;
-pub mod fast;
 pub mod options;
 pub mod req;
 
@@ -91,8 +90,8 @@ impl fmt::Display for Addr {
     }
 }
 
-/// Hosts and ports checked by blaze-url.
-pub use blaze_url::host::{HOST_MOST, HostPort, HostPortError, HostPortWhy, check_literal, refused, refused_host};
+/// Hosts and ports checked by blaze-core.
+pub use blaze_core::host_port::{HOST_MOST, HostPort, HostPortError, HostPortWhy, check_literal, refused, refused_host};
 
 /// Which addresses a [`Net`] may reach one way.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: a refcount or a copy
@@ -165,10 +164,6 @@ pub enum NetKind {
     Stopped(Stopped),
     /// The driver failed it, saying this.
     Driver(String),
-    /// An HTTP exchange's handler reported this transport failure with no driver error of its
-    /// own captured (requests.rs `drive_exchange_over_net`).
-    #[cfg(feature = "requests")]
-    Transport(crate::requests::TransportError),
     /// The driver answered with a completion of another kind: a driver's bug.
     Answered(String),
 }
@@ -217,10 +212,6 @@ impl fmt::Display for NetError {
             ),
             NetKind::Stopped(stopped) => write!(f, "bstd::net {op:?} to {addr}: {stopped}"),
             NetKind::Driver(said) => write!(f, "bstd::net {op:?} to {addr}: {said}"),
-            #[cfg(feature = "requests")]
-            NetKind::Transport(failed) => {
-                write!(f, "bstd::net {op:?} to {addr}: the http exchange's transport: {failed} (no driver error captured)")
-            }
             NetKind::Answered(done) => {
                 write!(f, "bstd::net {op:?} to {addr}: the driver answered {done} (a driver's bug)")
             }
@@ -264,14 +255,6 @@ impl Net {
     #[blaze::nonblocking]
     pub(crate) fn new(io: Io) -> Net {
         Net { io, connect: Allowed::Any, listen: Allowed::Any, bind: Allowed::Any, budget: None }
-    }
-
-    /// The world it is in.
-    #[blaze::nopanic]
-    #[blaze::noalloc]
-    #[blaze::nonblocking]
-    pub(crate) fn io(&self) -> &Io {
-        &self.io
     }
 
     /// Name lookup alone, for the hosts this may connect to: for code that should resolve and

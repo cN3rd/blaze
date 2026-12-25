@@ -5,7 +5,7 @@
 
 #[cfg(not(blaze_check))]
 mod threads {
-    use std::{thread, time::Duration};
+    use std::{sync::Arc, thread, time::Duration};
 
     use super::super::{
         RecvTimeoutError, SendTimeoutError, TryRecvError, TrySendError, bounded, never, unbounded,
@@ -96,6 +96,17 @@ mod threads {
         );
         drop(recv);
         assert_eq!(send.send(4).map_err(|it| it.0), Err(4));
+    }
+
+    #[test]
+    fn chan_drops_values_left_in_a_bounded_queue() {
+        let kept = Arc::new(9);
+        let (send, recv) = bounded(1);
+        crate::ok(send.send(Arc::clone(&kept)));
+        assert_eq!(Arc::strong_count(&kept), 2);
+        drop(recv);
+        drop(send);
+        assert_eq!(Arc::strong_count(&kept), 1);
     }
 
     /// A receiver waiting on an empty channel wakes when its last sender drops, after the

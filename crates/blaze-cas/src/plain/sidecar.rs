@@ -24,7 +24,7 @@ use blaze_int::Int;
 use blaze_keyed::store::ENTRY;
 use blaze_mem::{Kept, Tag as MemTag};
 use blaze_own::{Arc, DropWith, Erased, Share, cap::Vec as CapVec, replace_linear};
-use blaze_queue::SegQueue;
+use crossbeam_queue::SegQueue;
 
 use crate::Key;
 use crate::ptrhash::{PtrHash, PtrHashRef};

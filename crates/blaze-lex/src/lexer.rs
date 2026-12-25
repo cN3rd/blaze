@@ -12,7 +12,7 @@ use core::simd::Simd;
 use core::simd::cmp::{SimdPartialEq, SimdPartialOrd};
 
 use blaze_int::Int;
-use blaze_memchr::simd::{self, scalar_oracle};
+use crate::simd::{self, scalar_oracle};
 use memchr::{memchr, memmem, memrchr};
 
 use crate::Cpu;

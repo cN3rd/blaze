@@ -110,12 +110,12 @@ fn build_synthetic_macos_pin_table(
     ar_bytes: &[u8],
     nm_bytes: &[u8],
 ) -> std::string::String {
-    let archive_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(archive_bytes)));
-    let clang_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(clang23_bytes)));
-    let libclang_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(libclang_bytes)));
-    let lld_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(lld_bytes)));
-    let ar_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(ar_bytes)));
-    let nm_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(nm_bytes)));
+    let archive_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(archive_bytes)));
+    let clang_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(clang23_bytes)));
+    let libclang_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(libclang_bytes)));
+    let lld_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(lld_bytes)));
+    let ar_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(ar_bytes)));
+    let nm_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(nm_bytes)));
     let size = archive_bytes.len();
     std::format!(
         r#"{{
@@ -662,11 +662,11 @@ fn build_synthetic_linux_pin_table(
     ar_bytes: &[u8],
     nm_bytes: &[u8],
 ) -> std::string::String {
-    let archive_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(archive_bytes)));
-    let clang_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(clang23_bytes)));
-    let lld_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(lld_bytes)));
-    let ar_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(ar_bytes)));
-    let nm_sha = std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(nm_bytes)));
+    let archive_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(archive_bytes)));
+    let clang_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(clang23_bytes)));
+    let lld_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(lld_bytes)));
+    let ar_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(ar_bytes)));
+    let nm_sha = std::format!("{}", blaze_hex::Hex(&crate::sha256(nm_bytes)));
     let size = archive_bytes.len();
     std::format!(
         r#"{{
@@ -1045,7 +1045,7 @@ fn cross_sysroot_fetches_verifies_sha256_before_unpack_and_hits_fast_path() {
     let archive_path = work.join("sysroot.tar.xz");
     pack_tar_xz(&src_root, &archive_path, "blaze-sysroot-aarch64-apple-darwin-15.0");
     let archive_bytes = fs::read(&archive_path).required("read archive");
-    let archive_sha = blaze_sha256::digest(&archive_bytes);
+    let archive_sha = <[u8; 32]>::from(crate::sha256(&archive_bytes));
     let mut hex_buf = [0u8; 64];
     let archive_hex = blaze_hex::encode_array_str::<32, 64>(&archive_sha, &mut hex_buf);
     let table = format!(

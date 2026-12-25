@@ -14,6 +14,8 @@ Counts are unique workspace dependencies of `blaze-cli`, including direct depend
 | All declared normal edges, including inactive optional dependencies | 142 | 141 |
 | Direct normal dependencies with CLI defaults | 68 | 66 |
 
+These counts describe the original split, before `blaze-arrow-ipc` and `blaze-parquet` were replaced by upstream Arrow and Parquet dependencies.
+
 Removed from the default closure — `blaze-algebra`, `blaze-alloc-count`, `blaze-arrow-ipc`, `blaze-compute-quic`, `blaze-ecs`, `blaze-h2`, `blaze-hashcons`, `blaze-quic`, `blaze-replay`, `blaze-search`, `blaze-units`.
 
 New in the default closure — none.

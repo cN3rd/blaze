@@ -84,7 +84,6 @@ impl<A: Allocator> WriteBuffer for blaze_own::Vec<u8, A> {
     }
 }
 
-#[cfg(feature = "alloc")]
 /// Appends records to one buffer, aligned, and gives each a place for the [`Rel`]s of others.
 /// Padding between records is zeros, so equal values written in the same order are equal bytes,
 /// whatever allocator the buffer is in. The buffer is in `P` ([`WriterIn`]), which every writer

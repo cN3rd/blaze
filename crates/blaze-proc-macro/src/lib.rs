@@ -26,6 +26,28 @@
 #[doc(hidden)]
 pub use bstd;
 
+pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
+    <sha2::Sha256 as sha2::Digest>::digest(bytes).into()
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Sha256(sha2::Sha256);
+
+impl Sha256 {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn update(&mut self, bytes: &[u8]) -> &mut Self {
+        sha2::Digest::update(&mut self.0, bytes);
+        self
+    }
+
+    pub(crate) fn finish(&self) -> [u8; 32] {
+        sha2::Digest::finalize(self.0.clone()).into()
+    }
+}
+
 #[cfg(test)]
 trait TestValue {
     type Value;

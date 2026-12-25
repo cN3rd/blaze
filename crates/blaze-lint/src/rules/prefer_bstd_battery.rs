@@ -1028,59 +1028,59 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
     #[test]
     fn absolute_pipe_targets_bypass_shadows_in_reflected_code() {
-        let src = "use bstd::url; #[blaze::reflect] struct S; \
-            comptime fn f() -> type { x.match { _ => x |> url::parse } |> ::r#url::parse }";
-        assert_eq!(found(R, src, FILE), [("prefer-bstd-battery", "r#url")]);
+        let src = "use bstd::toml; #[blaze::reflect] struct S; \
+            comptime fn f() -> type { x.match { _ => x |> toml::parse } |> ::r#toml::parse }";
+        assert_eq!(found(R, src, FILE), [("prefer-bstd-battery", "r#toml")]);
     }
 
     #[test]
     fn nested_roots_raw_names_and_aliases_agree_across_walks() {
-        let source = "use {{r#serde_json as url}, {base64::Engine}}; fn f() { url::parse(); }";
+        let source = "use {{r#serde_json as url}, {toml::Table}}; fn f() { url::parse(); }";
         assert_eq!(found(R, source, FILE), [
             ("prefer-bstd-battery", "r#serde_json"),
-            ("prefer-bstd-battery", "base64"),
+            ("prefer-bstd-battery", "toml"),
         ]);
         assert_eq!(
             super::top_level_battery_bound(source),
-            super::top_level_battery_bound("use serde_json; use base64; mod url;"),
+            super::top_level_battery_bound("use serde_json; use toml; mod url;"),
         );
         assert_eq!(super::top_level_battery_bound("tokens!(use serde_json;); tokens![mod url;];"), 0);
         assert_eq!(
             super::top_level_battery_bound("use local::{x as r#use, url, k#hex};"),
             super::top_level_battery_bound("mod url; mod hex;"),
         );
-        let deep = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{url::{self}}}}}}}}}}}}}}}}};";
-        assert_eq!(super::top_level_battery_bound(deep), super::top_level_battery_bound("mod url;"));
-        let sibling = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{url::{x::{y}, self}}}}}}}}}}}}}}}}};";
-        assert_eq!(super::top_level_battery_bound(sibling), super::top_level_battery_bound("mod url;"));
+        let deep = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{toml::{self}}}}}}}}}}}}}}}}};";
+        assert_eq!(super::top_level_battery_bound(deep), super::top_level_battery_bound("mod toml;"));
+        let sibling = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{toml::{x::{y}, self}}}}}}}}}}}}}}}}};";
+        assert_eq!(super::top_level_battery_bound(sibling), super::top_level_battery_bound("mod toml;"));
     }
 
     #[test]
     fn anonymous_groups_preserve_the_owner_of_self_and_globs() {
         for (source, local) in [
-            ("use bstd::url::{{self}, Url}; fn f() { url::parse(); }", true),
-            ("use bstd::{{*}}; fn f() { url::parse(); }", true),
-            ("use bstd::url::{{self as u}}; fn f() { url::parse(); }", false),
-            ("use bstd::{{json::{*}}}; fn f() { url::parse(); }", false),
-            ("use bstd::other::bstd::*; fn f() { url::parse(); }", false),
-            ("use bstd::other::bstd::{*}; fn f() { url::parse(); }", false),
+            ("use bstd::toml::{{self}, Table}; fn f() { toml::parse(); }", true),
+            ("use bstd::{{*}}; fn f() { toml::parse(); }", true),
+            ("use bstd::toml::{{self as u}}; fn f() { toml::parse(); }", false),
+            ("use bstd::{{json::{*}}}; fn f() { toml::parse(); }", false),
+            ("use bstd::other::bstd::*; fn f() { toml::parse(); }", false),
+            ("use bstd::other::bstd::{*}; fn f() { toml::parse(); }", false),
         ] {
             assert_eq!(found(R, source, FILE).is_empty(), local, "{source}");
-            let url = super::top_level_battery_bound("mod url;");
-            assert_eq!(super::top_level_battery_bound(source) & url != 0, local, "{source}");
+            let toml = super::top_level_battery_bound("mod toml;");
+            assert_eq!(super::top_level_battery_bound(source) & toml != 0, local, "{source}");
         }
     }
 
     #[test]
     fn deep_sibling_glob_restores_its_named_parent() {
-        let url = super::top_level_battery_bound("mod url;");
+        let toml = super::top_level_battery_bound("mod toml;");
         for (source, local) in [
-            ("use bstd::{{{{{{{{{{{{{{{{{{json, *}}}}}}}}}}}}}}}}}}; fn f() { url::parse(); }", true),
-            ("use bstd::{{{{{{{{{{{{{{{{{{json::{Value}, *}}}}}}}}}}}}}}}}}}; fn f() { url::parse(); }", true),
-            ("use bstd::json::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { url::parse(); }", false),
+            ("use bstd::{{{{{{{{{{{{{{{{{{json, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", true),
+            ("use bstd::{{{{{{{{{{{{{{{{{{json::{Value}, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", true),
+            ("use bstd::json::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", false),
         ] {
             assert_eq!(found(R, source, FILE).is_empty(), local, "{source}");
-            assert_eq!(super::top_level_battery_bound(source) & url != 0, local, "{source}");
+            assert_eq!(super::top_level_battery_bound(source) & toml != 0, local, "{source}");
         }
     }
 
@@ -1088,22 +1088,22 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     fn anonymous_wrappers_and_named_siblings_restore_the_same_owner() {
         let source = concat!(
             "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{",
-            "k::{l::{m::{n::{o::{p::{q::{r::{s::{url::{",
+            "k::{l::{m::{n::{o::{p::{q::{r::{s::{toml::{",
             "{{{{{{{{{{{{{{{{{{{{{{{{",
             "one::{A}, two::{B}, three::{C}, four::{D}, self",
             "}}}}}}}}}}}}}}}}}}}}}}}}",
-            "}}}}}}}}}}}}}}}}}}}}; fn f() { url::parse(); }",
+            "}}}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }",
         );
         assert!(found(R, source, FILE).is_empty());
-        assert_eq!(super::top_level_battery_bound(source), super::top_level_battery_bound("mod url;"));
+        assert_eq!(super::top_level_battery_bound(source), super::top_level_battery_bound("mod toml;"));
     }
 
     #[test]
     fn absolute_paths_bypass_local_shadows() {
-        assert_eq!(found(R, "use bstd::url; fn f(){ ::url::Url::parse(s); }", FILE),
-            [("prefer-bstd-battery", "url")]);
-        assert_eq!(found(R, "fn f(){ return ::r#url::r#Url::parse(s); }", FILE),
-            [("prefer-bstd-battery", "r#url")]);
+        assert_eq!(found(R, "use bstd::toml; fn f(){ ::toml::Table::parse(s); }", FILE),
+            [("prefer-bstd-battery", "toml")]);
+        assert_eq!(found(R, "fn f(){ return ::r#toml::Table::parse(s); }", FILE),
+            [("prefer-bstd-battery", "r#toml")]);
     }
 
     #[test]
@@ -1145,12 +1145,12 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             found(R, "extern crate blake3 as b3;", FILE) == [("prefer-bstd-battery", "blake3")]
         );
         assert!(
-            found(R, "use {base64::Engine, semver::Version};", FILE)
-                == [("prefer-bstd-battery", "base64"), ("prefer-bstd-battery", "semver")]
+            found(R, "use {toml::Table, semver::Version};", FILE)
+                == [("prefer-bstd-battery", "toml")]
         );
         assert!(
-            found(R, "use ::{base64::Engine, bstd::json, my_crate::{tar, hex}};", FILE)
-                == [("prefer-bstd-battery", "base64")]
+            found(R, "use ::{toml::Table, bstd::json, my_crate::{tar, hex}};", FILE)
+                == [("prefer-bstd-battery", "toml")]
         );
         assert!(
             found(R, "fn f(buf: &[u8]) { let _ = crc32fast::hash(b'x', buf); }", FILE)
@@ -1183,9 +1183,9 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         let test_then_prod = "#[cfg(test)]\nmod tests { use serde_json::Value; }\nfn prod(s: &str) { let _ = serde_json::from_str(s); }";
         assert!(found(R, test_then_prod, FILE) == [("prefer-bstd-battery", "serde_json")]);
 
-        // Local `use bstd::url;` inside `fn a` does NOT suppress bare `url::Url` in sibling `fn b`.
-        let scoped_local = "fn a() { use bstd::url; let _ = url::Url::parse(\"x\"); }\nfn b() { let _ = url::Url::parse(\"y\"); }";
-        assert!(found(R, scoped_local, FILE) == [("prefer-bstd-battery", "url")]);
+        // A local battery import does not suppress a bare path in a sibling function.
+        let scoped_local = "fn a() { use bstd::toml; let _ = toml::Table::parse(\"x\"); }\nfn b() { let _ = toml::Table::parse(\"y\"); }";
+        assert!(found(R, scoped_local, FILE) == [("prefer-bstd-battery", "toml")]);
 
         // Exact diagnostic message format check.
         let alloc = blaze_own::testing::heap().alloc();
@@ -1405,50 +1405,50 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             hits
         }
 
-        // 1. Regression for PR #3014 P2: `use bstd::url;` + item body calling `url::Url::parse`
+        // 1. A battery import plus an item body calling that battery
         //    must produce 0 findings under item-grain linting.
-        let with_bstd_url =
-            "use bstd::url;\nfn f() { let _ = url::Url::parse(\"https://example.com\"); }\n";
+        let with_bstd_toml =
+            "use bstd::toml;\nfn f() { let _ = toml::Table::parse(\"sample\"); }\n";
         assert!(
-            lint_item_grain(with_bstd_url).is_empty(),
-            "unexpected findings with `use bstd::url;`: {:?}",
-            lint_item_grain(with_bstd_url)
+            lint_item_grain(with_bstd_toml).is_empty(),
+            "unexpected findings with `use bstd::toml;`: {:?}",
+            lint_item_grain(with_bstd_toml)
         );
         // `top_level_battery_bound` agrees with `module_bindings` at file root.
-        let Some(url_index) = lookup_external_crate_index("url") else {
-            panic!("url missing from registry");
+        let Some(toml_index) = lookup_external_crate_index("toml") else {
+            panic!("toml missing from registry");
         };
-        let url_bit = 1u128 << url_index;
-        assert_eq!(top_level_battery_bound(with_bstd_url), url_bit);
+        let toml_bit = 1u128 << toml_index;
+        assert_eq!(top_level_battery_bound(with_bstd_toml), toml_bit);
 
-        // 2. Without `use bstd::url;`, the exact same item body MUST emit 1 finding (`url`).
-        let without_bstd_url =
-            "fn f() { let _ = url::Url::parse(\"https://example.com\"); }\n";
-        assert_eq!(lint_item_grain(without_bstd_url), ["url"]);
+        // 2. Without the battery import, the same item body emits one finding.
+        let without_bstd_toml =
+            "fn f() { let _ = toml::Table::parse(\"sample\"); }\n";
+        assert_eq!(lint_item_grain(without_bstd_toml), ["toml"]);
         assert_eq!(
-            lint_item_grain("use bstd::*; fn f() { url::Url::parse(s); serde_json::to_string(x); }"),
+            lint_item_grain("use bstd::*; fn f() { toml::Table::parse(s); serde_json::to_string(x); }"),
             ["serde_json"]
         );
-        assert_eq!(top_level_battery_bound(without_bstd_url), 0);
+        assert_eq!(top_level_battery_bound(without_bstd_toml), 0);
 
         // 3. Direct item-scope API check: same isolated function item checked with vs without
         //    `battery_bound` on `Scope`.
-        let fn_item = "fn f() { let _ = url::Url::parse(\"https://example.com\"); }";
-        assert!(found(R, fn_item, FILE.with_battery_bound(url_bit)).is_empty());
-        assert_eq!(found(R, fn_item, FILE), [("prefer-bstd-battery", "url")]);
+        let fn_item = "fn f() { let _ = toml::Table::parse(\"sample\"); }";
+        assert!(found(R, fn_item, FILE.with_battery_bound(toml_bit)).is_empty());
+        assert_eq!(found(R, fn_item, FILE), [("prefer-bstd-battery", "toml")]);
 
-        // 4. Local `mod url;` / `mod url {}`, `use bstd::url::{self, Url};`, `use bstd::digest as blake3;`,
+        // 4. Local modules, battery imports, `use bstd::digest as blake3;`,
         //    and `#[allow(blaze::prefer_bstd_battery)] use serde_json::Value;` all suppress in sibling fns.
         for clean in [
-            "mod url;\nfn f() { let _ = url::Url::parse(\"https://example.com\"); }\n",
-            "pub mod url { pub struct Url; }\nfn f() { let _ = url::Url::parse(\"x\"); }\n",
-            "use bstd::url::{self, Url};\nfn f() { let _ = url::Url::parse(\"x\"); }\n",
+            "mod toml;\nfn f() { let _ = toml::Table::parse(\"sample\"); }\n",
+            "pub mod toml { pub struct Table; }\nfn f() { let _ = toml::Table::parse(\"x\"); }\n",
+            "use bstd::toml::{self, Table};\nfn f() { let _ = toml::Table::parse(\"x\"); }\n",
             "use bstd::digest as blake3;\nfn f() { let _ = blake3::blake3(b\"hi\"); }\n",
-            "use my_crate::{url, hex};\nfn f() { let _ = url::parse(); let _ = hex::encode(); }\n",
+            "use my_crate::{toml, hex};\nfn f() { let _ = toml::parse(); let _ = hex::encode(); }\n",
             "#[allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;\nfn f(s: &str) { let _ = serde_json::from_str::<Value>(s); }\n",
-            // Nested fn inside fn inherits local `use bstd::url;` via `hole()` even when parent
+            // Nested fn inside fn inherits a local battery import via `hole()` even when parent
             // was walked with `RuleSet::only(&[])`.
-            "fn outer() {\n    use bstd::url;\n    fn inner() { let _ = url::Url::parse(\"x\"); }\n}\n",
+            "fn outer() {\n    use bstd::toml;\n    fn inner() { let _ = toml::Table::parse(\"x\"); }\n}\n",
         ] {
             let hits = lint_item_grain(clean);
             assert!(hits.is_empty(), "expected 0 item-grain findings for:\n{clean}\ngot: {hits:?}");
@@ -1466,25 +1466,25 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
         let cfg_test_use = "\
             #[cfg(test)]\n\
-            use bstd::url;\n\
-            fn prod() { let _ = url::Url::parse(\"x\"); }\n";
-        assert_eq!(lint_item_grain(cfg_test_use), ["url"]);
+            use bstd::toml;\n\
+            fn prod() { let _ = toml::Table::parse(\"x\"); }\n";
+        assert_eq!(lint_item_grain(cfg_test_use), ["toml"]);
         assert_eq!(top_level_battery_bound(cfg_test_use), 0);
 
         let fn_local = "\
-            fn a() { use bstd::url; let _ = url::Url::parse(\"x\"); }\n\
-            fn b() { let _ = url::Url::parse(\"y\"); }\n";
-        assert_eq!(lint_item_grain(fn_local), ["url"]);
+            fn a() { use bstd::toml; let _ = toml::Table::parse(\"x\"); }\n\
+            fn b() { let _ = toml::Table::parse(\"y\"); }\n";
+        assert_eq!(lint_item_grain(fn_local), ["toml"]);
         assert_eq!(top_level_battery_bound(fn_local), 0);
 
         // 6. Rule 21 key-coverage check: changing `battery_bound` MUST change `Scope::key()`
         //    for both low bits (< 64) and high bits (>= 64), without perturbing `base_bits()`.
         let base_key = FILE.key();
-        let url_scope = FILE.with_battery_bound(url_bit);
-        let url_key = url_scope.key();
-        assert_ne!(url_key, base_key);
-        assert_eq!(url_key.base_bits(), base_key.base_bits());
-        assert_eq!(url_key.battery_bound(), url_bit);
+        let toml_scope = FILE.with_battery_bound(toml_bit);
+        let toml_key = toml_scope.key();
+        assert_ne!(toml_key, base_key);
+        assert_eq!(toml_key.base_bits(), base_key.base_bits());
+        assert_eq!(toml_key.battery_bound(), toml_bit);
 
         let low_bit = 1u128 << 0;
         let high_bit = 1u128 << 80;

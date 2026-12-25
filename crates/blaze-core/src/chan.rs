@@ -1,6 +1,6 @@
 //! blaze's one channel (rule standard-structures): many senders, many receivers, bounded
-//! ([`bounded`]: a [`blaze_queue::ArrayQueue`], or a rendezvous for a capacity of 0) or not
-//! ([`unbounded`]: a [`blaze_queue::SegQueue`]). The names and errors are those of the
+//! ([`bounded`]: a [`crossbeam_queue::ArrayQueue`], or a rendezvous for a capacity of 0) or not
+//! ([`unbounded`]: a [`crossbeam_queue::SegQueue`]). The names and errors are those of the
 //! `crossbeam-channel` it replaces, so a caller changes only its path.
 //!
 //! The values move through the lock-free queues; only a thread with nothing to do waits. A
@@ -39,7 +39,7 @@ use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering, fence};
 
 #[cfg(blaze_check)]
 use blaze_check::sync::atomic::{AtomicU32, AtomicUsize, Ordering, fence};
-use blaze_queue::{ArrayQueue, SegQueue};
+use crossbeam_queue::{ArrayQueue, SegQueue};
 
 use crate::lock::{
     raw::{self, Word},
@@ -611,7 +611,7 @@ impl<T> fmt::Debug for Receiver<T> {
 
 impl<T> Drop for Sender<T> {
     fn drop(&mut self) {
-        drop(self);
+        self.drop_with(Plant::None);
     }
 }
 
@@ -626,6 +626,7 @@ impl<T> Sender<T> {
     #[cfg(test)]
     pub(crate) fn drop_planted(self, plant: Plant) {
         let this = core::mem::ManuallyDrop::new(self);
+        this.drop_with(plant);
         // SAFETY: read once out of the `ManuallyDrop`, which never drops it.
         #[expect(unsafe_code, reason = "the sender's Arc, dropped once")]
         drop(unsafe { core::ptr::read(&this.shared) });

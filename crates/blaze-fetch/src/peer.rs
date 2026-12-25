@@ -2,7 +2,7 @@
 //!
 //! Peers exchange ONLY raw `.crate` tarballs addressed by their exact 64-character lowercase hex
 //! SHA-256 (`GET /v1/crate/<sha256>`), NEVER `BLZFPK03` records. Every byte received from a peer
-//! is verified against `blaze_sha256::digest(bytes) == *sha256` before a single byte is inflated.
+//! is verified against `<sha2::Sha256 as sha2::Digest>::digest(bytes) == *sha256` before a single byte is inflated.
 //!
 //! ## Wire protocol (`BLZP`, version 1)
 //!
@@ -101,7 +101,7 @@ pub struct HasPacket {
 
 /// Computes the SHA-256 digest of `bytes` (used by callers verifying or indexing `.crate` files).
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
-    blaze_sha256::digest(bytes)
+    <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))
 }
 
 /// Encodes a `HAVE` datagram for `hashes` (`1..=HAVE_MAX_HASHES`) into `out`, returning the

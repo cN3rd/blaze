@@ -729,7 +729,7 @@ impl ScriptSandbox {
             }
         }
         let out = &self.out;
-        let held_digest = |name: &str| out.get(name).and_then(|held| held.as_deref()).map(blaze_sha256::digest);
+        let held_digest = |name: &str| out.get(name).and_then(|held| held.as_deref()).map(crate::sha256);
 
         #[cfg(not(target_os = "linux"))]
         {

@@ -611,64 +611,34 @@ impl ArchiveFetcher for HttpArchiveFetcher<'_, '_> {
         expected_size: u64,
         sink: &mut dyn FnMut(&[u8]) -> Result<(), std::string::String>,
     ) -> Result<(), std::string::String> {
-        const CHUNK_TIMEOUT: Duration = Duration::from_secs(60);
-
-        let tls = blaze_http::roots::system(
-            blaze_http::roots::Places {
-                cert_file: self.tls.cert_file.map(std::ffi::OsStr::new),
-                cert_dir: self.tls.cert_dir.map(std::ffi::OsStr::new),
-            },
-            self.heap.alloc(),
-        )
-        .map_err(|error| std::format!("system TLS roots: {error}"))?;
-
-        let client = blaze_http::Client::new(blaze_http::Config::new(blaze_http::ConfigOpts {
-            tls,
-            user_agent: "blaze-clang-shelf",
-            timeout: CHUNK_TIMEOUT,
-            alloc: self.heap.shared(),
-        }));
-        let handle = blaze_http::driver::Handle::spawn(client, 1)
-            .map_err(|error| std::format!("blaze-http driver: {error}"))?;
-
-        let mut request = blaze_http::Request::get(url, self.heap.shared());
-        request.method = blaze_http::Method::Get;
-        request.gzip = false;
-        request.most = expected_size;
-        request.https_only = true;
-
-        let mut answer = handle.ask(request);
-        let mut got: u64 = 0;
-        let mut last_reported: u64 = 0;
+        use std::io::Read as _;
         const REPORT_STEP: u64 = 128 << 20;
 
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .https_only(true)
+            .user_agent("blaze-clang-shelf")
+            .timeout_connect(Some(Duration::from_secs(60)))
+            .build()
+            .into();
+        let mut answer = agent.get(url).call().map_err(|error| std::format!("GET {url}: {error}"))?;
+        let mut body = answer.body_mut().with_config().limit(expected_size).reader();
+        let mut buffer = std::vec![0u8; 1 << 16];
+        let mut got: u64 = 0;
+        let mut last_reported: u64 = 0;
         loop {
-            let event = answer
-                .next(CHUNK_TIMEOUT)
-                .map_err(|unanswered| std::format!("{unanswered}"))?;
-            match event {
-                Some(blaze_http::Event::Head { url: at, status, .. }) => {
-                    if status != 200 {
-                        return Err(std::format!("HTTP {status} from {at}"));
-                    }
+            let read = body.read(&mut buffer).map_err(|error| std::format!("GET {url}: {error}"))?;
+            if read == 0 {
+                break;
+            }
+            let chunk = buffer.get(..read).ok_or_else(|| "short read buffer".to_owned())?;
+            let count = u64::try_from(read).map_err(|err| err.to_string())?;
+            got = got.checked_add(count).ok_or_else(|| "archive progress byte count overflow".to_owned())?;
+            sink(chunk)?;
+            if got >= last_reported.saturating_add(REPORT_STEP) {
+                if let Some(progress) = self.on_progress.as_deref_mut() {
+                    last_reported = got;
+                    progress(got, expected_size);
                 }
-                Some(blaze_http::Event::Body { bytes, .. }) => {
-                    let count = u64::try_from(bytes.len()).map_err(|err| err.to_string())?;
-                    got = got.checked_add(count)
-                        .ok_or_else(|| "archive progress byte count overflow".to_owned())?;
-                    sink(&bytes)?;
-                    if got >= last_reported.saturating_add(REPORT_STEP) {
-                        if let Some(progress) = self.on_progress.as_deref_mut() {
-                            last_reported = got;
-                            progress(got, expected_size);
-                        }
-                    }
-                }
-                Some(blaze_http::Event::Done { .. }) => break,
-                Some(blaze_http::Event::Failed { error, .. }) => {
-                    return Err(std::format!("{error}"));
-                }
-                None => return Err("blaze-http driver stopped unexpectedly".to_owned()),
             }
         }
         Ok(())
@@ -885,7 +855,7 @@ fn download_verified_archive(
         })?;
     let part_guard = RemoveFileOnDrop(part_path.clone());
     let mut writer = BufWriter::with_capacity(WRITE_BUF_BYTES, file);
-    let mut sha = blaze_sha256::Sha256::new();
+    let mut sha = crate::Sha256::new();
     let mut got_size: u64 = 0;
     let mut write_err: Option<OwnedStr> = None;
     let mut exceeded_size = false;
@@ -1751,7 +1721,7 @@ fn hash_file(path: &Path, alloc: Alloc<'_>) -> io::Result<(u64, [u8; 32])> {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "file exceeds SHA-256 length limit"));
     }
     let mut file = file.take(meta.len() + 1);
-    let mut sha = blaze_sha256::Sha256::new();
+    let mut sha = crate::Sha256::new();
     let mut buf = {
         let mut buf = Scratch::new(alloc);
         buf.try_resize(HASH_BUF_BYTES, 0u8).map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;

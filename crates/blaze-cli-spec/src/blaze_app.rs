@@ -86,7 +86,6 @@ const SHELL_VALUES: &[PossibleValue<'static>] = &[
 
 const STORE_ACTION_VALUES: &[PossibleValue<'static>] = &[
     PossibleValue { name: "usage", help: "Visualize Blaze home and store disk usage (default)", .. },
-    PossibleValue { name: "publish", help: "Publish signed toolchain records to a folder origin", .. },
 ];
 
 const STORE_BY_VALUES: &[PossibleValue<'static>] = &[
@@ -349,26 +348,6 @@ const CHECK_OPTS: &[OptSpec<'static>] = &[
         ..
     },
     OptSpec {
-        long: "origin",
-        value_name: "ORIGIN",
-        help: "Shared remote or folder record origin",
-        value_hint: ValueHint::Url,
-        ..
-    },
-    OptSpec {
-        long: "origin-key",
-        value_name: "HEX",
-        help: "Trusted Ed25519 public key for origin",
-        ..
-    },
-    OptSpec {
-        long: "remote-cache",
-        value_name: "URL",
-        help: "Zero-tarball streaming Remote CAS URL (or set BLAZE_REMOTE_CACHE)",
-        value_hint: ValueHint::Url,
-        ..
-    },
-    OptSpec {
         long: "driver",
         value_name: "DRIVER",
         help: "Force the check driver; an error if it cannot serve the edit",
@@ -554,20 +533,6 @@ const BUILD_OPTS: &[OptSpec<'static>] = &[
         value_hint: ValueHint::FilePath,
         ..
     },
-    OptSpec {
-        long: "emit-stream-bundle",
-        value_name: "DIR",
-        help: "Emit startup-priority BZST01 chunked streaming bundle and monorepo-index.bzmi into DIR",
-        value_hint: ValueHint::DirPath,
-        ..
-    },
-    OptSpec {
-        long: "remote-cache",
-        value_name: "URL",
-        help: "Zero-tarball streaming Remote CAS URL (or set BLAZE_REMOTE_CACHE)",
-        value_hint: ValueHint::Url,
-        ..
-    },
     OptSpec { long: "workers", value_name: "N", help: "Maximum concurrent workers", .. },
     OptSpec {
         long: "power",
@@ -591,21 +556,6 @@ const BUILD_OPTS: &[OptSpec<'static>] = &[
         help: "Diagnostic output format",
         hidden: true,
         possible_values: VIEW_VALUES,
-        ..
-    },
-    OptSpec {
-        long: "origin",
-        value_name: "ORIGIN",
-        help: "Shared remote or folder record origin",
-        hidden: true,
-        value_hint: ValueHint::Url,
-        ..
-    },
-    OptSpec {
-        long: "origin-key",
-        value_name: "HEX",
-        help: "Trusted Ed25519 public key for origin",
-        hidden: true,
         ..
     },
     OptSpec {
@@ -722,19 +672,6 @@ const PATCH_OPTS: &[OptSpec<'static>] = &[
         ..
     },
     OptSpec { long: "workers", value_name: "N", help: "Maximum concurrent workers", .. },
-    OptSpec {
-        long: "origin",
-        value_name: "ORIGIN",
-        help: "Shared remote or folder record origin",
-        value_hint: ValueHint::Url,
-        ..
-    },
-    OptSpec {
-        long: "origin-key",
-        value_name: "HEX",
-        help: "Trusted Ed25519 public key for origin",
-        ..
-    },
 ];
 
 const PATCH_POSITIONALS: &[PositionalSpec<'static>] = &[PositionalSpec {
@@ -767,16 +704,6 @@ const RUN_FLAGS: &[FlagSpec<'static>] = &[
     },
     FlagSpec { long: "allow-unsafe", help: "Allow `unsafe` code in the run program", .. },
     FlagSpec {
-        long: "from-source",
-        help: "Skip prebuilt artifact probes and compile cleanly from source via Blaze JIT",
-        ..
-    },
-    FlagSpec {
-        long: "require-attested",
-        help: "Require a GitHub Actions OIDC SLSA v1 attested prebuilt artifact (refuse local fallback)",
-        ..
-    },
-    FlagSpec {
         long: "allow-all",
         help: "Disable capability sandbox restrictions (allow FS, net, env, and subprocesses)",
         ..
@@ -795,7 +722,6 @@ const RUN_FLAGS: &[FlagSpec<'static>] = &[
     FlagSpec { long: "open", help: "Open Explore viewer in browser", .. },
     FlagSpec { long: "stats", help: "Print telemetry summary at exit", .. },
     FlagSpec { long: "offline", help: "Run without accessing the network", .. },
-    FlagSpec { long: "refresh", help: "Resolve a GitHub ref again before running (default cache lifetime 5 minutes)", .. },
     FlagSpec {
         long: "verbose",
         short: Some('v'),
@@ -895,21 +821,6 @@ const RUN_OPTS: &[OptSpec<'static>] = &[
         help: "Allow spawning comma-separated executable names",
         ..
     },
-    OptSpec {
-        long: "remote-cache",
-        value_name: "URL",
-        help: "Zero-tarball streaming Remote CAS URL (or set BLAZE_REMOTE_CACHE)",
-        value_hint: ValueHint::Url,
-        ..
-    },
-    OptSpec {
-        long: "peer",
-        value_name: "URL",
-        multiple: true,
-        help: "P2P chunk swarm peer URL for streaming `blaze run` (or set BLAZE_PEERS)",
-        value_hint: ValueHint::Url,
-        ..
-    },
     OptSpec { long: "workers", value_name: "N", help: "Maximum concurrent workers", .. },
     OptSpec {
         long: "power",
@@ -938,21 +849,6 @@ const RUN_OPTS: &[OptSpec<'static>] = &[
         long: "status-every",
         value_name: "SECS",
         help: "Emit periodic progress lines",
-        hidden: true,
-        ..
-    },
-    OptSpec {
-        long: "origin",
-        value_name: "ORIGIN",
-        help: "Shared remote or folder record origin",
-        hidden: true,
-        value_hint: ValueHint::Url,
-        ..
-    },
-    OptSpec {
-        long: "origin-key",
-        value_name: "HEX",
-        help: "Trusted Ed25519 public key for origin",
         hidden: true,
         ..
     },
@@ -1073,13 +969,6 @@ const TEST_OPTS: &[OptSpec<'static>] = &[
         completers: GRANT_SHORTHAND_COMPLETERS,
         ..
     },
-    OptSpec {
-        long: "remote-cache",
-        value_name: "URL",
-        help: "Zero-tarball streaming Remote CAS URL (or set BLAZE_REMOTE_CACHE)",
-        value_hint: ValueHint::Url,
-        ..
-    },
     OptSpec { long: "workers", value_name: "N", help: "Maximum concurrent workers", .. },
     OptSpec {
         long: "power",
@@ -1108,21 +997,6 @@ const TEST_OPTS: &[OptSpec<'static>] = &[
         long: "status-every",
         value_name: "SECS",
         help: "Emit periodic progress lines",
-        hidden: true,
-        ..
-    },
-    OptSpec {
-        long: "origin",
-        value_name: "ORIGIN",
-        help: "Shared remote or folder record origin",
-        hidden: true,
-        value_hint: ValueHint::Url,
-        ..
-    },
-    OptSpec {
-        long: "origin-key",
-        value_name: "HEX",
-        help: "Trusted Ed25519 public key for origin",
         hidden: true,
         ..
     },
@@ -1482,39 +1356,6 @@ const GC_CMD: CommandSpec<'static> = CommandSpec {
     ..
 };
 
-const PEER_OPTS: &[OptSpec<'static>] = &[
-    OptSpec { long: "bind", value_name: "IP:PORT", help: "TCP bind address (e.g. 0.0.0.0:0)", .. },
-    OptSpec {
-        long: "udp-port",
-        value_name: "PORT",
-        help: "UDP discovery port (default 41729)",
-        ..
-    },
-    OptSpec { long: "udp-bind", value_name: "IP", help: "UDP discovery bind IP address", .. },
-    OptSpec {
-        long: "idle-secs",
-        value_name: "SECS",
-        help: "Exit after idle timeout in seconds (default 1800)",
-        ..
-    },
-    OptSpec {
-        long: "segments",
-        value_name: "DIR",
-        help: "Directory of BZS1/BLPS segments to serve",
-        value_hint: ValueHint::DirPath,
-        ..
-    },
-];
-
-const PEER_CMD: CommandSpec<'static> = CommandSpec {
-    name: "peer",
-    about: "Serve crate and segment records to LAN peers",
-    usage_args: "[options]",
-    opts: PEER_OPTS,
-    accepts_passthrough: false,
-    ..
-};
-
 const TOOLCHAIN_CMD: CommandSpec<'static> = CommandSpec {
     name: "toolchain",
     about: "Print the pinned Rust toolchain",
@@ -1538,19 +1379,6 @@ const WARM_TOOLCHAIN_OPTS: &[OptSpec<'static>] = &[
         possible_values: POWER_VALUES,
         ..
     },
-    OptSpec {
-        long: "origin",
-        value_name: "ORIGIN",
-        help: "Shared remote or folder record origin",
-        value_hint: ValueHint::Url,
-        ..
-    },
-    OptSpec {
-        long: "origin-key",
-        value_name: "HEX",
-        help: "Trusted Ed25519 public key for origin",
-        ..
-    },
 ];
 
 const WARM_TOOLCHAIN_CMD: CommandSpec<'static> = CommandSpec {
@@ -1559,112 +1387,6 @@ const WARM_TOOLCHAIN_CMD: CommandSpec<'static> = CommandSpec {
     usage_args: "[options]",
     flags: WARM_TOOLCHAIN_FLAGS,
     opts: WARM_TOOLCHAIN_OPTS,
-    accepts_passthrough: false,
-    ..
-};
-
-const SYSROOT_PACK_CMD: CommandSpec<'static> = CommandSpec {
-    name: "pack",
-    about: "Pack pinned std/bstd sysroot store records into a deterministic BZEX01 bundle",
-    usage_args: "--out <PATH> [--target <TRIPLE>] [--cfg <NAME>]",
-    opts: &[
-        OptSpec {
-            long: "out",
-            short: Some('o'),
-            value_name: "PATH",
-            help: "Destination `.bzex01` bundle file path",
-            value_hint: ValueHint::FilePath,
-            ..
-        },
-        OptSpec {
-            long: "target",
-            value_name: "TRIPLE",
-            help: "Target triple recorded in bundle metadata (defaults to host)",
-            possible_values: TARGET_TRIPLE_VALUES,
-            ..
-        },
-        OptSpec {
-            long: "cfg",
-            value_name: "NAME",
-            default: Some("release"),
-            help: "Configuration label recorded in bundle metadata (default: release)",
-            ..
-        },
-    ],
-    accepts_passthrough: false,
-    ..
-};
-
-const SYSROOT_FETCH_CMD: CommandSpec<'static> = CommandSpec {
-    name: "fetch",
-    about: "Stream, verify, and atomically install a BZEX01 sysroot bundle into ~/.blaze/store",
-    usage_args: "[--url <URL> | --file <PATH>] [--target <TRIPLE>] [--cfg <NAME>] [--digest <BLAKE3_HEX>] [--sha256 <SHA256_HEX>] [--quiet]",
-    flags: &[FlagSpec {
-        long: "quiet",
-        short: Some('q'),
-        help: "Suppress progress lines on stderr",
-        ..
-    }],
-    opts: &[
-        OptSpec {
-            long: "url",
-            value_name: "URL",
-            help: "HTTPS URL of a `.bzex01` sysroot bundle (defaults to public R2 release URL)",
-            value_hint: ValueHint::Url,
-            ..
-        },
-        OptSpec {
-            long: "file",
-            value_name: "PATH",
-            help: "Local `.bzex01` sysroot bundle file to stream-verify and install",
-            value_hint: ValueHint::FilePath,
-            ..
-        },
-        OptSpec {
-            long: "target",
-            value_name: "TRIPLE",
-            help: "Target triple to fetch and verify against bundle metadata (defaults to host)",
-            possible_values: TARGET_TRIPLE_VALUES,
-            ..
-        },
-        OptSpec {
-            long: "cfg",
-            value_name: "NAME",
-            default: Some("release"),
-            help: "Expected configuration label in bundle metadata (default: release)",
-            ..
-        },
-        OptSpec {
-            long: "digest",
-            value_name: "HEX",
-            help: "Expected 64-hex BZEX01 bundle BLAKE3 digest (verified before allocating)",
-            ..
-        },
-        OptSpec {
-            long: "sha256",
-            value_name: "HEX",
-            help: "Expected 64-hex SHA-256 digest of the `.bzex01` wire stream (verified before committing)",
-            ..
-        },
-    ],
-    accepts_passthrough: false,
-    ..
-};
-
-const SYSROOT_CMD: CommandSpec<'static> = CommandSpec {
-    name: "sysroot",
-    about: "Pack or stream-fetch pre-indexed BZEX01 std/bstd sysroot bundles",
-    usage_args: "<pack|fetch> [options]",
-    subcommands: &[
-        SubcommandSpec { name: "pack", about: SYSROOT_PACK_CMD.about, spec: &SYSROOT_PACK_CMD, .. },
-        SubcommandSpec { name: "fetch", about: SYSROOT_FETCH_CMD.about, spec: &SYSROOT_FETCH_CMD, .. },
-    ],
-    examples: &[
-        "blaze sysroot fetch",
-        "blaze sysroot fetch --url https://blaze-releases.ix.dev/sysroot/<pin>/sysroot-aarch64-apple-darwin.bzex01",
-        "blaze sysroot fetch --file ./sysroot-aarch64-apple-darwin.bzex01",
-        "blaze sysroot pack --out ./sysroot-aarch64-apple-darwin.bzex01",
-    ],
     accepts_passthrough: false,
     ..
 };
@@ -1695,34 +1417,21 @@ const STORE_OPTS: &[OptSpec<'static>] = &[
         possible_values: STORE_BY_VALUES,
         ..
     },
-    OptSpec {
-        long: "signer",
-        value_name: "KEY_FILE",
-        help: "File holding the signer's Ed25519 seed (64 hex digits, for `blaze store publish`)",
-        value_hint: ValueHint::FilePath,
-        ..
-    },
 ];
 
 const STORE_POSITIONALS: &[PositionalSpec<'static>] = &[
     PositionalSpec {
         name: "ACTION",
-        help: "Store operation (`usage` default, or `publish`)",
+        help: "Store operation (`usage` default)",
         possible_values: STORE_ACTION_VALUES,
-        ..
-    },
-    PositionalSpec {
-        name: "FOLDER",
-        help: "Destination folder origin (for `publish`)",
-        value_hint: ValueHint::DirPath,
         ..
     },
 ];
 
 const STORE_CMD: CommandSpec<'static> = CommandSpec {
     name: "store",
-    about: "Visualize Blaze home/store disk usage or publish signed toolchain records",
-    usage_args: "[-d <N>] [--top <N>] [--by hybrid|kind|path|crate] [--json] | publish <folder> --signer <key file>",
+    about: "Visualize Blaze home/store disk usage",
+    usage_args: "[-d <N>] [--top <N>] [--by hybrid|kind|path|crate] [--json]",
     flags: STORE_FLAGS,
     opts: STORE_OPTS,
     positionals: STORE_POSITIONALS,
@@ -2470,137 +2179,6 @@ const OS_CMD: CommandSpec<'static> = CommandSpec {
 const JSON_FLAG: FlagSpec<'static> =
     FlagSpec { long: "json", help: "Emit machine-readable JSON output", .. };
 
-const PROFILE_DIR_OPT: OptSpec<'static> = OptSpec {
-    long: "dir",
-    value_name: "DIR",
-    value_hint: ValueHint::DirPath,
-    help: "Directory for a command override",
-    ..
-};
-
-const INSTALL_CMD: CommandSpec<'static> = CommandSpec {
-    name: "install",
-    about: "Install an application and activate a profile generation",
-    usage_args: "<TARGET> [--name <CMD>] [--bin <BIN>] [--package <PKG>] [--url <URL>] [--file <PATH>] [--pin] [--dir <DIR>] [--target <TRIPLE>] [--quiet] [--offline] [--json]",
-    flags: &[
-        FlagSpec { long: "pin", help: "Protect the new generation from garbage collection", .. },
-        FlagSpec { long: "quiet", help: "Suppress progress output", .. },
-        FlagSpec { long: "offline", help: "Disable network access", .. },
-        JSON_FLAG,
-    ],
-    opts: &[
-        OptSpec { long: "name", value_name: "CMD", help: "Command name to install", .. },
-        OptSpec { long: "bin", value_name: "BIN", completers: WORKSPACE_BIN_COMPLETERS, help: "Binary to install", .. },
-        OptSpec { long: "package", value_name: "PKG", completers: WORKSPACE_PACKAGE_COMPLETERS, help: "Package to install", .. },
-        OptSpec { long: "url", value_name: "URL", value_hint: ValueHint::Url, help: "Bundle download URL", .. },
-        OptSpec { long: "file", value_name: "PATH", value_hint: ValueHint::FilePath, help: "Local binary or bundle path", .. },
-        PROFILE_DIR_OPT,
-        OptSpec { long: "target", value_name: "TRIPLE", possible_values: TARGET_TRIPLE_VALUES, help: "Application target triple", .. },
-    ],
-    positionals: &[PositionalSpec {
-        name: "TARGET",
-        required: true,
-        value_hint: ValueHint::FilePath,
-        completers: TARGET_COMPLETERS,
-        help: "Application, bundle URL, or local binary or bundle path",
-        ..
-    }],
-    accepts_passthrough: false,
-    ..
-};
-
-const PROFILE_LIST_CMD: CommandSpec<'static> = CommandSpec {
-    name: "list",
-    about: "List installed profile generations",
-    usage_args: "[--json]",
-    flags: &[JSON_FLAG],
-    accepts_passthrough: false,
-    ..
-};
-
-const PROFILE_SWITCH_CMD: CommandSpec<'static> = CommandSpec {
-    name: "switch",
-    about: "Activate an installed generation",
-    usage_args: "<GEN_ID> [--json]",
-    flags: &[JSON_FLAG],
-    positionals: &[PositionalSpec { name: "GEN_ID", required: true, help: "Generation ID to activate", .. }],
-    accepts_passthrough: false,
-    ..
-};
-
-const PROFILE_ROLLBACK_CMD: CommandSpec<'static> = CommandSpec {
-    name: "rollback",
-    about: "Activate the parent of the current generation",
-    usage_args: "[--json]",
-    flags: &[JSON_FLAG],
-    accepts_passthrough: false,
-    ..
-};
-
-const PROFILE_PIN_CMD: CommandSpec<'static> = CommandSpec {
-    name: "pin",
-    about: "Pin a generation or a command in a directory",
-    usage_args: "<TARGET> [--dir <DIR>] [--command <CMD>] [--unpin] [--json]",
-    flags: &[
-        FlagSpec { long: "unpin", help: "Remove the selected pin", .. },
-        JSON_FLAG,
-    ],
-    opts: &[
-        PROFILE_DIR_OPT,
-        OptSpec { long: "command", value_name: "CMD", help: "Command overridden in the directory", .. },
-    ],
-    positionals: &[PositionalSpec {
-        name: "TARGET",
-        required: true,
-        help: "Generation ID or app hash for the directory override",
-        ..
-    }],
-    accepts_passthrough: false,
-    ..
-};
-
-const PROFILE_GC_CMD: CommandSpec<'static> = CommandSpec {
-    name: "gc",
-    about: "Collect unreachable generations, applications, and code records",
-    usage_args: "[--keep-ancestors <N>] [--dry-run] [--json]",
-    flags: &[
-        FlagSpec { long: "dry-run", help: "Report what would be reclaimed", .. },
-        JSON_FLAG,
-    ],
-    opts: &[
-        OptSpec { long: "keep-ancestors", value_name: "N", help: "Number of active generation ancestors to retain", .. },
-    ],
-    accepts_passthrough: false,
-    ..
-};
-
-const PROFILE_RESOLVE_CMD: CommandSpec<'static> = CommandSpec {
-    name: "resolve",
-    about: "Resolve an installed command using directory pins and the active generation",
-    usage_args: "<COMMAND> [--dir <DIR>] [--json]",
-    flags: &[JSON_FLAG],
-    opts: &[PROFILE_DIR_OPT],
-    positionals: &[PositionalSpec { name: "COMMAND", required: true, help: "Installed command name", .. }],
-    accepts_passthrough: false,
-    ..
-};
-
-const PROFILE_CMD: CommandSpec<'static> = CommandSpec {
-    name: "profile",
-    about: "Manage application profile generations and directory pins",
-    usage_args: "<list|switch|rollback|pin|gc|resolve>",
-    subcommands: &[
-        SubcommandSpec { name: "list", about: PROFILE_LIST_CMD.about, spec: &PROFILE_LIST_CMD, .. },
-        SubcommandSpec { name: "switch", about: PROFILE_SWITCH_CMD.about, spec: &PROFILE_SWITCH_CMD, .. },
-        SubcommandSpec { name: "rollback", about: PROFILE_ROLLBACK_CMD.about, spec: &PROFILE_ROLLBACK_CMD, .. },
-        SubcommandSpec { name: "pin", about: PROFILE_PIN_CMD.about, spec: &PROFILE_PIN_CMD, .. },
-        SubcommandSpec { name: "gc", about: PROFILE_GC_CMD.about, spec: &PROFILE_GC_CMD, .. },
-        SubcommandSpec { name: "resolve", about: PROFILE_RESOLVE_CMD.about, spec: &PROFILE_RESOLVE_CMD, .. },
-    ],
-    accepts_passthrough: false,
-    ..
-};
-
 const SELF_PROMOTE_CMD: CommandSpec<'static> = CommandSpec {
     name: "promote",
     about: "Install a Blaze binary as a new generation and activate it",
@@ -2937,8 +2515,6 @@ const SUBCOMMANDS: &[SubcommandSpec<'static>] = &[
     SubcommandSpec { name: "build", about: BUILD_CMD.about, spec: &BUILD_CMD, .. },
     SubcommandSpec { name: "patch", about: PATCH_CMD.about, spec: &PATCH_CMD, .. },
     SubcommandSpec { name: "run", about: RUN_CMD.about, spec: &RUN_CMD, .. },
-    SubcommandSpec { name: "install", about: INSTALL_CMD.about, spec: &INSTALL_CMD, .. },
-    SubcommandSpec { name: "profile", about: PROFILE_CMD.about, spec: &PROFILE_CMD, .. },
     SubcommandSpec { name: "test", about: TEST_CMD.about, spec: &TEST_CMD, .. },
     SubcommandSpec { name: "repl", about: REPL_CMD.about, spec: &REPL_CMD, .. },
     SubcommandSpec { name: "eval", about: EVAL_CMD.about, spec: &EVAL_CMD, .. },
@@ -2951,7 +2527,6 @@ const SUBCOMMANDS: &[SubcommandSpec<'static>] = &[
     SubcommandSpec { name: "explain", about: EXPLAIN_CMD.about, spec: &EXPLAIN_CMD, .. },
     SubcommandSpec { name: "clean", about: CLEAN_CMD.about, spec: &CLEAN_CMD, .. },
     SubcommandSpec { name: "gc", about: GC_CMD.about, spec: &GC_CMD, .. },
-    SubcommandSpec { name: "peer", about: PEER_CMD.about, spec: &PEER_CMD, .. },
     SubcommandSpec { name: "toolchain", about: TOOLCHAIN_CMD.about, spec: &TOOLCHAIN_CMD, .. },
     SubcommandSpec {
         name: "warm-toolchain",
@@ -2959,7 +2534,6 @@ const SUBCOMMANDS: &[SubcommandSpec<'static>] = &[
         spec: &WARM_TOOLCHAIN_CMD,
         ..
     },
-    SubcommandSpec { name: "sysroot", about: SYSROOT_CMD.about, spec: &SYSROOT_CMD, .. },
     SubcommandSpec { name: "store", about: STORE_CMD.about, spec: &STORE_CMD, .. },
     SubcommandSpec { name: "completions", about: COMPLETIONS_CMD.about, spec: &COMPLETIONS_CMD, .. },
     SubcommandSpec { name: "man", about: MAN_CMD.about, spec: &MAN_CMD, .. },
@@ -3176,98 +2750,11 @@ mod tests {
     #[test]
     fn shell_projection_preserves_nested_commands_and_canonical_aliases() {
         let alloc = blaze_own::testing::heap().alloc();
-        let profile = to_cli_spec_in(Some("profile"), alloc);
-        assert!(profile.subcommands.iter().any(|s| s.name.as_str() == "gc"));
+        let nested = to_cli_spec_in(Some("self"), alloc);
+        assert!(nested.subcommands.iter().any(|s| s.name.as_str() == "promote"));
         let alias = to_cli_spec_in(Some("engine-check"), alloc);
         assert_eq!(alias.command.as_str(), "blaze check");
         assert_eq!(alias, to_cli_spec_in(Some("check"), alloc));
-    }
-
-    #[test]
-    fn install_parses_source_selection_and_profile_options() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let Ok(ParseOutcome::Matched(install)) = parse_in(
-            &BLAZE_APP,
-            &[
-                "install", "tools", "--name", "tool", "--bin", "helper", "--package", "tools",
-                "--url", "https://example.com/tool.bzex01", "--pin", "--dir", "./workspace",
-                "--target", "aarch64-apple-darwin", "--quiet", "--json",
-            ],
-            alloc,
-        ) else {
-            panic!("expected install matches");
-        };
-        assert!(install.command_path() == ["blaze", "install"]);
-        assert_eq!(install.positional(0), Some("tools"));
-        for (name, value) in [
-            ("name", "tool"),
-            ("bin", "helper"),
-            ("package", "tools"),
-            ("url", "https://example.com/tool.bzex01"),
-            ("dir", "./workspace"),
-            ("target", "aarch64-apple-darwin"),
-        ] {
-            assert_eq!(install.opt(name), Some(value));
-        }
-        for flag in ["pin", "quiet", "json"] {
-            assert!(install.flag(flag));
-        }
-        let Ok(ParseOutcome::Matched(local)) =
-            parse_in(&BLAZE_APP, &["install", "tool", "--file", "./tool", "--offline"], alloc)
-        else {
-            panic!("expected local install matches");
-        };
-        assert_eq!(local.opt("file"), Some("./tool"));
-        assert!(local.flag("offline"));
-        assert!(matches!(
-            parse_in(&BLAZE_APP, &["install", "--json"], alloc),
-            Err(CliError::MissingRequiredPositional { name: "TARGET" })
-        ));
-    }
-
-    #[test]
-    fn profile_subcommands_parse_operands_flags_and_help() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let cases: &[(&[&str], Option<&str>, &[(&str, &str)], &[&str])] = &[
-            (&["profile", "list", "--json"], None, &[], &["json"]),
-            (&["profile", "switch", "3", "--json"], Some("3"), &[], &["json"]),
-            (&["profile", "rollback", "--json"], None, &[], &["json"]),
-            (
-                &["profile", "pin", "1", "--dir", "./workspace", "--command", "tool", "--unpin", "--json"],
-                Some("1"), &[("dir", "./workspace"), ("command", "tool")], &["unpin", "json"],
-            ),
-            (
-                &["profile", "gc", "--keep-ancestors", "0", "--dry-run", "--json"],
-                None, &[("keep-ancestors", "0")], &["dry-run", "json"],
-            ),
-            (
-                &["profile", "resolve", "tool", "--dir", "./workspace", "--json"],
-                Some("tool"), &[("dir", "./workspace")], &["json"],
-            ),
-        ];
-        for &(args, positional, options, flags) in cases {
-            let Ok(ParseOutcome::Matched(parsed)) = parse_in(&BLAZE_APP, args, alloc) else {
-                panic!("expected profile subcommand matches");
-            };
-            assert!(parsed.command_path() == ["blaze", "profile", args[1]]);
-            assert_eq!(parsed.positional(0), positional);
-            for &(name, value) in options {
-                assert_eq!(parsed.opt(name), Some(value));
-            }
-            for &flag in flags {
-                assert!(parsed.flag(flag));
-            }
-            assert!(matches!(
-                parse_in(&BLAZE_APP, &["profile", args[1], "--help"], alloc),
-                Ok(ParseOutcome::Help { .. })
-            ));
-        }
-        for (command, required) in [("switch", "GEN_ID"), ("pin", "TARGET"), ("resolve", "COMMAND")] {
-            assert!(matches!(
-                parse_in(&BLAZE_APP, &["profile", command], alloc),
-                Err(CliError::MissingRequiredPositional { name }) if name == required
-            ));
-        }
     }
 
     #[test]
@@ -3587,7 +3074,7 @@ mod tests {
         // Legacy CliSpec bridge and usage helper stay in sync.
         let mut usage = FixedString::<4096>::new();
         must_ok(render_usage(&mut usage));
-        assert!(usage.as_str().contains("commands: check, build, patch, run, install, profile, test"));
+        assert!(usage.as_str().contains("commands: check, build, patch, run, test"));
         let root_cli = to_cli_spec_in(None, alloc);
         assert!(root_cli.subcommands.iter().any(|s| s.name.as_str() == "completions"));
         assert!(root_cli.subcommands.iter().any(|s| s.name.as_str() == "man"));
@@ -3869,11 +3356,10 @@ mod tests {
             "  │  Did you mean   blaze run -- seize       │\n",
             "  ╰──────────────────────────────────────────╯\n",
             "\n",
-            "  commands: check, build, patch, run, install, profile, test, repl, eval, ci,\n",
-            "            inspect, size, doctor, prove, why, explain, clean, gc, peer,\n",
-            "            toolchain, warm-toolchain, sysroot, store, completions, man, prof,\n",
-            "            replay, top, query, codemod, rpc, mcp, deploy, login, logout, update,\n",
-            "            env, home, os, self, version\n",
+            "  commands: check, build, patch, run, test, repl, eval, ci, inspect, size,\n",
+            "            doctor, prove, why, explain, clean, gc, toolchain, warm-toolchain,\n",
+            "            store, completions, man, prof, replay, top, query, codemod, rpc, mcp,\n",
+            "            deploy, login, logout, update, env, home, os, self, version\n",
             "  run blaze --help for full usage\n",
         );
         assert_eq!(rp, expected_tty_plain);
@@ -3893,7 +3379,7 @@ mod tests {
         let expected_plain = concat!(
             "error: unknown command `tun`\n",
             "  fix: Did you mean `blaze run -- seize`\n",
-            "  commands: check, build, patch, run, install, profile, test, repl, eval, ci, inspect, size, doctor, prove, why, explain, clean, gc, peer, toolchain, warm-toolchain, sysroot, store, completions, man, prof, replay, top, query, codemod, rpc, mcp, deploy, login, logout, update, env, home, os, self, version\n",
+            "  commands: check, build, patch, run, test, repl, eval, ci, inspect, size, doctor, prove, why, explain, clean, gc, toolchain, warm-toolchain, store, completions, man, prof, replay, top, query, codemod, rpc, mcp, deploy, login, logout, update, env, home, os, self, version\n",
             "  run `blaze --help` for full usage\n",
         );
         assert_eq!(p, expected_plain);
@@ -3994,26 +3480,8 @@ mod tests {
     }
 
     #[test]
-    fn run_and_build_parse_attested_prebuilt_pgo_profile_and_capability_flags() {
+    fn run_and_build_parse_pgo_profile_and_capability_flags() {
         let alloc = blaze_own::testing::heap().alloc();
-
-        // Attested prebuilt flags on `blaze run`.
-        let Ok(ParseOutcome::Matched(from_src)) =
-            parse_in(&BLAZE_APP, &["run", "--from-source", "github:owner/repo"], alloc)
-        else {
-            panic!("expected Matched for `run --from-source`");
-        };
-        assert!(from_src.flag("from-source"));
-        assert!(!from_src.flag("require-attested"));
-        assert_eq!(from_src.positional(0), Some("github:owner/repo"));
-
-        let Ok(ParseOutcome::Matched(req_att)) =
-            parse_in(&BLAZE_APP, &["run", "--require-attested", "github:owner/repo"], alloc)
-        else {
-            panic!("expected Matched for `run --require-attested`");
-        };
-        assert!(req_att.flag("require-attested"));
-        assert!(!req_att.flag("from-source"));
 
         // Capability sandbox flags on `blaze run` (`--opt=val` and repeatable `--opt val`).
         let Ok(ParseOutcome::Matched(caps)) = parse_in(
@@ -4061,72 +3529,11 @@ mod tests {
         assert_eq!(bld.opt("pgo-profile"), Some("./ci.blzpgo"));
         assert_eq!(bld.opt("output"), Some("./out"));
 
-        // Non-`run` subcommands refuse `run`-only attested/capability flags.
-        assert!(parse_in(&BLAZE_APP, &["check", "--from-source"], alloc).is_err());
-        assert!(parse_in(&BLAZE_APP, &["check", "--require-attested"], alloc).is_err());
+        // Non-`run` subcommands refuse `run`-only capability flags.
         assert!(parse_in(&BLAZE_APP, &["build", "--allow-all"], alloc).is_err());
         assert!(parse_in(&BLAZE_APP, &["build", "--allow-read=/tmp"], alloc).is_err());
         assert!(parse_in(&BLAZE_APP, &["test", "--allow-net=example.com"], alloc).is_err());
         assert!(parse_in(&BLAZE_APP, &["test", "--pgo-profile", "ci.blzpgo"], alloc).is_err());
-    }
-
-    #[test]
-    fn build_parses_emit_stream_bundle_and_core_commands_parse_remote_cache() {
-        let alloc = blaze_own::testing::heap().alloc();
-
-        // `--emit-stream-bundle <DIR>` on `blaze build`.
-        let Ok(ParseOutcome::Matched(bld)) = parse_in(
-            &BLAZE_APP,
-            &[
-                "build",
-                "--emit-stream-bundle",
-                "/tmp/stream-out",
-                "--remote-cache",
-                "https://pkg.ix.dev/orgs/acme",
-                "-o",
-                "./out",
-            ],
-            alloc,
-        ) else {
-            panic!("expected Matched for `build --emit-stream-bundle --remote-cache`");
-        };
-        assert_eq!(bld.opt("emit-stream-bundle"), Some("/tmp/stream-out"));
-        assert_eq!(bld.opt("remote-cache"), Some("https://pkg.ix.dev/orgs/acme"));
-        assert_eq!(bld.opt("output"), Some("./out"));
-
-        // `--remote-cache <URL>` accepted on `check`, `run`, and `test`.
-        for sub in ["check", "run", "test"] {
-            let Ok(ParseOutcome::Matched(m)) = parse_in(
-                &BLAZE_APP,
-                &[sub, "--remote-cache=https://cdn.pkg.ix.dev/pub/v1"],
-                alloc,
-            ) else {
-                panic!("expected Matched for `{sub} --remote-cache`");
-            };
-            assert_eq!(m.opt("remote-cache"), Some("https://cdn.pkg.ix.dev/pub/v1"));
-        }
-
-        // `--emit-stream-bundle` is `build`-only; `check`, `run`, `test` must refuse it.
-        assert!(parse_in(&BLAZE_APP, &["check", "--emit-stream-bundle", "/tmp/x"], alloc).is_err());
-        assert!(parse_in(&BLAZE_APP, &["run", "--emit-stream-bundle", "/tmp/x"], alloc).is_err());
-        assert!(parse_in(&BLAZE_APP, &["test", "--emit-stream-bundle", "/tmp/x"], alloc).is_err());
-
-        // `--peer <URL>` repeatable on `blaze run`.
-        let Ok(ParseOutcome::Matched(run_peers)) = parse_in(
-            &BLAZE_APP,
-            &[
-                "run",
-                "--peer",
-                "http://10.0.0.5:41729",
-                "--peer=https://peer.example.com",
-            ],
-            alloc,
-        ) else {
-            panic!("expected Matched for `run --peer`");
-        };
-        let peers = must_ok(run_peers.opt_all("peer", alloc));
-        assert_eq!(peers.as_slice(), &["http://10.0.0.5:41729", "https://peer.example.com"]);
-        assert!(parse_in(&BLAZE_APP, &["check", "--peer", "http://10.0.0.5:41729"], alloc).is_err());
     }
 
     #[test]
@@ -4381,7 +3788,7 @@ mod tests {
     }
 
     #[test]
-    fn store_usage_and_publish_flags_parse_cleanly() {
+    fn store_usage_flags_parse_cleanly() {
         let alloc = blaze_own::testing::heap().alloc();
 
         let Ok(ParseOutcome::Matched(def)) = parse_in(&BLAZE_APP, &["store"], alloc) else {
@@ -4401,15 +3808,6 @@ mod tests {
         assert_eq!(usage.opt("by"), Some("kind"));
         assert_eq!(usage.opt("top"), Some("16"));
         assert!(usage.flag("json"));
-
-        let Ok(ParseOutcome::Matched(pub_cmd)) =
-            parse_in(&BLAZE_APP, &["store", "publish", "/tmp/origin", "--signer", "key.hex"], alloc)
-        else {
-            panic!("expected Matched for `blaze store publish`");
-        };
-        assert_eq!(pub_cmd.positional(0), Some("publish"));
-        assert_eq!(pub_cmd.positional(1), Some("/tmp/origin"));
-        assert_eq!(pub_cmd.opt("signer"), Some("key.hex"));
     }
 
     #[test]

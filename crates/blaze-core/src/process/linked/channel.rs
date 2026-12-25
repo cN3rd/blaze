@@ -363,15 +363,29 @@ impl Channel {
             let at = into.len();
             // read_some takes initialized bytes. Keep only the bytes read, including
             // when the call returns a deadline, EOF or an error, or the clock unwinds.
-            let mut pending = &mut *into;
-            pending.resize(at + ask, 0);
-            let room = pending.as_mut_slice().get_mut(at..).ok_or_else(|| sys(ChannelOp::Read, Errno::Overflow))?;
+            struct PendingRead<'a, A: Allocator> {
+                buffer: &'a mut blaze_own::Vec<u8, A>,
+                at: usize,
+                committed: bool,
+            }
+            impl<A: Allocator> Drop for PendingRead<'_, A> {
+                fn drop(&mut self) {
+                    if !self.committed {
+                        self.buffer.truncate(self.at);
+                    }
+                }
+            }
+            let mut pending = PendingRead { buffer: &mut *into, at, committed: false };
+            pending.buffer.resize(at + ask, 0);
+            let room = pending.buffer.as_mut_slice().get_mut(at..).ok_or_else(|| sys(ChannelOp::Read, Errno::Overflow))?;
             let read = self.end.read_some(room, deadline, clock);
             let filled = match &read {
                 Ok(Read::Bytes(n)) => *n,
                 Ok(Read::Deadline | Read::Closed) | Err(_) => 0,
             };
-            pending.truncate(at + filled);
+            pending.buffer.truncate(at + filled);
+            pending.committed = true;
+            drop(pending);
             match read? {
                 Read::Bytes(_) => {}
                 Read::Deadline => return Ok(Message::Deadline),

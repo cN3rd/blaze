@@ -161,14 +161,6 @@ impl RootName {
         RootName::of(b"tool.", &toolchain.0)
     }
 
-    /// The floor root of the published set `set` (blaze-remote published/set.rs `SetName::id`):
-    /// `pubf.` and the 64 hex of the id. It names the one record holding the highest
-    /// generation this home has taken for the set (store/published.rs `keep_floor`), kept as
-    /// long as the toolchain's records are.
-    pub(crate) fn published_floor(set: &blaze_ids::ContentId) -> RootName {
-        RootName::of(b"pubf.", &set.0)
-    }
-
     /// A test suite's kept results root: `test.` and the 64 hex of the suite's id.
     pub(crate) fn test_suite(suite: &blaze_ids::ContentId) -> RootName {
         RootName::of(b"test.", &suite.0)
@@ -830,27 +822,6 @@ mod tests {
         // targets without aborting on already-swept `stale -> dead`.
         super::register_toolchain_targets(&s).expect("register targets on pre-fix broken root");
         assert_eq!(s.pointed(code, &moved).expect("resolve latest after pre-fix register"), Some(latest));
-        let heap = blaze_own::testing::heap();
-        let triple = crate::graph::TargetTriple::Aarch64AppleDarwin;
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(81, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let err = io.need_err().expect("stderr");
-        match crate::sysroot_stream::verify_warm_toolchain(&s, tc, triple, heap) {
-            Err(crate::CliError::Sysroot(why)) => {
-                assert!(matches!(
-                    &*why,
-                    crate::sysroot_stream::SysrootError::WalkStore {
-                        why: super::LentError::TargetGone { name, target }, ..
-                    } if *name == stale && *target == dead
-                ));
-                bstd::error::ignored(why, crate::Ignore::AssertedFailure);
-            }
-            other => panic!("expected sysroot verification to detect the swept target, got {other:?}"),
-        }
-        assert!(crate::sysroot_stream::prepare_warm_toolchain(&s, tc, triple, &cx, &err, heap).expect("repair"));
-        let repaired = open_shared(&sim, 5, alloc);
-        crate::sysroot_stream::verify_warm_toolchain(&repaired, tc, triple, heap).expect("healthy pins");
-        assert!(!crate::sysroot_stream::prepare_warm_toolchain(&repaired, tc, triple, &cx, &err, heap).expect("reuse"));
     }
 
     /// Concurrent `keep_toolchain` across two stale processes MUST monotonically union-merge their

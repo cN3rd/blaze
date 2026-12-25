@@ -235,7 +235,7 @@ pub enum NewError {
     /// An entry of the root manifest's `members`, or of its `exclude` when `exclude`, that is
     /// not a string, as written.
     NotAString { exclude: bool, written: String },
-    Pattern { pattern: String, error: blaze_glob::PatternError },
+    Pattern { pattern: String, error: glob::PatternError },
     /// The root manifest's `members` could not be edited.
     Edit { path: PathBuf, error: EditError<Global> },
     NoParent { path: PathBuf },
@@ -1331,7 +1331,7 @@ fn plan_member(
                 let mut names = display_path.split('/');
                 let mut covered = true;
                 for part in pat.split('/').filter(|part| !part.is_empty() && *part != ".") {
-                    let pattern = blaze_glob::Pattern::new_in(part, Global)
+                    let pattern = glob::Pattern::new(part)
                         .map_err(|error| NewError::Pattern { pattern: pat.to_owned(), error })?;
                     covered &= names.next().map_or(false, |name| pattern.matches(name));
                 }

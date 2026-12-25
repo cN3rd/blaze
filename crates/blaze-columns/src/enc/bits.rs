@@ -82,7 +82,7 @@ pub(super) fn get_at(data: &[u8], base: usize, bit: usize, w: u8) -> u64 {
 
 /// Appends `n` values of width `w`, value `j` being `value(j)` (which must fit `w` bits; the
 /// bits above are dropped). Refused with nothing written. In
-/// any allocator: blaze-parquet packs its hybrid runs and delta miniblocks with it (Parquet's
+/// any allocator: Parquet encoders pack hybrid runs and delta miniblocks with it (Parquet's
 /// bit-packing is this layout).
 pub fn pack<A: core::alloc::Allocator>(
     n: usize,

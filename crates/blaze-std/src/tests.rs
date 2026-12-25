@@ -114,7 +114,6 @@ mod flight;
 mod forms;
 mod freeze;
 mod fast_tests;
-mod gpu_tests;
 mod hosted;
 mod inflight;
 mod input;
@@ -126,8 +125,6 @@ mod read_sized;
 mod missing;
 #[cfg(feature = "image")]
 mod image;
-#[cfg(feature = "video")]
-mod mp4;
 mod names;
 mod narrowing;
 mod narrows;
@@ -140,10 +137,6 @@ mod paths;
 mod placement;
 mod ranks;
 mod reach;
-#[cfg(feature = "requests")]
-mod requests;
-#[cfg(feature = "requests")]
-mod requests_servers;
 mod scopes;
 mod simtest;
 mod test_grants;

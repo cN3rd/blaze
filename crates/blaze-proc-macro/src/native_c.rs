@@ -288,7 +288,7 @@ impl FileArea<'_> {
 
 impl Area for FileArea<'_> {
     fn put(&mut self, bytes: &[u8]) -> Result<FileRef, StoreFailed> {
-        let file = FileRef { sha256: blaze_sha256::digest(bytes), len: crate::wire_len(bytes.len()) };
+        let file = FileRef { sha256: <[u8; 32]>::from(crate::sha256(bytes)), len: crate::wire_len(bytes.len()) };
         if self.has(file) {
             return Ok(file);
         }
@@ -311,7 +311,7 @@ impl Area for FileArea<'_> {
         into.try_resize(len, 0).map_err(|_| StoreFailed)?;
         opened.read_exact(into).map_err(|_| StoreFailed)?;
         // One byte more would be a file other than the one named.
-        if opened.read(&mut [0u8; 1]).map_err(|_| StoreFailed)? != 0 || blaze_sha256::digest(into.as_slice()) != file.sha256 {
+        if opened.read(&mut [0u8; 1]).map_err(|_| StoreFailed)? != 0 || <[u8; 32]>::from(crate::sha256(into.as_slice())) != file.sha256 {
             return Err(StoreFailed);
         }
         Ok(())
@@ -319,7 +319,7 @@ impl Area for FileArea<'_> {
 
     fn has(&self, file: FileRef) -> bool {
         let Ok(mut opened) = self.open(file) else { return false };
-        let mut hash = blaze_sha256::Sha256::new();
+        let mut hash = crate::Sha256::new();
         let mut buf = [0u8; 16384];
         let mut left = file.len;
         while left > 0 {

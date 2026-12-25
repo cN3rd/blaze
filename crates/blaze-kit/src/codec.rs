@@ -1,9 +1,9 @@
-//! Integer column codecs blaze-parquet lacks: zigzag, unsigned LEB128 and a delta column on
+//! Integer column codecs: zigzag, unsigned LEB128 and a delta column on
 //! them, for sorted or slowly changing integers (positions, ids, times in a profile).
 //!
 //! Bit-packing and Parquet's RLE/bit-packed hybrid are not here: their one home is
-//! blaze-parquet (`src/levels.rs`), which writes them to the spec for its pages. The varint and
-//! zigzag of blaze-parquet's Thrift writer (`src/thrift.rs`) are the same functions as these and
+//! Parquet's hybrid encoding, which writes them to the spec for its pages. The varint and
+//! zigzag of Thrift's compact protocol are the same functions as these and
 //! can move here.
 //!
 //! # Formats

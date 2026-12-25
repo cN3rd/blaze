@@ -7,7 +7,7 @@
 //!
 //! This keeps the rest of `blaze-std` strictly `#![no_std]` (even when `std-bridge` is enabled)
 //! while letting ordinary `std` crates adopt audited `bstd::*` batteries (`bstd::json`,
-//! `bstd::toml`, `bstd::glob`, `bstd::compress`, `bstd::base64`, `bstd::digest`, `bstd::tab`,
+//! `bstd::toml`, `bstd::glob`, `flate2`, `bstd::digest`, `bstd::tab`,
 //! `bstd::iter::zip_exact`, ...) incrementally with zero battery duplication.
 //!
 //! Off by default; never enable `std-bridge` in `edition = "blaze-2026.11"` crates.
@@ -35,7 +35,7 @@ use crate::mem::{Frame, MemError, Tag};
 /// `std::alloc::Global`.
 ///
 /// Pass [`STD_HEAP`] (or `&STD_HEAP`) to any generic `bstd::*` battery taking `A: Allocator`
-/// (`bstd::json::read_in`, `bstd::compress::gzip`, `bstd::base64::STANDARD.encode_in`,
+/// (`bstd::json::read_in`, `flate2::write::GzEncoder`,
 /// `bstd::glob::GlobSet::new`, `bstd::toml::Document::with_parsed`, ...), or pass
 /// `STD_HEAP.alloc()` / `STD_HEAP.shared()` to APIs taking an erased [`Alloc`] / [`SharedAlloc`].
 ///
@@ -246,9 +246,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
         into_std_vec, scratch_frame,
     };
     use crate::{
-        base64,
         cap::{String as CapString, Vec as CapVec},
-        compress,
         data::{Int, Map, Value},
         digest, glob, iter, json, mem, tab, toml,
         vec::Vec as OwnVec,
@@ -389,20 +387,21 @@ use core::sync::atomic::{AtomicUsize, Ordering};
         assert!(set.is_match("src/net/http.rs"));
         assert!(!set.is_match("src/generated/out.rs"));
 
-        // 4. `bstd::compress`: gzip round-trip
+        // 4. flate2: gzip round-trip
         let payload = b"blaze zero-duplication std-bridge payload repeated repeated repeated!";
-        let mut gz = OwnVec::new_in(STD_HEAP);
-        compress::gzip(payload, compress::Level::Default, STD_HEAP, &mut gz)
-            .expect("bstd::compress::gzip");
-        let mut inflated = OwnVec::new_in(STD_HEAP);
-        let inflate_limits = compress::Limits { most_out: 4096, most_ratio: 100, most_header: 1024 };
-        compress::gunzip(&gz, inflate_limits, STD_HEAP, &mut inflated)
-            .expect("bstd::compress::gunzip");
+        use std::io::{Read as _, Write as _};
+        let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::default());
+        encoder.write_all(payload).expect("encode gzip");
+        let gz = encoder.finish().expect("finish gzip");
+        let mut inflated = std::vec::Vec::new();
+        flate2::read::GzDecoder::new(gz.as_slice()).take(4097)
+            .read_to_end(&mut inflated).expect("decode gzip");
         assert_eq!(inflated.as_slice(), payload);
 
-        // 5. `bstd::base64`: canonical RFC 4648 encode + decode
-        let encoded = base64::STANDARD.encode(payload);
-        let decoded = base64::STANDARD.decode(encoded.as_bytes()).expect("bstd::base64 decode");
+        // 5. Upstream base64: canonical RFC 4648 encode + decode
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, payload);
+        let decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded.as_bytes())
+            .expect("base64 decode");
         assert_eq!(decoded.as_slice(), payload);
 
         // 6. `bstd::digest`: BLAKE3 + SHA-256 + HMAC-SHA256 + constant-time verify

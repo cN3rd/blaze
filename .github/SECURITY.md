@@ -105,8 +105,7 @@ zig build test
   tampering: anyone who can write to blaze's root can put code into your builds. Keep it
   writable by you alone.
 - **There is no shared store.** The blaze of today pulls from and pushes to no remote cache,
-  and holds no cloud credentials. The plan for one, with its trust and signing, is
-  [docs/remote-cache.md](../docs/remote-cache.md); nothing of it is a setting yet.
+  and holds no cloud credentials.
 - **What blaze fetches is checked.** Registry packages are checked against the checksums of
   the lock file, and the toolchain and the pinned LLVM against the sha256 blaze pins.
 - **blaze refuses what its checks find, and they are not all of rustc's.** Its borrow checker

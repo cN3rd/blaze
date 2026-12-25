@@ -2154,7 +2154,7 @@ impl FlatTreeBuilder {
     /// and `finish` checks every byte was reached.
     /// Returns an error if the source length exceeds the tree's 32-bit offsets.
     pub fn sourced(source: Text) -> Result<FlatTreeBuilder, core::num::TryFromIntError> {
-        let range = TextRange::up_to(TextSize::of(&*source)?);
+        let range = TextRange::up_to(TextSize::try_from(source.len())?);
         Ok(FlatTreeBuilder::sourced_range(source, range))
     }
 
@@ -3089,7 +3089,7 @@ mod tests {
     #[test]
     fn a_tree_of_millions_of_elements_and_a_token_of_megabytes() {
         fn range(start: u32, len: u32) -> TextRange {
-            let Some(range) = TextRange::checked_at(start.into(), len.into()) else {
+            let Some(range) = crate::checked_text_range_at(start.into(), len.into()) else {
                 panic!("range overflow at {start} with length {len}");
             };
             range
@@ -3137,7 +3137,7 @@ mod tests {
         let last = tree.len() - 1;
         assert_eq!(tree.range(last), range(ROWS * 198, 5 << 20));
         assert_eq!(tree.token_text(last), long);
-        assert_eq!(Ok(tree.range(0).end()), TextSize::of(tree.text()));
+        assert_eq!(Ok(tree.range(0).end()), TextSize::try_from(tree.text().len()));
         let root = SyntaxNode::new_flat_root(Arc::new(tree));
         let found = root.covering_element(range(12_345 * 198 + 3, 1));
         assert_eq!(found.text_range(), range(12_345 * 198 + 2, 2));
@@ -3295,7 +3295,7 @@ mod tests {
         let Some(token) = body.last_token() else { panic!("missing final token") };
         assert!(!body.is_lazy());
         assert_eq!(token.text(), " }");
-        assert_eq!(Ok(token.text_range().end()), TextSize::of(&*source));
+        assert_eq!(Ok(token.text_range().end()), TextSize::try_from(source.len()));
         let Some(parent) = token.parent() else { panic!("missing token parent") };
         assert_eq!(parent, body);
         let (of, n) = flat_position(&parent);

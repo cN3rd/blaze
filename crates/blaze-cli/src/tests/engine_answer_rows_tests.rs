@@ -33,7 +33,7 @@ pub(super) fn with_store<R>(io: &Io, f: impl for<'m, 'r, 's> FnOnce(&bstd::Cx, &
         Ok(v) => v,
         Err(e) => panic!("the store opens: {e:?}"),
     };
-    let mut store = match crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, None, phases.clock().clone(), &err, erased.handle()) {
+    let mut store = match crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), &err, erased.handle()) {
         Ok(v) => v,
         Err(e) => panic!("the command's store: {e:?}"),
     };
@@ -269,14 +269,14 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
             .ok_or_else(|| Broke::Oracle(format!("missing page for {name:?}")))
     };
     let save = |lent: &CommandLent, kept: &Kept<'_>, last: Option<&Stored<'_>>, root, replayable| {
-        let mut store = CommandStore::new(&cx, lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("writer");
+        let mut store = CommandStore::new(&cx, lent, false, 0, clock.clone(), &err, erased.handle()).expect("writer");
         engine_answer::save_edit(&cx, &mut store, lent, "cut", blaze_toolchain::ToolchainId([1; 32]),
             target, &tools, kept, Printed { names: true, bodies_whole: true, replayable, lints_skipped: false },
             (lines.0, &lines.1), last, &rows, &journal, alloc, frame, &[],
             (root, core::num::NonZeroU32::MIN), SaveBase::Skip).expect("stage answer")
     };
     let append = |lent: &CommandLent, kept: &mut Kept<'_>, revision: u8| {
-        let mut store = CommandStore::new(&cx, lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("payload writer");
+        let mut store = CommandStore::new(&cx, lent, false, 0, clock.clone(), &err, erased.handle()).expect("payload writer");
         let source = ContentId::of("page cut file", &[revision]);
         let name = Name::new(Kind::FileItems, source);
         let record = blaze_drive::key::content_key(&source.0);
@@ -346,7 +346,7 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     if pointer.key != acknowledged {
         return Err(Broke::Oracle("cut changed the acknowledged pointer".into()));
     }
-    let mut store = CommandStore::new(&cx, &reader, false, 0, None, clock.clone(), &err, erased.handle()).expect("reader");
+    let mut store = CommandStore::new(&cx, &reader, false, 0, clock.clone(), &err, erased.handle()).expect("reader");
     let (decoded, root) = engine_answer::load_answer(&cx, &mut store, pointer.root, alloc).expect("read")
         .map_err(|why| Broke::Oracle(format!("unreadable pages: {why:?}")))?;
     let reach = reader.get_root(&reach_name).expect("read reach")

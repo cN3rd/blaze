@@ -12,7 +12,8 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_base64::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
 use blaze_data::{Build, Map, Value};
 use blaze_json::{Duplicates, Event, Limits as JsonLimits, Reader as JsonReader, WriteOptions, to_string_in};
 use blaze_own::{AllocFailure, String, Vec};
@@ -386,15 +387,15 @@ pub fn sign_hs256_in<A: Allocator + Copy>(
         Err(_) => return Err(JwtError::InvalidJson),
     };
 
-    let header_b64_len = match URL_SAFE_NO_PAD.encoded_len(header_json.len()) {
+    let header_b64_len = match base64::encoded_len(header_json.len(), false) {
         Some(n) => n,
         None => return Err(JwtError::TokenTooLarge),
     };
-    let claims_b64_len = match URL_SAFE_NO_PAD.encoded_len(claims_json.len()) {
+    let claims_b64_len = match base64::encoded_len(claims_json.len(), false) {
         Some(n) => n,
         None => return Err(JwtError::TokenTooLarge),
     };
-    let sig_b64_len = match URL_SAFE_NO_PAD.encoded_len(SHA256_LEN) {
+    let sig_b64_len = match base64::encoded_len(SHA256_LEN, false) {
         Some(n) => n,
         None => return Err(JwtError::TokenTooLarge),
     };
@@ -497,7 +498,7 @@ pub fn verify_eddsa_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
         Err(_) => return Err(JwtError::InvalidSignature),
     };
 
-    if ed25519::verify(public_key, signing_input.as_bytes(), &sig_arr).is_err() {
+    if ed25519_dalek::VerifyingKey::from_bytes(public_key).and_then(|key| key.verify_strict(signing_input.as_bytes(), &ed25519_dalek::Signature::from_bytes(&sig_arr))).is_err() {
         return Err(JwtError::InvalidSignature);
     }
 
@@ -776,12 +777,12 @@ fn parse_json_value_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
 }
 
 fn b64url_encode_append<A: Allocator>(input: &[u8], out: &mut String<A>) -> Result<(), JwtError> {
-    if let Some(need) = URL_SAFE_NO_PAD.encoded_len(input.len()) {
+    if let Some(need) = base64::encoded_len(input.len(), false) {
         out.try_reserve(need)?;
     }
     let mut scratch = [0u8; 64];
     for chunk in input.chunks(48) {
-        let written = match URL_SAFE_NO_PAD.encode_into(chunk, &mut scratch) {
+        let written = match URL_SAFE_NO_PAD.encode_slice(chunk, &mut scratch) {
             Ok(n) => n,
             Err(_) => return Err(JwtError::InvalidBase64),
         };
@@ -797,12 +798,12 @@ fn b64url_encode_append<A: Allocator>(input: &[u8], out: &mut String<A>) -> Resu
 }
 
 fn b64url_decode_in<A: Allocator>(input: &[u8], alloc: A) -> Result<Vec<u8, A>, JwtError> {
-    let cap = URL_SAFE_NO_PAD.decoded_len_most(input.len());
+    let cap = base64::decoded_len_estimate(input.len());
     let mut out = Vec::try_with_capacity_in(cap, alloc).map_err(blaze_own::AllocFailure::from)?;
     for _ in 0..cap {
         out.push(0u8);
     }
-    let written = match URL_SAFE_NO_PAD.decode_into(input, out.as_mut_slice()) {
+    let written = match URL_SAFE_NO_PAD.decode_slice(input, out.as_mut_slice()) {
         Ok(n) => n,
         Err(_) => return Err(JwtError::InvalidBase64),
     };

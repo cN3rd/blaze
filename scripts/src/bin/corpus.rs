@@ -1143,9 +1143,11 @@ impl Checkpoint {
         match &spec.project {
             Some(Project::Flagship(repo)) => {
                 // Frame each field independently, retaining argument order and non-UTF8 values.
-                let mut hash = blaze_sha256::Sha256::new();
+                let mut hash = sha2::Sha256::default();
                 let mut field = |tag: u8, bytes: &[u8]| {
-                    hash.update(&[tag]).update(&bytes.len().to_le_bytes()).update(bytes);
+                    sha2::Digest::update(&mut hash, &[tag]);
+                    sha2::Digest::update(&mut hash, &bytes.len().to_le_bytes());
+                    sha2::Digest::update(&mut hash, bytes);
                 };
                 field(0, repo.rev.as_bytes());
                 for arg in &repo.check_args {
@@ -1155,7 +1157,7 @@ impl Checkpoint {
                     field(2, key.as_bytes());
                     field(3, value.as_encoded_bytes());
                 }
-                format!("{} flagship={}", driver::execution_profile(args), blaze_hex::Hex(&hash.finish()))
+                format!("{} flagship={}", driver::execution_profile(args), blaze_hex::Hex(&<[u8; 32]>::from(sha2::Digest::finalize(hash))))
             }
             // Mutable local files and archives have no content proof.
             Some(Project::Ui(_) | Project::Glacier(_) | Project::Perf(_)) => String::new(),
@@ -6453,7 +6455,7 @@ fn run_selftest_cases() {
     let path = binary.to_str().unwrap_or_else(|| fail(SCRIPT, "non-UTF8 fixture path"));
     let digest = rerun::compute_blaze_binary_digest(path).unwrap_or_else(|e| fail(SCRIPT, &e));
     check(
-        digest == blaze_hex::Hex(&blaze_sha256::digest(&bytes)).to_string(),
+        digest == blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes))).to_string(),
         "compiler digest includes every chunk and the final partial read",
     );
     let small = tmp.path().join("tiny.crate");

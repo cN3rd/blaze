@@ -4124,13 +4124,42 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
     work: &(dyn Fn(&P::Cx, View<'_, 'a, L>, &Task, &mut Buffer<'a>) + Sync),
     grow: &mut dyn FnMut(&mut Engine<'a, S, L, R>) -> Result<(), EngineError>,
 ) -> Result<(), EngineError> {
+    struct BatchRollback<'b, 'a, S: Scope, L: LastAnswer + Sync, R: ReaderIndex<'a>> {
+        engine: &'b mut Engine<'a, S, L, R>,
+        committed: bool,
+    }
+    impl<'a, S: Scope, L: LastAnswer + Sync, R: ReaderIndex<'a>> Drop for BatchRollback<'_, 'a, S, L, R> {
+        fn drop(&mut self) {
+            if !self.committed {
+                self.engine.merge_error.get_or_insert(EngineError::OutOfTurn);
+            }
+        }
+    }
+    struct OutputRollback<'b, 'a> {
+        buffer: &'b mut Buffer<'a>,
+        done: usize,
+        made: usize,
+        owed: usize,
+        masks: usize,
+        committed: bool,
+    }
+    impl Drop for OutputRollback<'_, '_> {
+        fn drop(&mut self) {
+            if !self.committed {
+                self.buffer.done.truncate(self.done);
+                self.buffer.made.truncate(self.made);
+                self.buffer.owed.truncate(self.owed);
+                self.buffer.cell_masks.truncate(self.masks);
+            }
+        }
+    }
     while engine.next_phase()?.is_some() {
         // Neither a partially run batch nor a partially grown plan can be
         // finished if the caller catches an unwind out of the driver.
-        let mut batch = &mut *engine;
+        let mut batch = BatchRollback { engine: &mut *engine, committed: false };
         {
-            let view = batch.view();
-            let tasks = batch.tasks();
+            let view = batch.engine.view();
+            let tasks = batch.engine.tasks();
             pool.run(tasks, buffers, &|cx: &P::Cx, task: &Task, buffer: &mut Buffer<'a>| {
                 // A pool may catch a task panic after it appended Done. Roll
                 // back every column so merge still requires a complete result.
@@ -4138,17 +4167,17 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
                 let made = buffer.made.len();
                 let owed = buffer.owed.len();
                 let masks = buffer.cell_masks.len();
-                let mut output = buffer;
-                work(cx, view, task, &mut *output);
-                let _ = output;
+                let mut output = OutputRollback { buffer, done, made, owed, masks, committed: false };
+                work(cx, view, task, &mut *output.buffer);
+                output.committed = true;
             });
         }
-        batch.merge(buffers)?;
-        if let Err(error) = grow(&mut *batch) {
-            batch.merge_error.get_or_insert(error);
+        batch.engine.merge(buffers)?;
+        if let Err(error) = grow(&mut *batch.engine) {
+            batch.engine.merge_error.get_or_insert(error);
             return Err(error);
         }
-        let _ = batch;
+        batch.committed = true;
     }
     Ok(())
 }

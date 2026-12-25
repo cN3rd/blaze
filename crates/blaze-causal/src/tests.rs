@@ -543,7 +543,7 @@ fn parquet_round_trip_preserves_all_25_columns_and_metadata() {
 
 fn check_parquet_round_trip(alloc: Alloc<'_>) {
     use crate::parquet::encode_causal_parquet;
-    let defaults = blaze_parquet::Options::DEFAULT;
+    let defaults = parquet::file::properties::WriterProperties::default();
     let mut inputs = Vec::with_capacity(9);
     let stages = StageKind::ALL;
     let causes = CauseKind::ALL;
@@ -584,11 +584,10 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
     assert_eq!(read_meta, meta);
     assert_eq!(read_graph, graph);
 
-    let options = blaze_parquet::Options {
-        row_group_rows: 2,
-        page_rows: 1,
-        ..blaze_parquet::Options::DEFAULT
-    };
+    let options = parquet::file::properties::WriterProperties::builder()
+        .set_max_row_group_row_count(Some(2))
+        .set_write_batch_size(1)
+        .build();
     let grouped = must_ok(crate::write_causal_parquet_with_options(&graph, &meta, options, alloc), "write causal parquet");
     let grouped = grouped;
     let (group_meta, group_graph) = must_ok(read_causal_parquet(grouped.as_slice(), alloc), "read causal parquet");
@@ -610,7 +609,7 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
         Err(CausalParquetError::InvalidMeta { key: "blaze.causal.total_tasks" })
     ));
     // Encode malformed fixtures directly to exercise the independent reader checks.
-    let bytes = must_ok(encode_causal_parquet(&graph, &inconsistent, defaults, alloc), "encode causal parquet");
+    let bytes = must_ok(encode_causal_parquet(&graph, &inconsistent, defaults.clone(), alloc), "encode causal parquet");
     assert!(matches!(
         read_causal_parquet(bytes.as_slice(), alloc),
         Err(CausalParquetError::InvalidMeta { key: "blaze.causal.total_tasks" })
@@ -630,12 +629,12 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
         let imported = CausalGraph::from_rows(rows, alloc);
         assert!(matches!(
             write_causal_parquet(&imported, &meta, alloc),
-            Err(CausalParquetError::Parquet(blaze_parquet::ParquetError::Corrupt { .. }))
+            Err(CausalParquetError::InvalidForest { .. })
         ), "{column}");
-        let bytes = must_ok(encode_causal_parquet(&imported, &meta, defaults, alloc), "encode causal parquet");
+        let bytes = must_ok(encode_causal_parquet(&imported, &meta, defaults.clone(), alloc), "encode causal parquet");
         assert!(matches!(
             read_causal_parquet(bytes.as_slice(), alloc),
-            Err(CausalParquetError::Parquet(blaze_parquet::ParquetError::Corrupt { .. }))
+            Err(CausalParquetError::InvalidForest { .. })
         ), "{column}");
     }
 
@@ -664,10 +663,10 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
         Err(CausalParquetError::UnsupportedSchema)
     ));
     let bytes = must_ok(encode_causal_parquet(&empty_graph, &bad_meta, defaults, alloc), "encode causal parquet");
-    assert_eq!(
+    assert!(matches!(
         must_err(read_causal_parquet(bytes.as_slice(), alloc), "reject unsupported schema"),
         CausalParquetError::UnsupportedSchema
-    );
+    ));
 }
 
 /// Invariant violations detected by the causal-forest DST oracle.

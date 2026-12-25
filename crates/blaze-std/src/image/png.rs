@@ -1,13 +1,15 @@
 //! PNG's container and filters (ISO/IEC 15948, W3C PNG): the chunks, IHDR, the five filters,
-//! and the zlib stream across the IDAT chunks (`blaze_deflate`: inflated straight into the rows'
-//! one buffer, and deflated at its fast level).
+//! and the zlib stream across the IDAT chunks (`flate2`: bounded before rows are copied,
+//! and deflated at its fast level).
 
 #![blaze::sans_io]
 
 use core::alloc::Allocator;
 
-use blaze_deflate::{Crc32 as Crc, Level, ZlibInto};
-use blaze_own::{DropWith, Erased, LinearGuard, Vec, cap};
+use crc32fast::Hasher as Crc;
+use flate2::Compression as Level;
+use std::io::Read as _;
+use blaze_own::{Vec, cap};
 
 use super::{ChunkName, Color, Depth, Image, ImageError, Limits, decode_bytes, row_bytes};
 use crate::int::{self, Cast};
@@ -60,7 +62,7 @@ impl<'a> Chunks<'a> {
         let mut sum = Crc::new();
         sum.update(&name.0);
         sum.update(data);
-        if sum.finish() != u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) {
+        if sum.finalize() != u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) {
             return Err(ImageError::Crc { chunk: name, at });
         }
         self.at = at + end + 4;
@@ -169,7 +171,6 @@ fn idat_count(bytes: &[u8], from: usize, color: Color) -> Result<usize, ImageErr
     Ok(idats)
 }
 
-#[blaze::pure(trusted = "blaze_deflate::ZlibInto::feed is deterministic pure inflation; only Huffman::build's Iterator::sum lacks an expect row")]
 pub(crate) fn decode<A: Allocator>(bytes: &[u8], alloc: A, limits: Limits) -> Result<Image<A>, ImageError> {
     if bytes.get(..8) != Some(SIGNATURE.as_slice()) {
         return Err(ImageError::NotPng);
@@ -201,8 +202,7 @@ pub(crate) fn decode<A: Allocator>(bytes: &[u8], alloc: A, limits: Limits) -> Re
     // The one allocation: the rows with their filter bytes. The stream is inflated straight
     // into it, and one that would write past it is refused there.
     let mut buf: Vec<u8, A> = zeroed(raw, alloc, "the image's rows")?;
-    let limits = blaze_deflate::Limits { most_out: asked, most_ratio: blaze_deflate::MAX_RATIO, most_header: 0 };
-    let mut inflate = ZlibInto::new(limits);
+    let mut compressed = std::vec::Vec::new();
     let mut chunks = Chunks { bytes, at: after_ihdr };
     // Bytes after the stream's end are ignored, as libpng does (it warns of them).
     while idats > 0 {
@@ -211,13 +211,36 @@ pub(crate) fn decode<A: Allocator>(bytes: &[u8], alloc: A, limits: Limits) -> Re
             continue;
         }
         idats -= 1;
-        if inflate.feed(chunk.data, &mut buf).map_err(ImageError::Inflate)?.done {
-            break;
+        let new_len = compressed.len().saturating_add(chunk.data.len());
+        if new_len > raw.saturating_add(4096) {
+            return Err(ImageError::Limit {
+                limit: "compressed IDAT bytes",
+                asked: u64::try_from(new_len).unwrap_or(u64::MAX),
+                most: u64::try_from(raw.saturating_add(4096)).unwrap_or(u64::MAX),
+            });
+        }
+        compressed.extend_from_slice(chunk.data);
+    }
+    if asked > u64::try_from(compressed.len()).unwrap_or(u64::MAX).saturating_mul(1032).saturating_add(4096) {
+        return Err(ImageError::Inflate(std::io::ErrorKind::InvalidData));
+    }
+    let mut inflater = flate2::bufread::ZlibDecoder::new(compressed.as_slice());
+    let mut written = 0;
+    {
+        let mut bounded = inflater.by_ref().take(asked.saturating_add(1));
+        while written < buf.len() {
+            let read = bounded.read(&mut buf.as_mut_slice()[written..])
+                .map_err(|error| ImageError::Inflate(error.kind()))?;
+            if read == 0 { break; }
+            written += read;
+        }
+        let mut extra = [0u8; 1];
+        if written == buf.len() && bounded.read(&mut extra).map_err(|error| ImageError::Inflate(error.kind()))? != 0 {
+            return Err(ImageError::Inflate(std::io::ErrorKind::InvalidData));
         }
     }
-    inflate.finish().map_err(ImageError::Inflate)?;
-    if inflate.written() != asked {
-        return Err(ImageError::DataSize { expected: asked, got: inflate.written() });
+    if written != buf.len() {
+        return Err(ImageError::DataSize { expected: asked, got: u64::try_from(written).unwrap_or(u64::MAX) });
     }
     let bpp = int::idx(color.channels() * depth.bytes());
     unfilter(&mut buf, height, stride, bpp)?;
@@ -328,7 +351,7 @@ fn color_type(color: Color) -> u8 {
 /// `len` zeroed bytes in `alloc`, its failure named `what`.
 fn zeroed<A: Allocator>(len: usize, alloc: A, what: &'static str) -> Result<Vec<u8, A>, ImageError> {
     let mut v = Vec::new_in(alloc);
-    v.try_reserve_exact(len).map_err(|error| ImageError::OutOfMemory { what, asked: crate::mem::allocation_bytes::<u8>(error) })?;
+    v.try_reserve_exact(len).map_err(|error| ImageError::OutOfMemory { what, asked: crate::mem::allocation_bytes::<u8>(error.into()) })?;
     v.resize(len, 0);
     Ok(v)
 }
@@ -341,7 +364,7 @@ fn chunk<A: Allocator>(out: &mut Vec<u8, A>, name: ChunkName, data: &[u8]) {
     let mut sum = Crc::new();
     sum.update(&name.0);
     sum.update(data);
-    out.extend_from_slice(&sum.finish().to_be_bytes());
+    out.extend_from_slice(&sum.finalize().to_be_bytes());
 }
 
 #[blaze::pure(trusted = "Allocator::clone copies an allocator handle without side effects")]
@@ -356,33 +379,29 @@ pub(crate) fn encode<A: Allocator + Clone, B: Allocator>(image: &Image<B>, alloc
         asked: usize::MAX,
     })?;
     let z = {
-        let erased = Erased::new(&alloc);
-        let scratch = erased.handle();
-        let raw = { let alloc = scratch; cap::Vec::<u8>::try_with_capacity(raw_len) }
-            .map_err(|error| ImageError::OutOfMemory { what: "the filtered rows", asked: crate::mem::allocation_bytes::<u8>(error) })?;
-        let mut raw = raw;
+        let mut raw = cap::Vec::<u8>::new();
+        raw.try_reserve(raw_len)
+            .map_err(|error| ImageError::OutOfMemory { what: "the filtered rows", asked: crate::mem::allocation_bytes::<u8>(error.into()) })?;
         let pixels = image.pixels();
-        { let alloc = scratch;
-            for r in 0..rows {
-                let row = &pixels[r * stride..(r + 1) * stride];
-                let up = if r == 0 { None } else { Some(&pixels[(r - 1) * stride..r * stride]) };
-                let kind = pick_filter(row, up, bpp);
-                raw.push(kind);
-                for i in 0..stride {
-                    raw.push(filtered(kind, row, up, i, bpp));
-                }
+        for r in 0..rows {
+            let row = &pixels[r * stride..(r + 1) * stride];
+            let up = if r == 0 { None } else { Some(&pixels[(r - 1) * stride..r * stride]) };
+            let kind = pick_filter(row, up, bpp);
+            raw.push(kind);
+            for i in 0..stride {
+                raw.push(filtered(kind, row, up, i, bpp));
             }
-        };
+        }
         let mut z = Vec::new_in(alloc.clone());
-        blaze_deflate::zlib(raw.as_slice(), Level::Fast, alloc.clone(), &mut z)
-            .map_err(ImageError::Deflate)?;
+        (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::ZlibEncoder::new(std::vec::Vec::new(), Level::fast()); encoder.write_all(raw.as_slice())?; z.extend_from_slice(&encoder.finish()?); Ok(()) })()
+            .map_err(|error| ImageError::Deflate(error.kind()))?;
         z
     };
 
     let idats = crate::chunks_for(z.len(), IDAT_MOST).max(1);
     let most = 8 + 25 + z.len() + 12 * idats + 12;
     let mut out = Vec::new_in(alloc);
-    out.try_reserve_exact(most).map_err(|error| ImageError::OutOfMemory { what: "the PNG", asked: crate::mem::allocation_bytes::<u8>(error) })?;
+    out.try_reserve_exact(most).map_err(|error| ImageError::OutOfMemory { what: "the PNG", asked: crate::mem::allocation_bytes::<u8>(error.into()) })?;
     out.extend_from_slice(&SIGNATURE);
     let mut ihdr = [0u8; 13];
     ihdr[0..4].copy_from_slice(&width.to_be_bytes());

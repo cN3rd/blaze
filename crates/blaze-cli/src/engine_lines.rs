@@ -2963,7 +2963,7 @@ mod section_tests {
         let frame = cx.frame();
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 37 }, heap.alloc()).expect("store");
-        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
         let answer_name = "engine.zero_rewrite.test";
 
         let make_rows = |files: &[(&str, &str)]| {

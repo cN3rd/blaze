@@ -4,10 +4,10 @@
 //! - [`base32`]: RFC 4648 Base32 (padded or unpadded, case-insensitive decode, strict trailing-bit
 //!   rejection) and Douglas Crockford's Base32 (`-` separators, `I`/`L` -> `1`, `O` -> `0`).
 //! - [`pem`]: strict RFC 7468 PEM armor parser and 64-character-wrapped encoder over
-//!   `blaze_base64::STANDARD`.
+//!   `base64::engine::general_purpose::STANDARD`.
 //! - [`hotp`], [`totp`], [`verify_totp`], [`format_otpauth_uri_in`]: RFC 4226 / RFC 6238 OTP
 //!   generation and constant-time verification with an explicit clock parameter (zero ambient
-//!   clock). Supports SHA-1 (`blaze_sha1::hmac`) and SHA-256 (`crate::digest::hmac_sha256`).
+//!   clock). Supports SHA-1 (`hmac` with `sha1`) and SHA-256 (`crate::digest::hmac_sha256`).
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero recursion, zero panicking
 //!   slice indexing.
 
@@ -466,13 +466,14 @@ use core::alloc::Allocator;
 // RFC 7468 PEM Armor
 // ---------------------------------------------------------------------------
 
-/// RFC 7468 PEM textual encoding and decoding over `blaze_base64::STANDARD`.
+/// RFC 7468 PEM textual encoding and decoding over `base64::engine::general_purpose::STANDARD`.
 pub mod pem {
     use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
     use core::fmt;
 
-    use blaze_base64::{DecodeError as Base64DecodeError, STANDARD};
+    use base64::engine::general_purpose::STANDARD;
+    use base64::{DecodeSliceError as Base64DecodeError, Engine as _};
     use blaze_own::{AllocFailure, String, Vec};
 
     /// One decoded RFC 7468 PEM encapsulation block.
@@ -501,7 +502,7 @@ use core::alloc::Allocator;
     impl<A: Allocator> Eq for PemBlock<A> {}
 
     /// Why RFC 7468 PEM parsing or encoding failed.
-    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    #[derive(Clone, PartialEq, Eq, Debug)]
     pub enum PemError {
         /// Input length exceeded the caller's `max_bytes` bound.
         InputTooLarge { bytes: usize, limit: usize },
@@ -525,7 +526,7 @@ use core::alloc::Allocator;
 
     impl fmt::Display for PemError {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            match *self {
+            match self {
                 PemError::InputTooLarge { bytes, limit } => {
                     write!(f, "bstd::otp::pem: input size {bytes} bytes exceeds limit {limit}")
                 }
@@ -599,7 +600,7 @@ use core::alloc::Allocator;
     /// Text outside `-----BEGIN LABEL-----` / `-----END LABEL-----` boundaries is ignored per
     /// RFC 7468 §2, except stray `-----END ...-----` lines which are rejected. CRLF/LF and ASCII
     /// horizontal whitespace inside the Base64 body are stripped before strict decoding via
-    /// `blaze_base64::STANDARD`.
+    /// `base64::engine::general_purpose::STANDARD`.
     pub fn parse_pem_in<A: Allocator + Copy>(
         input: &str,
         max_bytes: usize,
@@ -622,13 +623,13 @@ use core::alloc::Allocator;
                     if end_label != open_label.as_str() {
                         return Err(PemError::MismatchedEnd { line: line_no });
                     }
-                    let max_dec = STANDARD.decoded_len_most(b64_buf.len());
+                    let max_dec = base64::decoded_len_estimate(b64_buf.len());
                     let mut der = Vec::try_with_capacity_in(max_dec, alloc).map_err(blaze_own::AllocFailure::from)?;
                     for _ in 0..max_dec {
                         der.push(0u8);
                     }
                     let n = STANDARD
-                        .decode_into(b64_buf.as_slice(), der.as_mut_slice())
+                        .decode_slice(b64_buf.as_slice(), der.as_mut_slice())
                         .map_err(|error| PemError::InvalidBase64 { line: line_no, error })?;
                     der.truncate(n);
                     blocks.push(PemBlock { label: open_label, der });
@@ -678,7 +679,7 @@ use core::alloc::Allocator;
         // 48 raw bytes encode to exactly 64 Base64 characters (RFC 7468 §2).
         let mut line_buf = [0u8; 64];
         for chunk in der.chunks(48) {
-            let Ok(n) = STANDARD.encode_into(chunk, &mut line_buf) else {
+            let Ok(n) = STANDARD.encode_slice(chunk, &mut line_buf) else {
                 return Err(PemError::Write(fmt::Error));
             };
             let encoded_bytes = line_buf.get(..n).ok_or(PemError::Write(fmt::Error))?;
@@ -849,8 +850,12 @@ fn hotp_planted(
     let counter_bytes = counter.to_be_bytes();
     match algorithm {
         OtpAlgorithm::Sha1 => {
-            let mac = blaze_sha1::hmac(secret, &counter_bytes);
-            dynamic_truncate(&mac, digits, plant_missing_msb_mask)
+            use hmac::Mac as _;
+            let Ok(mut mac) = hmac::Hmac::<sha1::Sha1>::new_from_slice(secret) else {
+                return Err(OtpError::EmptySecret);
+            };
+            mac.update(&counter_bytes);
+            dynamic_truncate(&mac.finalize().into_bytes(), digits, plant_missing_msb_mask)
         }
         OtpAlgorithm::Sha256 => {
             let mac = hmac_sha256(secret, &counter_bytes);

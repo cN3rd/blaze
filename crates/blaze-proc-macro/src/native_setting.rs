@@ -443,7 +443,7 @@ fn stream_file(file: fs::File, meta: &fs::Metadata, mut consume: impl FnMut(&[u8
     }
 }
 
-fn hash_regular(sha: &mut blaze_sha256::Sha256, path: &str) -> io::Result<()> {
+fn hash_regular(sha: &mut crate::Sha256, path: &str) -> io::Result<()> {
     let (file, meta) = crate::include_reads::open_artifact(path.as_ref())?;
     sha.update(&meta.len().to_le_bytes());
     stream_file(file, &meta, |chunk| { sha.update(chunk); })
@@ -795,7 +795,7 @@ fn resolve_linux_sysroot_inner<'a>(
     // Collect every external resolved symlink target encountered during hashing so Landlock read
     // grants match `sdk_version` 1:1 (Rule 21, Rule 25).
     let sdk_digest = {
-        let mut sha = blaze_sha256::Sha256::new();
+        let mut sha = crate::Sha256::new();
         sha.update(b"blaze linux-host sysroot headers 3\0");
         let arch = fhs_arch_paths(host);
         sha.update(host.as_bytes());
@@ -803,7 +803,7 @@ fn resolve_linux_sysroot_inner<'a>(
         let sdk_s = sdk.as_str();
         let extra_s = sdk_extra.as_deref();
         let mut remaining = MAX_SYSROOT_ENTRIES;
-        let mut hash_dir = |sha: &mut blaze_sha256::Sha256,
+        let mut hash_dir = |sha: &mut crate::Sha256,
                         root_dir: &str,
                         tag: &[u8],
                         known_lib: Option<&str>,
@@ -1202,7 +1202,7 @@ impl bstd::error::Why for PinnedSysrootProbeIgnore {
 /// Visit each physical directory once. Links inside the sysroot contribute their spelling,
 /// while their targets are already covered by the walk. No external target is keyed by name alone.
 fn hash_pinned_tree(
-    sha: &mut blaze_sha256::Sha256,
+    sha: &mut crate::Sha256,
     root: &std::path::Path,
     dir: &str,
     depth: usize,
@@ -1326,7 +1326,7 @@ fn pinned_tree_digest(path: &str, marker: &str, exclude: Option<&str>, alloc: Al
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a marker file inside the sysroot"));
     }
     let dir = root.to_str().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
-    let mut sha = blaze_sha256::Sha256::new();
+    let mut sha = crate::Sha256::new();
     sha.update(b"blaze pinned sysroot tree 2\0");
     sha.update(marker.as_bytes());
     sha.update(&[0]);

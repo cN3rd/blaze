@@ -278,9 +278,9 @@ pub enum ImageError {
     /// The image passes the decode limit `limit`: it asks `asked`, the most is `most`.
     Limit { limit: &'static str, asked: u64, most: u64 },
     /// The zlib stream in the IDAT chunks is refused (bad, truncated, or past the rows).
-    Inflate(blaze_deflate::Error),
+    Inflate(std::io::ErrorKind),
     /// The encoder's deflater stopped.
-    Deflate(blaze_deflate::DeflateError),
+    Deflate(std::io::ErrorKind),
     /// The IDAT chunks inflate to `got` bytes; the header asks for `expected`.
     DataSize { expected: u64, got: u64 },
     /// Row `row` (from the top, from 0) has filter type `kind`; PNG defines 0 to 4.

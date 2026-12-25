@@ -47,6 +47,12 @@ pub(crate) fn on(_plant: Plant) -> bool {
 #[cfg(test)]
 pub(crate) fn with<R>(plant: Plant, body: impl FnOnce() -> R) -> R {
     let before = PLANTED.with(|p| p.replace(plant));
-    let _back = before;
+    struct Restore(Plant);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PLANTED.with(|p| p.set(self.0));
+        }
+    }
+    let _back = Restore(before);
     body()
 }

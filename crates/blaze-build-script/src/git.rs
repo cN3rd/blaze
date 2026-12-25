@@ -79,8 +79,8 @@ pub enum LinkUnread {
 
 pub use crate::git_attributes::Attribute;
 pub use crate::git_objects::{After, CoveredSince, Gen, Made, StatusAnswer, StatusPlant, WholeWhy};
-pub use blaze_git_fetch::Oid;
-pub use blaze_git_fetch::store::{CommitWhy, StoreWhy};
+pub use crate::git_store::Oid;
+pub use crate::git_store::store::{CommitWhy, StoreWhy};
 
 /// What a file is, as `status` compares it with an index entry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

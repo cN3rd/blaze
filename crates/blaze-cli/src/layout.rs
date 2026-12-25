@@ -133,7 +133,7 @@ const OWN_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("
 
 /// THE TABLE. A row's path is its writer's constant where the writer names it whole, else the
 /// writer's parts joined (the test below holds each equal to its writer's).
-pub const LAYOUT: [Row; 26] = [
+pub const LAYOUT: [Row; 25] = [
     CHECKOUT,
     STORE,
     home(blaze_paths::home::BINS, "immutable CAS blaze binary snapshots with atomic current/previous symlinks (bin_shelf.rs)", true, Scope::Kept(Why::Bootstrap)),
@@ -141,7 +141,6 @@ pub const LAYOUT: [Row; 26] = [
     home(blaze_paths::home::INFLIGHT, "per-key compiler lock files (single_flight.rs)", true, Scope::Kept(Why::LiveHelper)),
     home(crate::toolchain::SHELF, "the toolchain shelf: the pinned std records and clang (toolchain.rs; blaze-proc-macro native_setting.rs `SHELF_DIR`)", true, Scope::Kept(Why::Fetched)),
     home(crate::fetch::SOURCES, "the locked dependency sources, one record a unit (fetch.rs)", true, Scope::Kept(Why::Fetched)),
-    home(crate::remote_checkout::REMOTE_CHECKOUTS, "content-addressed remote GitHub checkouts, `<40-hex-sha>` (remote_checkout.rs)", true, Scope::Kept(Why::Fetched)),
     home(crate::sdk::ANSWERS, "xcrun's answers, one file a key (sdk.rs)", true, Scope::All),
     home(crate::run_parent::RECORDS, "the code records a run's launcher reads, and its native libraries (run_parent.rs `RecordsDir`)", true, Scope::All),
     home(RUNS_PATH.as_str(), "each run's telemetry and its viewer's files (own_process.rs, blaze-launch-rt viewer.rs)", false, Scope::Kept(Why::History)),
@@ -272,7 +271,6 @@ mod tests {
             std::format!("{blaze}/{}", crate::store::plain_place::STORE_ROOT),
             std::string::String::from(crate::toolchain::SHELF),
             std::string::String::from(crate::fetch::SOURCES),
-            std::string::String::from(crate::remote_checkout::REMOTE_CHECKOUTS),
             std::string::String::from(crate::sdk::ANSWERS),
             std::string::String::from(crate::run_parent::RECORDS),
             std::string::String::from(crate::test_drive::TEMPS),
@@ -293,7 +291,6 @@ mod tests {
         }
         for folder in [
             blaze_paths::home::names::INFLIGHT,
-            crate::git_replay::REPLAY_ROOT,
             blaze_cli_core::native_cc_cache::CC_OBJECTS_ROOT,
         ] {
             let path = std::format!("{}/{folder}", crate::clean::HOME_STORE);

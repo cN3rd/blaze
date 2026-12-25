@@ -2683,7 +2683,7 @@ impl NativeReads {
             Err(error) if error.kind() == ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
-        let digest = bytes.as_deref().map(blaze_sha256::digest);
+        let digest = bytes.as_deref().map(|bytes| <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes)));
         self.set.lock().record_digest(scope, name, digest)?;
         Ok(bytes)
     }

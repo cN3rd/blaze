@@ -8,7 +8,7 @@
 use core::alloc::Allocator;
 
 use blaze_data::Int;
-use blaze_memchr::simd::{find_byte, find_json_string_special, skip_json_whitespace};
+use blaze_lex::simd::{find_byte, find_json_string_special, skip_json_whitespace};
 use blaze_own::String;
 
 use crate::{Error, Expected, Limits, What, stack::Stack};

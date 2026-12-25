@@ -23,7 +23,7 @@ use core::fmt;
 
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, AllocFailure, DropWith, String, Vec, replace_linear};
-use blaze_semver::Version;
+use semver::Version;
 use blaze_toml::{Document, Limits};
 
 /// Text in the caller's allocator.
@@ -102,7 +102,7 @@ impl LockSource<'_> {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct LockPackage<'a> {
     pub name: Text<'a>,
-    pub version: Version<Alloc<'a>>,
+    pub version: Version,
     pub source: LockSource<'a>,
     /// The source as written (`registry+https://..`), empty for [`LockSource::Path`]: what a
     /// dependency entry's `(SOURCE)` is compared with.
@@ -273,7 +273,7 @@ impl<'a> Lock<'a> {
                         return Err(bad(line, name, "has an invalid package name", "", alloc));
                     }
                     let Some(spelling) = field("version") else { return Err(bad(line, name, "has no `version`", "", alloc)) };
-                    let version = match Version::parse_in(spelling, blaze_semver::Limits::CARGO, alloc) {
+                    let version = match Version::parse(spelling) {
                         Ok(version) => version,
                         Err(_) => return Err(bad(line, name, "has a version that is not semver", spelling, alloc)),
                     };

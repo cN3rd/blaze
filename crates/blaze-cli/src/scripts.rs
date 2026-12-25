@@ -3912,7 +3912,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
         let lent = home
             .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 74 }, heap.alloc())
             .expect("open store");
-        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle())
+        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle())
             .expect("command store");
         let tools = Tools([Tool(ContentId([0x44; 32])); blaze_drive::key::KINDS]);
 
@@ -4261,7 +4261,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
         let lent = home
             .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 77 }, heap.alloc())
             .expect("open store");
-        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle())
+        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle())
             .expect("command store");
         let tools = Tools([Tool(ContentId([0x44; 32])); blaze_drive::key::KINDS]);
 

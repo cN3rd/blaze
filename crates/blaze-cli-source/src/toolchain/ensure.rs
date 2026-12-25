@@ -4,12 +4,11 @@
 //! is missing locally, this module:
 //! 1. Fast-paths (`0` locks, `0` status lines, `0` cutter calls) when `<shelf>/<id>` and every
 //!    crate pack referenced by its manifest are already present and valid.
-//! 2. Refuses cleanly with a `FixBox` naming the exact missing `PINNED` hash and `blaze sysroot fetch`
-//!    when `BLAZE_NO_AUTO_TOOLCHAIN_CUT=1` is set or when offline outside a matching Blaze checkout.
+//! 2. Refuses cleanly with a `FixBox` naming the exact missing `PINNED` hash when
+//!    `BLAZE_NO_AUTO_TOOLCHAIN_CUT=1` is set or matching Blaze checkout sources are unavailable.
 //! 3. Otherwise acquires a per-hash exclusive lockfile `<shelf>/.<id>.lock` (bounded wait via
 //!    the caller's [`ShelfClock`]), re-checks the shelf after locking (eliminating duplicate
-//!    concurrent cuts), and either cuts the verified shelf in-process from workspace sources or
-//!    fetches it via `blaze sysroot fetch`.
+//!    concurrent cuts), then cuts the verified shelf in-process from checkout sources.
 //! 4. Strictly verifies `ToolchainView::open` + exact digest equality (`actual == expected`) +
 //!    every pack's BLAKE3 footer and length BEFORE installing packs atomically first and the
 //!    manifest atomically last. Never silently substitutes a stale or mismatched shelf.
@@ -20,12 +19,11 @@ use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, IsTerminal as _, Write as _};
 use std::path::{Path as StdPath, PathBuf};
-use std::process::{Command, Stdio};
 
 use blaze_own::Alloc;
 use blaze_proc_macro::clang_shelf::ShelfMode;
 use blaze_report::frame::{Caps, FixBox, FixOption, fix_box};
-use blaze_tool_rt::{guarded, home::HomeRoot};
+use blaze_tool_rt::home::HomeRoot;
 use blaze_toolchain::{ToolchainId, ToolchainView};
 use bstd::clock::Clock;
 use bstd::cx::Cx;
@@ -33,7 +31,7 @@ use bstd::cx::Cx;
 use super::ToolchainEnsureEnv;
 use super::cut::{self, CutError, CutShelfOutput, CutWorkspaceRequest};
 
-/// Environment variable disabling automatic local toolchain shelf cutting/fetching (for tests/CI).
+/// Environment variable disabling automatic local toolchain shelf cutting (for tests/CI).
 pub(crate) const NO_AUTO_CUT_ENV: &str = "BLAZE_NO_AUTO_TOOLCHAIN_CUT";
 /// Environment variable forbidding network access (mirrors `--offline`).
 pub(crate) const OFFLINE_ENV: &str = "BLAZE_OFFLINE";
@@ -46,12 +44,6 @@ const LOCK_WAIT_DEADLINE: Duration = Duration::from_secs(120);
 const LOCK_POLL_STEP: Duration = Duration::from_millis(50);
 /// Hard upper bound on lock-poll iterations (defense-in-depth alongside `LOCK_WAIT_DEADLINE`).
 const MAX_LOCK_POLLS: usize = 10_000;
-/// Bounded deadline for remote `blaze sysroot fetch` execution.
-const REMOTE_FETCH_DEADLINE: Duration = Duration::from_secs(300);
-/// Poll interval while waiting for remote `blaze sysroot fetch`.
-const REMOTE_FETCH_POLL_STEP: Duration = Duration::from_millis(100);
-/// Hard upper bound on remote-fetch poll iterations.
-const MAX_REMOTE_FETCH_POLLS: usize = 10_000;
 /// Maximum unique temporary-file allocation retries on `AlreadyExists`.
 const MAX_TMP_ATTEMPTS: usize = 64;
 
@@ -59,8 +51,6 @@ const MAX_TMP_ATTEMPTS: usize = 64;
 enum EnsureIgnore {
     RemoveTempFile,
     StatusStderrLine,
-    KillTimedOutFetch,
-    ReapTimedOutFetch,
     NonUtf8EnvVar,
 }
 
@@ -69,8 +59,6 @@ impl bstd::error::Why for EnsureIgnore {
         match self {
             EnsureIgnore::RemoveTempFile => "best-effort cleanup of a temporary shelf staging file after an error",
             EnsureIgnore::StatusStderrLine => "informational toolchain status line on stderr must not abort a verified ensure",
-            EnsureIgnore::KillTimedOutFetch => "best-effort kill of a timed-out `blaze sysroot fetch` child process",
-            EnsureIgnore::ReapTimedOutFetch => "best-effort reap of a killed `blaze sysroot fetch` child process",
             EnsureIgnore::NonUtf8EnvVar => "non-UTF-8 opt-out/offline env var value is treated as unset",
         }
     }
@@ -83,7 +71,7 @@ pub(crate) trait ShelfClock {
     /// Wall-clock nanoseconds since Unix epoch (used only to salt atomic temp filenames).
     fn wall_ns(&self) -> u64;
     /// Sleeps for `step`, respecting cancellation when backed by `bstd::cx::Cx`.
-    fn sleep(&self, step: Duration) -> Result<(), RemoteFetchError>;
+    fn sleep(&self, step: Duration) -> Result<(), SleepError>;
 }
 
 /// Production [`ShelfClock`] backed by `bstd::clock::Clock` + `bstd::cx::Cx` (zero ambient clock).
@@ -104,32 +92,32 @@ impl ShelfClock for BstdShelfClock<'_> {
         self.clock.wall().as_ns()
     }
 
-    fn sleep(&self, step: Duration) -> Result<(), RemoteFetchError> {
+    fn sleep(&self, step: Duration) -> Result<(), SleepError> {
         self.clock
             .sleep(self.cx, step)
-            .map_err(|e| RemoteFetchError::new(format!("wait sleep interrupted: {e}")))
+            .map_err(|e| SleepError::new(format!("wait sleep interrupted: {e}")))
     }
 }
 
-/// Typed error from remote `blaze sysroot fetch` execution (Rule 55 / untyped-errors ratchet).
+/// Typed error from interrupted shelf-lock waiting.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct RemoteFetchError {
+pub(crate) struct SleepError {
     pub(crate) detail: String,
 }
 
-impl RemoteFetchError {
-    pub(crate) fn new(detail: String) -> RemoteFetchError {
-        RemoteFetchError { detail }
+impl SleepError {
+    pub(crate) fn new(detail: String) -> SleepError {
+        SleepError { detail }
     }
 }
 
-impl fmt::Display for RemoteFetchError {
+impl fmt::Display for SleepError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.detail.as_str())
     }
 }
 
-impl core::error::Error for RemoteFetchError {}
+impl core::error::Error for SleepError {}
 
 /// Typed error from reading `<workspace>/crates/blaze-toolchain/PINNED`.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -155,14 +143,10 @@ pub(crate) struct EnsureConfig<'a> {
     pub(crate) shelf_label: &'a str,
     /// Exact `PINNED` toolchain digest required by this `blaze` binary.
     pub(crate) expected_id: ToolchainId,
-    /// Blaze repository checkout root when invoked inside a Blaze checkout, else `None`.
+    /// Blaze repository checkout root found from the invocation or executable, else `None`.
     pub(crate) workspace_root: Option<&'a StdPath>,
-    /// Whether network access is forbidden (`--offline` or `BLAZE_OFFLINE=1`).
-    pub(crate) offline: bool,
     /// Explicit opt-out (`BLAZE_NO_AUTO_TOOLCHAIN_CUT=1`).
     pub(crate) no_auto_cut: bool,
-    /// Active compilation target triple (passed to remote `blaze sysroot fetch --target`).
-    pub(crate) target_triple: &'a str,
     /// Maximum time to wait for a sibling process holding `.<hash>.lock`.
     pub(crate) lock_wait_deadline: Duration,
 }
@@ -174,8 +158,6 @@ pub(crate) enum EnsureOutcome {
     AlreadyPresent { manifest_path: PathBuf },
     /// Cut from local Blaze workspace sources, digest-verified, and installed atomically.
     CutFromWorkspace { manifest_path: PathBuf, files_written: usize },
-    /// Installed via remote `blaze sysroot fetch` and verified against `expected_id`.
-    FetchedRemote { manifest_path: PathBuf },
 }
 
 impl EnsureOutcome {
@@ -183,8 +165,7 @@ impl EnsureOutcome {
     pub(crate) fn manifest_path(&self) -> &StdPath {
         match self {
             EnsureOutcome::AlreadyPresent { manifest_path }
-            | EnsureOutcome::CutFromWorkspace { manifest_path, .. }
-            | EnsureOutcome::FetchedRemote { manifest_path } => manifest_path.as_path(),
+            | EnsureOutcome::CutFromWorkspace { manifest_path, .. } => manifest_path.as_path(),
         }
     }
 }
@@ -202,9 +183,6 @@ impl fmt::Display for EnsureOutcome {
                     manifest_path.display()
                 )
             }
-            EnsureOutcome::FetchedRemote { manifest_path } => {
-                write!(f, "toolchain shelf fetched remotely into {}", manifest_path.display())
-            }
         }
     }
 }
@@ -219,8 +197,8 @@ pub(crate) enum EnsureError {
         has_workspace: bool,
         rendered_fix: String,
     },
-    /// Offline and no matching Blaze workspace sources are available locally.
-    UnavailableOffline {
+    /// No matching Blaze checkout sources are available for cutting the pinned shelf.
+    Unavailable {
         id: ToolchainId,
         shelf_dir: PathBuf,
         reason: String,
@@ -259,13 +237,6 @@ pub(crate) enum EnsureError {
         detail: String,
         rendered_fix: String,
     },
-    /// Remote `blaze sysroot fetch` failed or did not produce the expected verified shelf.
-    RemoteFetchFailed {
-        id: ToolchainId,
-        shelf_dir: PathBuf,
-        detail: String,
-        rendered_fix: String,
-    },
 }
 
 impl fmt::Display for EnsureError {
@@ -283,7 +254,7 @@ impl fmt::Display for EnsureError {
                     shelf_dir.display()
                 )
             }
-            EnsureError::UnavailableOffline { id, shelf_dir, reason, rendered_fix } => {
+            EnsureError::Unavailable { id, shelf_dir, reason, rendered_fix } => {
                 write!(
                     f,
                     "pinned toolchain {id} is missing from {} ({reason})\n{rendered_fix}",
@@ -338,20 +309,13 @@ impl fmt::Display for EnsureError {
                     shelf_dir.display()
                 )
             }
-            EnsureError::RemoteFetchFailed { id, shelf_dir, detail, rendered_fix } => {
-                write!(
-                    f,
-                    "failed fetching pinned toolchain {id} into {}: {detail}\n{rendered_fix}",
-                    shelf_dir.display()
-                )
-            }
         }
     }
 }
 
 impl core::error::Error for EnsureError {}
 
-/// Injectable sans-IO seam for cutting a workspace toolchain or fetching from R2 (Rule 23 / 78).
+/// Injectable seam for cutting a toolchain from checkout sources (Rule 23 / 78).
 pub(crate) trait ToolchainCutter {
     /// Cuts the canonical toolchain manifest and source packs from a local Blaze checkout.
     fn cut_from_workspace(
@@ -360,14 +324,6 @@ pub(crate) trait ToolchainCutter {
         expected_id: ToolchainId,
     ) -> Result<CutShelfOutput, CutError>;
 
-    /// Fetches the pinned toolchain shelf remotely into `shelf_dir` (e.g. `blaze sysroot fetch`).
-    fn fetch_remote(
-        &mut self,
-        shelf_dir: &StdPath,
-        expected_id: ToolchainId,
-        target_triple: &str,
-        clock: &dyn ShelfClock,
-    ) -> Result<(), RemoteFetchError>;
 }
 
 /// Strategy selected when the pinned shelf is missing locally.
@@ -375,8 +331,6 @@ pub(crate) trait ToolchainCutter {
 enum EnsureStrategy {
     /// Cut in-process from matching Blaze workspace sources.
     CutWorkspace { workspace_root: PathBuf },
-    /// Fetch verified `BZEX01`/`BZSH01` sysroot bundle from remote R2 via `blaze sysroot fetch`.
-    FetchRemote,
 }
 
 /// State of `<shelf_dir>/<expected_id>` and its referenced packs on disk.
@@ -414,6 +368,15 @@ pub(crate) fn find_blaze_repo_root(start: &StdPath) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn find_workspace_root<'a>(
+    start: Option<&StdPath>,
+    exe_dir: impl FnOnce() -> Option<&'a StdPath>,
+) -> Option<PathBuf> {
+    start
+        .and_then(find_blaze_repo_root)
+        .or_else(|| exe_dir().and_then(find_blaze_repo_root))
 }
 
 /// Reads and parses `<workspace_root>/crates/blaze-toolchain/PINNED`.
@@ -477,23 +440,23 @@ fn inspect_shelf(shelf_dir: &StdPath, expected_id: ToolchainId) -> ShelfState {
     ShelfState::Complete { manifest_path }
 }
 
-/// Renders an actionable `FixBox` naming the exact missing `PINNED` hash and `blaze sysroot fetch`.
+/// Renders an actionable `FixBox` naming the exact missing `PINNED` hash.
 fn render_missing_toolchain_fix_box(
     expected_id: ToolchainId,
     include_unset_env: bool,
     caps: Caps,
     alloc: Alloc<'_>,
 ) -> String {
-    let fetch_label = format!("Install pinned toolchain {expected_id}");
+    let build_label = format!("Build blaze from a checkout with PINNED {expected_id}");
     let options = [
         FixOption {
-            label: fetch_label.as_str(),
-            file_hint: "",
-            command: "blaze sysroot fetch",
+            label: build_label.as_str(),
+            file_hint: "crates/blaze-toolchain/PINNED",
+            command: "cd /path/to/blaze && blaze build -p blaze-cli",
             code_lines: &[],
         },
         FixOption {
-            label: "Or allow automatic local cutting from workspace sources",
+            label: "Allow automatic local cutting from checkout sources",
             file_hint: "crates/blaze-toolchain/PINNED",
             command: "unset BLAZE_NO_AUTO_TOOLCHAIN_CUT",
             code_lines: &[],
@@ -778,7 +741,7 @@ fn verify_and_install_cut(
     }
 }
 
-/// Decides whether to cut locally from workspace sources, fetch remotely, or refuse loudly.
+/// Decides whether to cut from matching checkout sources or refuse loudly.
 fn decide_strategy(
     cfg: &EnsureConfig<'_>,
     caps: Caps,
@@ -804,44 +767,34 @@ fn decide_strategy(
                 });
             }
             Ok(tree_pin) => {
-                if !cfg.offline {
-                    return Ok(EnsureStrategy::FetchRemote);
-                }
                 let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps, alloc);
-                return Err(EnsureError::UnavailableOffline {
+                return Err(EnsureError::Unavailable {
                     id: cfg.expected_id,
                     shelf_dir: cfg.shelf_dir.to_path_buf(),
                     reason: format!(
-                        "offline mode and workspace crates/blaze-toolchain/PINNED ({tree_pin}) differs from this binary's PINNED ({})",
+                        "workspace crates/blaze-toolchain/PINNED ({tree_pin}) differs from this binary's PINNED ({})",
                         cfg.expected_id
                     ),
                     rendered_fix,
                 });
             }
             Err(pin_err) => {
-                if !cfg.offline {
-                    return Ok(EnsureStrategy::FetchRemote);
-                }
                 let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps, alloc);
-                return Err(EnsureError::UnavailableOffline {
+                return Err(EnsureError::Unavailable {
                     id: cfg.expected_id,
                     shelf_dir: cfg.shelf_dir.to_path_buf(),
-                    reason: format!("offline mode and workspace crates/blaze-toolchain/PINNED is {pin_err}"),
+                    reason: format!("workspace crates/blaze-toolchain/PINNED is {pin_err}"),
                     rendered_fix,
                 });
             }
         }
     }
 
-    if !cfg.offline {
-        return Ok(EnsureStrategy::FetchRemote);
-    }
-
     let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps, alloc);
-    Err(EnsureError::UnavailableOffline {
+    Err(EnsureError::Unavailable {
         id: cfg.expected_id,
         shelf_dir: cfg.shelf_dir.to_path_buf(),
-        reason: String::from("offline mode outside a Blaze repository checkout"),
+        reason: String::from("not inside a Blaze repository checkout; build blaze from a checkout so the toolchain can be cut from its sources"),
         rendered_fix,
     })
 }
@@ -910,60 +863,17 @@ pub(crate) fn ensure_local_toolchain_shelf_with<C: ToolchainCutter>(
                 files_written,
             })
         }
-        EnsureStrategy::FetchRemote => {
-            let line = format!(
-                "toolchain {hash12} missing locally; fetching via `blaze sysroot fetch` into {}...",
-                cfg.shelf_label
-            );
-            status(line.as_str());
-            cutter
-                .fetch_remote(cfg.shelf_dir, cfg.expected_id, cfg.target_triple, clock)
-                .map_err(|err| {
-                    let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps, alloc);
-                    EnsureError::RemoteFetchFailed {
-                        id: cfg.expected_id,
-                        shelf_dir: cfg.shelf_dir.to_path_buf(),
-                        detail: err.detail,
-                        rendered_fix,
-                    }
-                })?;
-            match inspect_shelf(cfg.shelf_dir, cfg.expected_id) {
-                ShelfState::Complete { manifest_path } => Ok(EnsureOutcome::FetchedRemote { manifest_path }),
-                ShelfState::Missing => {
-                    let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps, alloc);
-                    Err(EnsureError::RemoteFetchFailed {
-                        id: cfg.expected_id,
-                        shelf_dir: cfg.shelf_dir.to_path_buf(),
-                        detail: format!(
-                            "`blaze sysroot fetch` succeeded without installing verified toolchain {}",
-                            cfg.expected_id
-                        ),
-                        rendered_fix,
-                    })
-                }
-                ShelfState::Corrupt { path, detail } => Err(EnsureError::CorruptExisting { path, detail }),
-            }
-        }
     }
 }
 
-/// Live production cutter: cuts in-process from Blaze workspace sources or runs bounded
-/// `blaze sysroot fetch` for remote R2 shelves.
-struct LiveToolchainCutter<'a> {
-    home_root: HomeRoot<'a>,
+/// Live production cutter: cuts in-process from Blaze checkout sources.
+struct LiveToolchainCutter {
     sources_dir: Option<PathBuf>,
     cargo_home: Option<PathBuf>,
     offline: bool,
-    #[cfg(feature = "fetch")]
-    cert_file: Option<&'a str>,
-    #[cfg(feature = "fetch")]
-    cert_dir: Option<&'a str>,
-    exe_path: Result<PathBuf, RemoteFetchError>,
-    #[cfg(feature = "fetch")]
-    heap: &'static blaze_own::Heap,
 }
 
-impl ToolchainCutter for LiveToolchainCutter<'_> {
+impl ToolchainCutter for LiveToolchainCutter {
     fn cut_from_workspace(
         &mut self,
         workspace_root: &StdPath,
@@ -974,111 +884,8 @@ impl ToolchainCutter for LiveToolchainCutter<'_> {
             sources_dir: self.sources_dir.as_deref(),
             cargo_home: self.cargo_home.as_deref(),
             offline: self.offline,
-            #[cfg(feature = "fetch")]
-            cert_file: self.cert_file,
-            #[cfg(feature = "fetch")]
-            cert_dir: self.cert_dir,
-            #[cfg(feature = "fetch")]
-            heap: self.heap,
         };
         cut::cut_workspace_toolchain(&req)
-    }
-
-    fn fetch_remote(
-        &mut self,
-        _shelf_dir: &StdPath,
-        _expected_id: ToolchainId,
-        target_triple: &str,
-        clock: &dyn ShelfClock,
-    ) -> Result<(), RemoteFetchError> {
-        let exe = self
-            .exe_path
-            .as_ref()
-            .map_err(|why| RemoteFetchError::new(format!("cannot locate blaze binary for remote sysroot fetch: {why}")))?;
-        // Pin BLAZE_HOME (or HOME with BLAZE_HOME cleared) so `blaze sysroot fetch` installs into
-        // the exact shelf that `HomeShelf` opens (Rule 30).
-        let mut cmd = Command::new(exe);
-        cmd.args(["sysroot", "fetch", "--target", target_triple])
-            .env(NO_AUTO_CUT_ENV, "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::inherit());
-        match self.home_root {
-            HomeRoot::BlazeHome(bh) => {
-                cmd.env(blaze_paths::env_vars::BLAZE_HOME, bh);
-            }
-            HomeRoot::UserHome(uh) => {
-                cmd.env(blaze_paths::env_vars::HOME, uh)
-                    .env_remove(blaze_paths::env_vars::BLAZE_HOME);
-            }
-        }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| RemoteFetchError::new(format!("spawning `{}` sysroot fetch: {e}", exe.display())))?;
-
-        let started = clock.now();
-        let mut exit_status = None;
-        for _ in 0..MAX_REMOTE_FETCH_POLLS {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    exit_status = Some(status);
-                    break;
-                }
-                Ok(None) => {
-                    let elapsed = clock.now().saturating_sub(started);
-                    if elapsed >= REMOTE_FETCH_DEADLINE {
-                        if let Err(err) = child.kill() {
-                            bstd::error::ignored(err, EnsureIgnore::KillTimedOutFetch);
-                        }
-                        if let Err(err) = child.wait() {
-                            bstd::error::ignored(err, EnsureIgnore::ReapTimedOutFetch);
-                        }
-                        return Err(RemoteFetchError::new(format!(
-                            "`blaze sysroot fetch --target {target_triple}` timed out after {}s",
-                            REMOTE_FETCH_DEADLINE.as_secs()
-                        )));
-                    }
-                    let remaining = REMOTE_FETCH_DEADLINE.saturating_sub(elapsed);
-                    let step = REMOTE_FETCH_POLL_STEP.min(remaining);
-                    if let Err(err) = clock.sleep(step) {
-                        if let Err(kill_err) = child.kill() {
-                            bstd::error::ignored(kill_err, EnsureIgnore::KillTimedOutFetch);
-                        }
-                        if let Err(wait_err) = child.wait() {
-                            bstd::error::ignored(wait_err, EnsureIgnore::ReapTimedOutFetch);
-                        }
-                        return Err(err);
-                    }
-                }
-                Err(e) => {
-                    if let Err(err) = child.kill() {
-                        bstd::error::ignored(err, EnsureIgnore::KillTimedOutFetch);
-                    }
-                    if let Err(err) = child.wait() {
-                        bstd::error::ignored(err, EnsureIgnore::ReapTimedOutFetch);
-                    }
-                    return Err(RemoteFetchError::new(format!("waiting for `blaze sysroot fetch`: {e}")));
-                }
-            }
-        }
-        let Some(status) = exit_status else {
-            if let Err(err) = child.kill() {
-                bstd::error::ignored(err, EnsureIgnore::KillTimedOutFetch);
-            }
-            if let Err(err) = child.wait() {
-                bstd::error::ignored(err, EnsureIgnore::ReapTimedOutFetch);
-            }
-            return Err(RemoteFetchError::new(format!(
-                "`blaze sysroot fetch --target {target_triple}` timed out after {}s",
-                REMOTE_FETCH_DEADLINE.as_secs()
-            )));
-        };
-        if !status.success() {
-            return Err(RemoteFetchError::new(format!(
-                "`blaze sysroot fetch --target {target_triple}` exited with {status}"
-            )));
-        }
-        Ok(())
     }
 }
 
@@ -1114,44 +921,23 @@ pub(super) fn ensure_toolchain_with_env<E: ToolchainEnsureEnv>(
         let checkout = env.checkout();
         (!checkout.is_empty()).then_some(checkout)
     });
-    let workspace_root = search_anchor.and_then(|start| find_blaze_repo_root(StdPath::new(start)));
-    let exe_path = match env.exe_dir() {
-        Ok(dir) => {
-            let candidate = PathBuf::from(dir).join(blaze_paths::BLAZE_BIN);
-            if candidate.is_file() {
-                Ok(candidate)
-            } else {
-                Err(RemoteFetchError::new(format!(
-                    "expected `{}` beside running executable",
-                    candidate.display()
-                )))
-            }
-        }
-        Err(why) => Err(RemoteFetchError::new(format!("{why}"))),
-    };
+    let workspace_root = find_workspace_root(
+        search_anchor.map(StdPath::new),
+        || env.exe_dir().ok().map(StdPath::new),
+    );
 
     let cfg = EnsureConfig {
         shelf_dir: shelf_dir.as_path(),
         shelf_label: "~/.blaze/toolchain",
         expected_id: env.toolchain(),
         workspace_root: workspace_root.as_deref(),
-        offline,
         no_auto_cut,
-        target_triple: env.target_triple(),
         lock_wait_deadline: LOCK_WAIT_DEADLINE,
     };
     let mut cutter = LiveToolchainCutter {
-        home_root,
         sources_dir: Some(sources_dir),
         cargo_home: env.cargo_home().map(PathBuf::from),
         offline,
-        #[cfg(feature = "fetch")]
-        cert_file: env.cert_file(),
-        #[cfg(feature = "fetch")]
-        cert_dir: env.cert_dir(),
-        exe_path,
-        #[cfg(feature = "fetch")]
-        heap: env.heap(),
     };
     let clock = BstdShelfClock { cx, clock: env.clock() };
     let caps = if std::io::stderr().is_terminal() { Caps::FRAMES } else { Caps::LINES };
@@ -1174,15 +960,15 @@ mod tests {
     use blaze_fetch::pack::{Builder, Kind, Limits as PackLimits};
     use blaze_fetch::tree::{self, Entry as TreeEntry};
     use blaze_fetch::{Blake3, Mode};
-    use blaze_own::{DropWith, Erased, LinearGuard};
+    use blaze_own::Erased;
     use blaze_report::frame::Caps;
     use blaze_toolchain::record::{self, CrateIn, Role};
     use blaze_toolchain::{ToolchainId, ToolchainView};
 
     use super::{
         CutError, CutShelfOutput, EnsureConfig, EnsureError, EnsureOutcome, NO_AUTO_CUT_ENV,
-        RemoteFetchError, ShelfClock, ToolchainCutter, ensure_local_toolchain_shelf_with,
-        find_blaze_repo_root,
+        SleepError, ShelfClock, ToolchainCutter, ensure_local_toolchain_shelf_with,
+        find_blaze_repo_root, find_workspace_root,
     };
     use crate::test_support::{must_err, must_ok};
     use crate::toolchain::cut;
@@ -1208,10 +994,10 @@ mod tests {
             TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed)
         }
 
-        fn sleep(&self, step: Duration) -> Result<(), RemoteFetchError> {
+        fn sleep(&self, step: Duration) -> Result<(), SleepError> {
             let until = Deadline::after(self.mono.now(), step);
             sleep_until("toolchain_shelf.test_sleep", until, &self.mono)
-                .map_err(|e| RemoteFetchError::new(format!("{e}")))
+                .map_err(|e| SleepError::new(format!("{e}")))
         }
     }
 
@@ -1222,8 +1008,8 @@ mod tests {
     impl TempDir {
         fn new(label: &str) -> TempDir {
             let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "blaze-tc-ensure-{label}-{}-{seq}",
+            let path = PathBuf::from(format!(
+                ".blaze-tc-ensure-{label}-{}-{seq}",
                 std::process::id()
             ));
             must_ok(std::fs::create_dir_all(&path), "create temp test dir");
@@ -1306,30 +1092,21 @@ mod tests {
 
     struct FakeCutter {
         cut_calls: usize,
-        remote_calls: usize,
         cut_result: Option<Result<CutShelfOutput, CutError>>,
-        remote_install: Option<CutShelfOutput>,
-        remote_error: Option<RemoteFetchError>,
     }
 
     impl FakeCutter {
         fn returning(output: CutShelfOutput) -> FakeCutter {
             FakeCutter {
                 cut_calls: 0,
-                remote_calls: 0,
                 cut_result: Some(Ok(output)),
-                remote_install: None,
-                remote_error: None,
             }
         }
 
         fn empty() -> FakeCutter {
             FakeCutter {
                 cut_calls: 0,
-                remote_calls: 0,
                 cut_result: None,
-                remote_install: None,
-                remote_error: None,
             }
         }
     }
@@ -1346,27 +1123,6 @@ mod tests {
                 .unwrap_or_else(|| Err(CutError::new(String::from("unexpected cut_from_workspace call"))))
         }
 
-        fn fetch_remote(
-            &mut self,
-            shelf_dir: &Path,
-            _expected_id: ToolchainId,
-            _target_triple: &str,
-            _clock: &dyn ShelfClock,
-        ) -> Result<(), RemoteFetchError> {
-            self.remote_calls += 1;
-            if let Some(err) = &self.remote_error {
-                return Err(err.clone());
-            }
-            if let Some(out) = &self.remote_install {
-                must_ok(std::fs::create_dir_all(shelf_dir), "mkdir shelf");
-                for (digest, bytes) in &out.packs {
-                    let name = blaze_toolchain::Hex::of(digest);
-                    must_ok(std::fs::write(shelf_dir.join(name.as_str()), bytes), "write remote pack");
-                }
-                must_ok(std::fs::write(shelf_dir.join(out.id.hex().as_str()), &out.manifest), "write remote manifest");
-            }
-            Ok(())
-        }
     }
 
     #[test]
@@ -1385,9 +1141,7 @@ mod tests {
             shelf_label: "~/.blaze/toolchain",
             expected_id: expected_out.id,
             workspace_root: Some(&ws),
-            offline: true,
             no_auto_cut: false,
-            target_triple: "aarch64-apple-darwin",
             lock_wait_deadline: Duration::from_secs(5),
         };
         let mut cutter = FakeCutter::returning(expected_out.clone());
@@ -1405,9 +1159,8 @@ mod tests {
         );
 
         bstd::test::assert_eq!(cutter.cut_calls, 1, "must invoke cutter exactly once");
-        bstd::test::assert_eq!(cutter.remote_calls, 0, "must not call remote fetch when workspace cut succeeds");
         assert!(matches!(outcome, EnsureOutcome::CutFromWorkspace { files_written: 2, .. }));
-        bstd::test::assert_eq!(outcome.manifest_path(), shelf.join(expected_out.id.hex().as_str()));
+        assert_eq!(outcome.manifest_path(), shelf.join(expected_out.id.hex().as_str()));
         assert!(outcome.manifest_path().is_file(), "manifest must exist atomically on shelf");
 
         let hash_hex = expected_out.id.hex();
@@ -1455,9 +1208,7 @@ mod tests {
             shelf_label: "~/.blaze/toolchain",
             expected_id: expected_out.id,
             workspace_root: Some(&ws),
-            offline: true,
             no_auto_cut: false,
-            target_triple: "aarch64-apple-darwin",
             lock_wait_deadline: Duration::from_secs(5),
         };
         let mut cutter = FakeCutter::returning(wrong_out.clone());
@@ -1505,9 +1256,7 @@ mod tests {
             shelf_label: "~/.blaze/toolchain",
             expected_id: expected_out.id,
             workspace_root: Some(&ws),
-            offline: false,
             no_auto_cut: true,
-            target_triple: "aarch64-apple-darwin",
             lock_wait_deadline: Duration::from_secs(5),
         };
         let mut cutter = FakeCutter::returning(expected_out.clone());
@@ -1524,17 +1273,16 @@ mod tests {
         );
 
         bstd::test::assert_eq!(cutter.cut_calls, 0);
-        bstd::test::assert_eq!(cutter.remote_calls, 0);
         assert!(matches!(err, EnsureError::DisabledByEnv { has_workspace: true, .. }));
         let msg = format!("{err}");
         assert!(msg.contains(expected_out.id.hex().as_str()), "must name exact missing hash: {msg}");
-        assert!(msg.contains("blaze sysroot fetch"), "must include 1-line fetch fix: {msg}");
+        assert!(msg.contains("blaze build -p blaze-cli"), "must include checkout build fix: {msg}");
         assert!(msg.contains(NO_AUTO_CUT_ENV), "must name env var: {msg}");
     }
 
     #[test]
-    fn non_repo_offline_refuses_cleanly_with_actionable_fixbox() {
-        let tmp = TempDir::new("non-repo-offline");
+    fn non_repo_refuses_cleanly_with_actionable_fixbox() {
+        let tmp = TempDir::new("non-repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x44);
 
@@ -1546,9 +1294,7 @@ mod tests {
             shelf_label: "~/.blaze/toolchain",
             expected_id: expected_out.id,
             workspace_root: None,
-            offline: true,
             no_auto_cut: false,
-            target_triple: "aarch64-apple-darwin",
             lock_wait_deadline: Duration::from_secs(5),
         };
         let mut cutter = FakeCutter::empty();
@@ -1561,15 +1307,15 @@ mod tests {
                 Caps::LINES,
                 erased.handle(),
             ),
-            "offline outside repo must refuse cleanly",
+            "outside repo must refuse cleanly",
         );
 
         bstd::test::assert_eq!(cutter.cut_calls, 0);
-        bstd::test::assert_eq!(cutter.remote_calls, 0);
-        assert!(matches!(err, EnsureError::UnavailableOffline { .. }));
+        assert!(matches!(err, EnsureError::Unavailable { .. }));
         let msg = format!("{err}");
         assert!(msg.contains(expected_out.id.hex().as_str()), "must name exact missing hash: {msg}");
-        assert!(msg.contains("blaze sysroot fetch"), "must include 1-line fetch command: {msg}");
+        assert!(msg.contains("not inside a Blaze repository checkout"), "{msg}");
+        assert!(msg.contains("blaze build -p blaze-cli"), "must include checkout build command: {msg}");
     }
 
     #[test]
@@ -1592,9 +1338,7 @@ mod tests {
             shelf_label: "~/.blaze/toolchain",
             expected_id: expected_out.id,
             workspace_root: None,
-            offline: true,
             no_auto_cut: true,
-            target_triple: "aarch64-apple-darwin",
             lock_wait_deadline: Duration::from_secs(5),
         };
         let mut cutter = FakeCutter::empty();
@@ -1612,92 +1356,12 @@ mod tests {
         );
 
         bstd::test::assert_eq!(cutter.cut_calls, 0, "existing shelf must make zero cutter calls");
-        bstd::test::assert_eq!(cutter.remote_calls, 0);
         assert!(statuses.is_empty());
         assert!(matches!(outcome, EnsureOutcome::AlreadyPresent { .. }));
     }
 
     #[test]
-    fn non_repo_online_invokes_remote_fetch_and_verifies_installed_shelf() {
-        let tmp = TempDir::new("remote-ok");
-        let shelf = tmp.path().join("home/.blaze/toolchain");
-        let expected_out = make_verified_shelf_output(0x66);
-
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
-        let clock = TestShelfClock::new();
-        let cfg = EnsureConfig {
-            shelf_dir: &shelf,
-            shelf_label: "~/.blaze/toolchain",
-            expected_id: expected_out.id,
-            workspace_root: None,
-            offline: false,
-            no_auto_cut: false,
-            target_triple: "aarch64-apple-darwin",
-            lock_wait_deadline: Duration::from_secs(5),
-        };
-        let mut cutter = FakeCutter {
-            cut_calls: 0,
-            remote_calls: 0,
-            cut_result: None,
-            remote_install: Some(expected_out.clone()),
-            remote_error: None,
-        };
-        let outcome = must_ok(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-                erased.handle(),
-            ),
-            "remote fetch should succeed",
-        );
-
-        bstd::test::assert_eq!(cutter.cut_calls, 0);
-        bstd::test::assert_eq!(cutter.remote_calls, 1);
-        assert!(matches!(outcome, EnsureOutcome::FetchedRemote { .. }));
-    }
-
-    #[test]
-    fn remote_fetch_that_does_not_install_expected_hash_is_refused() {
-        let tmp = TempDir::new("remote-missing");
-        let shelf = tmp.path().join("home/.blaze/toolchain");
-        let expected_out = make_verified_shelf_output(0x77);
-
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
-        let clock = TestShelfClock::new();
-        let cfg = EnsureConfig {
-            shelf_dir: &shelf,
-            shelf_label: "~/.blaze/toolchain",
-            expected_id: expected_out.id,
-            workspace_root: None,
-            offline: false,
-            no_auto_cut: false,
-            target_triple: "aarch64-apple-darwin",
-            lock_wait_deadline: Duration::from_secs(5),
-        };
-        let mut cutter = FakeCutter::empty();
-        let err = must_err(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-                erased.handle(),
-            ),
-            "no-op remote fetch must fail post-fetch verification",
-        );
-
-        bstd::test::assert_eq!(cutter.remote_calls, 1);
-        assert!(matches!(err, EnsureError::RemoteFetchFailed { .. }));
-    }
-
-    #[test]
-    fn workspace_pin_mismatch_offline_refuses_and_does_not_cut() {
+    fn workspace_pin_mismatch_refuses_and_does_not_cut() {
         let tmp = TempDir::new("ws-pin-mismatch");
         let ws = tmp.path().join("repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
@@ -1714,9 +1378,7 @@ mod tests {
             shelf_label: "~/.blaze/toolchain",
             expected_id: expected_out.id,
             workspace_root: Some(&ws),
-            offline: true,
             no_auto_cut: false,
-            target_triple: "aarch64-apple-darwin",
             lock_wait_deadline: Duration::from_secs(5),
         };
         let mut cutter = FakeCutter::returning(other_out.clone());
@@ -1729,16 +1391,52 @@ mod tests {
                 Caps::LINES,
                 erased.handle(),
             ),
-            "mismatched workspace PINNED offline must refuse without cutting",
+            "mismatched workspace PINNED must refuse without cutting",
         );
 
         bstd::test::assert_eq!(cutter.cut_calls, 0);
-        bstd::test::assert_eq!(cutter.remote_calls, 0);
-        assert!(matches!(err, EnsureError::UnavailableOffline { .. }));
+        assert!(matches!(err, EnsureError::Unavailable { .. }));
         let msg = format!("{err}");
         assert!(msg.contains(expected_out.id.hex().as_str()), "{msg}");
         assert!(msg.contains(other_out.id.hex().as_str()), "{msg}");
-        assert!(msg.contains("blaze sysroot fetch"), "{msg}");
+        assert!(msg.contains("blaze build -p blaze-cli"), "{msg}");
+    }
+
+    #[test]
+    fn unreadable_workspace_pin_refuses_without_cutting() {
+        let tmp = TempDir::new("invalid-pin");
+        let ws = tmp.path().join("repo");
+        let shelf = tmp.path().join("home/.blaze/toolchain");
+        let expected_out = make_verified_shelf_output(0x7c);
+        write_workspace_stub(&ws, expected_out.id);
+        must_ok(std::fs::write(ws.join("crates/blaze-toolchain/PINNED"), "invalid"), "overwrite PINNED");
+
+        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
+        let erased = Erased::new(&frame);
+        let clock = TestShelfClock::new();
+        let cfg = EnsureConfig {
+            shelf_dir: &shelf,
+            shelf_label: "~/.blaze/toolchain",
+            expected_id: expected_out.id,
+            workspace_root: Some(&ws),
+            no_auto_cut: false,
+            lock_wait_deadline: Duration::from_secs(5),
+        };
+        let mut cutter = FakeCutter::empty();
+        let err = must_err(
+            ensure_local_toolchain_shelf_with(
+                &cfg,
+                &mut cutter,
+                &clock,
+                &mut |_| {},
+                Caps::LINES,
+                erased.handle(),
+            ),
+            "invalid checkout PINNED must refuse without cutting",
+        );
+        bstd::test::assert_eq!(cutter.cut_calls, 0);
+        assert!(matches!(err, EnsureError::Unavailable { .. }));
+        assert!(format!("{err}").contains("PINNED is not 64 lower-case hex digits"));
     }
 
     #[test]
@@ -1759,9 +1457,7 @@ mod tests {
             shelf_label: "~/.blaze/toolchain",
             expected_id: expected_out.id,
             workspace_root: Some(&ws),
-            offline: true,
             no_auto_cut: false,
-            target_triple: "aarch64-apple-darwin",
             lock_wait_deadline: Duration::from_secs(5),
         };
         let mut cutter = FakeCutter::returning(expected_out);
@@ -1790,8 +1486,22 @@ mod tests {
         write_workspace_stub(&ws, expected_out.id);
         must_ok(std::fs::create_dir_all(&nested), "mkdir nested");
 
-        bstd::test::assert_eq!(find_blaze_repo_root(&nested).as_deref(), Some(ws.as_path()));
-        bstd::test::assert_eq!(find_blaze_repo_root(tmp.path()), None);
+        assert!(find_blaze_repo_root(&nested).as_deref() == Some(ws.as_path()));
+        assert!(find_blaze_repo_root(tmp.path()).is_none());
+    }
+
+    #[test]
+    fn workspace_root_falls_back_to_dev_executable_directory() {
+        let tmp = TempDir::new("exe-root");
+        let ws = tmp.path().join("blaze");
+        let exe_dir = ws.join("target/debug");
+        let project_dir = tmp.path().join("other-project");
+        let expected_out = make_verified_shelf_output(0x9a);
+        write_workspace_stub(&ws, expected_out.id);
+        must_ok(std::fs::create_dir_all(&exe_dir), "mkdir executable directory");
+        must_ok(std::fs::create_dir_all(&project_dir), "mkdir project");
+
+        assert!(find_workspace_root(Some(&project_dir), || Some(&exe_dir)).as_deref() == Some(ws.as_path()));
     }
 
     #[test]
@@ -1839,9 +1549,7 @@ mod tests {
             shelf_label: "~/.blaze/toolchain",
             expected_id: expected_out.id,
             workspace_root: Some(&ws),
-            offline: true,
             no_auto_cut: false,
-            target_triple: "aarch64-apple-darwin",
             lock_wait_deadline: Duration::from_secs(5),
         };
         let mut cutter = FakeCutter::returning(expected_out);
@@ -1877,9 +1585,9 @@ mod tests {
                 1
             }
 
-            fn sleep(&self, _step: Duration) -> Result<(), RemoteFetchError> {
+            fn sleep(&self, _step: Duration) -> Result<(), SleepError> {
                 self.sleep_calls.fetch_add(1, Ordering::Relaxed);
-                Err(RemoteFetchError::new(String::from("cancelled by cx")))
+                Err(SleepError::new(String::from("cancelled by cx")))
             }
         }
 
@@ -1910,9 +1618,7 @@ mod tests {
             shelf_label: "~/.blaze/toolchain",
             expected_id: expected_out.id,
             workspace_root: Some(&ws),
-            offline: true,
             no_auto_cut: false,
-            target_triple: "aarch64-apple-darwin",
             lock_wait_deadline: Duration::from_secs(120),
         };
         let mut cutter = FakeCutter::returning(expected_out);

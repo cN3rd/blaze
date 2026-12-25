@@ -21,7 +21,7 @@
 //! two more grant kinds beside it, `Rows<T>` in and `Table<T>` out, whose row schema `T` is
 //! written into the program's manifest by reflection, so a caller (a shell, `blaze run a | b`)
 //! checks that one program's `Table<T>` fits the next one's `Rows<T>` before either runs, and
-//! sends columns (blaze-columns, blaze-arrow-ipc; values as blaze-data) between them; a
+//! sends columns (blaze-columns, upstream arrow-ipc; values as blaze-data) between them; a
 //! `Table<T>` whose other end is a terminal or a plain pipe is rendered as text instead (a table
 //! on a terminal, lines on a pipe), and a `Rows<T>` fed by a plain pipe parses that text.
 //! Where the shape would go: `grant::Kind` gains `Rows { schema: &'static Schema }` and

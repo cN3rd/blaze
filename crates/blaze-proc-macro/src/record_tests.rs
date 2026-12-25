@@ -945,7 +945,7 @@ mod include_reads {
         use std::io::{Error, ErrorKind};
         let mut reads = ReadSet::default();
         let empty = reads.digest();
-        assert_eq!(empty, blaze_sha256::digest(b"blaze compile-time include reads 1\0BZIR01\0\0\0\0"));
+        assert_eq!(empty, crate::sha256(b"blaze compile-time include reads 1\0BZIR01\0\0\0\0"));
         let data = b"packed bytes".as_slice();
         let captured = reads.capture(Scope::Pack, "lib/data", |scope, path| {
             assert_eq!((scope, path), (Scope::Pack, "lib/data"));
@@ -962,7 +962,7 @@ mod include_reads {
         }).expect_err("access failure is not absence");
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         assert_eq!(key, reads.cache_key(&empty));
-        reads.verify_with(|scope, _| Ok((scope == Scope::Pack).then(|| blaze_sha256::digest(data))))
+        reads.verify_with(|scope, _| Ok((scope == Scope::Pack).then(|| <[u8; 32]>::from(crate::sha256(data)))))
             .required("same pack and external inputs");
         assert!(reads.verify_with(|_, _| Ok(None)).is_err());
         assert!(reads.verify_with(|_, _| Err(Error::from(ErrorKind::PermissionDenied))).is_err());
@@ -983,7 +983,7 @@ mod include_reads {
         let wire = encoded(&reads);
         assert_eq!(wire, encoded(&reversed));
         assert_eq!(reads.digest(), reversed.digest());
-        assert_ne!(reads.digest(), blaze_sha256::digest(&wire));
+        assert_ne!(reads.digest(), crate::sha256(&wire));
         assert_eq!(ReadSet::decode(&wire).required("canonical manifest"), reads);
         assert!(reads.record(Scope::Package, "src/z", Some(b"\xfe")).is_err());
         assert!(reads.record(Scope::Package, "src/z", None).is_err());

@@ -69,8 +69,6 @@ pub(super) fn opts(io: &Io, workers: u32, fresh: bool) -> engine_check::Opts<'st
         unreadable: None,
         body_locals: blaze_ladder::front2::tables::seeds::BodyLocals::Lowered,
         status: crate::engine_status::Asking::NONE,
-        origin: None,
-        remote_cas: None,
         names_oracle: crate::engine_names::NamesOracle::Off,
         reflect_patches: blaze_proc_macro::hook::ComptimePatch::On,
         driver: Some(crate::engine_ready_edit::Driver::Phases),
@@ -3615,7 +3613,7 @@ fn corrupt_answer(
     {
         let facts = crate::store::Facts { boot: Some(1), nonce: 97 };
         let lent = store_home.open_store(&Settings::default(), facts, heap.alloc()).expect("open store");
-        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("store");
+        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("store");
         let ptr = crate::engine_answer::load_pointer(&cx, &mut store, answer_root.as_str())
             .expect("load pointer")
             .expect("pointer exists")

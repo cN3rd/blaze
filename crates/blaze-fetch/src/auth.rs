@@ -407,6 +407,13 @@ pub struct ProcessOutput {
     pub stderr: FixedString<MAX_STDERR_SNIPPET_BYTES>,
 }
 
+impl Drop for ProcessOutput {
+    fn drop(&mut self) {
+        self.stdout.as_mut_slice().fill(0);
+        core::hint::black_box(self.stdout.as_slice());
+    }
+}
+
 impl DebugForm for ProcessOutput {
     fn debug_form(&self, out: &mut dyn Put) {
         out.debug_struct("ProcessOutput", |s| {

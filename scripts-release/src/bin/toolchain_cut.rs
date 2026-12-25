@@ -949,7 +949,7 @@ fn verify_vendor(dir: &str, pin: &Checksum<'_>, files: &[(String, Vec<u8>, Mode)
         }
         let checksum = blaze_hex::decode_lower_array::<32>(hash.as_bytes())
             .unwrap_or_else(|e| fail(&format!("{path}: invalid checksum in {inventory}: {e}")));
-        if checksum != blaze_sha256::digest(bytes) {
+        if checksum != <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes)) {
             fail(&format!("{path}: checksum mismatch against {inventory}"));
         }
     }
@@ -1118,7 +1118,7 @@ fn place_cfront(tree: &Path, shelf: &Path, prefix: &Path) -> String {
     };
     let from = under(prefix, member);
     let bytes = required_bytes(&from, TREE_LIMITS.most_bytes);
-    let got = blaze_hex::Hex(&blaze_sha256::digest(&bytes)).to_string();
+    let got = blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes))).to_string();
     if got.as_str() != want {
         fail(&format!("{}: sha256 {got}, {} pins {want} for {target}", from.display(), pin_path.display()));
     }
@@ -1482,7 +1482,7 @@ mod tests {
         let tree = temp.path();
         fs::create_dir(tree.join("pins"))?;
         let bytes = b"helper";
-        let digest = blaze_hex::Hex(&blaze_sha256::digest(bytes)).to_string();
+        let digest = blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string();
         fs::write(tree.join("helper"), bytes)?;
         fs::write(tree.join("blaze-llvm.json"), r#"{"target":"test"}"#)?;
         fs::write(tree.join("pins/cfront.json"), format!(r#"{{"member":"helper","targets":{{"test":{{"sha256":"{digest}"}}}}}}"#))?;

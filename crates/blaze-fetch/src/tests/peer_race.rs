@@ -86,6 +86,7 @@ fn run_race<'p, 'l>(
                 Effect::Lookup { unit, key } => {
                     machine.looked(unit, store.contains_key(&key));
                 }
+                Effect::Git { .. } => panic!("a git effect with no git unit"),
                 Effect::Local { unit } => {
                     let _ = machine.local_found(unit, LocalArchive::Absent, &[]);
                 }
@@ -200,7 +201,7 @@ fn run_race<'p, 'l>(
 fn fast_lan_peer_wins_cancels_wan_and_verifies_sha256() {
     let alloc = blaze_own::testing::heap().alloc();
     let bytes = make_crate("alpha", "1.2.3", b"pub fn alpha() -> u32 { 42 }\n");
-    let sha = blaze_sha256::digest(bytes.as_slice());
+    let sha = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes.as_slice()));
     let units = [make_unit(0, "alpha", "1.2.3", sha)];
     let peer = SocketAddr::from(([192, 168, 1, 20], 41730));
 
@@ -223,7 +224,7 @@ fn fast_lan_peer_wins_cancels_wan_and_verifies_sha256() {
 #[test]
 fn dead_udp_adds_zero_delay_and_wan_succeeds() {
     let bytes = make_crate("beta", "0.1.0", b"pub fn beta() {}\n");
-    let sha = blaze_sha256::digest(bytes.as_slice());
+    let sha = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes.as_slice()));
     let units = [make_unit(0, "beta", "0.1.0", sha)];
     let peer = SocketAddr::from(([192, 168, 1, 20], 41730));
 
@@ -242,8 +243,8 @@ fn byzantine_peer_corrupted_bytes_and_redirect_are_banned_and_wan_succeeds() {
     let b0 = make_crate("gamma", "1.0.0", b"pub fn gamma() {}\n");
     let b1 = make_crate("delta", "2.0.0", b"pub fn delta() {}\n");
     let units = [
-        make_unit(0, "gamma", "1.0.0", blaze_sha256::digest(b0.as_slice())),
-        make_unit(1, "delta", "2.0.0", blaze_sha256::digest(b1.as_slice())),
+        make_unit(0, "gamma", "1.0.0", <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b0.as_slice()))),
+        make_unit(1, "delta", "2.0.0", <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b1.as_slice()))),
     ];
     let peer = SocketAddr::from(([10, 0, 0, 99], 41730));
 
@@ -281,7 +282,7 @@ fn byzantine_peer_corrupted_bytes_and_redirect_are_banned_and_wan_succeeds() {
 #[test]
 fn ssrf_public_and_metadata_peer_replies_are_rejected() {
     let bytes = make_crate("epsilon", "0.5.0", b"pub fn eps() {}\n");
-    let sha = blaze_sha256::digest(bytes.as_slice());
+    let sha = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes.as_slice()));
     let units = [make_unit(0, "epsilon", "0.5.0", sha)];
 
     for evil_ip in [
@@ -313,7 +314,7 @@ fn sim_udp_multicast_have_has_drives_fetch_machine() {
     use blaze_core::{Done, Driver as _, Effect as CoreEffect, Tag};
 
     let bytes = make_crate("zeta", "0.9.0", b"pub fn zeta() -> bool { true }\n");
-    let sha = blaze_sha256::digest(bytes.as_slice());
+    let sha = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes.as_slice()));
     let units = [make_unit(0, "zeta", "0.9.0", sha)];
 
     let mut sim = Sim::new(77, Faults::default());
@@ -366,6 +367,7 @@ fn sim_udp_multicast_have_has_drives_fetch_machine() {
     while let Some(eff) = machine.poll(0) {
         match eff {
             Effect::Lookup { unit, .. } => machine.looked(unit, false),
+            Effect::Git { .. } => panic!("a git effect with no git unit"),
             Effect::Local { unit } => {
                 let _ = machine.local_found(unit, LocalArchive::Absent, &[]);
             }

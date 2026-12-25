@@ -20,6 +20,7 @@ blaze-own.workspace = true
 blaze-sim.workspace = true
 # The tests' frames, written as hex.
 blaze-hex.workspace = true
+zstd.workspace = true
 
 [lints]
 workspace = true

@@ -22,7 +22,7 @@ fn executor_receipts_require_the_same_request_and_current_tool_grant() {
     let tool = |name: &str, bytes: &[u8]| PinnedTool {
         name: name.to_owned(),
         guest_path: format!("/tools/{name}"),
-        digest: blaze_sha256::digest(bytes),
+        digest: <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes)),
     };
     let mut setting = SpawnSetting {
         hvbox_allowed: true,
@@ -54,7 +54,7 @@ fn executor_receipts_require_the_same_request_and_current_tool_grant() {
     assert_eq!(setting.executor_id(alloc), Some(grant), "grant order is unobservable");
     assert!(admit(&complete, &setting).is_ok());
     let original = setting.tools[0].clone();
-    setting.tools[0].digest = blaze_sha256::digest(b"replacement shell");
+    setting.tools[0].digest = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b"replacement shell"));
     assert!(admit(&complete, &setting).is_err(), "the pinned executable changed");
     setting.tools[0] = original;
     setting.tools[0].guest_path = "/relocated/sh".to_owned();

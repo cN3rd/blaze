@@ -48,9 +48,7 @@
 //! - How a pure function's value is got is a value too: [`eval::Eval`] runs a memo point
 //!   (`#[blaze::memo]`), remembers it or hands it to a handler ([`eval`]).
 //! - Media as pure cores: [`image`] (PNG decode and encode, functions of bytes, an allocator
-//!   and limits) and [`video`] (an MP4 muxer, and an HEVC [`video::Encoder`] whose one provider
-//!   is VideoToolbox on macOS, made from a [`gpu::Gpu`], a placeholder had only from
-//!   [`io::Io::gpu`]).
+//!   and limits).
 //!
 //! What S1 does not have yet, and why, is in the crate's report and in std.md: the calling
 //! fiber does not park on a scheduler (the tree has no fiber park yet); a call waits by
@@ -80,7 +78,7 @@
 //! | [`map`], [`set`], [`hash`] | one map and set per need (hashed, by hash, by content, insertion-ordered, flat sorted, B-tree, keyed, shared), and their hashers | blaze-hash, blaze-hashcons, blaze-own |
 //! | [`id`] | content ids, dense indices, the interner; typed ids and the tables they index | blaze-ids, blaze-kit |
 //! | [`bits`], [`paths`] | the bit set and the sparse set of ids; paths as a table | blaze-kit, blaze-own |
-//! | [`simd`] | allocation-free byte scanning and native byte vectors | blaze-memchr |
+//! | [`simd`] | allocation-free byte scanning and native byte vectors | blaze-lex / memchr |
 //!
 //! Each form of [`vec`], [`boxed`], [`rows`], [`soa`], [`text`], [`map`], [`set`], [`id`],
 //! [`bits`], [`paths`] and [`mem`] is in a table in its module: what to reach for it instead of,
@@ -89,7 +87,7 @@
 //! | [`par`] | `for_each`, `map_into`, `reduce` over disjoint chunks, deterministic in any schedule | new, over [`task::Scope`] |
 //! | [`own`] | ownership properties derived by reflection (`Acyclic`), `Shared` and `Shares` | new |
 //! | [`sort`], [`phf`] | the radix sort; perfect hashes of fixed name sets | blaze-radix, blaze-phf |
-//! | [`digest`] | BLAKE3 and SHA-256 | blaze-ids' `b3`, blaze-sha256 |
+//! | [`digest`] | BLAKE3 and SHA-256 | blaze-ids' `b3`, RustCrypto `sha2` |
 //! | [`rng`] | the seeded generator | blaze-rng |
 //! | [`record`] | zero-copy records | blaze-format |
 //! | [`report`] | what a program says, as data | blaze-report |
@@ -170,6 +168,8 @@
 // `blaze::native_contracts` then rewrites these. The first are on `budget`, `clock`, `kv` and
 // `fs` (std.md, "Contracts"); each `ensures` names only its return and by-value arguments.
 extern crate alloc;
+#[cfg(not(test))]
+extern crate std;
 
 pub mod actors;
 pub mod alloc_stacks;
@@ -179,8 +179,6 @@ pub mod args;
 pub mod ansi;
 /// Sound: `AudioOut` and `AudioIn`, PCM streams pulled by the device.
 pub mod audio;
-/// Library-based symbolic autodiff (`ReverseGrad`, `ForwardJvp`) and `IntervalBounds` over `PureIrV1`.
-pub mod autodiff;
 /// Zero-alloc `const fn` multi-pattern automaton compiler (equivalence-class Glushkov `ByteDfa`
 /// and Tarjan-Yao comb-compressed Aho-Corasick `TokenDfa`, L1-resident).
 pub mod automaton;
@@ -204,10 +202,6 @@ pub mod bridge;
 /// Budgets: the byte limit of a `Net` and the quota of a `Dir`, and the `Over` each ends in.
 pub mod budget;
 pub mod cache;
-/// Pure `#![no_std]` sans-IO CAD stack: implicit SDF/CSG modeling, verified meshing, DFM & 3D
-/// printing (`cad-print`), garment cloth physics (`cad-cloth`), PBR rendering, and GLB/STL/SVG export.
-#[cfg(feature = "cad")]
-pub mod cad;
 #[expect(
     unsafe_code,
     reason = "a token cell's two views of its value and its `Sync`, each with its SAFETY"
@@ -242,8 +236,6 @@ pub mod diff;
 pub mod digest;
 /// The simulated disk's ledger: what file calls paid, and which names a crash may undo.
 pub mod disk;
-/// Sans-IO RFC 1035/3596/2782 DNS wire message encoder and loop-safe decoder.
-pub mod dns;
 /// Strict, bounded, sans-IO `.env` file parser, variable interpolator, and formatter.
 pub mod dotenv;
 pub mod entry;
@@ -272,23 +264,15 @@ pub mod fs;
 pub use blaze_own::ghost;
 /// Unix shell glob matching (`Pattern`, `GlobSet`) and capability-confined directory globbing (`glob_dir`).
 pub mod glob;
-pub mod gpu;
-/// `gql.tada`-style GraphQL SDL parser, strict query validator, and comptime struct synthesizer
-/// (`Type::struct_from` -> `GqlVars` & `GqlResult`).
-pub mod graphql;
 /// Strict RFC 4648 §8 hexadecimal encoding and decoding (`blaze-hex`, the one home).
 pub use blaze_hex as hex;
 /// HTML/XML entity codec, zero-alloc streaming tokenizer, tag stripper, and allowlist XSS sanitizer.
 pub mod html;
 pub mod host;
-pub mod hw;
 // The heavy areas, each behind its feature (Cargo.toml, "[features]"; std.md, "What a program
 // pays for at start"): a program that turns none on links none of their dependencies.
 #[cfg(feature = "image")]
 pub mod image;
-/// Fast Starship-class Git prompt and status driven over `bstd::fs` (sans-IO core in `blaze-git`).
-#[cfg(feature = "git")]
-pub mod git;
 /// The simulated host behind the capabilities blaze-core has no effect for, and how a call
 /// on one fails.
 pub mod hosted;
@@ -379,11 +363,6 @@ pub mod comptime;
 mod pat_ty;
 /// Interval, semantic version and IPv4 CIDR pattern domains.
 pub mod pattern_domain;
-/// Zero-unsafe, sans-IO, Flecs 4.2-equivalent archetype Entity-Component-System (`World`,
-/// generational `Entity`, `(Rel, Target)` pairs with `ChildOf` cascade & `IsA` prefab inheritance,
-/// incrementally synced `CachedQuery`, reactive observers, and conflict-free phased `Pipeline`).
-#[cfg(feature = "batteries")]
-pub use blaze_ecs as ecs;
 /// The native backend's reads of its host's facts.
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod native;
@@ -396,20 +375,15 @@ pub mod power;
 /// Other processes: `Procs`, from `Host`, narrowed to one.
 pub mod procs;
 pub mod program;
-#[cfg(feature = "net")]
-pub mod quic;
 /// RFC 3986 percent-encoding, WHATWG `application/x-www-form-urlencoded` query strings, and sans-IO
 /// RFC 7578 `multipart/form-data` parsing and formatting.
 pub mod query;
 /// Linear-time Thompson NFA / PikeVM regular expression engine with bounded step budgets.
-pub use blaze_regex as regex;
+pub use regex;
 /// Sans-IO explicit-clock rate limiters (`Gcra`, `TokenBucket`), `CircuitBreaker`, and jittered `Backoff`.
 pub mod rate;
 /// Deterministic `using`-capability recording and time-travel replay (`BZTR01\0\0`).
 pub mod replay_trace;
-/// Making requests: `Http`, one type over a `Net`, the host or a handler. Behind `requests`.
-#[cfg(feature = "requests")]
-pub mod requests;
 /// Name lookup alone: `Resolver`, from a `Net`, with no connect.
 pub mod resolver;
 pub mod rng;
@@ -441,8 +415,6 @@ pub mod storage;
 pub mod streams;
 /// Everyday text transformations: case conversions, Unicode `slugify_in`, `natural_cmp`, `dedent_in`/`indent_in`, and ANSI/CJK `truncate_width_in`.
 pub mod strx;
-/// Sans-IO W3C Server-Sent Events (SSE) streaming parser and event formatter.
-pub mod sse;
 pub mod sync;
 mod logical_table;
 mod soa_reflect;
@@ -453,8 +425,6 @@ pub mod task;
 // What a run used and where its time went, kept per worker and merged into one `Report` at
 // exit (D178): spans, distributions, effects by kind, the pool, the longest chain.
 pub mod telemetry;
-/// Bounded, iterative (zero-recursion) Mustache-style template engine over `blaze_data::Value`.
-pub mod template;
 /// The terminal as a device: `Term`, its size, raw mode, styled text and keys.
 pub mod term;
 /// What `bstd::test::assert_eq!` / `assert_ne!` expand to call (both sides printed by
@@ -470,8 +440,6 @@ pub mod time;
 pub mod trace;
 /// The rustc debug build's check that a must-finish value was finished, not dropped.
 pub(crate) mod unfinished;
-#[cfg(feature = "video")]
-pub mod video;
 /// Addresses as types: `Scheme`, `Origin`, `Url`.
 pub mod url;
 /// Who is running: `User`, its name, ids and home directory.
@@ -497,7 +465,7 @@ pub mod zip;
 /// Pure `#![no_std]` RFC 8878 Zstandard compression and decompression (`XXH64` checksums).
 pub use blaze_zstd as zstd;
 /// Pure `#![no_std]` bzip2 decoding: a sans-IO, bounded streaming decoder (decode only).
-pub use blaze_bzip2 as bzip2;
+pub use bzip2;
 /// A worker's state as a value the pool owns, in typed columns (D171): `Workers`, `Slot<T>`,
 /// `cx.on_worker`.
 #[expect(
@@ -669,8 +637,6 @@ pub mod map {
     pub use blaze_hash::SharedMapOpts;
     /// The hashers, here too so that a map's whole explicit form is under one path.
     pub use blaze_hash::{BuildKeyHasher, FixedState, SipKey};
-    #[cfg(feature = "batteries")]
-    pub use blaze_hashcons::{Consed as Content, ContentMap, Mismatch, content_of};
 }
 
 /// The sets, as [`map`]; a set of dense ids is [`id::TableSet`] or one of [`bits`]. A hash set
@@ -786,15 +752,6 @@ pub mod id {
 /// `TextOffset` vs `TextLen` + `TextSpan`), [`newtype::Alignment`], [`newtype::Port`] and `newtype!`.
 pub mod newtype;
 
-/// Symbolic algebra, DAG differentiation (`diff`, `grad`, `hessian`, `taylor`), bounded e-graph
-/// equality saturation (`simplify`), symbolic equation solving (`solve_for`), `const fn`
-/// compile-time expression graphs (`comptime::ConstGraph`), and CSE Rust SSA emission
-/// (`blaze-algebra`; `docs/plan/design/symbolic-algebra.md`).
-#[cfg(any(test, feature = "batteries"))]
-pub mod algebra {
-    pub use blaze_algebra::*;
-}
-
 /// The stable radix sort (blaze-radix), on workers named at the call ([`sort::on`], with
 /// [`sort::Serial`] for the calling thread alone) and type-selected sorting/searching/comparing
 /// (`blaze-sort`). The free functions that sort on the thread's ambient workers are left out.
@@ -893,20 +850,9 @@ pub mod tab {
     }
 }
 
-/// Canonical RFC 4648 Base64 encoding and decoding (`STANDARD`, `URL_SAFE`, padded and unpadded; `blaze-base64`).
-pub mod base64 {
-    pub use blaze_base64::*;
-}
-
-/// SemVer 2.0.0 versions and Cargo version requirement matching (`blaze-semver`).
+/// SemVer 2.0.0 versions and Cargo version requirement matching (`semver`).
 pub mod semver {
-    pub use blaze_semver::*;
-}
-
-/// Bounded streaming DEFLATE (RFC 1951), zlib (RFC 1950), and gzip (RFC 1952) compression,
-/// plus CRC-32 and Adler-32 checksums (`blaze-deflate`).
-pub mod compress {
-    pub use blaze_deflate::*;
+    pub use semver::*;
 }
 
 /// Deterministic ustar tar writer and traversal-safe sans-IO tar reader (`blaze-tar`).
@@ -915,15 +861,9 @@ pub mod tar {
 }
 
 /// SIMD/SWAR byte and substring search (`memchr`, `memchr2`, `memchr3`, `memrchr`, `memmem::Finder`; the `memchr` crate)
-/// and Blaze's generic, multi-signal, cross-script search engine (`engine`; `blaze-search`).
+///.
 pub mod search {
     pub use memchr::{Memchr, memchr, memchr_iter, memchr2, memchr3, memmem, memrchr, memrchr2, memrchr3};
-
-    /// Generic, multi-signal, cross-script search engine (`blaze-search`).
-    #[cfg(feature = "batteries")]
-    pub mod engine {
-        pub use blaze_search::*;
-    }
 }
 
 /// Typed flags, iteration and parsing (the `bitflags` crate).
@@ -937,38 +877,15 @@ pub mod unicode {
     pub use blaze_unicode::*;
 }
 
-/// Deterministic scalar & SIMD floating-point math (fdlibm/musl `sin`/`cos`/`exp`/`ln`/`pow`/...)
-/// and 3D geometry (`Vec2`, `Vec3`, `Mat3`, `Affine3`, `Aabb3`, `Interval`; `blaze-math`).
-pub mod math {
-    pub use blaze_math::*;
-}
-
-/// Typed quantities (lengths, angles, areas, volumes, masses, `Nanos`, `Bytes`, `Count`; `blaze-units`).
-#[cfg(any(test, feature = "batteries"))]
-pub mod units {
-    pub use blaze_units::*;
-}
 
 /// Named integer conversions (`widen_to`, `narrow`, `truncate_to`, `saturate`; `blaze-int`).
 pub mod int {
     pub use blaze_int::*;
 }
 
-/// Sans-IO RFC 9113 HTTP/2 with RFC 7541 HPACK (`blaze-h2`).
-#[cfg(feature = "batteries")]
-pub mod h2 {
-    pub use blaze_h2::*;
-}
-
 /// Columnar in-memory tables and typed batches (`blaze-columns`).
 pub mod columns {
     pub use blaze_columns::*;
-}
-
-/// Zero-dependency Apache Arrow IPC stream and file reader/writer over [`columns`] (`blaze-arrow-ipc`).
-#[cfg(feature = "batteries")]
-pub mod arrow {
-    pub use blaze_arrow_ipc::*;
 }
 
 /// Zero-copy records: the bytes in memory are the bytes on disk (blaze-format).
@@ -988,22 +905,6 @@ pub mod report {
     pub use blaze_report::{
         Blocks, Caps, Fact, Fix, NAMED, Report, Roots, Severity, Span, Text, json, json_message,
         render, render_into, terminal,
-    };
-}
-
-/// HTTP/1.1 as a sans-IO core: blaze-http's [`http::Client`], bytes and completions in, IO to
-/// do, events and the next deadline out, over blaze-h1's request writer and response parser ([`http::h1`])
-/// and proxies. Its tokio driver is behind blaze-http's `tokio` feature, which bstd does not
-/// turn on; `roots` and `proxy_env` read the machine and are left out. HTTP/3 and WebTransport
-/// are [`quic`]. Behind `net`.
-#[cfg(feature = "net")]
-pub mod http {
-    pub use blaze_h1 as h1;
-    pub use blaze_http::{
-        Client, Completion, Config, ConfigOpts, ConnId, Error, Event, HeaderRefused, IDLE_FOR,
-        IDLE_MOST, Io, IoWhy, Kind, Method, Proxies, Proxy, ProxyError, ProxyKind, ProxyWhy,
-        REDIRECTS, Range, Request, RequestId, Retries, Step, TlsError, TunnelWhy, UrlRefused, Var,
-        WINDOW,
     };
 }
 
@@ -1109,8 +1010,6 @@ pub use crate::{
     },
     task::{Scope, Task},
 };
-#[cfg(feature = "requests")]
-pub use crate::requests::Http;
 pub use crate::{
     url::{Origin, Url},
 };

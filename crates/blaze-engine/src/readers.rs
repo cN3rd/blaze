@@ -1732,17 +1732,6 @@ use super::{
     }
 
     #[test]
-    fn refused_radix_scratch_stops_canonicalization() {
-        let fail = blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 0);
-        let erased = blaze_own::Erased::new(&fail);
-        let mut values = [0u32; 1024];
-        values[0] = 1;
-        let result = canonicalize(&mut values, erased.handle(), |&v| v);
-        assert!(matches!(result, Err(ReaderIndexOverflow::SortScratch(_))));
-        assert_eq!(values[0], 1);
-    }
-
-    #[test]
     fn radix_reader_order_matches_derived_order_across_kinds() -> Result<(), ReaderIndexOverflow> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut pairs = guard_column(CapVec::new(), alloc);

@@ -210,7 +210,7 @@ pub use alloc_ref::{
 pub use alloc_ref::{Heap, VecIntoGlobal};
 pub use paths::{DirId, PathId, PathsView};
 pub use segs::{Appender, SharedSegs};
-pub use blaze_memchr::blaze_int::{self, Idx, Int};
+pub use blaze_int::{self, Idx, Int};
 pub use arc::{Arc, try_arc_in};
 pub use archetypal::{ArchetypeHandle, MAX_ROWS_PER_VARIANT, MAX_VARIANTS};
 pub use arena_ptr::{ArenaBase, ArenaVec, ArenaVecIdx, Ref32};

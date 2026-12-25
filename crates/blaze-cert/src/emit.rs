@@ -230,8 +230,17 @@ impl<'a> Emitter<'a> {
         let r = {
             let snap = tys.snapshot();
             // Restore the caller's bindings even if a fact query or output allocation unwinds.
-            let mut arena = tys;
-            self.run(solver, arena, facts, mode, env, root, out, &mut steps)
+            struct Rollback<'a, T: Tys> {
+                tys: &'a mut T,
+                snapshot: T::Snapshot,
+            }
+            impl<T: Tys> Drop for Rollback<'_, T> {
+                fn drop(&mut self) {
+                    self.tys.rollback_to(self.snapshot);
+                }
+            }
+            let mut arena = Rollback { tys, snapshot: snap };
+            self.run(solver, arena.tys, facts, mode, env, root, out, &mut steps)
         };
         match &r {
             Ok(()) => {

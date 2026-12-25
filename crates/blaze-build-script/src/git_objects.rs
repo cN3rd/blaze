@@ -1,7 +1,7 @@
 //! The parts of a checkout's `.git` that `log`, `status` and `describe` read (decision D54):
 //! the object store (loose objects, version 2 pack indexes and their packs, `alternates`) and
 //! the index (`.git/index`, versions 2 to 4). Sans-IO through [`GitFiles`]; the formats are
-//! blaze-git-fetch's ([`blaze_git_fetch::store`]), shared with the fetched pack.
+//! [`crate::git_store::store`]'s.
 //!
 //! What is read here is not the script's read list: the fact is the question and its answer's
 //! digest. The answer for one commit id never changes (an object is named by its bytes), so
@@ -10,7 +10,7 @@
 
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
-use blaze_git_fetch::{
+use crate::git_store::{
     Kind, Oid, oid_of,
     store::{self, Base, Commit, Idx},
 };
@@ -244,11 +244,11 @@ fn read_packed<'a, R>(
     let idx_refuse = |(at, why)| Refused::Store { file: StoreFile::Idx(pack), at, why };
     let size = match files.stat(path) {
         Some(stat) if stat.kind == FileKind::File && stat.size >= 32 => stat.size,
-        Some(_) | None => return Err(refuse(0, store::StoreWhy::Entry(blaze_git_fetch::PackWhy::Short))),
+        Some(_) | None => return Err(refuse(0, store::StoreWhy::Entry(crate::git_store::PackWhy::Short))),
     };
     let pack_end = size - 20;
     let mut window = Scratch::new(alloc);
-    use blaze_git_fetch::PackWhy;
+    use crate::git_store::PackWhy;
     if !files.read_range(path, 0, 12, &mut window, alloc) || window.len() != 12 {
         return Err(refuse(0, store::StoreWhy::Entry(PackWhy::Short)));
     }
@@ -294,12 +294,12 @@ fn read_packed<'a, R>(
         };
         let end = offsets.get(slot + 1).copied().unwrap_or(pack_end);
         if end - at > MOST_OBJECT * 2 + 64 {
-            return Err(refuse(at, store::StoreWhy::Entry(blaze_git_fetch::PackWhy::ObjectOver { size: end - at, most: MOST_OBJECT * 2 + 64 })));
+            return Err(refuse(at, store::StoreWhy::Entry(crate::git_store::PackWhy::ObjectOver { size: end - at, most: MOST_OBJECT * 2 + 64 })));
         }
         window.clear();
         let read = { files.read_range(path, at, end - at, window, alloc) };
         if !read || crate::wire_len(window.len()) != end - at {
-            return Err(refuse(at, store::StoreWhy::Entry(blaze_git_fetch::PackWhy::Header)));
+            return Err(refuse(at, store::StoreWhy::Entry(crate::git_store::PackWhy::Header)));
         }
         store::entry_head(window).map_err(|why| refuse(at, why))
     };
@@ -323,12 +323,12 @@ fn read_packed<'a, R>(
                 chain.push(at);
                 at = match at.checked_sub(back) {
                     Some(base) if back != 0 && offsets.binary_search(&base).is_ok() => base,
-                    Some(_) | None => return Err(refuse(at, store::StoreWhy::Entry(blaze_git_fetch::PackWhy::BaseOffset { back }))),
+                    Some(_) | None => return Err(refuse(at, store::StoreWhy::Entry(crate::git_store::PackWhy::BaseOffset { back }))),
                 };
             }
             Base::Ref { base } => {
                 chain.push(at);
-                let Ok(base_at) = idx.search(&base) else { return Err(refuse(at, store::StoreWhy::Entry(blaze_git_fetch::PackWhy::MissingBase { base }))) };
+                let Ok(base_at) = idx.search(&base) else { return Err(refuse(at, store::StoreWhy::Entry(crate::git_store::PackWhy::MissingBase { base }))) };
                 at = idx.offset(base_at, pack_end).map_err(idx_refuse)?;
             }
         }

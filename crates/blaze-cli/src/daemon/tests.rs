@@ -5,7 +5,7 @@ use blaze_sim::{Broke, Config, Tape};
 
 use super::env::{RequestEnv, wire};
 use super::server::Refused;
-use super::{EnvKind, Route, Target};
+use super::{EnvKind, Route};
 use super::watch::{DirtySnapshot, DirtyWatchSet, MAX_TRACKED_DIRTY_PATHS, RescanReason, WatchEvent};
 
 #[test]
@@ -44,8 +44,8 @@ fn rights_marker_must_carry_all_three_descriptors() -> std::io::Result<()> {
     Ok(())
 }
 
-fn route(argv: &[String]) -> Option<super::Target> {
-    super::route(argv).unwrap_or_else(|e| panic!("classify command: {e:?}")).map(|selected| selected.target)
+fn route(argv: &[String]) -> Option<Route> {
+    super::route(argv).unwrap_or_else(|e| panic!("classify command: {e:?}"))
 }
 
 #[test]
@@ -62,12 +62,8 @@ fn default_transport_respects_opt_out_and_guest_arguments() {
         ("check", EnvKind::Compiler), ("build", EnvKind::Compiler),
         ("run", EnvKind::Guest), ("test", EnvKind::Guest),
     ] {
-        for (argv, target) in [
-            (vec![command.into()], Target::Workspace),
-            (vec![command.into(), "github:a/b".into()], Target::Remote),
-        ] {
-            assert_eq!(super::route(&argv).unwrap_or_else(|e| panic!("route: {e:?}")), Some(Route { target, env_kind }), "{argv:?}");
-        }
+        let argv: Vec<String> = vec![command.into()];
+        assert_eq!(route(&argv), Some(Route { env_kind }), "{argv:?}");
         for flag in ["--no-daemon", "--help", "-h", "--version", "-V"] {
             assert!(route(&[command.into(), flag.into()]).is_none());
             assert!(route(&[flag.into(), command.into()]).is_none());
@@ -76,62 +72,6 @@ fn default_transport_respects_opt_out_and_guest_arguments() {
     for command in ["run", "test"] {
         assert!(route(&[command.into(), "--".into(), "--no-daemon".into(), "--help".into()]).is_some());
     }
-}
-
-#[test]
-fn remote_routing_uses_the_checkout_positional_and_preserves_grants() {
-    for spec in ["github:BurntSushi/ripgrep", "github:owner/repo@main", "https://github.com/owner/repo",
-        "crate:ripgrep", "crate:ripgrep@14.1.1"] {
-        let argv = ["run", "--grant", "fs-read=.", "--bin", "rg", spec, "--grant=net",
-            "--", "--no-daemon", "--live", "--stats", "hello.rs"].map(String::from);
-        assert_eq!(route(&argv), Some(Target::Remote), "{spec}");
-        let words = argv.each_ref().map(String::as_str);
-        let frame = crate::flags_frame(words.len()).unwrap_or_else(|e| panic!("flags frame: {e:?}"));
-        let flags = crate::parse_command_words(&words, &frame, |_| {}).unwrap_or_else(|e| panic!("remote flags: {e:?}"));
-        assert_eq!(flags.dir, Some(spec));
-        assert_eq!(flags.raw_grants, ["fs-read=.", "net"]);
-        assert!(!flags.stats);
-        assert_eq!(flags.program, ["--no-daemon", "--live", "--stats", "hello.rs"]);
-    }
-    assert_eq!(route(&["run", "--refresh", "github:a/b"].map(String::from)), Some(Target::Remote));
-    assert_eq!(route(&["run", "--view=json", "github:a/b"].map(String::from)), Some(Target::Remote));
-    assert!(route(&["run", "--json", "github:a/b"].map(String::from)).is_none());
-    for argv in [
-        ["run", "--grant", "fs-read=.", "github:a/b"],
-        ["run", "github:a/b", "--grant", "fs-read=."],
-    ] {
-        assert_eq!(route(&argv.map(String::from)), Some(Target::Remote));
-    }
-    for argv in [
-        ["run", "--stats", "github:a/b", "--", "println", "hello.rs"],
-        ["run", "github:a/b", "--stats", "--", "println", "hello.rs"],
-    ] {
-        assert!(route(&argv.map(String::from)).is_none());
-    }
-    for policy in ["@./policy.json", r#"{"net":true}"#] {
-        let argv = ["run", "github:a/b", "--grants", policy].map(String::from);
-        assert_eq!(route(&argv), Some(Target::Remote));
-    }
-    let local = ["run", "--origin", "https://github.com/a/b", "--", "github:a/b"].map(String::from);
-    assert_eq!(route(&local), Some(Target::Workspace));
-    assert_eq!(route(&["run", "-p", "local"].map(String::from)), Some(Target::Workspace));
-    for path in ["git:a/b", "https://example.org/a/b"] {
-        assert_eq!(route(&["run", path].map(String::from)), Some(Target::Workspace));
-    }
-    assert!(route(&["run", "~query"].map(String::from)).is_none());
-    assert!(route(&["build", "github:a/b", "--emit=jit"].map(String::from)).is_none());
-    assert!(route(&["run", "--bin", "--", "github:a/b", "--grants=@-"].map(String::from)).is_none());
-    assert!(route(&["run", "github:a/b", "--grants", "./file"].map(String::from)).is_none());
-    assert!(route(&["run", "--grant", "fs-read=.", "--", "github:a/b"].map(String::from)).is_none());
-    assert!(route(&["run", "--grants=@./file", "--origin", "https://github.com/a/b"].map(String::from)).is_none());
-    assert_eq!(route(&["run", "--grants=@./file", "github:a/b"].map(String::from)), Some(Target::Remote));
-    for flag in ["--no-daemon", "--live", "--hot", "--open", "--watch", "--interactive", "--jit",
-        "--api", "--grants=@-", "--internal-worker", "--help"] {
-        assert!(route(&["run".into(), "github:a/b".into(), flag.into()]).is_none(), "{flag}");
-    }
-    assert!(route(&["run", "--grants", "@-", "github:a/b"].map(String::from)).is_none());
-    assert!(route(&["run", "--grants= @- ", "github:a/b"].map(String::from)).is_none());
-    assert!(route(&["run", "--stats", "--", "github:a/b"].map(String::from)).is_none());
 }
 
 #[test]
@@ -668,66 +608,6 @@ mod loopback {
         let error = receive(&mut client, WAIT).expect_err("frame after peer close");
         assert_eq!(error.get_ref().and_then(|e| e.downcast_ref::<ProtocolError>()), Some(&ProtocolError::UnexpectedEof));
         Ok(())
-    }
-
-    #[test]
-    fn repeated_remote_runs_keep_the_callers_cwd_without_workspace_watches() -> io::Result<()> {
-        use super::super::{EnvKind, REFUSED, Route, Target, route};
-        use super::{native, wire};
-
-        with_socket("remote", |endpoint| {
-            let cwd = endpoint.store.join("caller");
-            fs::create_dir(&cwd)?;
-            fs::write(cwd.join("hello.rs"), b"println")?;
-            let path = cwd.to_str().unwrap_or_else(|| panic!("ASCII test root"));
-            let argv = ["/bin/blaze", "run", "github:BurntSushi/ripgrep", "--grant", "fs-read=.", "--", "println", "hello.rs"]
-                .map(String::from);
-            let selected = route(&argv[1..])?.unwrap_or_else(|| panic!("remote run"));
-            assert_eq!(selected, Route { target: Target::Remote, env_kind: EnvKind::Guest });
-            thread::scope(|scope| {
-                let daemon = scope.spawn(|| server::serve(blaze_core::testing::os(), bstd::procs::CancelToken::NONE, endpoint, WAIT, |request, _, _| {
-                    assert_eq!(request.argv, argv);
-                    assert_eq!(request.cwd, cwd);
-                    assert!(request.coverage.is_none());
-                    let env = bstd::env::Env::from_vars(request.verify_env(native([
-                        ("APP_MODE", "production"), ("DATABASE_URL", "postgres://private"), ("PWD", "/resident"),
-                    ]))?);
-                    assert!(env.each().any(|pair| pair == ("APP_MODE", "production")));
-                    assert!(env.each().any(|pair| pair == ("DATABASE_URL", "postgres://private")));
-                    assert!(env.each().any(|pair| pair == ("PWD", path)));
-                    let args = bstd::args::Args::from_list(bstd::args::ArgList::given(request.argv));
-                    let flags = crate::flags(&args).unwrap_or_else(|e| panic!("request flags: {e:?}"));
-                    assert_eq!(flags.program, ["println", "hello.rs"]);
-                    let wire = crate::program::encode_grants_wire(&flags, true, blaze_own::testing::heap().alloc())
-                        .unwrap_or_else(|e| panic!("encode request grants: {e:?}")).unwrap_or_else(|| panic!("remote grant wire"));
-                    assert_eq!(wire.as_str(), "1:fs-read=.");
-                    assert_eq!(fs::read(request.cwd.join(flags.program[1]))?.as_slice(), b"println");
-                    Ok(0)
-                }));
-                for mode in ["production", "debug", "production"] {
-                    let env_subset = wire(selected.env_kind, native([
-                        ("PWD", path), ("DATABASE_URL", "postgres://private"), ("APP_MODE", mode),
-                    ]))?;
-                    let mut run = ready(endpoint)?;
-                    send(&mut run, &Frame::Client(run_request(path, &argv, &env_subset, None, false)))?;
-                    send_stdio(&run)?;
-                    let reply = receive(&run, WAIT)?;
-                    if mode == "debug" {
-                        assert!(matches!(reply, Frame::Server(ServerMsg::Error { message }) if message.as_str() == REFUSED));
-                    } else {
-                        assert!(matches!(reply, Frame::Server(ServerMsg::Exit { code: 0 })));
-                    }
-                }
-                let mut status = client::connect(endpoint)?;
-                let info = client::daemon_status(&mut status)?;
-                assert_eq!(info.requests_served, 2);
-                assert_eq!(info.watched_roots, 0);
-                let mut stop = client::connect(endpoint)?;
-                send(&mut stop, &Frame::Client(ClientMsg::Shutdown))?;
-                assert!(matches!(receive(&stop, WAIT)?, Frame::Server(ServerMsg::ShutdownAck)));
-                daemon.join().unwrap_or_else(|e| panic!("daemon thread: {e:?}"))
-            })
-        })
     }
 
     #[test]

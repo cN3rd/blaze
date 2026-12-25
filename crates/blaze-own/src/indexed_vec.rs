@@ -932,16 +932,16 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
         drop(self);
     }
 
-    /// Consumes the vector, tearing down every nested linear/unmanaged element `T` via
-    /// [`DropWith::drop_with`] in reverse order and then freeing the outer backing block in
-    /// Global.
+    /// Consumes the vector, dropping elements in reverse order before freeing
+    /// the outer backing block in Global.
     ///
-    /// Panic-safe: if an element's `drop_with` unwinds, all remaining unconsumed elements are
-    /// still torn down via `drop_with` and the outer backing block is still deallocated in
+    /// Panic-safe: if an element's destructor unwinds, all remaining elements
+    /// are still dropped and the outer backing block is still deallocated in
     /// Global.
     
-    pub fn free_elements_with<'a, A: Allocator>(self, alloc: &'a BrandedAlloc<'id, A>)
+    pub fn free_elements_with<'a, A: Allocator>(mut self, alloc: &'a BrandedAlloc<'id, A>)
     {
+        self.clear_elements_with(alloc, |item, _| drop(item));
         drop(self);
     }
 }
@@ -1008,6 +1008,15 @@ mod tests {
         struct Item<'a> {
             digit: u32,
             order: &'a Cell<u32>,
+        }
+
+        impl Drop for Item<'_> {
+            fn drop(&mut self) {
+                self.order.set(self.order.get() * 10 + self.digit);
+                if self.digit == 2 {
+                    panic!("mid-teardown panic");
+                }
+            }
         }
 
         let counting = Counting::new(TestHeap);

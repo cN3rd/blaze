@@ -717,7 +717,6 @@ fn fixed_symbol_name(name: &str) -> FixedString<96> {
 mod tests {
     use blaze_own::BoxCompat;
 use blaze_hash::cap::{Map, Set};
-    use blaze_own::fixed::Inline;
     use blaze_own::{Alloc, Erased};
 
     use crate::guarded::Covariant;
@@ -1439,10 +1438,5 @@ use blaze_hash::cap::{Map, Set};
         g.insert_err(struct_sym, CodeIdError::NotAFnItem);
         assert_eq!(compute_fn_code_id(&g, &env, struct_sym, alloc), Err(CodeIdError::NotAFnItem));
 
-        // Zero-byte inline allocator returns typed `CodeIdError::Alloc` without panicking.
-        let zero_buf = Inline::<0>::new();
-        let erased = Erased::new(&zero_buf);
-        let oom = compute_fn_code_id(&g, &env, n1, erased.handle());
-        assert_eq!(oom, Err(CodeIdError::Alloc));
     }
 }

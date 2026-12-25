@@ -1,6 +1,6 @@
 //! [`Glob`]: a package's declared file pattern, matched against a [`RelPath`] by segments.
 //!
-//! The language is [`blaze_glob::path::PathPattern`]'s, the one home of path patterns: a
+//! The language is globset's path patterns: a
 //! segment `**` matches any number of whole segments (none included), except a trailing one,
 //! which matches one at least (`src/**` is what is inside `src`, as gitignore and cargo's
 //! `include` read it); in any other segment `*` matches any run of characters, `?` one
@@ -10,12 +10,15 @@
 
 #![blaze::sans_io]
 
-use blaze_glob::path::{PathPattern, PathPatternError};
+extern crate alloc;
+use alloc::vec;
+use alloc::vec::Vec;
+use globset::{GlobBuilder, GlobMatcher};
 
 use crate::path::RelPath;
 
 /// Why text is not a [`Glob`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum GlobError {
     /// Not in a [`RelPath`]'s canonical form (a leading `/`, an empty, `.` or `..` segment).
     NotRelative,
@@ -23,12 +26,26 @@ pub enum GlobError {
     MixedDoubleStar,
     /// No path pattern: empty, an unclosed class, an unknown class name, a `\` at the end, or a
     /// `/` inside a class or after a `\`.
-    Pattern(PathPatternError),
+    Pattern(globset::Error),
+    Empty,
 }
 
 /// A checked pattern.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Glob<'g>(PathPattern<'g>, MatchKind);
+#[derive(Debug)]
+pub struct Glob<'g> {
+    text: &'g str,
+    matcher: GlobMatcher,
+    segments: Vec<Option<GlobMatcher>>,
+    kind: MatchKind,
+}
+
+impl PartialEq for Glob<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for Glob<'_> {}
 
 /// Avoid retrying an anchored literal suffix at each character or directory.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -70,7 +87,7 @@ fn mixed_double_star(segment: &str) -> bool {
                             chars.next();
                         }
                         if let Some(high) = chars.as_str().strip_prefix('-') {
-                            // As in blaze_glob's class_item, a POSIX name cannot be
+                            // A POSIX name cannot be
                             // a range endpoint. Leave the dash and name as separate items.
                             let named = high.strip_prefix("[:").map_or(false, |rest| {
                                 rest.split_inclusive(['[', ']']).next().map_or(false, |part| part.ends_with(":]"))
@@ -93,15 +110,25 @@ fn mixed_double_star(segment: &str) -> bool {
 
 impl<'g> Glob<'g> {
     pub fn new(text: &'g str) -> Result<Glob<'g>, GlobError> {
-        let pattern = PathPattern::new(text).map_err(GlobError::Pattern)?;
+        if text.is_empty() {
+            return Err(GlobError::Empty);
+        }
         if RelPath::new(text, u32::MAX).is_err() {
             return Err(GlobError::NotRelative);
         }
         if text.split('/').any(mixed_double_star) {
             return Err(GlobError::MixedDoubleStar);
         }
+        let compile = |pattern: &str| {
+            GlobBuilder::new(pattern).literal_separator(true).backslash_escape(true).case_insensitive(false)
+                .build().map(|glob| glob.compile_matcher()).map_err(GlobError::Pattern)
+        };
+        let matcher = compile(text)?;
+        let segments = text.split('/').map(|part| {
+            if part == "**" { Ok(None) } else { compile(part).map(Some) }
+        }).collect::<Result<Vec<_>, _>>()?;
         let literal = |tail: &str| !tail.bytes().any(|b| matches!(b, b'*' | b'?' | b'[' | b'\\'));
-        let kind = if pattern.is_literal() {
+        let kind = if literal(text) {
             MatchKind::Literal
         } else if text.strip_prefix("**/").map_or(false, literal) {
             MatchKind::PathSuffix
@@ -110,17 +137,17 @@ impl<'g> Glob<'g> {
         } else {
             MatchKind::General
         };
-        Ok(Glob(pattern, kind))
+        Ok(Glob { text, matcher, segments, kind })
     }
 
-    pub fn as_str(self) -> &'g str {
-        self.0.as_str()
+    pub fn as_str(&self) -> &'g str {
+        self.text
     }
 
     /// Whether the file `path` matches.
-    pub fn matches(self, path: RelPath<'_>) -> bool {
+    pub fn matches(&self, path: RelPath<'_>) -> bool {
         let name = path.as_str();
-        match self.1 {
+        match self.kind {
             MatchKind::Literal => name == self.as_str(),
             MatchKind::PathSuffix => self.as_str().strip_prefix("**/")
                 .and_then(|tail| name.strip_suffix(tail))
@@ -128,13 +155,45 @@ impl<'g> Glob<'g> {
             MatchKind::NameSuffix => !name.is_empty() && self.as_str().strip_prefix('*')
                 .and_then(|tail| name.strip_suffix(tail))
                 .map_or(false, |head| !head.contains('/')),
-            MatchKind::General => self.0.matches(name),
+            MatchKind::General => !name.is_empty()
+                && !(self.text.strip_suffix("/**") == Some(name))
+                && self.matcher.is_match(name),
         }
     }
 
     /// Whether some file beneath the directory `dir` could match: what a listing of `dir` may
     /// show (a directory the pattern cannot reach is not listed).
-    pub fn reaches(self, dir: RelPath<'_>) -> bool {
-        self.0.reaches(dir.as_str())
+    pub fn reaches(&self, dir: RelPath<'_>) -> bool {
+        let n = self.segments.len();
+        let mut active = vec![false; n + 1];
+        active[0] = true;
+        for i in 0..n {
+            if active[i] && self.segments[i].is_none() {
+                active[i + 1] = true;
+            }
+        }
+        if dir.as_str().is_empty() {
+            return true;
+        }
+        for component in dir.as_str().split('/') {
+            let mut next = vec![false; n + 1];
+            for (i, segment) in self.segments.iter().enumerate() {
+                if !active[i] {
+                    continue;
+                }
+                match segment {
+                    None => next[i] = true,
+                    Some(pattern) if pattern.is_match(component) => next[i + 1] = true,
+                    Some(_) => {}
+                }
+            }
+            for i in 0..n {
+                if next[i] && self.segments[i].is_none() {
+                    next[i + 1] = true;
+                }
+            }
+            active = next;
+        }
+        active[..n].iter().any(|&possible| possible)
     }
 }

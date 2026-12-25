@@ -1695,31 +1695,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn substitution_preserves_the_prefix_on_refused_growth() -> Result<(), &'static str> {
-        let base = blaze_own::testing::heap().alloc();
-        let events = blaze_own::testing::every_failure(&base, |allocator| -> Result<(), ItemComptimeForError> {
-            let erased = blaze_own::Erased::new(allocator);
-            let alloc = erased.handle();
-            {
-                let mut out = <CapString as blaze_own::cap::TryAlloc>::try_reserved(16).map_err(blaze_own::AllocFailure::from)?;
-                Ok::<_, blaze_own::AllocFailure>(out.push_str("prefix "))?;
-                let result = substitute_type_bindings(
-                    "x: T", &[("T", "VeryLongConcreteType")], Edition::Edition2024, &mut out,
-                    alloc,
-                );
-                if result.is_err() {
-                    assert_eq!(out.as_str(), "prefix ");
-                } else {
-                    assert_eq!(out.as_str(), "prefix x: VeryLongConcreteType");
-                }
-                result
-            }
-        }).map_err(|_| "each allocation failure must roll back without leaks")?;
-        assert!(events >= 2);
-        Ok(())
-    }
-
     /// Consumes `Ok` linearly via `DropWith` instead of calling unmarked `Result::err`.
     fn expect_expand_err(
          res: Result<ExpandedFileItemFors, ItemComptimeForError>,

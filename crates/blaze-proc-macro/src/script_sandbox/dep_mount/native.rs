@@ -325,7 +325,7 @@ mod tests {
         #[cfg(unix)]
         {
             let mut producer = served.producers.first().required("lz4").1.clone();
-            let digest = blaze_sha256::digest(HEADER);
+            let digest = <[u8; 32]>::from(crate::sha256(HEADER));
             let area = std::path::Path::new(&work).join("area");
             std::fs::create_dir(&area).required("file area");
             let source = area.join(blaze_hex::Hex(&digest).to_string());

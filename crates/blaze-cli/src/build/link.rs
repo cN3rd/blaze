@@ -552,12 +552,6 @@ impl<'a> LockedOutput<'a> {
         self.path
     }
 
-    pub(super) fn snapshot<'f>(
-        &self, cx: &Cx, fs: &Fs, frame: &'f Frame, heap: &'static blaze_own::Heap,
-    ) -> Result<bstd::mem::Bytes<'f>, CliError> {
-        read_existing_output_file(cx, fs, self.path, frame, "built artifact for BZST01 stream bundle", heap)?
-            .ok_or_else(|| crate::prebuilt_run::stream_error_to_cli(&crate::prebuilt_run::StreamDriverError::BundleIoFailed))
-    }
 }
 
 struct OutputLock {

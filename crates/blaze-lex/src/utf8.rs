@@ -12,7 +12,7 @@
 use core::simd::Simd;
 use core::simd::num::SimdUint;
 
-use blaze_memchr::simd::swar::ByteChunk;
+use crate::simd::swar::ByteChunk;
 
 use crate::Cpu;
 use crate::cpu::Path;

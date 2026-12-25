@@ -42,7 +42,7 @@ pub enum BytesAs {
     /// A typed error naming the path.
     Refuse,
     /// A string in this base64 encoding.
-    Base64(blaze_base64::Engine),
+    Base64(&'static base64::engine::GeneralPurpose),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -272,11 +272,11 @@ fn bytes_into(
         return Err(Unwritable::Bytes);
     };
     out.put_byte(b'"');
-    // Base64 alphabets are ASCII but can include quotes, backslashes and controls.
+    // The upstream alphabet is printable ASCII; escape_content keeps the JSON boundary explicit.
     // Each full chunk is 16 triples, so only the last can have padding.
     let mut buf = [0u8; 64];
     for chunk in bytes.chunks(48) {
-        let Ok(n) = engine.encode_into(chunk, &mut buf) else {
+        let Ok(n) = base64::Engine::encode_slice(engine, chunk, &mut buf) else {
             return Err(Unwritable::Bytes);
         };
         let encoded = buf.get(..n).ok_or(Unwritable::Bytes)?;

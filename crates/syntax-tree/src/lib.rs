@@ -26,7 +26,19 @@ pub mod ast;
 pub mod view;
 
 pub use blaze_bytes::Text;
-pub use blaze_text_size::{TextLen, TextRange, TextSize};
+pub use text_size::{TextLen, TextRange, TextSize};
+
+fn checked_text_range(start: TextSize, end: TextSize) -> Option<TextRange> {
+    (start <= end).then(|| TextRange::new(start, end))
+}
+
+fn checked_text_range_at(start: TextSize, len: TextSize) -> Option<TextRange> {
+    Some(TextRange::new(start, start.checked_add(len)?))
+}
+
+fn checked_text_slice(range: TextRange, text: &str) -> Option<&str> {
+    text.get(usize::from(range.start())..usize::from(range.end()))
+}
 
 pub use crate::{
     api::{

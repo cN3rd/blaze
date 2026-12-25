@@ -1,15 +1,12 @@
 //! blaze's launcher: the process a program runs in under `blaze run` and `blaze test`
-//! (docs/plan/design/launcher.md, section 2), plus native `BZEX01`/`BZWC01` bootstrap mode.
+//! (docs/plan/design/launcher.md, section 2).
 
 // allocator_api: sans-IO `BootstrapUnpacker<A: Allocator>`;
 // default_field_values: comptime.rs `Limits { page, .. }` (rule 83);
-// register_tool/custom_inner_attributes: `#![blaze::sans_io]` on `bootstrap_stream`.
 #![feature(default_field_values, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![feature(allocator_ext)]
 
-mod bootstrap;
-pub(crate) mod bootstrap_stream;
 
 #[forbid(unsafe_code)]
 fn write_stderr_line(prefix: &str, body: &dyn core::fmt::Display) {
@@ -46,9 +43,6 @@ fn main() {
 )))]
 #[forbid(unsafe_code)]
 fn main() {
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == "bootstrap") {
-        bootstrap::run_from_cli(blaze_own::SharedAlloc::global());
-    }
     write_stderr_line(
         "error: ",
         &"blaze-launcher slot-based JIT execution is not yet supported on this target \

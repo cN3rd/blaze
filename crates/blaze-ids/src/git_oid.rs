@@ -1,5 +1,5 @@
 //! Git's object id: the SHA-1 of an object's kind, length and bytes. A name, never a proof
-//! (see blaze-sha1's crate doc).
+//! (computed with the `sha1` crate).
 
 use core::fmt;
 

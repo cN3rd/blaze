@@ -65,8 +65,6 @@ pub mod blaze_2026_11 {
         user::User,
         window::Window,
     };
-    #[cfg(feature = "requests")]
-    pub use crate::requests::Http;
 }
 
 /// Explicit capabilities and collections that store zero bytes of allocator state.

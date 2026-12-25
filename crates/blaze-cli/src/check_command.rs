@@ -33,7 +33,6 @@ use bstd::path::Path;
 use bstd::Cx;
 
 use crate::CliError;
-use crate::git_replay::{CommandReplay, ReplayCommandKind, ReplayVerdict};
 use crate::phases::Phases;
 
 #[derive(Clone, Copy)]
@@ -57,7 +56,7 @@ fn invalidate_check_verify_cache(
     dir: Option<&str>,
     manifest_path: Option<&str>,
 ) {
-    if dir.map_or(false, |raw| blaze_fetch::remote_spec::is_any_remote_spec(raw) || crate::single_file::is_script_arg(raw)) {
+    if dir.map_or(false, |raw| crate::single_file::is_script_arg(raw)) {
         return;
     }
     let remove_in = |root: &bstd::fs::Dir<bstd::fs::ReadWrite>| match Path::new(blaze_paths::checkout::ANSWER) {
@@ -105,11 +104,6 @@ pub(crate) fn run(
     if !flags.quiet {
         crate::print_blaze_version(cx, out)?;
     }
-    let replay = if flags.fix.is_none() && !out.is_terminal() && !err.is_terminal() {
-        CommandReplay::open(cx, args, fs, env, host, rng, &flags, ReplayCommandKind::Check)
-    } else {
-        None
-    };
     let after_check = |status| {
         if status != Status::OK {
             return Ok(status);
@@ -137,76 +131,9 @@ pub(crate) fn run(
         );
         Ok(status)
     };
-    let pending = match replay.as_ref().map(|replay| replay.probe(&[])) {
-        Some(ReplayVerdict::Hit(_, receipt)) => {
-            crate::check_cancelled()?;
-            out.write_all(cx, &receipt.check_output)?;
-            return after_check(Status(receipt.status_code));
-        }
-        Some(ReplayVerdict::Miss(key)) => Some(key),
-        Some(ReplayVerdict::Bypass(_)) | None => None,
-    };
-    let (Some(replay), Some(key)) = (replay, pending) else {
-        return after_check(crate::engine_check::run(
-            cx, args, fs, env, net, host, clock, rng, out, err, phases, heap,
-        )?);
-    };
-    let (out_tee, output) = CheckTee::capture(out, heap.shared());
-    let (err_tee, diagnostics) = CheckTee::capture(err, heap.shared());
-    let status = after_check(crate::engine_check::run(
-        cx, args, fs, env, net, host, clock, rng, &out_tee, &err_tee, phases, heap,
-    )?)?;
-    if status == Status::OK
-        && diagnostics.lock().as_ref().map_or(false, |bytes| bytes.is_empty())
-    {
-        if let Some(bytes) = output.lock().take() {
-            if let Ok(mut receipt) = replay.receipt() {
-                receipt.check_output = bytes;
-                replay.store(key, &receipt, &[]);
-            }
-        }
-    }
-    Ok(status)
-}
-
-type Capture = blaze_own::Arc<
-    blaze_core::lock::Lock<Option<std::vec::Vec<u8>>>,
-    blaze_own::SharedAlloc<'static>,
->;
-
-struct CheckTee {
-    stream: Out,
-    received: Capture,
-}
-
-impl CheckTee {
-    fn capture(stream: &Out, alloc: blaze_own::SharedAlloc<'static>) -> (Out, Capture) {
-        let received = Capture::new_in(
-            blaze_core::lock::Lock::new("check.replay.output", Some(std::vec::Vec::new())),
-            alloc,
-        );
-        let tee = Self { stream: stream.clone(), received: received.clone() };
-        (Out::with_sink_in(stream.stream(), bstd::term::Tty::NotTerminal, tee, alloc), received)
-    }
-}
-
-impl bstd::out::OutSink for CheckTee {
-    fn write_chunk(&self, cx: &Cx, bytes: &[u8]) -> Result<(), &'static str> {
-        let mut received = self.received.lock();
-        self.stream.write_all(cx, bytes).map_err(|error| match error.why {
-            bstd::out::OutWhy::Sink(why) => why,
-            bstd::out::OutWhy::Stopped(_) => "writing check output stopped",
-            bstd::out::OutWhy::Host(_) => "the host refused the check output",
-        })?;
-        if let Some(output) = received.as_mut() {
-            if output.len().saturating_add(bytes.len()) <= 16 << 20 {
-                output.extend_from_slice(bytes);
-            } else {
-                *received = None;
-            }
-        }
-        Ok(())
-    }
+    after_check(crate::engine_check::run(
+        cx, args, fs, env, net, host, clock, rng, out, err, phases, heap,
+    )?)
 }
 
 /// The first flag given that the engine's check does not take, refused by name (rule 3: never
@@ -220,9 +147,6 @@ pub(crate) fn refuse_not_taken(flags: &crate::Flags<'_>) -> Result<(), CliError>
     }
     if flags.output.is_some() {
         return Err(CliError::Usage("-o / --output is `blaze build`'s"));
-    }
-    if flags.emit_stream_bundle.is_some() {
-        return Err(CliError::Usage("--emit-stream-bundle is `blaze build`'s"));
     }
     if flags.jit || flags.aot_experimental || flags.release {
         return Err(CliError::Usage("--jit, --aot-experimental and --release are `blaze build`'s"));

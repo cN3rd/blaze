@@ -31,9 +31,6 @@ pub enum CoreCommand {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SubcommandBin {
-    Repl,
-    Mcp,
-    Fmt,
     Ctx,
     Lint,
     Net,
@@ -129,9 +126,6 @@ pub fn classify_argv(argv: &[OsString]) -> Result<Route, MuxError> {
         "warm-toolchain" => Route::Core(Core::WarmToolchain),
         "--version" | "-V" => Route::Core(Core::Version),
         "--help" | "-h" | "help" => Route::Core(Core::Help),
-        "repl" => Route::Subcommand(Bin::Repl),
-        "mcp" => Route::Subcommand(Bin::Mcp),
-        "fmt" => Route::Subcommand(Bin::Fmt),
         "ctx" => Route::Subcommand(Bin::Ctx),
         "lint" => Route::Subcommand(Bin::Lint),
         "fetch" | "publish" | "login" => Route::Subcommand(Bin::Net),
@@ -167,9 +161,6 @@ impl Route {
                 | Core::Help
                 | Core::LeadingFlag,
             ) => &["blaze-compile", "blaze-core", "blaze-cli"],
-            Self::Subcommand(Bin::Repl) => &["blaze-repl"],
-            Self::Subcommand(Bin::Mcp) => &["blaze-mcp"],
-            Self::Subcommand(Bin::Fmt) => &["blaze-fmt"],
             Self::Subcommand(Bin::Ctx) => &["blaze-ctx"],
             Self::Subcommand(Bin::Lint) => &["blaze-lint"],
             Self::Subcommand(Bin::Net) => &["blaze-net"],
@@ -309,9 +300,6 @@ mod tests {
     fn sibling_routes_and_suffixes() -> Result<(), MuxError> {
         let dir = Path::new("install");
         for (word, bin, name) in [
-            ("repl", SubcommandBin::Repl, "blaze-repl"),
-            ("mcp", SubcommandBin::Mcp, "blaze-mcp"),
-            ("fmt", SubcommandBin::Fmt, "blaze-fmt"),
             ("ctx", SubcommandBin::Ctx, "blaze-ctx"),
             ("lint", SubcommandBin::Lint, "blaze-lint"),
             ("fetch", SubcommandBin::Net, "blaze-net"),

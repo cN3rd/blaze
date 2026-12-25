@@ -1,155 +1,121 @@
 //! One fixed address per I/O column. Only the committed prefix grows, even while
-//! the kernel holds pointers into earlier entries. The columns are arena vectors
-//! (`cap::VecIdx`): a std `Vec` would grow on the global heap and move them.
+//! the kernel holds pointers into earlier entries: a heap vector would move on growth
+//! and leave the kernel reading freed memory.
 
-use core::{
-    alloc::{AllocError, Allocator, Layout},
-    ptr::NonNull,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use core::{alloc::Layout, marker::PhantomData, ops::{Deref, DerefMut}, ptr::NonNull};
 
 use blaze_mem::{MemError, Region, Tag as MemTag};
-use blaze_own::{AllocFailure, DropWith, Erased, cap, replace_linear};
+use blaze_own::AllocFailure;
 
-pub(crate) struct RegionAlloc {
+/// A vector whose elements live at the base of its own reserved region and never move.
+pub(crate) struct RegionVec<T> {
     region: Region,
-    // The OS rounds reservations up. Those extra bytes are never vector capacity.
-    max_bytes: usize,
-    claimed: AtomicBool,
+    // The OS rounds reservations up. Those extra bytes are never capacity.
+    max_len: usize,
+    len: usize,
+    _owns: PhantomData<T>,
 }
 
-impl RegionAlloc {
-    pub(crate) fn for_array<T>(max_len: usize, tag: MemTag) -> Result<Self, MemError> {
-        // Zero-sized elements would bypass the byte limit and all allocator calls.
+// SAFETY: the vector owns its elements exactly as a `Vec<T>` does.
+unsafe impl<T: Send> Send for RegionVec<T> {}
+// SAFETY: shared access hands out only `&T`.
+unsafe impl<T: Sync> Sync for RegionVec<T> {}
+
+impl<T> RegionVec<T> {
+    pub(crate) fn for_array(max_len: usize, tag: MemTag) -> Result<Self, MemError> {
+        // Zero-sized elements would bypass the byte limit.
         assert!(core::mem::size_of::<T>() != 0, "a region column of a zero-sized type holds nothing");
+        assert!(core::mem::align_of::<T>() <= blaze_mem::page_size(), "a region column is page-aligned");
         let layout = Layout::array::<T>(max_len).map_err(|_| MemError::TooLarge {
             tag,
             what: "I/O column length",
             wanted: max_len,
         })?;
-        Self::new(layout.size(), tag)
+        Ok(Self { region: Region::reserve(layout.size(), tag)?, max_len, len: 0, _owns: PhantomData })
     }
 
-    fn new(max_bytes: usize, tag: MemTag) -> Result<Self, MemError> {
-        Ok(Self {
-            region: Region::reserve(max_bytes, tag)?,
-            max_bytes,
-            claimed: AtomicBool::new(false),
-        })
+    fn base(&self) -> NonNull<T> {
+        self.region.base().cast()
     }
 
-    fn commit(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        if layout.align() > blaze_mem::page_size()
-            || layout.size() > self.max_bytes
-            || layout.size() > self.region.reserved()
-        {
-            return Err(AllocError);
-        }
-        self.region.ensure(layout.size()).map_err(|_| AllocError)?;
-        Ok(NonNull::slice_from_raw_parts(self.region.base(), layout.size()))
+    pub(crate) fn len(&self) -> usize {
+        self.len
     }
 
-    pub(crate) fn reserve<T>(&self, column: &mut cap::VecIdx<T, usize>, additional: usize) -> Result<(), AllocFailure> {
-        if additional <= column.capacity() - column.len() {
-            return Ok(());
-        }
-        let erased = Erased::new(self);
-        { let alloc = erased.handle();
-            // The allocator checks the logical byte limit on both requests. Doubling
-            // may exceed it even when the exact number of elements still fits.
-            match column.try_reserve(additional, alloc) {
-                Ok(()) => Ok(()),
-                Err(_) => column.try_reserve_exact(additional, alloc),
-            }
-        }
+    pub(crate) fn as_ptr(&self) -> *const T {
+        self.base().as_ptr()
     }
 
-    pub(crate) fn push<T>(&self, column: &mut cap::VecIdx<T, usize>, value: T) -> Result<(), AllocFailure> {
-        self.reserve(column, 1)?;
-        let erased = Erased::new(self);
-        { let alloc = erased.handle();
-            column.try_push(value, alloc).map_err(|refused| refused.why)
+    /// Commits room for `additional` more elements in place.
+    pub(crate) fn reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
+        let what = core::any::type_name::<T>();
+        let overflow = AllocFailure::CapacityOverflow { what, len: self.len, additional };
+        let want = self.len.checked_add(additional).ok_or(overflow)?;
+        if want > self.max_len {
+            return Err(overflow);
         }
+        let layout = Layout::array::<T>(want).map_err(|_| overflow)?;
+        self.region.ensure(layout.size()).map_err(|_| AllocFailure::Refused { what, layout })
+    }
+
+    pub(crate) fn push(&mut self, value: T) -> Result<(), AllocFailure> {
+        self.reserve(1)?;
+        // SAFETY: `reserve` committed the slot at `len`, inside the region.
+        unsafe { self.base().as_ptr().add(self.len).write(value) };
+        self.len += 1;
+        Ok(())
     }
 
     /// Infallible like the slab insertion that already assigned this slot.
-    pub(crate) fn push_or_fail<T>(&self, column: &mut cap::VecIdx<T, usize>, value: T) {
-        let erased = Erased::new(self);
-        { let alloc = erased.handle();
-            if column.try_reserve(1, alloc).is_err() {
-                column.reserve_exact(1, alloc);
-            }
-            column.push(value, alloc);
+    #[track_caller]
+    pub(crate) fn push_or_fail(&mut self, value: T) {
+        if let Err(why) = self.push(value) {
+            panic!("{why:?}");
         }
     }
 
-    pub(crate) fn extend(&self, column: &mut cap::VecIdx<u8, usize>, bytes: &[u8]) -> Result<(), AllocFailure> {
-        self.reserve(column, bytes.len())?;
-        let erased = Erased::new(self);
-        { let alloc = erased.handle();
-            column.try_extend_from_slice(bytes, alloc)
+    pub(crate) fn truncate(&mut self, len: usize) {
+        while self.len > len {
+            self.len -= 1;
+            // SAFETY: the element at the old last index was initialized and is now outside `len`.
+            unsafe { self.base().as_ptr().add(self.len).drop_in_place() };
         }
     }
 
-    pub(crate) fn release<T>(&self, column: &mut cap::VecIdx<T, usize>) {
-        let erased = Erased::new(self);
-        drop(core::mem::replace(column, cap::VecIdx::new()));
+    pub(crate) fn clear(&mut self) {
+        self.truncate(0);
     }
 }
 
-// SAFETY: only one allocation can claim the mapping. Region outlives the column,
-// the base is page-aligned, and every resize keeps that base and its old prefix.
-unsafe impl Allocator for RegionAlloc {
-    fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        if layout.size() == 0 {
-            return if layout.align() <= blaze_mem::page_size() {
-                Ok(NonNull::slice_from_raw_parts(self.region.base(), 0))
-            } else {
-                Err(AllocError)
-            };
-        }
-        // Claim after a successful commit so a refused doubling can retry exactly.
-        // Region permits concurrent ensures; the bit only arbitrates ownership.
-        let block = self.commit(layout)?;
-        if self.claimed.swap(true, Ordering::Relaxed) {
-            return Err(AllocError);
-        }
-        Ok(block)
-    }
-
-    unsafe fn grow(&self, ptr: NonNull<u8>, _old: Layout, new: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        if ptr != self.region.base() {
-            return Err(AllocError);
-        }
-        self.commit(new)
-    }
-
-    unsafe fn grow_zeroed(
-        &self, ptr: NonNull<u8>, old: Layout, new: Layout,
-    ) -> Result<NonNull<[u8]>, AllocError> {
-        // SAFETY: the caller supplies the same live allocation and valid growth layouts.
-        let block = unsafe { self.grow(ptr, old, new)? };
-        // SAFETY: grow committed this tail. It may contain bytes from before a shrink.
-        unsafe { block.cast::<u8>().as_ptr().add(old.size()).write_bytes(0, new.size() - old.size()) };
-        Ok(block)
-    }
-
-    unsafe fn shrink(&self, ptr: NonNull<u8>, _old: Layout, new: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        if ptr != self.region.base()
-            || new.size() > self.region.committed()
-            || new.align() > blaze_mem::page_size()
-        {
-            return Err(AllocError);
-        }
-        Ok(NonNull::slice_from_raw_parts(ptr, new.size()))
-    }
-
-    unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-        if layout.size() > 0 && ptr == self.region.base() {
-            self.claimed.store(false, Ordering::Relaxed);
-        }
-        // Region unmaps the reservation when the owner drops.
+impl<T: Copy> RegionVec<T> {
+    pub(crate) fn extend_from_slice(&mut self, items: &[T]) -> Result<(), AllocFailure> {
+        self.reserve(items.len())?;
+        // SAFETY: `reserve` committed `items.len()` slots past `len`; the source is a
+        // separate borrow, so the ranges do not overlap.
+        unsafe { self.base().as_ptr().add(self.len).copy_from_nonoverlapping(items.as_ptr(), items.len()) };
+        self.len += items.len();
+        Ok(())
     }
 }
 
-impl core::alloc::AllocatorNightly for RegionAlloc {}
+impl<T> Deref for RegionVec<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        // SAFETY: the first `len` elements are initialized and committed.
+        unsafe { core::slice::from_raw_parts(self.base().as_ptr(), self.len) }
+    }
+}
+
+impl<T> DerefMut for RegionVec<T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        // SAFETY: as in `deref`, borrowed uniquely.
+        unsafe { core::slice::from_raw_parts_mut(self.base().as_ptr(), self.len) }
+    }
+}
+
+impl<T> Drop for RegionVec<T> {
+    fn drop(&mut self) {
+        // Region unmaps the reservation when it drops after this.
+        self.clear();
+    }
+}

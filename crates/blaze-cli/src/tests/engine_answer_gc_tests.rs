@@ -208,7 +208,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         .expect("journal");
     let lines = crate::engine_lines::Lines::new_in(alloc).record();
     let save = |lent: &CommandLent, name, kept: &Kept<'_>, plant| {
-        let mut store = CommandStore::new(&cx, lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("writer");
+        let mut store = CommandStore::new(&cx, lent, false, 0, clock.clone(), &err, erased.handle()).expect("writer");
         let previous = OMIT_PAGE_PAYLOAD.replace(plant);
         let saved = save_edit(&cx, &mut store, lent, name, toolchain, target, &tools, kept,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
@@ -218,7 +218,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         saved
     };
     let put = |lent: &CommandLent, records: &Records, padding| -> Result<(), Broke> {
-        let mut store = CommandStore::new(&cx, lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("payload writer");
+        let mut store = CommandStore::new(&cx, lent, false, 0, clock.clone(), &err, erased.handle()).expect("payload writer");
         records.put(&cx, &mut store, alloc)?;
         if padding {
             let junk = [0xA5; 64 << 10];
@@ -302,7 +302,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 
     // A rerun of Heads produces the exact bytes still held by the old answer's segment.
     let heads_lent = open(7);
-    let mut heads_store = CommandStore::new(&cx, &heads_lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("Heads writer");
+    let mut heads_store = CommandStore::new(&cx, &heads_lent, false, 0, clock.clone(), &err, erased.handle()).expect("Heads writer");
     let head_payload = test_head_payload(alloc);
     let signature_bytes = blaze_drive::record::write_plain(signature, signature.subject, head.0, &[], &head_payload, alloc.into());
     let signature_bytes = signature_bytes.try_as_slice().map_err(encode_failure)?;
@@ -349,7 +349,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     // The reader adopts a newer manifest at a phase commit. Its prior answer still has old
     // row metadata, while the newly taken RequestTable snapshot can no longer read the payload.
     assert!(snapshot.get(&blaze_cas::Key(head.0)).expect("old snapshot remains readable").is_some());
-    let mut store = CommandStore::new(&cx, &reader, false, 0, None, clock.clone(), &err, erased.handle()).expect("reader");
+    let mut store = CommandStore::new(&cx, &reader, false, 0, clock.clone(), &err, erased.handle()).expect("reader");
     let marker = b"reader phase commit after eviction";
     store.put(&cx, blaze_drive::key::content_key(marker), marker).expect("phase put");
     reader.commit().expect("reader adopts the GC manifest");
@@ -390,7 +390,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     tape.reach(GcPoint::CurrentHeadRead);
 
     // Restore both facts-bearing records so the missing scope is the only possible refusal.
-    let mut store = CommandStore::new(&cx, &reader, false, 0, None, clock.clone(), &err, erased.handle()).expect("retry writer");
+    let mut store = CommandStore::new(&cx, &reader, false, 0, clock.clone(), &err, erased.handle()).expect("retry writer");
     store.put(&cx, head, signature_bytes).map_err(|error| put_failure("rebuild signature", error))?;
     let check = old.tasks[2].0;
     let body_bytes = blaze_drive::record::write_plain(check, check.subject, body.0, &[], &test_run_facts(alloc), alloc.into());
@@ -514,7 +514,7 @@ fn unit_graph_gc_history(tape: &Tape, plant: UnitGraphPlant) -> Result<(), Broke
         .expect("journal");
     let lines = crate::engine_lines::Lines::new_in(alloc).record();
     let save = |lent: &CommandLent, name, kept: &Kept<'_>| {
-        let mut store = CommandStore::new(&cx, lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("writer");
+        let mut store = CommandStore::new(&cx, lent, false, 0, clock.clone(), &err, erased.handle()).expect("writer");
         save_edit(&cx, &mut store, lent, name, toolchain, target, &tools, kept,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
             (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
@@ -530,7 +530,7 @@ fn unit_graph_gc_history(tape: &Tape, plant: UnitGraphPlant) -> Result<(), Broke
     let cert_a = {
         let writer = open(10);
         writer.release_lease();
-        let mut store = CommandStore::new(&cx, &writer, false, 0, None, clock.clone(), &err, erased.handle()).expect("writer");
+        let mut store = CommandStore::new(&cx, &writer, false, 0, clock.clone(), &err, erased.handle()).expect("writer");
         let bytes_a = blaze_drive::record::write_plain(graph_name, graph_name.subject, graph_a_key.0, &[], &[], alloc.into());
         let bytes_a = bytes_a.try_as_slice().map_err(encode_failure)?;
         store.put(&cx, graph_a_key, bytes_a).map_err(|error| put_failure("put unit graph a", error))?;
@@ -613,7 +613,7 @@ fn unit_graph_gc_history(tape: &Tape, plant: UnitGraphPlant) -> Result<(), Broke
     let (ptr_b_key, root_b_key) = {
         let writer_b = open(13);
         writer_b.release_lease();
-        let mut store = CommandStore::new(&cx, &writer_b, false, 0, None, clock.clone(), &err, erased.handle()).expect("writer b");
+        let mut store = CommandStore::new(&cx, &writer_b, false, 0, clock.clone(), &err, erased.handle()).expect("writer b");
         let bytes_b = blaze_drive::record::write_plain(graph_name, graph_name.subject, graph_b_key.0, &[], &[], alloc.into());
         let bytes_b = bytes_b.try_as_slice().map_err(encode_failure)?;
         store.put(&cx, graph_b_key, bytes_b).map_err(|error| put_failure("put unit graph b", error))?;

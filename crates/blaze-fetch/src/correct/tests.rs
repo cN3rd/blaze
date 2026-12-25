@@ -3,7 +3,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_lex::Cpu;
 use blaze_own::Alloc;
-use blaze_semver::Version;
+use semver::Version;
 
 use super::{Refused, Row, TABLE, Table, Text};
 
@@ -31,9 +31,9 @@ fn syn_file<'t>(path: &str) -> Option<&'t [u8]> {
 }
 
 fn sha256_hex(bytes: &[u8]) -> std::string::String {
-    let mut hasher = blaze_sha256::Sha256::new();
-    hasher.update(bytes);
-    hasher.finish().iter().map(|b| std::format!("{b:02x}")).collect()
+    let mut hasher = sha2::Sha256::default();
+    sha2::Digest::update(&mut hasher, bytes);
+    sha2::Digest::finalize(hasher).iter().map(|b| std::format!("{b:02x}")).collect()
 }
 
 /// turso's quickcheck_macros 1.0.0 (2026-11-21): E0599 "no method named `parse`" on
@@ -167,9 +167,9 @@ fn file<'t>(path: &str) -> Option<&'t [u8]> {
 #[test]
 fn synstructure_seven_sites() {
     let table = table();
-    let version: Version<Alloc<'static>> = Version::parse_in("0.13.2", blaze_semver::Limits::CARGO, blaze_own::testing::heap().alloc()).unwrap();
+    let version: Version = Version::parse("0.13.2").unwrap();
     let row = table.find("synstructure", &version).expect("the row applies to synstructure 0.13.2");
-    assert!(table.find("synstructure", &Version::parse_in("0.12.6", blaze_semver::Limits::CARGO, blaze_own::testing::heap().alloc()).unwrap()).is_none());
+    assert!(table.find("synstructure", &Version::parse("0.12.6").unwrap()).is_none());
     assert!(table.find_text("synstructure", "0.14.0").is_some());
     assert!(table.find_text("synstructure", "0.15.0").is_none());
     assert!(table.find_text("syn", "0.13.2").is_none());

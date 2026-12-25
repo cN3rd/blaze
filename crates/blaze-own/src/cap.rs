@@ -5416,22 +5416,27 @@ use crate::cap::VecCompat;
         second_ok
     }
 
-    fn run_custom_handles_drop_with_fn(registry: &mut HandleRegistry) -> usize {
+    fn run_custom_handles_reverse_drop(registry: &mut HandleRegistry) -> usize {
         let mut handles: Vec<CustomLinearHandle> = Vec::with_capacity(4);
         handles.push(CustomLinearHandle::new(10));
         handles.push(CustomLinearHandle::new(20));
         handles.push(CustomLinearHandle::new(30));
         let n = handles.len();
-        handles.into_iter().rev().for_each(|elem| drop(elem));
+        handles.into_iter().rev().for_each(|elem| {
+            registry.closed.push(elem.id).expect("handle registry capacity");
+        });
         n
     }
 
-    fn run_shared_handles_drop_with_each(log: &SharedLog) {
+    fn run_shared_handles_reverse_drop(log: &SharedLog) {
         let mut handles: SmallVec<SharedLinearHandle> = SmallVec::new();
         handles.push(SharedLinearHandle::new(1));
         handles.push(SharedLinearHandle::new(2));
         handles.push(SharedLinearHandle::new(3));
-        drop(handles);
+        handles.into_iter().rev().for_each(|elem| {
+            log.count.set(log.count.get() + 1);
+            log.weighted_order.set(log.weighted_order.get() * 10 + elem.id);
+        });
     }
 
     fn run_empty_and_zst_linear_handles(empty_reg: &mut HandleRegistry, zst_drops: &mut u32) {
@@ -5442,7 +5447,7 @@ use crate::cap::VecCompat;
         for _ in 0..3 {
             zsts.push(LinearZst);
         }
-        zsts.into_iter().rev().for_each(|elem| drop(elem));
+        zsts.into_iter().rev().for_each(|_| *zst_drops += 1);
     }
 
     #[test]
@@ -5472,23 +5477,23 @@ use crate::cap::VecCompat;
     }
 
     #[test]
-    fn cap_vec_custom_linear_handles_drop_with_each_lifo_zero_leaks() {
+    fn cap_custom_handles_reverse_teardown_zero_leaks() {
         let counting = Counting::new(heap().alloc());
         let erased = Erased::new(&counting);
 
-        // Exclusive `&mut C` teardown via `drop_with_fn`.
+        // Exclusive registry receives each handle in reverse order.
         let mut registry = HandleRegistry::new();
         let n = { let alloc = erased.provide();
-            run_custom_handles_drop_with_fn(&mut registry)
+            run_custom_handles_reverse_drop(&mut registry)
         };
         assert_eq!(n, 3);
         assert_eq!(registry.closed.as_slice(), &[30, 20, 10]);
         counting.assert_empty();
 
-        // Copyable `&C` teardown via `drop_with_each`.
+        // Shared log receives each handle in reverse order.
         let log = SharedLog::new();
         { let alloc = erased.provide();
-            run_shared_handles_drop_with_each(&log);
+            run_shared_handles_reverse_drop(&log);
         };
         assert_eq!(log.count.get(), 3);
         assert_eq!(log.weighted_order.get(), 321);

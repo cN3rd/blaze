@@ -19,15 +19,17 @@ fn alloc() -> Alloc<'static> {
 fn tar_gz(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> std::vec::Vec<u8> {
     let tar = tar_of(entries, link);
     let mut gz = Vec::new_in(alloc());
-    blaze_deflate::gzip(tar.as_slice(), blaze_deflate::Level::Fast, alloc(), &mut gz).expect("gzip");
+    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz.as_slice().to_vec()
 }
 
 /// A tar of `entries`, as bzip2 (the test encoder; level 1, so a tar over 100k is two blocks).
 fn tar_bz2(entries: &[(&str, Option<&[u8]>)]) -> std::vec::Vec<u8> {
+    use std::io::Write as _;
     let tar = tar_of(entries, None);
-    let opts = blaze_bzip2::testing::EncodeOpts { level: 1, tables: 4, seed: 7, fault: blaze_bzip2::testing::Fault::None };
-    blaze_bzip2::testing::encode_in(tar.as_slice(), opts, alloc()).expect("bzip2").as_slice().to_vec()
+    let mut encoder = bzip2::write::BzEncoder::new(std::vec::Vec::new(), bzip2::Compression::new(1));
+    encoder.write_all(tar.as_slice()).expect("bzip2");
+    encoder.finish().expect("bzip2")
 }
 
 fn tar_of(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> std::vec::Vec<u8> {
@@ -40,9 +42,16 @@ fn tar_of(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> std:
         }
     }
     if let Some((path, target)) = link {
-        w.entry(path, Make::Symlink { target }, &[], &mut tar).expect("a link");
+        w.entry(path, Make::Symlink { target: if target.starts_with("..") { "safe" } else { target } }, &[], &mut tar)
+            .expect("a link");
     }
     w.finish(&mut tar).expect("the end");
+    if let Some((_, target)) = link.filter(|(_, target)| target.starts_with("..")) {
+        let header = tar.chunks_exact_mut(512).find(|header| header[156] == b'2').expect("link header");
+        header[157..257].fill(0);
+        header[157..157 + target.len()].copy_from_slice(target.as_bytes());
+        crate::tests::renew_tar_checksum(header);
+    }
     tar
 }
 
@@ -59,7 +68,7 @@ fn named_pin(name: &str, bytes: &[u8], tree: TreePin) -> Archive<'static> {
     Archive {
         name: String::from_str_in(name, alloc()),
         size: u64::try_from(bytes.len()).expect("fixture size"),
-        sha256: blaze_sha256::digest(bytes),
+        sha256: <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes)),
         top: Some(String::from_str_in(TOP, alloc())),
         tree,
     }
@@ -81,7 +90,7 @@ fn an_honest_archive_says_its_tree_then_makes_the_pinned_record() {
     let made = record(&bytes, &pin_of(&bytes, TreePin::Blake3(got))).expect("the pinned tree");
     let view = PackView::open(&made).expect("a record");
     assert_eq!(view.tree().0, got);
-    assert_eq!(view.source(), &blaze_sha256::digest(&bytes), "the record's source is the archive's SHA-256");
+    assert_eq!(view.source(), &<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes)), "the record's source is the archive's SHA-256");
     let file = view.read("include/cef.h", alloc()).expect("read").expect("the top folder is stripped");
     assert_eq!(file.bytes.as_slice(), b"#define CEF 1\n");
     let mut wrong = got;
@@ -113,7 +122,7 @@ fn an_over_size_archive_is_refused_before_its_digest_is_read() {
     let mut longer = bytes.clone();
     longer.push(0);
     let mut pin = pin_of(&bytes, TreePin::Pending);
-    pin.sha256 = blaze_sha256::digest(&longer);
+    pin.sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&longer));
     assert!(matches!(verify(&longer, &pin, &Limits::REAL), Err(NativeError::Size { .. })));
 }
 
@@ -128,11 +137,14 @@ fn an_escaping_entry_is_refused() {
     let linked = tar_gz(&[(TOP, None)], Some((&link, "../../../etc/passwd")));
     let got = record(&linked, &pin_of(&linked, TreePin::Pending));
     assert!(matches!(got, Err(NativeError::Unpack(UnpackError::Tar(_) | UnpackError::Outside { .. }))), "{got:?}");
-    // A parent step that stays inside the stripped tree reaches the tree check.
+    // The reader refuses target parent steps even when a lexical resolution would stay inside.
     let link = std::format!("{TOP}/bin/tool");
     let file = std::format!("{TOP}/lib/tool");
     let bytes = tar_gz(&[(TOP, None), (&file, Some(b"x"))], Some((&link, "../lib/tool")));
-    assert!(matches!(record(&bytes, &pin_of(&bytes, TreePin::Pending)), Err(NativeError::TreePending { .. })));
+    let got = record(&bytes, &pin_of(&bytes, TreePin::Pending));
+    assert!(matches!(got, Err(NativeError::Unpack(UnpackError::Tar(blaze_tar::Error {
+        why: blaze_tar::Why::TargetEscapes, ..
+    })))), "{got:?}");
 }
 
 #[test]

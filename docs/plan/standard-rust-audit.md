@@ -34,7 +34,7 @@ paths; confirm each before gating it:
 | `blaze-ecs` | 23k | `blaze-cli → blaze-std → blaze-ecs` | make bstd's ECS battery an optional feature |
 | `blaze-algebra`, `blaze-math`, `blaze-units` | 9k, 4k, 1k | `blaze-cli → blaze-std → …` | optional bstd features |
 | `blaze-pqc` | 18k | `blaze-cli → blaze-remote → blaze-pqc` | replace with `ml-kem`/`ml-dsa` (Phase 3), or a remote-cache feature |
-| `blaze-parquet`, `blaze-columns` | 8k, 8k | `blaze-cli → blaze-causal → …` | feature-gate the causal profiler's export |
+| `parquet`, `blaze-columns` | upstream, 8k | `blaze-cli → blaze-causal → …` | feature-gate the causal profiler's export |
 
 ## Not reached by the product binaries
 

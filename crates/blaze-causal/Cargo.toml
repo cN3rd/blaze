@@ -1,6 +1,6 @@
 [package]
 name = "blaze-causal"
-description = "Causal rebuild provenance (\"why it rebuilt\"), O(E) causal-forest attribution, DuckDB-queryable Parquet persistence via blaze-parquet, and LLM-first blaze-tab queries; `no_std`, zero-unsafe, sans-IO"
+description = "Causal rebuild provenance (\"why it rebuilt\"), O(E) causal-forest attribution, DuckDB-queryable Parquet persistence via parquet, and LLM-first blaze-tab queries"
 publish = false
 
 version.workspace = true
@@ -14,16 +14,17 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-# Columnar batches written to and read from Parquet.
-blaze-columns.workspace = true
 # Format-neutral values formatted into compact blaze-tab tables.
 blaze-data.workspace = true
 # Explicit integer widen/narrow conversions without `as` casts.
 blaze-int.workspace = true
 # Explicit-allocator containers (`Vec`, `String`, `BTreeMap`, `Alloc`, `planted`).
 blaze-own.workspace = true
-# Zero-3p Parquet writer and reader (`Compression::HOT` for fast incremental writes).
-blaze-parquet.workspace = true
+# Apache Parquet writer and reader with Arrow column batches.
+parquet.workspace = true
+arrow-array.workspace = true
+arrow-schema.workspace = true
+bytes.workspace = true
 # LLM-first tabular text renderer.
 blaze-tab.workspace = true
 

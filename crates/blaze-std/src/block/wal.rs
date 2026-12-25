@@ -11,7 +11,7 @@
 //! | `4..8` | 4 | `flags`: `u32` (0) |
 //! | `8..16` | 8 | `seq`: `u64` (strictly monotonic, starting at `1`) |
 //! | `16..20` | 4 | `len`: `u32` (payload length in bytes) |
-//! | `20..24` | 4 | `crc32`: `u32` (IEEE CRC-32 via `blaze_deflate::Crc32` over `hdr[0..20] \|\| payload`) |
+//! | `20..24` | 4 | `crc32`: `u32` (IEEE CRC-32 via `crc32fast::Hasher` over `hdr[0..20] \|\| payload`) |
 //! | `24..24+align8(len)` | `align8(len)` | `payload` followed by 0..7 zero padding bytes |
 //!
 //! # Recovery & compaction
@@ -31,7 +31,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_core::planted::{NoPlant, Planted};
-use blaze_deflate::Crc32;
+use crc32fast::Hasher as Crc32;
 use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::Vec};
 
 use super::io::{BlockIo, PAGE_BYTES, PageBuf, StoragePlant, core_error};
@@ -63,7 +63,7 @@ fn record_crc32(header_prefix: &[u8; 20], payload: &[u8]) -> u32 {
     let mut crc = Crc32::new();
     crc.update(header_prefix);
     crc.update(payload);
-    crc.finish()
+    crc.finalize()
 }
 
 /// Geometry of a ring WAL region on a [`BlockIo`] device.

@@ -5,7 +5,6 @@
 //! with an authority also has its [`Url::origin`] and its [`Url::target`], which is what an
 //! HTTP request needs.
 //!
-//! The types are blaze-url's, their one home (a leaf `no_std` crate that blaze-http's client
-//! asks by too), here under bstd's names.
+//! Shared with blaze-http from the checked URL parser in blaze-core.
 
-pub use blaze_url::url::{Origin, Scheme, Url, UrlError, UrlWhy};
+pub use blaze_core::url::{Origin, Scheme, Url, UrlError, UrlWhy};

@@ -401,7 +401,7 @@ fn set_up<'e, 'w>(
         }
         TargetSdk::PinnedDarwin(apple_sdk, snapshot) => {
             let id_key = apple_sdk.identity().key();
-            let sha256 = blaze_sha256::digest(&id_key);
+            let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&id_key));
             let verified = blaze_build_script::toolchain::verify_pinned_sysroot(
                 target.as_str(),
                 apple_sdk.folder(),

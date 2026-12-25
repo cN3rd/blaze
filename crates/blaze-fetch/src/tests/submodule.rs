@@ -2,7 +2,7 @@
 //! URL resolved against the superproject's and held to the plan's URL rule, each a unit of the
 //! commit its gitlink pins.
 
-use blaze_git_fetch::Oid;
+use crate::Oid;
 
 use crate::pack::{Builder, Kind, Limits, Mode, PackView};
 use crate::plan::Unit;

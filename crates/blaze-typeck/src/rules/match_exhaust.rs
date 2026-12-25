@@ -888,10 +888,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             regex_arms.as_slice(),
             has_wildcard,
             RegexDfaLimits::SHIPPED,
-            self.alloc,
         ) {
             Ok(report) => {
-                for dead in report.dead_arms.as_slice() {
+                for dead in &report.dead_arms {
                     if let Some(&pat_id) = regex_pats.get(dead.arm_index) {
                         let about = match &dead.witness {
                             Some(w) => About::found_named(scr_ty, Name::of(w.as_str())),
@@ -915,21 +914,19 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         .map_or(At::Expr(match_expr), At::Pat)
                 };
                 let (at, says) = match err.kind {
-                    RegexDfaErrorKind::Parse { arm, .. } => (
+                    RegexDfaErrorKind::Parse { arm } => (
                         arm_at(Some(arm)),
                         "invalid or non-regular `re\"...\"` pattern (backreferences and lookaround are not regular)",
                     ),
-                    RegexDfaErrorKind::UnsupportedAnchor { arm, .. } => (
+                    RegexDfaErrorKind::UnsupportedAnchor { arm } => (
                         arm_at(Some(arm)),
                         "unsupported anchor in full-string `re\"...\"` pattern",
                     ),
-                    RegexDfaErrorKind::NfaStateBudgetExceeded { .. }
-                    | RegexDfaErrorKind::DfaStateBudgetExceeded { .. }
-                    | RegexDfaErrorKind::TooManyMinterms { .. }
-                    | RegexDfaErrorKind::TooManyArms { .. } => {
+                    RegexDfaErrorKind::NfaStateBudgetExceeded
+                    | RegexDfaErrorKind::DfaStateBudgetExceeded
+                    | RegexDfaErrorKind::TooManyArms => {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    RegexDfaErrorKind::Alloc(cause) => return Err(table_alloc(cause).into()),
                 };
                 self.diag(
                     DiagCode::InvalidRegexPattern,
@@ -943,16 +940,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     #[cfg(feature = "regex")]
     fn nested_regex_exhaustive(&self, arms: &[RegexArm<'_>], wild: bool) -> Result<bool, Stop> {
-        match check_regex_match(arms, wild, RegexDfaLimits::SHIPPED, self.alloc) {
+        match check_regex_match(arms, wild, RegexDfaLimits::SHIPPED) {
             Ok(report) => Ok(report.exhaustive),
             Err(err) => match err.kind {
                 // pat_rule already diagnoses invalid regexes at their pattern sites.
                 RegexDfaErrorKind::Parse { .. } | RegexDfaErrorKind::UnsupportedAnchor { .. } => Ok(false),
-                RegexDfaErrorKind::Alloc(cause) => Err(table_alloc(cause).into()),
-                RegexDfaErrorKind::NfaStateBudgetExceeded { .. }
-                | RegexDfaErrorKind::DfaStateBudgetExceeded { .. }
-                | RegexDfaErrorKind::TooManyMinterms { .. }
-                | RegexDfaErrorKind::TooManyArms { .. } => Err(CheckError::Limit(Limit::Steps).into()),
+                RegexDfaErrorKind::NfaStateBudgetExceeded
+                | RegexDfaErrorKind::DfaStateBudgetExceeded
+                | RegexDfaErrorKind::TooManyArms => Err(CheckError::Limit(Limit::Steps).into()),
             },
         }
     }

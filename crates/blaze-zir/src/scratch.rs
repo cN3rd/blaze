@@ -40,9 +40,21 @@ pub(crate) fn try_append<E>(
     out: &mut String, append: impl FnOnce(&mut String) -> Result<(), E>,
 ) -> Result<(), E> {
     let prefix = out.len();
-    let mut rollback = out;
-    append(&mut *rollback)?;
-    rollback;
+    struct Rollback<'a> {
+        out: &'a mut String,
+        prefix: usize,
+        committed: bool,
+    }
+    impl Drop for Rollback<'_> {
+        fn drop(&mut self) {
+            if !self.committed {
+                self.out.truncate(self.prefix);
+            }
+        }
+    }
+    let mut rollback = Rollback { out, prefix, committed: false };
+    append(rollback.out)?;
+    rollback.committed = true;
     Ok(())
 }
 

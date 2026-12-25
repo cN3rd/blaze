@@ -850,14 +850,6 @@ impl Grant for crate::device::Notify {
     }
 }
 
-impl Grant for crate::gpu::Gpu {
-    const KIND: Kind = Kind::Whole("gpu");
-
-    fn grant(from: &Granting<'_>) -> Result<Self, Want> {
-        from.whole(Self::KIND)?.need_gpu().map_err(Want::NotOffered)
-    }
-}
-
 /// `hermetic: Hermetic` (D177): the one way a program runs another hermetically, a whole
 /// capability by machine ([`BY_MACHINE`]), made from the host's spawner and the run's clock and
 /// handed on as the narrower authority: it starts a child only under a plan's confinement. A
@@ -873,15 +865,6 @@ impl Grant for crate::procs::hermetic::Hermetic {
     }
 }
 
-// Requests, behind bstd's `net` feature.
-#[cfg(feature = "requests")]
-impl Grant for crate::requests::Http {
-    const KIND: Kind = Kind::Whole("http");
-
-    fn grant(from: &Granting<'_>) -> Result<Self, Want> {
-        from.whole(Self::KIND)?.need_http().map_err(Want::NotOffered)
-    }
-}
 
 /// The launcher's state while it fills `main`'s parameters: the spec, the worlds and the
 /// manifest each parameter is made from. [`Given::checking`] (made.rs) checks each parameter by

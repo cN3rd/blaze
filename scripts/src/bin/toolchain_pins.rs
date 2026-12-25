@@ -100,7 +100,7 @@ fn push_line(buf: &mut String, line: &str) {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(&blaze_sha256::digest(bytes)).to_string()
+    blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string()
 }
 
 /// Validates and returns the `nightly-YYYY-MM-DD` name from `pins/toolchain` text.

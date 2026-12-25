@@ -9,7 +9,7 @@
 //! old `SymlinkNotBuilt` refusal) the first fails with that refusal at its `unwrap`.
 
 use crate::tests::Required;
-use blaze_git_fetch::{Kind, Oid, oid_of};
+use crate::git_store::{Kind, Oid, oid_of};
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use crate::git::{FileKind, FileStat, GitFiles, LinkUnread, Refused};
@@ -90,7 +90,7 @@ impl<'a> Served<'a> {
         index.extend_from_slice(&u32::try_from(root_line.len() + TREE.0.len()).required("Git fixture u32").to_be_bytes());
         index.extend_from_slice(root_line);
         index.extend_from_slice(&TREE.0);
-        let sum = blaze_sha1::digest(&index);
+        let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(index.as_slice()));
         index.extend_from_slice(&sum);
         Served { index, nodes, ino_shift }
     }

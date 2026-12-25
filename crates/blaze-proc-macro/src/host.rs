@@ -517,7 +517,7 @@ pub(crate) fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, 
 
 /// Hash each write in order without buffering the settings.
 #[derive(Default)]
-struct Bytes(blaze_sha256::Sha256);
+struct Bytes(crate::Sha256);
 
 impl core::hash::Hasher for Bytes {
     fn finish(&self) -> u64 {
@@ -793,7 +793,7 @@ impl Runtime {
 
         // Stream the library file once to verify its SHA-256 against `module.wasm_sha256` before
         // handing it to `dlopen` (Trust rule: never execute unverified bytes).
-        let mut hasher = blaze_sha256::Sha256::new();
+        let mut hasher = crate::Sha256::new();
         let mut buf = [0u8; 64 * 1024];
         loop {
             match file.read(&mut buf) {

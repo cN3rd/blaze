@@ -15,7 +15,7 @@
 #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
-use blaze_git_fetch::Oid;
+use crate::Oid;
 use blaze_own::{Alloc, DropWith, FixedString, LinearGuard, cap::Vec as CapVec};
 use blaze_text::{Put, Show, Writes as _};
 

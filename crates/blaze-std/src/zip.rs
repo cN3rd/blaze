@@ -1,7 +1,7 @@
 //! Pure `#![no_std]`, strictly bounded PKZIP archive reader and writer (Store and raw Deflate).
 //!
 //! - Supports PKZIP APPNOTE compression methods Store (`0`) and raw Deflate (`8`, via
-//!   `blaze_deflate`), with IEEE CRC-32 (`crate::digest::Crc32`) verification on every read.
+//!   `flate2`), with IEEE CRC-32 (`crate::digest::Crc32`) verification on every read.
 //! - Rejects Zip64 archives, multi-disk archives, encrypted entries, unsupported compression
 //!   methods, invalid UTF-8 entry names, and zip-slip paths (leading `/`, `..` or `.` segments,
 //!   `\`, NUL bytes, drive prefixes, or empty segments) with typed [`ZipError`] values.
@@ -9,7 +9,7 @@
 //!   bytes (both declared and actual inflated bytes against zip bombs), and total uncompressed
 //!   archive bytes.
 //! - Deterministic output from [`ZipWriter`]: fixed DOS timestamp (`1980-01-01 00:00:00`),
-//!   UTF-8 language encoding flag (`0x0800`), and deterministic `blaze_deflate`.
+//!   UTF-8 language encoding flag (`0x0800`), and deterministic `flate2` at a pinned level.
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero panicking slice indexes, and
 //!   zero recursion.
 
@@ -17,7 +17,8 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_deflate::{DeflateError, Level, Limits as InflateLimits, MAX_RATIO, Why as InflateWhy};
+use flate2::Compression as Level;
+use std::io::{Read as _, Write as _};
 use blaze_own::{AllocFailure, Vec};
 
 use crate::digest::Crc32;
@@ -147,9 +148,9 @@ pub enum ZipError {
     /// Payload uncompressed or compressed size did not match the archive header.
     SizeMismatch { expected: usize, found: usize },
     /// Raw DEFLATE stream decompression failed.
-    Decompress(blaze_deflate::Error),
+    Decompress(std::io::ErrorKind),
     /// Raw DEFLATE stream compression failed.
-    Compress(DeflateError),
+    Compress(std::io::ErrorKind),
     /// Memory allocation failed.
     Alloc(AllocFailure),
 }
@@ -536,19 +537,24 @@ impl<'a, A: Allocator> ZipReader<'a, A> {
             Compression::Deflate => {
                 let mut out =
                     Vec::try_with_capacity_in(expected_uncomp, alloc).map_err(blaze_own::AllocFailure::from).map_err(ZipError::Alloc)?;
-                let inflate_limits = InflateLimits {
-                    most_out: u64::try_from(self.limits.most_entry_bytes).unwrap_or(u64::MAX),
-                    most_ratio: MAX_RATIO,
-                    most_header: 0,
-                };
-                blaze_deflate::inflate(payload, inflate_limits, alloc, &mut out)
-                    .map_err(|err| map_inflate_err(err, self.limits.most_entry_bytes))?;
-                if out.len() != expected_uncomp {
+                let most = self.limits.most_entry_bytes.min(payload.len().saturating_mul(1032).saturating_add(4096));
+                let mut decoder = flate2::bufread::DeflateDecoder::new(payload);
+                let mut inflated = std::vec::Vec::new();
+                decoder.by_ref().take(u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1))
+                    .read_to_end(&mut inflated).map_err(|error| ZipError::Decompress(error.kind()))?;
+                if inflated.len() > most {
+                    return Err(ZipError::EntryTooLarge { bytes: inflated.len(), limit: most });
+                }
+                if !decoder.into_inner().is_empty() {
+                    return Err(ZipError::Decompress(std::io::ErrorKind::InvalidData));
+                }
+                if inflated.len() != expected_uncomp {
                     return Err(ZipError::SizeMismatch {
                         expected: expected_uncomp,
-                        found: out.len(),
+                        found: inflated.len(),
                     });
                 }
+                out.try_extend_from_slice(&inflated).map_err(ZipError::Alloc)?;
                 out
             }
         };
@@ -556,7 +562,7 @@ impl<'a, A: Allocator> ZipReader<'a, A> {
         if !plant_skip_crc {
             let mut hasher = Crc32::new();
             hasher.update(out.as_slice());
-            let computed = hasher.finish();
+            let computed = hasher.finalize();
             if computed != entry.meta.crc32 {
                 return Err(ZipError::CrcMismatch {
                     expected: entry.meta.crc32,
@@ -695,14 +701,15 @@ impl<A: Allocator + Copy> ZipWriter<A> {
 
         let mut hasher = Crc32::new();
         hasher.update(data);
-        let crc32 = hasher.finish();
+        let crc32 = hasher.finalize();
 
-        let mut deflated = Vec::new_in(self.alloc);
+        let mut deflated = std::vec::Vec::new();
         let payload: &[u8] = match compression {
             Compression::Store => data,
             Compression::Deflate => {
-                blaze_deflate::deflate(data, Level::Default, self.alloc, &mut deflated)
-                    .map_err(map_deflate_err)?;
+                let mut encoder = flate2::write::DeflateEncoder::new(std::vec::Vec::new(), Level::default());
+                encoder.write_all(data).map_err(|error| ZipError::Compress(error.kind()))?;
+                deflated = encoder.finish().map_err(|error| ZipError::Compress(error.kind()))?;
                 deflated.as_slice()
             }
         };
@@ -907,46 +914,6 @@ fn write_u16_le<A: Allocator>(buf: &mut Vec<u8, A>, val: u16) -> Result<(), ZipE
 
 fn write_u32_le<A: Allocator>(buf: &mut Vec<u8, A>, val: u32) -> Result<(), ZipError> {
     buf.try_extend_from_slice(&val.to_le_bytes()).map_err(ZipError::Alloc)
-}
-
-fn map_deflate_err(err: DeflateError) -> ZipError {
-    match err {
-        DeflateError::Alloc(failure) => ZipError::Alloc(failure),
-        DeflateError::Finished => ZipError::Compress(err),
-    }
-}
-
-fn map_inflate_err(err: blaze_deflate::Error, max_entry_bytes: usize) -> ZipError {
-    match err.why {
-        InflateWhy::OutputOver { .. } | InflateWhy::RatioOver { .. } => ZipError::EntryTooLarge {
-            bytes: max_entry_bytes.saturating_add(1),
-            limit: max_entry_bytes,
-        },
-        InflateWhy::Alloc(failure) => ZipError::Alloc(failure),
-        InflateWhy::BlockType
-        | InflateWhy::StoredLength { .. }
-        | InflateWhy::TooManyCodes { .. }
-        | InflateWhy::Oversubscribed(_)
-        | InflateWhy::Incomplete(_)
-        | InflateWhy::RepeatFirst
-        | InflateWhy::RepeatPastEnd
-        | InflateWhy::NoEndOfBlock
-        | InflateWhy::BadCode(_)
-        | InflateWhy::BadSymbol { .. }
-        | InflateWhy::TooFar { .. }
-        | InflateWhy::Truncated
-        | InflateWhy::AfterEnd { .. }
-        | InflateWhy::ZlibHeader { .. }
-        | InflateWhy::ZlibDictionary
-        | InflateWhy::Adler32 { .. }
-        | InflateWhy::GzipMagic { .. }
-        | InflateWhy::GzipMethod(_)
-        | InflateWhy::GzipFlags(_)
-        | InflateWhy::GzipHeaderOver { .. }
-        | InflateWhy::GzipHeaderCrc { .. }
-        | InflateWhy::Crc32 { .. }
-        | InflateWhy::Size { .. } => ZipError::Decompress(err),
-    }
 }
 
 #[cfg(test)]

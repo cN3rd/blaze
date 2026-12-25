@@ -2,7 +2,7 @@
 
 use blaze_own::cap::VecCompat;
 use crate::syntax::wide;
-use blaze_memchr::simd::for_each_newline;
+use blaze_lex::simd::for_each_newline;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 use parser::{LexedStr, OutlineStep, Step, SyntaxKind as K, Tokens, TopEntryPoint};
 

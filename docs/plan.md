@@ -93,8 +93,7 @@ chosen: publishing and fetching records with the same keys is built, and nothing
 around it. Trust is by verification: a sampled share of hits is
 recomputed and compared, and a crash simulation drives the real store through power cuts and
 failed syncs.
-Specs: [bottom](plan/design/bottom.md) (section 10), [store-next](plan/design/store-next.md),
-[remote-cache](remote-cache.md).
+Specs: [bottom](plan/design/bottom.md) (section 10), [store-next](plan/design/store-next.md).
 
 ### 6. One scheduler, one memory measure
 

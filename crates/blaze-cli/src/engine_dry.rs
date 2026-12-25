@@ -182,7 +182,7 @@ pub(crate) fn run(
     let max_store_bytes = crate::gc::budget_from_env(env)?;
     let opened = crate::store::open_for_command(cx, fs, host, rng, crate::store::HomeRoot::from_env(env)?, max_store_bytes, &root, located.at, phases.clock(), err, heap)?;
     let erased = blaze_own::Erased::new(frame);
-    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, None, phases.clock().clone(), err, erased.handle())?;
+    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), err, erased.handle())?;
     let request_mem = crate::engine_phase_mem::RequestMem::new()?;
     let alloc = request_mem.shared();
     let answer_root = crate::engine_answer::root_name(located.at, frame);

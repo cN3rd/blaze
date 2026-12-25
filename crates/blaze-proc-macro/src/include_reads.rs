@@ -82,7 +82,7 @@ impl ReadSet {
 
     /// Pass None only for a definite absence, never for an I/O or decoding failure.
     pub fn record(&mut self, scope: Scope, path: &str, bytes: Option<&[u8]>) -> io::Result<()> {
-        self.record_digest(scope, path, bytes.map(blaze_sha256::digest))
+        self.record_digest(scope, path, bytes.map(crate::sha256))
     }
 
     /// For readers that already hashed the bytes.
@@ -159,7 +159,7 @@ impl ReadSet {
     }
 
     pub fn digest(&self) -> [u8; 32] {
-        let mut hasher = blaze_sha256::Sha256::new();
+        let mut hasher = crate::Sha256::new();
         hasher.update(b"blaze compile-time include reads 1\0");
         self.encode(|part| { hasher.update(part); });
         hasher.finish()
@@ -167,7 +167,7 @@ impl ReadSet {
 
     /// Fold the portable read set into an existing module or script SHA-256 key.
     pub fn cache_key(&self, base: &[u8; 32]) -> [u8; 32] {
-        let mut hasher = blaze_sha256::Sha256::new();
+        let mut hasher = crate::Sha256::new();
         hasher.update(b"blaze native artifact with includes 1\0");
         hasher.update(base);
         hasher.update(&self.digest());
@@ -255,7 +255,7 @@ impl ReadSet {
 }
 
 fn hash(domain: &[u8], data: &[u8]) -> [u8; 32] {
-    let mut hasher = blaze_sha256::Sha256::new();
+    let mut hasher = crate::Sha256::new();
     hasher.update(domain);
     hasher.update(data);
     hasher.finish()
@@ -449,7 +449,7 @@ pub(crate) fn open_native(root: &File, path: &Path) -> io::Result<Option<File>> 
 pub(crate) fn digest_file(file: File, output: &mut impl Write) -> io::Result<[u8; 32]> {
     let before = file.metadata()?;
     let mut input = file.take(before.len().saturating_add(1));
-    let mut hash = blaze_sha256::Sha256::new();
+    let mut hash = crate::Sha256::new();
     let mut buffer = [0; 32 * 1024];
     loop {
         let n = input.read(&mut buffer)?;

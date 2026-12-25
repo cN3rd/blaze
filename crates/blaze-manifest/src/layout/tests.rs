@@ -1092,12 +1092,16 @@ alias = { workspace = true, optional = true, features = ["extra"] }
 }
 
 #[test]
-fn workspace_errors_distinguish_bad_exclusions_and_version_requirements() {
+fn workspace_errors_distinguish_bad_exclusions() {
     let bad_glob = Tree { files: &[("Cargo.toml", "[workspace]\nexclude = ['crates/[abc']\n")] };
     assert!(matches!(
         bad_glob.read(""),
         Err(LayoutError::Expected { key: "workspace.exclude", kind, .. }) if kind.contains("closing")
     ));
+}
+
+#[test]
+fn workspace_errors_distinguish_bad_version_requirements() {
     let bad_req = Tree {
         files: &[
             ("Cargo.toml", "[workspace]\n[package]\nname = 'app'\n[dependencies]\nx = { path = 'x', version = '01' }\n"),
@@ -1106,7 +1110,7 @@ fn workspace_errors_distinguish_bad_exclusions_and_version_requirements() {
     };
     assert!(matches!(
         bad_req.read(""),
-        Err(LayoutError::Expected { key: "version", kind, .. }) if kind.contains("leading zeros")
+        Err(LayoutError::Semver { key: "version", .. })
     ));
 }
 

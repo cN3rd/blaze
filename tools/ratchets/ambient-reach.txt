@@ -39,7 +39,6 @@ blaze-launch-rt	10	3	0	1	0	0
 blaze-launcher	3	31	0	6	1	0
 blaze-lex	1	2	0	1	0	0
 blaze-mem	2	4	0	0	0	0
-blaze-memchr	1	0	0	0	0	0
 blaze-new	0	1	0	0	0	0
 blaze-own	6	2	0	0	0	0
 blaze-proc-macro	19	20	0	4	6	0

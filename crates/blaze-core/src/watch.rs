@@ -51,7 +51,7 @@ use std::{
 
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_mem::Tag as MemTag;
-use blaze_own::{blaze_int::idx, cap};
+use blaze_own::{blaze_int::idx};
 use blaze_sys::{
     Errno, Fd, Path as SysPath, Timespec,
     linux::{self, AtFlags, EntryKind, InotifyFlags, InotifyMask, PollEvents, PollFd},
@@ -59,7 +59,7 @@ use blaze_sys::{
 };
 use std::alloc::Global;
 
-use crate::{Done, FileName, region_alloc::RegionAlloc, utf8::push_lossy};
+use crate::{Done, FileName, region_alloc::RegionVec, utf8::push_lossy};
 
 const MASK: InotifyMask = InotifyMask::CREATE
     .with(InotifyMask::DELETE)
@@ -631,24 +631,17 @@ pub(crate) struct Span {
 /// squeezes them out: [`Strings::keep`] each span still kept, [`Strings::squeeze`], then
 /// [`Strings::moved`] each span to where its name is now.
 pub(crate) struct Strings {
-    bytes: cap::VecIdx<u8, usize>,
-    storage: RegionAlloc,
+    bytes: RegionVec<u8>,
     holes: usize,
     /// Each name kept through a squeeze: where it started, its length, where it starts now.
     moves: Vec<(u32, u32, u32)>,
 }
 
-impl Drop for Strings {
-    fn drop(&mut self) {
-        self.storage.release(&mut self.bytes);
-    }
-}
-
 impl Strings {
     pub(crate) fn new() -> io::Result<Strings> {
-        let storage = RegionAlloc::for_array::<u8>(NAMES, MemTag::Io).map_err(io::Error::other)?;
+        let bytes = RegionVec::for_array(NAMES, MemTag::Io).map_err(io::Error::other)?;
         // alloc: none, an empty vector, grown by the first squeeze and reused.
-        Ok(Strings { bytes: cap::VecIdx::new(), storage, holes: 0, moves: Vec::new() })
+        Ok(Strings { bytes, holes: 0, moves: Vec::new() })
     }
 
     /// Reserve a whole record before appending either part. Inotify has no key.
@@ -659,16 +652,16 @@ impl Strings {
         let start = u32::try_from(self.bytes.len()).map_err(io::Error::other)?;
         let len = u32::try_from(bytes).map_err(io::Error::other)?;
         if !key.is_empty() {
-            self.storage.reserve(&mut self.bytes, bytes).map_err(io::Error::other)?;
-            self.storage.extend(&mut self.bytes, key).map_err(io::Error::other)?;
+            self.bytes.reserve(bytes).map_err(io::Error::other)?;
+            self.bytes.extend_from_slice(key).map_err(io::Error::other)?;
         }
-        self.storage.extend(&mut self.bytes, name).map_err(io::Error::other)?;
+        self.bytes.extend_from_slice(name).map_err(io::Error::other)?;
         Ok(Span { start, len })
     }
 
     pub(crate) fn bytes(&self, span: Span) -> &[u8] {
         let start = idx(span.start);
-        self.bytes.as_slice().get(start..start.saturating_add(idx(span.len))).unwrap_or_default()
+        self.bytes[..].get(start..start.saturating_add(idx(span.len))).unwrap_or_default()
     }
 
     /// The name at `span`, pushed as a `str`.

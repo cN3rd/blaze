@@ -609,7 +609,7 @@ impl<'r> VersionRow<'r> {
         self.view.text(self.at)
     }
 
-    /// The version as written (`vers`); it parses by `blaze_semver::Limits::CARGO`.
+    /// The version as written (`vers`); it parses by `semver::Limits::CARGO`.
     pub fn vers(&self) -> &'r str {
         self.view.text(self.at + 8)
     }
@@ -699,7 +699,7 @@ impl<'r> DepRow<'r> {
         self.view.opt_text(self.at + 8).unwrap_or_else(|| self.name_in_toml())
     }
 
-    /// The requirement as written (`req`); it parses by `blaze_semver::Limits::CARGO`.
+    /// The requirement as written (`req`); it parses by `semver::Limits::CARGO`.
     pub fn req(&self) -> &'r str {
         self.view.text(self.at + 16)
     }

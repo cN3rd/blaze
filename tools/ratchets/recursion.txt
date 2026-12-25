@@ -37,7 +37,6 @@ blaze-launcher	1
 blaze-lint	1
 blaze-lir	4
 blaze-mcp	1
-blaze-parquet	1
 blaze-proc-macro	2
 blaze-report	1
 blaze-script	7

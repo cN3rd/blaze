@@ -594,6 +594,13 @@ fn branded_cap_aligned_zsts_need_no_storage() {
 #[test]
 fn branded_cap_unwind_finishes_lifo_and_frees_both_layers() {
     struct Item(u32);
+    impl Drop for Item {
+        fn drop(&mut self) {
+            if self.0 == 2 {
+                panic!("mid-drain box teardown");
+            }
+        }
+    }
     let counting = Counting::new(TestHeap);
     let mut seen = StdVec::new();
     let panicked = catch_unwind(AssertUnwindSafe(|| {

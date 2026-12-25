@@ -28,15 +28,16 @@ blaze-meter.workspace = true
 # blaze-mem, so no new crate in the graph.
 blaze-own.workspace = true
 # The channel's queues (`chan`), and the queues the drivers hand work through.
-blaze-queue.workspace = true
+crossbeam-queue.workspace = true
 blaze-radix.workspace = true
 blaze-rng.workspace = true
 blaze-spin.workspace = true
 # `trust::pem`: the PEM bundles of the machine's TLS roots (portable; only reading the system's
 # store is per-OS).
-blaze-base64.workspace = true
+base64.workspace = true
 # FSEvents cookie folder (`blaze_paths::checkout::FSEVENTS`).
 blaze-paths.workspace = true
+url.workspace = true
 
 # The one home of system calls (docs/plan/design/sys.md): direct syscalls on Linux,
 # libSystem/Mach (`blaze_sys::macos::cold`) on macOS, and system DLL declarations

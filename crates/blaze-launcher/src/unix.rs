@@ -1938,8 +1938,6 @@ pub(crate) fn main() {
             run_viewer_daemon(shared);
         } else if first == "--open-explore" {
             ensure_viewer_and_open_explore();
-        } else if first == "bootstrap" {
-            crate::bootstrap::run_from_cli(shared);
         }
     }
     let side = match sidecar(&exe) {

@@ -497,12 +497,40 @@ impl<'b> AtomsBuilder {
         let old_ids = interned.len();
         let old_atoms = self.len();
         let old_text = self.text.len();
-        let mut pending = self;
-        for (at, token) in stream.tokens().iter().enumerate() {
-            let id = pending.intern_bytes(token.kind, stream.bytes_at(at))?;
-            interned.push(id);
+        struct Rollback<'a> {
+            builder: &'a mut AtomsBuilder,
+            ids: &'a mut CapVec<u32>,
+            old_atoms: usize,
+            old_text: usize,
+            old_ids: usize,
+            committed: bool,
         }
-        let _ = pending;
+        impl Drop for Rollback<'_> {
+            fn drop(&mut self) {
+                if self.committed {
+                    return;
+                }
+                let builder = &mut self.builder;
+                for &made in builder.made.iter().skip(self.old_atoms).rev() {
+                    let at = builder.text_of(made).and_then(|text| builder.slot(made.word, made.suffix_len, text));
+                    if let Some(slot) = at.and_then(|at| builder.slots.get_mut(at)) {
+                        *slot = 0;
+                    } else {
+                        builder.slots.clear();
+                        break;
+                    }
+                }
+                builder.made.truncate(self.old_atoms);
+                builder.text.truncate(self.old_text);
+                self.ids.truncate(self.old_ids);
+            }
+        }
+        let mut pending = Rollback { builder: self, ids: interned, old_atoms, old_text, old_ids, committed: false };
+        for (at, token) in stream.tokens().iter().enumerate() {
+            let id = pending.builder.intern_bytes(token.kind, stream.bytes_at(at))?;
+            pending.ids.push(id);
+        }
+        pending.committed = true;
         Ok(())
     }
 

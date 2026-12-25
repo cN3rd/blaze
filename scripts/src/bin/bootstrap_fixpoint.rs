@@ -12,6 +12,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use sha2::Digest as _;
 use std::{
     ffi::OsStr,
     fs::{self, File},
@@ -1859,12 +1860,12 @@ impl Pipeline<'_> {
         verifier.current_dir(self.tree).args(["run", "-q", "-p", "scripts", "--bin", "smoke", "--"])
             .arg(json::to_string(&verify));
         self.execute("smoke-verify", &mut verifier, home)?;
-        let mut hash = blaze_sha256::Sha256::new();
+        let mut hash = sha2::Sha256::default();
         file_chunks::visit(binary, |chunk| {
             hash.update(chunk);
             Ok(())
         })?;
-        let expected = Hex(&hash.finish()).to_string();
+        let expected = Hex(&<[u8; 32]>::from(sha2::Digest::finalize(hash))).to_string();
         let mut digests = quote.lines().filter_map(|line| line.strip_prefix("binary "));
         if digests.next() != Some(expected.as_str()) || digests.next().is_some() {
             return Err(format!("{}: expected exactly one binary SHA-256 {expected}", path.display()));

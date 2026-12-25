@@ -253,12 +253,6 @@ fn receive(stream: &UnixStream, timeout: Duration) -> io::Result<Frame> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Target {
-    Workspace,
-    Remote,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EnvKind {
     Compiler,
@@ -267,12 +261,10 @@ enum EnvKind {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Route {
-    target: Target,
     env_kind: EnvKind,
 }
 
-// Both peers classify the same command words. Only the parser can distinguish
-// a remote positional from e.g. an --origin value. Leave guest words untouched.
+// Both peers classify the same command words. Leave guest words untouched.
 fn route(argv: &[String]) -> io::Result<Option<Route>> {
     let env_kind = match argv.first().map(String::as_str) {
         Some("check" | "build") => EnvKind::Compiler,
@@ -282,7 +274,7 @@ fn route(argv: &[String]) -> io::Result<Option<Route>> {
     let end = argv.iter().position(|word| word == "--").unwrap_or(argv.len());
     let command = &argv[..end];
     if command.len() == 1 {
-        return Ok(Some(Route { target: Target::Workspace, env_kind }));
+        return Ok(Some(Route { env_kind }));
     }
     // Only a leading JSON object is a command spec. A --grants value can
     // itself be JSON and belongs to the ordinary flag parser.
@@ -321,17 +313,8 @@ fn route(argv: &[String]) -> io::Result<Option<Route>> {
     if flags.jit || (flags.subcommand == "run" && flags.dir.and_then(crate::pkg_picker::parse_tilde_query).is_some()) {
         return Ok(None);
     }
-    if flags.dir.map_or(false, blaze_fetch::remote_spec::is_any_remote_spec) {
-        use crate::grant_spec::{GrantsInput, classify_grants_input};
-        if flags.grants_specs.iter().any(|spec| !matches!(
-            classify_grants_input(spec), Ok(GrantsInput::FilePath(_) | GrantsInput::InlineJson(_))
-        )) {
-            return Ok(None);
-        }
-        return Ok(Some(Route { target: Target::Remote, env_kind }));
-    }
     Ok((flags.raw_grants.is_empty() && flags.grants_specs.is_empty())
-        .then_some(Route { target: Target::Workspace, env_kind }))
+        .then_some(Route { env_kind }))
 }
 
 struct Request {

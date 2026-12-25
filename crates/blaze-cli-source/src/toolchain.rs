@@ -34,9 +34,6 @@ pub trait ToolchainEnsureEnv {
     fn toolchain(&self) -> ToolchainId;
     fn target_triple(&self) -> &str;
     fn cargo_home(&self) -> Option<&str>;
-    fn cert_file(&self) -> Option<&str>;
-    fn cert_dir(&self) -> Option<&str>;
-    fn heap(&self) -> &'static blaze_own::Heap;
     fn clock(&self) -> &Clock;
     fn fs(&self) -> &Fs;
 }

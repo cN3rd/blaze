@@ -11,7 +11,6 @@ blaze-alloc-count	0	0	1	5	1
 blaze-answer	1	0	17	26	4
 blaze-api	2	9	4	4	38
 blaze-apple-sdk	6	0	9	14	20
-blaze-arrow-ipc	1	0	4	10	5
 blaze-ask	2	1	15	8	12
 blaze-audit	7	0	32	129	34
 blaze-base-tools	10	0	29	28	35
@@ -21,7 +20,6 @@ blaze-borrow	1	0	42	7	3
 blaze-build	26	1	181	150	105
 blaze-build-script	30	2	220	155	115
 blaze-bytes	1	2	0	2	11
-blaze-bzip2	1	0	12	0	5
 blaze-c	0	0	100	0	0
 blaze-c-front	3	0	44	26	12
 blaze-cad	0	0	126	63	0
@@ -105,12 +103,10 @@ blaze-manifest	11	3	26	45	55
 blaze-math	0	0	12	6	0
 blaze-mcp	0	2	0	0	7
 blaze-mem	12	23	39	55	141
-blaze-memchr	0	0	3	4	0
 blaze-meter	11	0	23	49	43
 blaze-native	7	2	46	22	31
 blaze-new	2	0	5	43	7
 blaze-own	24	73	42	76	420
-blaze-parquet	1	0	18	9	5
 blaze-paths	1	1	0	0	8
 blaze-pbr	0	0	14	0	0
 blaze-pg	16	2	33	82	57
@@ -132,7 +128,6 @@ blaze-scope	44	1	339	445	172
 blaze-screen	4	0	81	186	260
 blaze-script	6	2	41	243	26
 blaze-search	1	0	16	5	5
-blaze-semver	7	5	6	22	45
 blaze-sh	1	0	66	102	29
 blaze-shell	6	0	102	612	22
 blaze-shell-config	0	0	5	0	0
@@ -157,7 +152,6 @@ blaze-tab	5	3	9	15	30
 blaze-tar	5	1	17	22	21
 blaze-term-api	2	0	9	9	7
 blaze-text	0	0	14	25	9
-blaze-text-size	0	2	0	5	7
 blaze-tier	7	1	39	81	30
 blaze-tiling	0	0	13	0	0
 blaze-tokens	2	0	14	10	10

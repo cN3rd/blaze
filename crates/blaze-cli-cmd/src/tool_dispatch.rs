@@ -467,11 +467,6 @@ mod tests {
     #[test]
     fn maps_every_split_subcommand_and_leaves_core_commands_in_process() {
         assert_eq!(SiblingTool::from_subcommand("prove"), Some(SiblingTool::Prove));
-        assert_eq!(SiblingTool::from_subcommand("repl"), Some(SiblingTool::Repl));
-        assert_eq!(SiblingTool::from_subcommand("eval"), Some(SiblingTool::Repl));
-        assert_eq!(SiblingTool::from_subcommand("mcp"), Some(SiblingTool::Mcp));
-        assert_eq!(SiblingTool::from_subcommand("codemod"), Some(SiblingTool::Codemod));
-        assert_eq!(SiblingTool::from_subcommand("deploy"), Some(SiblingTool::Deploy));
 
         for core_cmd in ["check", "build", "run", "test", "gc", "self", "store", "why", "explain", "profile", "jit-exec", "rpc"] {
             assert_eq!(SiblingTool::from_subcommand(core_cmd), None, "`{core_cmd}` must remain in core blaze");

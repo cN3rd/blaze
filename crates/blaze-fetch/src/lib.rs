@@ -39,29 +39,22 @@
 
 
 extern crate alloc;
+extern crate std;
 
-pub mod attested;
 pub mod auth;
 pub mod correct;
 pub mod digest;
 pub mod drive;
 pub mod fetch;
-pub mod github;
 pub mod index;
 pub mod local;
 // A pinned native input's archive verified, unpacked and checked against its tree pin.
 pub mod native;
 pub mod machine;
 pub use blaze_pack::pack;
-pub mod p2p_swarm;
 pub mod peer;
 pub mod pkg_index;
 pub use blaze_pack::plan;
-pub mod delta_sync;
-pub mod remote_cas;
-pub mod remote_spec;
-pub mod shard_cas;
-pub mod stream_exec;
 pub mod submodule;
 pub mod tree;
 pub mod unpack;
@@ -93,11 +86,6 @@ pub enum Plant {
     /// A tar entry's size, as its header says it, is reserved before it is held to a limit
     /// (and the tar reader is given no limit of its own).
     SizeFromWire,
-    /// A git answer's commit is the first commit object of its pack, not the one whose id the
-    /// lock pins: the server's word taken.
-    CommitFromServer,
-    /// A git tree's submodule (`0o160000`) row is silently dropped while packing.
-    DropSubmodule,
     /// An authenticated registry `.crate` request omits the `Authorization` header.
     DropAuth,
 }
@@ -119,3 +107,6 @@ pub(crate) fn planted(plant: Plant) -> bool {
 pub(crate) fn planted(_plant: Plant) -> bool {
     false
 }
+
+/// A git object id: the SHA-1 a lock pins a git dependency's commit by.
+pub use blaze_ids::git_oid::Oid;

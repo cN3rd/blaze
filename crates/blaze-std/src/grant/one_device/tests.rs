@@ -8,7 +8,6 @@ use crate::{
     cx::Cx,
     device::{Camera, Notify},
     entry::{Status, launch_in},
-    gpu::Gpu,
     grant::{LaunchAlloc, Manifest, Param},
     hosted::Refused,
     io::{Io, Offers},
@@ -147,29 +146,6 @@ fn a_machine_without_the_device_refuses_it_by_name() {
     assert_eq!((status, said.as_str()), (Status(9), ""));
 }
 
-static GPU: Manifest = Manifest::new(&[Param::of::<Gpu>("gpu")]);
-
-fn takes_gpu(_cx: &Cx, gpu: Gpu) -> Status {
-    let _ = gpu;
-    Status(10)
-}
-
-/// A `Gpu` is granted whole, and the simulation has no device, so a granted `gpu`
-/// is refused by name there; with no grant the refusal says so instead (the control: the first
-/// refusal is the device's, not the grant's).
-/// Expected: `test grant::one_device::tests::a_gpu_is_granted_whole_and_the_simulation_has_none ... ok`.
-#[test]
-fn a_gpu_is_granted_whole_and_the_simulation_has_none() {
-    let a = alloc();
-    let body = || crate::main!(@launch_body takes_gpu; gpu: Gpu);
-    let (status, said) = launch(&GPU, Io::sim(1), &[("gpu", whole("gpu", None, a))], body());
-    assert_eq!(status, Status::REFUSED, "{said}");
-    assert!(said.contains("this host offers no `gpu`"), "{said}");
-    let (status, said) = launch(&GPU, Io::sim(1), &[], body());
-    assert_eq!(status, Status::REFUSED, "{said}");
-    assert!(said.contains("no grant"), "{said}");
-    assert_eq!(GPU.write(alloc()).as_str(), r#"{"params":[{"capability":"gpu","fills_itself":false,"kind":"whole","name":"gpu"}],"version":1}"#);
-}
 
 static NOTIFY: Manifest = Manifest::new(&[Param::of::<Notify>("notify"), Param::of::<AudioOut>("speaker")]);
 

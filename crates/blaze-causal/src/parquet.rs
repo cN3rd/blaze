@@ -1,18 +1,27 @@
-//! Denormalized zero-join Parquet serialization for [`CausalGraph`] via `blaze-parquet`.
+//! Denormalized zero-join Parquet serialization for [`CausalGraph`] via Apache Arrow.
 //!
-//! Writes all 25 canonical columns using [`Compression::HOT`] (encoded, uncompressed pages) so
-//! incremental builds persist 1,000-row causal graphs in well under a millisecond while remaining
-//! directly queryable by DuckDB (`read_parquet('causal.parquet')`) with zero joins.
+//! Writes all 25 canonical columns with uncompressed pages, directly queryable by DuckDB
+//! (`read_parquet('causal.parquet')`) with zero joins.
 
 use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_columns::{Batch, Column, ColumnError, Field, Scalar, Texts, Type, Values};
+use alloc::{string::String as StdString, sync::Arc, vec::Vec as StdVec};
+use arrow_array::{
+    Array, ArrayRef, BooleanArray, Int32Array, RecordBatch, RecordBatchOptions,
+    StringArray, UInt32Array, UInt64Array,
+};
+use arrow_schema::{DataType, Field as ArrowField, Schema};
+use bytes::Bytes;
+use parquet::{
+    arrow::{arrow_reader::ParquetRecordBatchReaderBuilder, ArrowWriter},
+    errors::ParquetError,
+    file::{metadata::KeyValue, properties::WriterProperties},
+};
 use blaze_int::Int;
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, FixedString, LinearGuard, String, Vec, cap};
-use blaze_parquet::{Compression, File, Options, ParquetError};
 
 use crate::graph::CausalGraph;
 use crate::model::{CAUSAL_SCHEMA, CausalMeta, CausalRow, CauseKind, StageKind};
@@ -55,12 +64,14 @@ pub const CAUSAL_COLUMN_NAMES: [&str; 25] = [
 ];
 
 /// Errors produced while encoding or decoding a causal Parquet file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum CausalParquetError {
     /// Underlying Parquet framing, Thrift, page, or codec error.
     Parquet(ParquetError),
-    /// Columnar batch construction error.
-    Column(ColumnError),
+    /// The causal graph violates a forest invariant at this column.
+    InvalidForest { column: &'static str },
+    /// Explicit-allocator storage could not be reserved.
+    Allocation { column: &'static str, failure: AllocFailure },
     /// A required footer key-value metadata entry is absent.
     MissingMeta { key: &'static str },
     /// A footer key-value metadata entry failed to parse.
@@ -81,17 +92,12 @@ impl From<ParquetError> for CausalParquetError {
     }
 }
 
-impl From<ColumnError> for CausalParquetError {
-    fn from(error: ColumnError) -> Self {
-        CausalParquetError::Column(error)
-    }
-}
-
 impl fmt::Display for CausalParquetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CausalParquetError::Parquet(e) => write!(f, "causal parquet error: {e}"),
-            CausalParquetError::Column(e) => write!(f, "causal column error: {e}"),
+            CausalParquetError::InvalidForest { column } => write!(f, "inconsistent causal forest at `{column}`"),
+            CausalParquetError::Allocation { column, failure } => write!(f, "causal column `{column}`: {failure}"),
             CausalParquetError::MissingMeta { key } => {
                 write!(f, "causal parquet missing required metadata key `{key}`")
             }
@@ -116,58 +122,45 @@ impl fmt::Display for CausalParquetError {
 
 impl core::error::Error for CausalParquetError {}
 
-fn causal_fields<'a>() -> impl Iterator<Item = Field<Alloc<'a>>> {
-    let types: [Scalar; CAUSAL_COLUMN_NAMES.len()] = [
-        Scalar::U32, Scalar::U64, Scalar::Text, Scalar::Text, Scalar::Text,
-        Scalar::U32, Scalar::Text, Scalar::I32, Scalar::Text, Scalar::Text,
-        Scalar::U64, Scalar::U64, Scalar::U32, Scalar::Text, Scalar::U32,
-        Scalar::Bool, Scalar::U32, Scalar::U32, Scalar::U32, Scalar::U32,
-        Scalar::U64, Scalar::U64, Scalar::U64, Scalar::U32, Scalar::Bool,
+fn causal_fields() -> StdVec<ArrowField> {
+    use DataType::{Boolean, Int32, UInt32, UInt64, Utf8};
+    let types = [
+        UInt32, UInt64, Utf8, Utf8, Utf8, UInt32, Utf8, Int32, Utf8, Utf8,
+        UInt64, UInt64, UInt32, Utf8, UInt32, Boolean, UInt32, UInt32,
+        UInt32, UInt32, UInt64, UInt64, UInt64, UInt32, Boolean,
     ];
     CAUSAL_COLUMN_NAMES.into_iter().zip(types)
-        .map(|(name, scalar)| Field::new(name, Type::One(scalar), false))
+        .map(|(name, ty)| ArrowField::new(name, ty, false)).collect()
 }
 
-// Column::texts_of panics when cumulative UTF-8 offsets exceed u32.
-fn text_column<'s, 'a>(
-    values: impl Iterator<Item = &'s str>,
-    alloc: Alloc<'a>,
-) -> Result<Column<Alloc<'a>>, ColumnError> {
-    let mut texts = Texts::new_in(alloc);
-    for value in values {
-        texts.try_push(value)?;
-    }
-    Column::try_new(Values::Text(texts), None)
-}
-
-/// Serializes `graph` and `meta` into Parquet bytes using [`Compression::HOT`].
+/// Serializes `graph` and `meta` into deterministic, uncompressed Parquet bytes.
 pub fn write_causal_parquet<'a, A: Allocator>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     alloc: Alloc<'a>,
 ) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
-    let options = Options { compression: Compression::HOT, ..Options::DEFAULT };
+    let options = WriterProperties::builder().set_created_by(StdString::from("blaze-causal")).build();
     encode_checked(graph, meta, options, alloc)
 }
 
-/// Serializes `graph` and `meta` into Parquet bytes using caller-specified [`Options`].
+/// Serializes `graph` and `meta` using caller-specified writer properties.
 pub fn write_causal_parquet_with_options<'a, A: Allocator>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
-    options: Options,
+    options: WriterProperties,
     alloc: Alloc<'a>,
 ) -> Result<cap::Vec<u8>, CausalParquetError> {
     // The codec returns an allocator-owning buffer without a safe ownership transfer.
     // Keep the default CLI path zero-copy and convert only for custom options.
     let bytes = encode_checked(graph, meta, options, alloc)?;
     blaze_own::cap::try_to_vec(bytes.as_slice())
-        .map_err(|failure| CausalParquetError::Parquet(allocation_error("parquet output", failure)))
+        .map_err(|failure| CausalParquetError::Allocation { column: "parquet output", failure: failure.into() })
 }
 
 fn encode_checked<'a, A: Allocator>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
-    options: Options,
+    options: WriterProperties,
     alloc: Alloc<'a>,
 ) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
     if meta.schema != CAUSAL_SCHEMA {
@@ -177,10 +170,7 @@ fn encode_checked<'a, A: Allocator>(
         return Err(CausalParquetError::InvalidMeta { key: META_TOTAL_TASKS });
     }
     if !graph.is_valid() {
-        return Err(ParquetError::Corrupt {
-            column: blaze_parquet::column_name("task_idx"),
-            what: "cannot serialize an invalid causal forest",
-        }.into());
+        return Err(CausalParquetError::InvalidForest { column: "task_idx" });
     }
     encode_rows(graph, meta, options, alloc)
 }
@@ -189,7 +179,7 @@ fn encode_checked<'a, A: Allocator>(
 pub(super) fn encode_causal_parquet<'a, A: Allocator>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
-    options: Options,
+    options: WriterProperties,
     alloc: Alloc<'a>,
 ) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
     encode_rows(graph, meta, options, alloc)
@@ -198,41 +188,42 @@ pub(super) fn encode_causal_parquet<'a, A: Allocator>(
 fn encode_rows<'a, A: Allocator>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
-    options: Options,
+    options: WriterProperties,
     alloc: Alloc<'a>,
 ) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
     let rows = graph.rows();
 
-    let fields = Vec::from_iter_in(causal_fields(), alloc);
-
-    let mut columns = Vec::with_capacity_in(CAUSAL_COLUMN_NAMES.len(), alloc);
-    columns.push(Column::values(rows.iter().map(|r| r.task_idx), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.task_id), alloc));
-    columns.push(text_column(rows.iter().map(|r| r.label.as_str()), alloc)?);
-    columns.push(text_column(rows.iter().map(|r| r.crate_name.as_str()), alloc)?);
-    columns.push(text_column(rows.iter().map(|r| r.stage.as_str()), alloc)?);
-    columns.push(Column::values(rows.iter().map(|r| r.wave), alloc));
-    columns.push(text_column(rows.iter().map(|r| r.cause_kind.as_str()), alloc)?);
-    columns.push(Column::values(rows.iter().map(|r| r.parent_idx), alloc));
-    columns.push(text_column(rows.iter().map(|r| r.definer_label.as_str()), alloc)?);
-    columns.push(text_column(rows.iter().map(|r| r.cell_kind.as_str()), alloc)?);
-    columns.push(Column::values(rows.iter().map(|r| r.was_digest), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.now_digest), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.root_idx), alloc));
-    columns.push(text_column(rows.iter().map(|r| r.root_label.as_str()), alloc)?);
-    columns.push(Column::values(rows.iter().map(|r| r.depth), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.identical), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.cells_moved), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.fanout_direct), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.fanout_total), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.wasted_descendants), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.start_ns), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.dur_ns), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.subtree_dur_ns), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.worker_id), alloc));
-    columns.push(Column::values(rows.iter().map(|r| r.failed), alloc));
-
-    let batch = Batch::try_new(fields, columns)?;
+    let schema = Arc::new(Schema::new(causal_fields()));
+    let columns: StdVec<ArrayRef> = alloc::vec![
+        Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.task_idx))),
+        Arc::new(UInt64Array::from_iter_values(rows.iter().map(|r| r.task_id))),
+        Arc::new(StringArray::from_iter_values(rows.iter().map(|r| r.label.as_str()))),
+        Arc::new(StringArray::from_iter_values(rows.iter().map(|r| r.crate_name.as_str()))),
+        Arc::new(StringArray::from_iter_values(rows.iter().map(|r| r.stage.as_str()))),
+        Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.wave))),
+        Arc::new(StringArray::from_iter_values(rows.iter().map(|r| r.cause_kind.as_str()))),
+        Arc::new(Int32Array::from_iter_values(rows.iter().map(|r| r.parent_idx))),
+        Arc::new(StringArray::from_iter_values(rows.iter().map(|r| r.definer_label.as_str()))),
+        Arc::new(StringArray::from_iter_values(rows.iter().map(|r| r.cell_kind.as_str()))),
+        Arc::new(UInt64Array::from_iter_values(rows.iter().map(|r| r.was_digest))),
+        Arc::new(UInt64Array::from_iter_values(rows.iter().map(|r| r.now_digest))),
+        Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.root_idx))),
+        Arc::new(StringArray::from_iter_values(rows.iter().map(|r| r.root_label.as_str()))),
+        Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.depth))),
+        Arc::new(BooleanArray::from_iter(rows.iter().map(|r| Some(r.identical)))),
+        Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.cells_moved))),
+        Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.fanout_direct))),
+        Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.fanout_total))),
+        Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.wasted_descendants))),
+        Arc::new(UInt64Array::from_iter_values(rows.iter().map(|r| r.start_ns))),
+        Arc::new(UInt64Array::from_iter_values(rows.iter().map(|r| r.dur_ns))),
+        Arc::new(UInt64Array::from_iter_values(rows.iter().map(|r| r.subtree_dur_ns))),
+        Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.worker_id))),
+        Arc::new(BooleanArray::from_iter(rows.iter().map(|r| Some(r.failed)))),
+    ];
+    let batch = RecordBatch::try_new_with_options(
+        Arc::clone(&schema), columns, &RecordBatchOptions::new().with_row_count(Some(rows.len())),
+    ).map_err(|_| CausalParquetError::UnsupportedSchema)?;
 
     // Decimal u64 and u32 metadata fit in 20 and 10 bytes respectively.
     let mut request_gen_s = FixedString::<20>::new();
@@ -252,27 +243,29 @@ fn encode_rows<'a, A: Allocator>(
         (META_CERTIFIED, certified_s),
     ];
 
-    // Return the codec's buffer directly without copying the entire file.
-    let bytes = blaze_parquet::write(
-        batch.fields(),
-        core::slice::from_ref(&batch),
-        &metadata,
-        options,
-        alloc,
-    )?;
-    Ok(bytes)
+    let key_values = metadata.into_iter().map(|(key, value)| KeyValue {
+        key: StdString::from(key),
+        value: Some(StdString::from(value)),
+    }).collect();
+    let props = options.into_builder()
+        .set_key_value_metadata(Some(key_values))
+        .build();
+    let mut writer = ArrowWriter::try_new(StdVec::new(), schema, Some(props))?;
+    writer.write(&batch)?;
+    let bytes = writer.into_inner()?;
+    Ok(Vec::from_iter_in(bytes, alloc))
 }
 
-fn require_meta<'a>(file: &'a File<'_, Alloc<'_>>, key: &'static str) -> Result<&'a str, CausalParquetError> {
-    let mut entries = file.meta().key_value.iter().filter(|entry| entry.key.as_str() == key);
+fn require_meta<'a>(file: &'a parquet::file::metadata::FileMetaData, key: &'static str) -> Result<&'a str, CausalParquetError> {
+    let mut entries = file.key_value_metadata().into_iter().flatten().filter(|entry| entry.key == key);
     let entry = entries.next().ok_or(CausalParquetError::MissingMeta { key })?;
     if entries.next().is_some() {
         return Err(CausalParquetError::InvalidMeta { key });
     }
-    entry.value.as_ref().map(|s| s.as_str()).ok_or(CausalParquetError::InvalidMeta { key })
+    entry.value.as_deref().ok_or(CausalParquetError::InvalidMeta { key })
 }
 
-fn parse_u64_meta(file: &File<'_, Alloc<'_>>, key: &'static str) -> Result<u64, CausalParquetError> {
+fn parse_u64_meta(file: &parquet::file::metadata::FileMetaData, key: &'static str) -> Result<u64, CausalParquetError> {
     let text = require_meta(file, key)?;
     if !text.bytes().all(|b| b.is_ascii_digit()) || (text.len() > 1 && text.starts_with('0')) {
         return Err(CausalParquetError::InvalidMeta { key });
@@ -280,13 +273,13 @@ fn parse_u64_meta(file: &File<'_, Alloc<'_>>, key: &'static str) -> Result<u64, 
     text.parse::<u64>().map_err(|_| CausalParquetError::InvalidMeta { key })
 }
 
-fn parse_u32_meta(file: &File<'_, Alloc<'_>>, key: &'static str) -> Result<u32, CausalParquetError> {
+fn parse_u32_meta(file: &parquet::file::metadata::FileMetaData, key: &'static str) -> Result<u32, CausalParquetError> {
     parse_u64_meta(file, key)?
         .narrow::<u32>()
         .map_err(|_| CausalParquetError::InvalidMeta { key })
 }
 
-fn parse_bool_meta(file: &File<'_, Alloc<'_>>, key: &'static str) -> Result<bool, CausalParquetError> {
+fn parse_bool_meta(file: &parquet::file::metadata::FileMetaData, key: &'static str) -> Result<bool, CausalParquetError> {
     match require_meta(file, key)? {
         "true" => Ok(true),
         "false" => Ok(false),
@@ -294,14 +287,8 @@ fn parse_bool_meta(file: &File<'_, Alloc<'_>>, key: &'static str) -> Result<bool
     }
 }
 
-fn allocation_error(column: &str, failure: AllocFailure) -> ParquetError {
-    ParquetError::TooLarge {
-        column: blaze_parquet::column_name(column),
-        what: match failure {
-            AllocFailure::CapacityOverflow { .. } => "causal column capacity overflow",
-            AllocFailure::Refused { .. } => "allocator refused causal column storage",
-        },
-    }
+fn allocation_error(column: &'static str, failure: AllocFailure) -> CausalParquetError {
+    CausalParquetError::Allocation { column, failure }
 }
 
 // Strictly decreasing depth proves acyclicity. Thus each child's stored
@@ -311,10 +298,7 @@ pub(super) fn validate_forest<A: Allocator, B: Allocator + Copy>(
     rows: &[CausalRow<A>],
     alloc: B,
 ) -> Result<(), CausalParquetError> {
-    let corrupt = |name: &str| ParquetError::Corrupt {
-        column: blaze_parquet::column_name(name),
-        what: "inconsistent causal forest",
-    };
+    let corrupt = |column| CausalParquetError::InvalidForest { column };
     if rows.len() > u32::MAX.widen_to::<usize>() {
         return Err(corrupt("task_idx").into());
     }
@@ -392,7 +376,11 @@ pub fn read_causal_parquet<'a>(
     bytes: &[u8],
     alloc: Alloc<'a>,
 ) -> Result<(CausalMeta, CausalGraph<Alloc<'a>>), CausalParquetError> {
-    let file = File::open(bytes, alloc)?;
+    if bytes.len() > 1 << 30 {
+        return Err(CausalParquetError::InvalidMeta { key: "file_size" });
+    }
+    let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::copy_from_slice(bytes))?;
+    let file = builder.metadata().file_metadata();
 
     let schema = require_meta(&file, META_SCHEMA)?;
     if schema != CAUSAL_SCHEMA {
@@ -403,16 +391,14 @@ pub fn read_causal_parquet<'a>(
     }
     // Check even files with no row groups. A name projection alone would
     // silently select the first occurrence of a duplicate column.
-    if file.fields().len() != CAUSAL_COLUMN_NAMES.len() {
+    if builder.schema().fields().len() != CAUSAL_COLUMN_NAMES.len() {
         return Err(CausalParquetError::UnsupportedSchema);
     }
-    let mut projection = [0usize; CAUSAL_COLUMN_NAMES.len()];
-    for ((field, column), slot) in causal_fields().zip(CAUSAL_COLUMN_NAMES).zip(projection.iter_mut()) {
-        let index = file.column(column).ok_or(CausalParquetError::UnsupportedSchema)?;
-        if file.fields().get(index) != Some(&field) {
+    for ((field, column), actual) in causal_fields().iter().zip(CAUSAL_COLUMN_NAMES)
+        .zip(builder.schema().fields().iter()) {
+        if actual.as_ref() != field {
             return Err(CausalParquetError::ColumnType { column });
         }
-        *slot = index;
     }
 
     let request_gen = parse_u64_meta(&file, META_REQUEST_GEN)?;
@@ -429,45 +415,22 @@ pub fn read_causal_parquet<'a>(
         return Err(CausalParquetError::InvalidMeta { key: META_TOTAL_TASKS });
     }
     let mut remaining = file.num_rows();
-    let mut previous_end = 4i64;
-    for group in file.meta().row_groups.iter() {
-        if group.columns.len() != CAUSAL_COLUMN_NAMES.len() {
+    for group in builder.metadata().row_groups() {
+        if group.columns().len() != CAUSAL_COLUMN_NAMES.len() {
             return Err(CausalParquetError::UnsupportedSchema);
         }
-        if group.num_rows <= 0 || group.num_rows > remaining {
+        if group.num_rows() <= 0 || group.num_rows() > remaining {
             return Err(CausalParquetError::InvalidMeta { key: "num_rows" });
         }
-        remaining -= group.num_rows;
-        let mut compressed = 0i64;
-        let mut uncompressed = 0i64;
-        for (field, chunk) in file.fields().iter().zip(group.columns.iter()) {
-            let name = field.name();
-            let chunk_meta = chunk.meta.as_ref().ok_or(CausalParquetError::UnsupportedSchema)?;
-            let start = chunk_meta.start();
-            if chunk.file_path.is_some()
-                || chunk_meta.path.len() != 1 || chunk_meta.path.first().map(|part| part.as_str()) != Some(name)
-                || chunk_meta.num_values != group.num_rows
-                || start < previous_end
-                || chunk_meta.dictionary_page_offset.is_some_and(|offset| offset != start)
-                || chunk_meta.total_compressed_size <= 0 || chunk_meta.total_uncompressed_size <= 0
-                || chunk_meta.statistics.as_ref().is_some_and(|s| s.null_count.is_some_and(|n| n != 0))
+        remaining -= group.num_rows();
+        for chunk in group.columns() {
+            if chunk.uncompressed_size() < 0 || chunk.uncompressed_size() > 1 << 30
+                || chunk.compressed_size() < 0 || chunk.compressed_size() > 1 << 30
+                || chunk.num_values() != group.num_rows()
+                || chunk.file_path().is_some()
             {
-                return Err(ParquetError::Corrupt {
-                    column: blaze_parquet::column_name(name),
-                    what: "invalid causal chunk location, path, size, or value count",
-                }.into());
+                return Err(CausalParquetError::InvalidMeta { key: "column_chunk" });
             }
-            previous_end = start.checked_add(chunk_meta.total_compressed_size)
-                .ok_or(CausalParquetError::InvalidMeta { key: "chunk_end" })?;
-            compressed = compressed.checked_add(chunk_meta.total_compressed_size)
-                .ok_or(CausalParquetError::InvalidMeta { key: "total_compressed_size" })?;
-            uncompressed = uncompressed.checked_add(chunk_meta.total_uncompressed_size)
-                .ok_or(CausalParquetError::InvalidMeta { key: "total_byte_size" })?;
-        }
-        if group.total_byte_size != uncompressed
-            || group.total_compressed_size.is_some_and(|v| v != compressed)
-        {
-            return Err(CausalParquetError::InvalidMeta { key: "row_group_size" });
         }
     }
     if remaining != 0 {
@@ -483,10 +446,11 @@ pub fn read_causal_parquet<'a>(
     let copy_text = |value: Option<&str>, column: &'static str, row: usize| {
         let text = value.ok_or(CausalParquetError::NullValue { column, row })?;
         String::try_from_str_in(text, alloc)
-            .map_err(|failure| CausalParquetError::Parquet(allocation_error(column, failure)))
+            .map_err(|failure| allocation_error(column, failure))
     };
-    for group in 0..file.row_groups() {
-        let batch = file.read_group(group, &projection)?;
+    let reader = builder.with_batch_size(8192).build()?;
+    for batch in reader {
+        let batch = batch.map_err(|error| CausalParquetError::Parquet(error.into()))?;
         let [
             task_idx_name, task_id_name, label_name, crate_field_name,
             stage_name, wave_name, cause_kind_name, parent_idx_name,
@@ -496,76 +460,74 @@ pub fn read_causal_parquet<'a>(
             start_ns_name, dur_ns_name, subtree_dur_ns_name, worker_id_name,
             failed_name,
         ] = CAUSAL_COLUMN_NAMES;
-        let [
-            task_idx_column, task_id_column, label_column, crate_column,
-            stage_column, wave_column, cause_column, parent_column,
-            definer_column, cell_kind_column, was_column, now_column,
-            root_idx_column, root_label_column, depth_column, identical_column,
-            cells_moved_column, fanout_direct_column, fanout_total_column, wasted_column,
-            start_ns_column, dur_ns_column, subtree_dur_column, worker_column,
-            failed_column,
-        ] = batch.columns() else {
-            return Err(CausalParquetError::UnsupportedSchema);
-        };
-        let task_idx_col = task_idx_column.u32s().ok_or(CausalParquetError::ColumnType { column: task_idx_name })?;
-        let task_id_col = task_id_column.u64s().ok_or(CausalParquetError::ColumnType { column: task_id_name })?;
-        let label_col = label_column.strs().ok_or(CausalParquetError::ColumnType { column: label_name })?;
-        let crate_col = crate_column.strs().ok_or(CausalParquetError::ColumnType { column: crate_field_name })?;
-        let stage_col = stage_column.strs().ok_or(CausalParquetError::ColumnType { column: stage_name })?;
-        let wave_col = wave_column.u32s().ok_or(CausalParquetError::ColumnType { column: wave_name })?;
-        let cause_col = cause_column.strs().ok_or(CausalParquetError::ColumnType { column: cause_kind_name })?;
-        let parent_col = parent_column.i32s().ok_or(CausalParquetError::ColumnType { column: parent_idx_name })?;
-        let definer_col = definer_column.strs().ok_or(CausalParquetError::ColumnType { column: definer_label_name })?;
-        let cell_kind_col = cell_kind_column.strs().ok_or(CausalParquetError::ColumnType { column: cell_kind_name })?;
-        let was_col = was_column.u64s().ok_or(CausalParquetError::ColumnType { column: was_digest_name })?;
-        let now_col = now_column.u64s().ok_or(CausalParquetError::ColumnType { column: now_digest_name })?;
-        let root_idx_col = root_idx_column.u32s().ok_or(CausalParquetError::ColumnType { column: root_idx_name })?;
-        let root_label_col = root_label_column.strs().ok_or(CausalParquetError::ColumnType { column: root_label_name })?;
-        let depth_col = depth_column.u32s().ok_or(CausalParquetError::ColumnType { column: depth_name })?;
-        let identical_col = identical_column.bools().ok_or(CausalParquetError::ColumnType { column: identical_name })?;
-        let cells_moved_col = cells_moved_column.u32s().ok_or(CausalParquetError::ColumnType { column: cells_moved_name })?;
-        let fanout_direct_col = fanout_direct_column.u32s().ok_or(CausalParquetError::ColumnType { column: fanout_direct_name })?;
-        let fanout_total_col = fanout_total_column.u32s().ok_or(CausalParquetError::ColumnType { column: fanout_total_name })?;
-        let wasted_col = wasted_column.u32s().ok_or(CausalParquetError::ColumnType { column: wasted_descendants_name })?;
-        let start_ns_col = start_ns_column.u64s().ok_or(CausalParquetError::ColumnType { column: start_ns_name })?;
-        let dur_ns_col = dur_ns_column.u64s().ok_or(CausalParquetError::ColumnType { column: dur_ns_name })?;
-        let subtree_dur_col = subtree_dur_column.u64s().ok_or(CausalParquetError::ColumnType { column: subtree_dur_ns_name })?;
-        let worker_col = worker_column.u32s().ok_or(CausalParquetError::ColumnType { column: worker_id_name })?;
-        let failed_col = failed_column.bools().ok_or(CausalParquetError::ColumnType { column: failed_name })?;
+        macro_rules! column {
+            ($index:expr, $array:ty, $name:expr) => {
+                batch.column($index).as_any().downcast_ref::<$array>()
+                    .ok_or(CausalParquetError::ColumnType { column: $name })?
+            };
+        }
+        let task_idx_col = column!(0, UInt32Array, task_idx_name);
+        let task_id_col = column!(1, UInt64Array, task_id_name);
+        let label_col = column!(2, StringArray, label_name);
+        let crate_col = column!(3, StringArray, crate_field_name);
+        let stage_col = column!(4, StringArray, stage_name);
+        let wave_col = column!(5, UInt32Array, wave_name);
+        let cause_col = column!(6, StringArray, cause_kind_name);
+        let parent_col = column!(7, Int32Array, parent_idx_name);
+        let definer_col = column!(8, StringArray, definer_label_name);
+        let cell_kind_col = column!(9, StringArray, cell_kind_name);
+        let was_col = column!(10, UInt64Array, was_digest_name);
+        let now_col = column!(11, UInt64Array, now_digest_name);
+        let root_idx_col = column!(12, UInt32Array, root_idx_name);
+        let root_label_col = column!(13, StringArray, root_label_name);
+        let depth_col = column!(14, UInt32Array, depth_name);
+        let identical_col = column!(15, BooleanArray, identical_name);
+        let cells_moved_col = column!(16, UInt32Array, cells_moved_name);
+        let fanout_direct_col = column!(17, UInt32Array, fanout_direct_name);
+        let fanout_total_col = column!(18, UInt32Array, fanout_total_name);
+        let wasted_col = column!(19, UInt32Array, wasted_descendants_name);
+        let start_ns_col = column!(20, UInt64Array, start_ns_name);
+        let dur_ns_col = column!(21, UInt64Array, dur_ns_name);
+        let subtree_dur_col = column!(22, UInt64Array, subtree_dur_ns_name);
+        let worker_col = column!(23, UInt32Array, worker_id_name);
+        let failed_col = column!(24, BooleanArray, failed_name);
+        if let Some((index, _)) = batch.columns().iter().enumerate().find(|(_, column)| column.null_count() != 0) {
+            return Err(CausalParquetError::NullValue { column: CAUSAL_COLUMN_NAMES[index], row: rows.len() });
+        }
 
         for r in 0..batch.num_rows() {
             let abs_row = rows.len();
-            let stage_str = stage_col.get(r).ok_or(CausalParquetError::NullValue { column: stage_name, row: abs_row })?;
+            let stage_str = stage_col.value(r);
             let stage = StageKind::parse(stage_str).ok_or(CausalParquetError::InvalidEnum { column: stage_name, row: abs_row })?;
-            let cause_str = cause_col.get(r).ok_or(CausalParquetError::NullValue { column: cause_kind_name, row: abs_row })?;
+            let cause_str = cause_col.value(r);
             let cause_kind = CauseKind::parse(cause_str).ok_or(CausalParquetError::InvalidEnum { column: cause_kind_name, row: abs_row })?;
 
             let row = CausalRow {
-                task_idx: task_idx_col.get(r).ok_or(CausalParquetError::NullValue { column: task_idx_name, row: abs_row })?,
-                task_id: task_id_col.get(r).ok_or(CausalParquetError::NullValue { column: task_id_name, row: abs_row })?,
-                label: copy_text(label_col.get(r), label_name, abs_row)?,
-                crate_name: copy_text(crate_col.get(r), crate_field_name, abs_row)?,
+                task_idx: task_idx_col.value(r),
+                task_id: task_id_col.value(r),
+                label: copy_text(Some(label_col.value(r)), label_name, abs_row)?,
+                crate_name: copy_text(Some(crate_col.value(r)), crate_field_name, abs_row)?,
                 stage,
-                wave: wave_col.get(r).ok_or(CausalParquetError::NullValue { column: wave_name, row: abs_row })?,
+                wave: wave_col.value(r),
                 cause_kind,
-                parent_idx: parent_col.get(r).ok_or(CausalParquetError::NullValue { column: parent_idx_name, row: abs_row })?,
-                definer_label: copy_text(definer_col.get(r), definer_label_name, abs_row)?,
-                cell_kind: copy_text(cell_kind_col.get(r), cell_kind_name, abs_row)?,
-                was_digest: was_col.get(r).ok_or(CausalParquetError::NullValue { column: was_digest_name, row: abs_row })?,
-                now_digest: now_col.get(r).ok_or(CausalParquetError::NullValue { column: now_digest_name, row: abs_row })?,
-                root_idx: root_idx_col.get(r).ok_or(CausalParquetError::NullValue { column: root_idx_name, row: abs_row })?,
-                root_label: copy_text(root_label_col.get(r), root_label_name, abs_row)?,
-                depth: depth_col.get(r).ok_or(CausalParquetError::NullValue { column: depth_name, row: abs_row })?,
-                identical: identical_col.get(r).ok_or(CausalParquetError::NullValue { column: identical_name, row: abs_row })?,
-                cells_moved: cells_moved_col.get(r).ok_or(CausalParquetError::NullValue { column: cells_moved_name, row: abs_row })?,
-                fanout_direct: fanout_direct_col.get(r).ok_or(CausalParquetError::NullValue { column: fanout_direct_name, row: abs_row })?,
-                fanout_total: fanout_total_col.get(r).ok_or(CausalParquetError::NullValue { column: fanout_total_name, row: abs_row })?,
-                wasted_descendants: wasted_col.get(r).ok_or(CausalParquetError::NullValue { column: wasted_descendants_name, row: abs_row })?,
-                start_ns: start_ns_col.get(r).ok_or(CausalParquetError::NullValue { column: start_ns_name, row: abs_row })?,
-                dur_ns: dur_ns_col.get(r).ok_or(CausalParquetError::NullValue { column: dur_ns_name, row: abs_row })?,
-                subtree_dur_ns: subtree_dur_col.get(r).ok_or(CausalParquetError::NullValue { column: subtree_dur_ns_name, row: abs_row })?,
-                worker_id: worker_col.get(r).ok_or(CausalParquetError::NullValue { column: worker_id_name, row: abs_row })?,
-                failed: failed_col.get(r).ok_or(CausalParquetError::NullValue { column: failed_name, row: abs_row })?,
+                parent_idx: parent_col.value(r),
+                definer_label: copy_text(Some(definer_col.value(r)), definer_label_name, abs_row)?,
+                cell_kind: copy_text(Some(cell_kind_col.value(r)), cell_kind_name, abs_row)?,
+                was_digest: was_col.value(r),
+                now_digest: now_col.value(r),
+                root_idx: root_idx_col.value(r),
+                root_label: copy_text(Some(root_label_col.value(r)), root_label_name, abs_row)?,
+                depth: depth_col.value(r),
+                identical: identical_col.value(r),
+                cells_moved: cells_moved_col.value(r),
+                fanout_direct: fanout_direct_col.value(r),
+                fanout_total: fanout_total_col.value(r),
+                wasted_descendants: wasted_col.value(r),
+                start_ns: start_ns_col.value(r),
+                dur_ns: dur_ns_col.value(r),
+                subtree_dur_ns: subtree_dur_col.value(r),
+                worker_id: worker_col.value(r),
+                failed: failed_col.value(r),
             };
             rows.push(row);
         }

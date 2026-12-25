@@ -1,6 +1,5 @@
 //! Columns of rows in memory, in place of Arrow's arrays and record batches
-//! (docs/plan/third-party.md, "The profile's file"): what blaze-parquet writes and reads,
-//! and blaze-arrow-ipc sends to the explorer and the live feed's clients.
+//! (docs/plan/third-party.md, "The profile's file"): owned column buffers for internal analysis.
 //!
 //! A [`Column`] is one plain buffer of values ([`Values`]: numbers, text as offsets into one
 //! string, or dictionary keys over such text), a validity when some row is null, and, for a

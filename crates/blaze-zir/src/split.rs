@@ -16,11 +16,11 @@
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Domain};
 use blaze_lex::{Cpu, DocStyle, FrontmatterAllowed, SkipOptions, TokenKind, skip_body_with, tokenize};
-use blaze_memchr::simd::try_for_each_newline;
+use blaze_lex::simd::try_for_each_newline;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::Range;
 
-pub use blaze_memchr::simd::{common_prefix_len as common_prefix, common_suffix_len as common_suffix};
+pub use blaze_lex::simd::{common_prefix_len as common_prefix, common_suffix_len as common_suffix};
 
 use crate::nested::HeaderTail;
 use crate::parallel::OutlinePar;

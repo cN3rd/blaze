@@ -13,11 +13,14 @@
 //! Test-the-cause: the limit test shrinks the byte limit by one below what the image needs and
 //! watches decode refuse it, where the exact limit decodes.
 
+use blaze_own::cap::VecInCompat as _;
 use blaze_mem::{Frame, Tag};
 use blaze_own::{Alloc, Vec as OwnVec, testing::heap};
 use blaze_sim::{Config, Tape};
 
-use blaze_deflate::{Crc32 as Crc, Level, MAX_RATIO, ZlibInto};
+use std::io::Read as _;
+use crc32fast::Hasher as Crc;
+use flate2::Compression as Level;
 
 use crate::int::Int;
 use crate::image::{Color, Depth, Image, ImageError, Limits, decode, decode_bytes, encode};
@@ -81,14 +84,13 @@ fn deflate_round_trips_through_inflate() {
         let mode = tape.int_in(0..=2u64, "content mode");
         let data = content(tape, len, mode);
         let mut z = OwnVec::new_in(alloc());
-        blaze_deflate::zlib(&data, Level::Fast, alloc(), &mut z).unwrap_or_else(|e| panic!("compress {len} bytes: {e}"));
-        let mut out = vec![0u8; len];
-        let limits = blaze_deflate::Limits { most_out: len.widen_to::<u64>(), most_ratio: MAX_RATIO, most_header: 0 };
-        let mut inflate = ZlibInto::new(limits);
-        inflate.feed(&z, &mut out).unwrap_or_else(|e| panic!("inflate {len} bytes: {e}"));
-        inflate.finish().unwrap_or_else(|e| panic!("the stream of {len} bytes did not end: {e}"));
-        assert_eq!(inflate.written(), len.widen_to::<u64>(), "the stream of {len} bytes inflated to {}", inflate.written());
-        assert!(out[..] == data[..], "the stream of {len} bytes inflated to other bytes");
+        (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::ZlibEncoder::new(std::vec::Vec::new(), Level::fast()); encoder.write_all(&data)?; z.extend_from_slice(&encoder.finish()?); Ok(()) })().unwrap_or_else(|e| panic!("compress {len} bytes: {e}"));
+        let mut inflate = flate2::bufread::ZlibDecoder::new(z.as_slice());
+        let mut out = Vec::new();
+        inflate.by_ref().take(u64::try_from(len).unwrap_or(u64::MAX).saturating_add(1))
+            .read_to_end(&mut out).unwrap_or_else(|e| panic!("inflate {len} bytes: {e}"));
+        assert_eq!(out.len(), len, "the stream of {len} bytes inflated to {}", out.len());
+        assert_eq!(out, data, "the stream of {len} bytes inflated to other bytes");
     });
 }
 
@@ -103,7 +105,7 @@ fn fix_crcs(bytes: &mut [u8]) {
         }
         let mut sum = Crc::new();
         sum.update(&bytes[at + 4..end]);
-        bytes[end..end + 4].copy_from_slice(&sum.finish().to_be_bytes());
+        bytes[end..end + 4].copy_from_slice(&sum.finalize().to_be_bytes());
         at = end + 4;
     }
 }

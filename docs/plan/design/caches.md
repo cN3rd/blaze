@@ -143,7 +143,7 @@ a file under `crates/` that names SipHash, `DefaultHasher`, `RandomState`, `FxHa
 | `crates/harness/` | `DefaultHasher`, FNV-1a | unaudited | the harness app, not the compiler |
 
 Not held by the script, required by others: SHA-256 for crates.io checksums, lock files and
-toolchain pins (`blaze-fetch/src/digest.rs`); SHA-1 for git objects (`crates/blaze-sha1`);
+toolchain pins (`blaze-fetch/src/digest.rs`); SHA-1 for git objects (`sha1` crate);
 MD5 and SHA-1 where a debug-info format asks. Integrity: CRC32C of the image's and the store's page groups
 (`blaze-ids/src/crc32c.rs`).
 

@@ -482,6 +482,20 @@ struct Waiting<'a> {
     ended: bool,
 }
 
+struct WaitRollback<'a> {
+    meta: &'a Meta,
+    action: fn(&Meta),
+    armed: bool,
+}
+
+impl Drop for WaitRollback<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            (self.action)(self.meta);
+        }
+    }
+}
+
 /// A planted bug for the lock record's control (rule 53): set on a probed lock's slot only.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LockPlant {
@@ -517,7 +531,7 @@ impl<'a> Waiting<'a> {
                 *group = WaitGroup { since_ns: start_ns, held: None };
             }
         }
-        let starting = meta;
+        let mut starting = WaitRollback { meta, action: Meta::end_wait, armed: true };
         let (span, token) = match probe {
             None => (0, None),
             Some(probe) => (probe.span(), Some(Span(probe, probe.wait_begin(Awaits::Lock(meta.name, mode))))),
@@ -535,8 +549,9 @@ impl<'a> Waiting<'a> {
                 site: Some(site),
             })
         });
+        starting.armed = false;
         Waiting {
-            meta: starting,
+            meta: starting.meta,
             probe,
             site,
             mode,
@@ -598,7 +613,7 @@ impl<'a> Waiting<'a> {
             Mode::Read => None,
             Mode::Lock | Mode::Write => {
                 self.meta.stamp();
-                Some(self.meta)
+                Some(WaitRollback { meta: self.meta, action: Meta::clear_owner, armed: true })
             }
         };
         Span::finish(self.token.take());
@@ -617,8 +632,8 @@ impl<'a> Waiting<'a> {
                 holder,
             });
         }
-        if let Some(rollback) = rollback {
-            let _ = rollback;
+        if let Some(mut rollback) = rollback {
+            rollback.armed = false;
         }
         // 0 means "took it without waiting" to a release.
         now.max(1)

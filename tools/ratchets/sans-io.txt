@@ -15,7 +15,6 @@ blaze-algebra	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	6
 blaze-alloc-count	5	0	0	0	0	0	6	10	0	1	0	1	1	1	0	0	0	0	0
 blaze-answer	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	7
 blaze-api	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	9
-blaze-arrow-ipc	0	0	0	46	0	0	0	0	0	0	0	0	0	0	0	1	0	0	7
 blaze-ask	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	1	0	0	0
 blaze-audit	0	33	229	21	0	0	175	0	0	0	0	0	0	1	0	0	0	0	7
 blaze-base-tools	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	5
@@ -25,7 +24,6 @@ blaze-borrow	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	1	0	0	8
 blaze-build	1	0	4	655	0	290	0	0	0	0	0	0	1	1	0	1	0	0	8
 blaze-build-script	16	0	0	0	0	46	52	0	0	1	0	37	1	1	0	1	0	0	46
 blaze-bytes	0	3	0	0	0	0	0	0	0	0	0	0	0	1	0	1	0	0	0
-blaze-bzip2	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	2
 blaze-c	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	16
 blaze-cad	46	0	0	0	0	0	17	0	25	7	0	86	0	0	120	1	0	0	37
 blaze-cad-cloth	9	0	0	0	0	0	0	0	9	1	0	28	0	0	38	1	0	0	19
@@ -106,12 +104,10 @@ blaze-manifest	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	1	0	0	0
 blaze-math	0	0	0	0	0	0	1	0	0	0	0	5	0	0	5	1	0	0	0
 blaze-mcp	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	1
 blaze-mem	22	1	0	2	0	0	1	32	2	4	0	4	1	1	0	1	0	0	0
-blaze-memchr	1	0	0	0	0	0	0	0	1	0	0	4	0	0	5	0	0	0	0
 blaze-meter	0	0	0	0	0	0	0	4	0	0	0	0	0	1	0	0	0	0	0
 blaze-native	0	0	5	26	0	20	0	0	0	0	0	0	0	0	0	1	0	0	7
 blaze-new	27	0	10	0	0	0	61	0	0	1	0	20	1	1	0	0	0	0	0
 blaze-own	29	31	28	22	0	4	9	0	6	2	0	14	0	1	0	1	0	0	0
-blaze-parquet	0	2	0	53	0	0	0	0	0	0	0	0	0	0	0	1	0	0	17
 blaze-pbr	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	1
 blaze-pg	0	7	0	20	0	0	0	0	0	0	0	0	0	1	0	0	0	0	2
 blaze-pins	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	0	0	0
@@ -132,7 +128,6 @@ blaze-scope	69	0	0	0	2	99	196	8	6	5	0	124	0	1	0	1	8	8	62
 blaze-screen	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	0
 blaze-script	169	0	19	0	0	0	518	2	13	7	0	121	1	1	0	0	0	0	0
 blaze-search	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	9
-blaze-semver	0	4	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	5
 blaze-sh	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	45
 blaze-shell	305	0	7	1	90	0	1760	68	87	53	0	263	1	1	0	0	0	0	0
 blaze-shell-config	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	4
@@ -156,7 +151,6 @@ blaze-tab	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	6
 blaze-tar	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	1
 blaze-term-api	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	7
 blaze-text	1	0	0	0	0	0	2	0	1	0	0	5	0	0	6	1	0	0	0
-blaze-text-size	0	2	0	0	0	0	0	0	0	0	0	0	0	1	0	0	0	0	0
 blaze-tier	0	0	0	0	0	10	0	0	0	0	0	0	0	1	0	1	0	0	0
 blaze-tiling	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	4
 blaze-tokens	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	1	0	0	0

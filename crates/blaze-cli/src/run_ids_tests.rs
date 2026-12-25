@@ -1954,7 +1954,7 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
         .expect("open store");
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
-    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("command store");
+    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("command store");
 
     let tools = tools();
     let tc = ToolchainId([7; 32]);
@@ -2046,7 +2046,7 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
         .expect("open store");
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
-    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("command store");
+    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("command store");
 
     let tools = tools();
     let tc = ToolchainId([7; 32]);
@@ -2170,7 +2170,7 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 73 }, heap.alloc()).expect("open");
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
-    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("store");
+    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("store");
     let manifest_key = table_key(Key(ContentId([0x44; 32])), ToolchainId([7; 32]), &tools());
     // Put ONLY the external manifest, intentionally omitting the BZRC shard!
     cmd_store.put(&cx, manifest_key, &ext).expect("put manifest only");
@@ -2206,7 +2206,7 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     let lent = open(sim, cfg, heap.alloc()).expect("open reached store");
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
-    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("cmd store");
+    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("cmd store");
 
     let tools = tools();
     let tc = ToolchainId([7; 32]);

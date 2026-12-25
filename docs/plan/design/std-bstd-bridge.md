@@ -99,9 +99,9 @@ gates noted where heavy optional stacks apply):
 | | `pulldown-cmark` | `bstd::markdown` | `crates/blaze-std/src/markdown` |
 | | `handlebars`, `tera`, `mustache` | `bstd::template` | `crates/blaze-std/src/template.rs` |
 | | `rkyv`, `capnp` | `bstd::record` | `blaze-format` |
-| | `arrow-ipc` | `bstd::arrow`, `bstd::columns` | `blaze-arrow-ipc`, `blaze-columns` |
+| | `arrow-ipc` | direct upstream `arrow-ipc` / `arrow-array` / `arrow-schema`; `bstd::columns` remains internal | `blaze-columns` |
 | | structured LLM tables | `bstd::tab` | `blaze-tab` |
-| **Compression & archives** | `flate2`, `miniz_oxide` | `bstd::compress` | `blaze-deflate` |
+| **Compression & archives** | `flate2`, `miniz_oxide` | direct `flate2` with bounded reads at decoding boundaries | `flate2` |
 | | `zstd`, `ruzstd` | `bstd::zstd` | `blaze-zstd` |
 | | `bzip2` | `bstd::bzip2` | `blaze-bzip2` |
 | | `lz4_flex`, `lz4` | `bstd::lz4` | `crates/blaze-std/src/lz4.rs` |
@@ -118,7 +118,7 @@ gates noted where heavy optional stacks apply):
 | **Crypto & hashing** | `blake3` | `bstd::digest::{Blake3, blake3}` | `blaze-ids` |
 | | `sha2`, `hmac`, `subtle` | `bstd::digest::{Sha256, sha256, sha512, HmacSha256, ct_eq}` | `blaze-sha256`, `blaze-ed25519` |
 | | `sha3` | `bstd::digest::{Sha3_256, Sha3_512, Shake128, Shake256}` | `blaze-pqc` |
-| | `crc32fast`, `crc32c`, `xxhash-rust` | `bstd::digest::{Crc32, Adler32, crc32c, Xxh32, Xxh64}` | `blaze-deflate`, `blaze-ids` |
+| | `crc32fast`, `crc32c`, `xxhash-rust` | `crc32fast::Hasher`, `adler2::Adler32`, `bstd::digest::{crc32c, Xxh32, Xxh64}` | `crc32fast`, `adler2`, `blaze-ids` |
 | | `ed25519-dalek` | `bstd::crypto::ed25519` | `blaze-ed25519` |
 | | `chacha20poly1305`, `aes-gcm`, `x25519-dalek`, `hkdf`, `pbkdf2` | `bstd::crypto::{ChaCha20Poly1305, XChaCha20Poly1305, aes_gcm, x25519, HkdfSha256, pbkdf2_hmac_sha256}` | `crates/blaze-std/src/crypto.rs`, `blaze-pqc` |
 | | `ml-kem`, `slh-dsa` (PQC & hybrid) | `bstd::crypto::{recommended, pqc, ml_kem, slh_dsa, hybrid, ct}` | `blaze-pqc` |
@@ -198,7 +198,7 @@ crate and deprecated `std` pattern:
   `ed25519_dalek`, `jsonwebtoken`).
 - `bstd_path`: exact `bstd::*` module or item path (verified against `crates/blaze-std/src/lib.rs`
   by a unit test so the registry can never drift).
-- `leaf_crate`: backing `#![no_std]` crate (`blaze-json`, `blaze-deflate`, etc.).
+- `leaf_crate`: backing `#![no_std]` crate (`blaze-json`, `blaze-ids`, etc.).
 - `migration_class`: `drop-in-zero-alloc` | `pass-alloc` (`StdHeap` or `cx.frame()`) | `sans-io-core`
   | `capability-narrow`.
 - `security_win`: concrete attack surface eliminated (e.g., eliminates transitive crates / `unsafe` /

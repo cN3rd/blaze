@@ -62,7 +62,7 @@ fn run_native(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status
     let sdk_version = blaze_proc_macro::native_unit::sdk_version(&settings).ok_or("SDKSettings.json: missing Version")?;
     let sysroot_key = format!("macos-sdk {sdk_version}");
     let (script_dir, script_name) = script.rsplit_once('/').ok_or("expected an absolute script path")?;
-    let module = blaze_sha256::digest(&read(&fs_root, if script_dir.is_empty() { "/" } else { script_dir }, script_name)?);
+    let module = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&read(&fs_root, if script_dir.is_empty() { "/" } else { script_dir }, script_name)?));
     let digest = shelf.trim_end_matches('/').rsplit('/').next().ok_or("missing shelf name")?;
     let compiler: [u8; 32] = blaze_hex::decode_array(digest.as_bytes()).map_err(|_| format!("{shelf}: expected a SHA-256 folder name"))?;
     let links = rest.first().map(std::string::String::as_str);
@@ -125,7 +125,7 @@ fn run_native(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status
         .iter()
         .map(|(name, program, tool)| {
             let (dir, file) = program.rsplit_once('/').ok_or("expected an absolute tool path")?;
-            let digest = blaze_sha256::digest(&read(&fs_root, if dir.is_empty() { "/" } else { dir }, file)?);
+            let digest = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&read(&fs_root, if dir.is_empty() { "/" } else { dir }, file)?));
             Ok(HostToolKey::of(tool, name.as_str(), digest))
         })
         .collect::<Result<_, String>>()?;
@@ -196,7 +196,7 @@ fn run_native(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status
         );
         let mut encoded = GuardedVec::new_in(alloc);
         o.encode_into(&mut encoded);
-        println!("run {pass}: record {} bytes, sha256 {}", encoded.len(), blaze_hex::Hex(&blaze_sha256::digest(&encoded)));
+        println!("run {pass}: record {} bytes, sha256 {}", encoded.len(), blaze_hex::Hex(&<sha2::Sha256 as sha2::Digest>::digest(encoded.as_slice())));
         records.push(encoded);
     }
     let equal = records[0] == records[1];

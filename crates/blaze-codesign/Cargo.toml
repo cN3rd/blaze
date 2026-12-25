@@ -14,7 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-sha256.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

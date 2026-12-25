@@ -353,8 +353,34 @@ impl<'d, 'a> MacroWrites<'d> {
         let old_any = self.any;
         let old_input = self.from_input;
         let old_exports = self.exports_from_input;
-        let writes = self;
-        let nested = &nested;
+        struct Restore<'b, 'd> {
+            writes: &'b mut MacroWrites<'d>,
+            nested: Option<CapVec<Nested<'d>>>,
+            old_len: usize,
+            old_any: Option<AnyWhy>,
+            old_input: bool,
+            old_exports: bool,
+            committed: bool,
+        }
+        impl Drop for Restore<'_, '_> {
+            fn drop(&mut self) {
+                if !self.committed {
+                    if let Some(nested) = self.nested.take() {
+                        self.writes.nested = nested;
+                    }
+                    self.writes.names.truncate(self.old_len);
+                    self.writes.any = self.old_any;
+                    self.writes.from_input = self.old_input;
+                    self.writes.exports_from_input = self.old_exports;
+                }
+            }
+        }
+        let mut pending = Restore {
+            writes: self, nested: Some(nested), old_len, old_any, old_input,
+            old_exports, committed: false,
+        };
+        let writes = &mut *pending.writes;
+        let nested = pending.nested.as_ref().expect("open calls");
         let mut selves = CapVec::<usize>::new();
         for (at, call) in nested.iter().enumerate() {
             if call.made {
@@ -410,6 +436,7 @@ impl<'d, 'a> MacroWrites<'d> {
                 }
             }
         }
+        pending.committed = true;
         Ok(())
     }
 

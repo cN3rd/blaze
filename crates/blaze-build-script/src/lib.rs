@@ -20,6 +20,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 #[cfg(feature = "runner")]
 pub mod c_request;
@@ -44,6 +45,7 @@ pub mod fact_shim;
 pub mod facts;
 #[cfg(feature = "runner")]
 pub mod git;
+mod git_store;
 #[cfg(feature = "runner")]
 mod git_attributes;
 #[cfg(feature = "runner")]

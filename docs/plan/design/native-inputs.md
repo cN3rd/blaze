@@ -77,7 +77,7 @@ who pins the same bytes; no path, host or time in it.
    step (`native_c_tasks.rs`, blaze-cli `native_runner_c.rs`) from the same record, its tree in
    the compile's key.
 3. **Decoders.** CEF ships `.tar.bz2`, LLVM and clang `.tar.xz`. A bzip2 decoder and an
-   xz/LZMA2 decoder, each a crate of its own beside blaze-deflate (streaming, bounded output and
+   xz/LZMA2 decoder, each a crate of its own beside flate2 (streaming, bounded output and
    memory), until then `Format::of` refuses naming the piece. Re-hosting the archive recompressed
    is no answer: the pin is the upstream bytes.
 4. **Streaming download and unpack.** `Machine` holds whole bodies; a 1.5 GB LLVM archive wants

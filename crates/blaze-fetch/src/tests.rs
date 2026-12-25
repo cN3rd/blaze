@@ -30,11 +30,11 @@ pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> blaze_own:
     w.entry(lib_path.as_str(), Make::File { exec: false }, lib_rs, &mut tar).expect("lib");
     w.finish(&mut tar).expect("tar end");
     let mut gz = OwnVec::new_in(a);
-    blaze_deflate::gzip(tar.as_slice(), blaze_deflate::Level::Fast, a, &mut gz).expect("gzip");
+    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz
 }
 
-fn renew_tar_checksum(header: &mut [u8]) {
+pub(crate) fn renew_tar_checksum(header: &mut [u8]) {
     header[148..156].fill(b' ');
     let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
     header[148..155].copy_from_slice(alloc::format!("{sum:07o}").as_bytes());
@@ -55,24 +55,35 @@ fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
     ] {
         let mut tar = std::vec::Vec::new();
         let mut writer = Writer::new();
-        writer.entry("root/link", kind, &[], &mut tar).expect("entry");
+        let written_kind = match kind {
+            Make::Symlink { target } if target.contains('\\') => Make::Symlink { target: "file" },
+            _ => kind,
+        };
+        writer.entry("root/link", written_kind, &[], &mut tar).expect("entry");
         writer.finish(&mut tar).expect("tar end");
         // The writer requires a canonical path. Replace the name and renew the ustar checksum.
         let header = &mut tar.as_mut_slice()[..512];
         header[..path.len()].copy_from_slice(path.as_bytes());
+        if let Make::Symlink { target } = kind {
+            if target.contains('\\') {
+                header[157..257].fill(0);
+                header[157..157 + target.len()].copy_from_slice(target.as_bytes());
+            }
+        }
         renew_tar_checksum(header);
         let mut gz = OwnVec::new_in(a);
-        blaze_deflate::gzip(tar.as_slice(), blaze_deflate::Level::Fast, a, &mut gz).expect("gzip");
+        (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
         let result = stream_tar_gz_strip_first(gz.as_slice(), &Limits::REAL, a, &mut |_| Err(()));
         assert!(matches!(
             result,
             Err(TarGzError::Unpack(UnpackError::Outside { .. }))
             | Err(TarGzError::Unpack(UnpackError::Tar(blaze_tar::Error {
                 why: blaze_tar::Why::Path(blaze_tar::PathWhy::Backslash)
-                    | blaze_tar::Why::Target(blaze_tar::PathWhy::Backslash),
+                    | blaze_tar::Why::Target(blaze_tar::PathWhy::Backslash)
+                    | blaze_tar::Why::Path(blaze_tar::PathWhy::NotNormal),
                 ..
             })))
-        ), "{path:?}");
+        ), "{path:?}: {result:?}");
     }
 }
 
@@ -100,6 +111,8 @@ fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
             // Reuse the pax block as a NUL-terminated GNU long name with spare zero bytes.
             let header = &mut tar.as_mut_slice()[extension..extension + 512];
             header[156] = b'L';
+            header[124..136].fill(0);
+            header[124..135].copy_from_slice(alloc::format!("{:011o}", path.len() + 1).as_bytes());
             renew_tar_checksum(header);
             let body = &mut tar.as_mut_slice()[extension + 512..extension + 1024];
             body.fill(0);
@@ -112,7 +125,11 @@ fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
             tar[start + path.len() - 1] = b'/';
         }
         let mut gz = OwnVec::new_in(a);
-        blaze_deflate::gzip(tar.as_slice(), blaze_deflate::Level::Fast, a, &mut gz).expect("gzip");
+        (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
+        use std::io::Read as _;
+        let mut decoded = std::vec::Vec::new();
+        flate2::read::GzDecoder::new(gz.as_slice()).read_to_end(&mut decoded).expect("gzip round-trip");
+        assert_eq!(decoded, tar, "archive bytes changed during gzip");
         let mut dirs = 0;
         let result = stream_tar_gz_strip_first(gz.as_slice(), &Limits::REAL, a, &mut |event| {
             if let TarGzEvent::Dir { path } = event {
@@ -123,9 +140,15 @@ fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
         });
         assert_eq!(dirs, 1);
         if slash {
-            assert!(matches!(result, Err(TarGzError::Unpack(UnpackError::Outside { .. }))));
+            assert!(matches!(
+                result,
+                Err(TarGzError::Unpack(UnpackError::Outside { .. }))
+                    | Err(TarGzError::Unpack(UnpackError::Tar(blaze_tar::Error {
+                        why: blaze_tar::Why::Path(blaze_tar::PathWhy::NotNormal), ..
+                    }))),
+            ), "{result:?}");
         } else {
-            assert_eq!(result.expect("valid long path").files, 2);
+            assert_eq!(result.unwrap_or_else(|error| panic!("valid long path, gnu={gnu}: {error:?}")).files, 2);
         }
     }
 }

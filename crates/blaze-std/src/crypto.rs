@@ -54,15 +54,8 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-pub use blaze_ed25519 as ed25519;
+pub use ed25519_dalek as ed25519;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
-pub use blaze_pqc as pqc;
-pub use blaze_pqc::x25519::{
-    WeakSharedSecret, X25519_BASEPOINT, x25519, x25519_checked, x25519_public_key,
-};
-pub use blaze_pqc::{
-    aes_gcm, channel, ct, frodokem, hqc, hybrid, mceliece, ml_kem, recommended, slh_dsa,
-};
 
 use crate::digest::{HmacSha256, SHA256_LEN, ct_eq, hmac_sha256, sha256};
 
@@ -1097,8 +1090,8 @@ mod tests {
 
     #[test]
     fn ed25519_reexport_smoke() {
-        // Re-export of `blaze-ed25519` refuses invalid/small-order keys and signatures.
-        assert!(ed25519::verify(&[0u8; 32], b"blaze", &[0u8; 64]).is_err());
+        // The re-export refuses invalid/small-order keys and signatures.
+        assert!(ed25519_dalek::VerifyingKey::from_bytes(&[0u8; 32]).and_then(|key| key.verify_strict(b"blaze", &ed25519_dalek::Signature::from_bytes(&[0u8; 64]))).is_err());
     }
 
     /// The invariant: AEAD seal/open round-trips arbitrary plaintext and rejects any single-bit tamper in ciphertext or AAD.
@@ -1258,193 +1251,7 @@ mod tests {
         assert_eq!(opened.as_slice(), pt);
     }
 
-    #[test]
-    fn rfc7748_x25519_vectors_and_commutativity() {
-        // RFC 7748 §5.2 Vector 1
-        let s1 = crate::hex::decode_array::<32>(
-            b"a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4",
-        )
-        .expect("s1");
-        let u1 = crate::hex::decode_array::<32>(
-            b"e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
-        )
-        .expect("u1");
-        let out1 = crate::hex::decode_array::<32>(
-            b"c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552",
-        )
-        .expect("out1");
-        assert_eq!(x25519(s1, u1), out1);
 
-        // RFC 7748 §5.2 Vector 2
-        let s2 = crate::hex::decode_array::<32>(
-            b"4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d",
-        )
-        .expect("s2");
-        let u2 = crate::hex::decode_array::<32>(
-            b"e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493",
-        )
-        .expect("u2");
-        let out2 = crate::hex::decode_array::<32>(
-            b"95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957",
-        )
-        .expect("out2");
-        assert_eq!(x25519(s2, u2), out2);
 
-        // RFC 7748 §5.2 1,000-iteration test
-        let mut k = X25519_BASEPOINT;
-        let mut u = X25519_BASEPOINT;
-        for _ in 0..1000 {
-            let next = x25519(k, u);
-            u = k;
-            k = next;
-        }
-        let expected_1000 = crate::hex::decode_array::<32>(
-            b"684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51",
-        )
-        .expect("1000");
-        assert_eq!(k, expected_1000);
 
-        // RFC 7748 §6.1 Alice/Bob DH key agreement
-        let alice_priv = crate::hex::decode_array::<32>(
-            b"77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
-        )
-        .expect("a_priv");
-        let alice_pub_expected = crate::hex::decode_array::<32>(
-            b"8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
-        )
-        .expect("a_pub");
-        let bob_priv = crate::hex::decode_array::<32>(
-            b"5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
-        )
-        .expect("b_priv");
-        let bob_pub_expected = crate::hex::decode_array::<32>(
-            b"de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
-        )
-        .expect("b_pub");
-        let shared_expected = crate::hex::decode_array::<32>(
-            b"4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
-        )
-        .expect("shared");
-
-        let alice_pub = x25519_public_key(alice_priv);
-        let bob_pub = x25519_public_key(bob_priv);
-        assert_eq!(alice_pub, alice_pub_expected);
-        assert_eq!(bob_pub, bob_pub_expected);
-        assert_eq!(x25519_checked(alice_priv, bob_pub), Ok(shared_expected));
-        assert_eq!(x25519_checked(bob_priv, alice_pub), Ok(shared_expected));
-
-        // Low-order point (all-zero) must be refused by x25519_checked.
-        assert_eq!(x25519_checked(alice_priv, [0u8; 32]), Err(WeakSharedSecret));
-
-        // Property: random Alice/Bob keypairs always agree on the same shared secret.
-        blaze_sim::check(Config::cases(32), |tape| {
-            let mut a = [0u8; 32];
-            let mut b = [0u8; 32];
-            tape.fill(&mut a, "alice");
-            tape.fill(&mut b, "bob");
-            let a_pub = x25519_public_key(a);
-            let b_pub = x25519_public_key(b);
-            assert_eq!(x25519(a, b_pub), x25519(b, a_pub));
-        });
-    }
-
-    #[test]
-    fn recommended_xwing_key_exchange_and_psk_mixing() {
-        let seed = [0x3au8; hybrid::XWING_SEED_LEN];
-        let kp = recommended::KeyExchange::generate(seed);
-
-        let pk = recommended::PublicKey::from_bytes(kp.public_key().as_bytes()).expect("pk");
-        let sk = recommended::SecretKey::from_seed(seed);
-
-        let mut rand = [0u8; 64];
-        for (i, slot) in rand.iter_mut().enumerate() {
-            *slot = u8::try_from(i).unwrap_or(0).wrapping_mul(3).wrapping_add(1);
-        }
-
-        // Plain X-Wing encapsulation / decapsulation round-trip.
-        let (ct, ss_enc) = pk.encapsulate(rand).expect("xwing encapsulate");
-        let ct_wire = recommended::Ciphertext::from_bytes(ct.as_bytes()).expect("ct");
-        let ss_dec = sk.decapsulate(&ct_wire).expect("xwing decapsulate");
-        assert_eq!(ss_enc, ss_dec);
-        assert_eq!(kp.secret_key().decapsulate(&ct_wire).expect("kp decapsulate"), ss_enc);
-
-        // Tampering with the ciphertext yields a distinct shared secret (implicit rejection).
-        let mut bad_ct_bytes = *ct.as_bytes();
-        bad_ct_bytes[0] ^= 0x01;
-        let bad_ct = recommended::Ciphertext::from_bytes(&bad_ct_bytes).expect("bad ct");
-        let ss_tampered = sk.decapsulate(&bad_ct).expect("implicit rejection");
-        assert_ne!(ss_tampered, ss_enc);
-
-        // PSK defense-in-depth mixing: matching PSK & domain agree; wrong PSK or domain diverges.
-        let psk = recommended::PreSharedKey::from_bytes([0x5au8; 32]);
-        let domain = b"bstd-crypto-psk-test-v1";
-        let (psk_ct, psk_ss_enc) =
-            recommended::encapsulate_with_psk(&pk, rand, &psk, domain).expect("encaps with psk");
-        let psk_ss_dec = recommended::decapsulate_with_psk(&sk, &psk_ct, &psk, domain)
-            .expect("decaps with psk");
-        assert_eq!(psk_ss_enc, psk_ss_dec);
-        assert_ne!(psk_ss_enc, ss_enc);
-
-        let wrong_psk = recommended::PreSharedKey::from_bytes([0x5bu8; 32]);
-        let ss_wrong_psk = recommended::decapsulate_with_psk(&sk, &psk_ct, &wrong_psk, domain)
-            .expect("decaps wrong psk");
-        assert_ne!(psk_ss_enc, ss_wrong_psk);
-
-        let ss_wrong_domain =
-            recommended::decapsulate_with_psk(&sk, &psk_ct, &psk, b"other-domain")
-                .expect("decaps wrong domain");
-        assert_ne!(psk_ss_enc, ss_wrong_domain);
-    }
-
-    #[test]
-    fn recommended_slh_dsa_sign_verify_and_tamper_rejection() {
-        let mut seed = [0u8; slh_dsa::SLH_DSA_SHAKE_128S_SEED_LEN];
-        for (i, slot) in seed.iter_mut().enumerate() {
-            *slot = u8::try_from(i).unwrap_or(0).wrapping_add(0x11);
-        }
-        let kp = recommended::HashSignatureKeyPair::generate(seed);
-        let msg = b"blaze post-quantum release manifest v1";
-        let ctx = b"bstd.crypto.test";
-
-        let sig = kp.secret_key().sign(msg, ctx, None).expect("slh-dsa sign");
-        let vk = recommended::HashVerifyingKey::from_bytes(kp.public_key().as_bytes()).expect("vk");
-        let sig_rt = recommended::HashSignature::from_bytes(sig.as_bytes()).expect("sig");
-        vk.verify(msg, ctx, &sig_rt).expect("slh-dsa verify");
-
-        // Tampered message, wrong context, and tampered signature must all be rejected.
-        assert_eq!(
-            vk.verify(b"blaze post-quantum release manifest v2", ctx, &sig_rt),
-            Err(slh_dsa::SlhDsaError::VerificationFailed)
-        );
-        assert_eq!(
-            vk.verify(msg, b"wrong-ctx", &sig_rt),
-            Err(slh_dsa::SlhDsaError::VerificationFailed)
-        );
-        let mut bad_sig_bytes = *sig.as_bytes();
-        bad_sig_bytes[0] ^= 0x80;
-        let bad_sig = recommended::HashSignature::from_bytes(&bad_sig_bytes).expect("bad sig");
-        assert_eq!(vk.verify(msg, ctx, &bad_sig), Err(slh_dsa::SlhDsaError::VerificationFailed));
-    }
-
-    #[test]
-    fn recommended_hybrid_verifying_key_enforces_both_components() {
-        let seed = [0x7cu8; slh_dsa::SLH_DSA_SHAKE_128S_SEED_LEN];
-        let slh_kp = recommended::HashSignatureKeyPair::generate(seed);
-        let msg = b"hybrid signed release head";
-        let ctx = b"blaze.hybrid.test";
-        let digest = hybrid::hybrid_sign_digest(ctx, msg);
-        let valid_slh_sig = slh_kp.secret_key().sign(&digest, ctx, None).expect("slh sign");
-
-        // Even with a valid SLH-DSA signature over the shared digest, an invalid Ed25519
-        // component must fail verification (both classical and hash-based components required).
-        let hvk = recommended::HybridVerifyingKey {
-            ed25519: [0u8; 32],
-            slh_dsa: *slh_kp.public_key(),
-        };
-        let hsig = recommended::HybridSignature {
-            ed25519: [0u8; 64],
-            slh_dsa: valid_slh_sig,
-        };
-        assert_eq!(hvk.verify(msg, ctx, &hsig), Err(hybrid::HybridSignError::Ed25519Invalid));
-    }
 }

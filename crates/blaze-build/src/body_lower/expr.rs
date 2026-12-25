@@ -12,8 +12,7 @@ use blaze_own::blaze_int::Cast;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
 #[cfg(feature = "regex")]
 use blaze_typeck::regex_dfa::{
-    CompiledMultiDfa, CompleteDfa, MintermTable, NO_ARM, RegexArm, RegexDfaErrorKind, RegexDfaLimits,
-    ReverseSuffixTrie, check_regex_match,
+    CompiledMultiDfa, RegexArm, RegexDfaErrorKind, RegexDfaLimits, check_regex_match,
 };
 use blaze_typeck::{
     AdjustKind, AdtKind, BinOp as RustBin, CaptureKind, CtorKind, Def, Expr, ExprId, ItemKey, List,
@@ -4005,7 +4004,7 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
 
 #[cfg(feature = "regex")]
 impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
-    // Single-Pass Regex Match Lowering (`CompleteDfa` + `ReverseSuffixTrie`)
+    // Single-pass byte-DFA regex match lowering.
 
     /// Pure type-only check (emits zero AIR) verifying `scrutinee` peels through `<= 256`
     /// references to `PNode::Str`, preventing double evaluation of `scrutinee` on fast-path bailout.
@@ -4041,7 +4040,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     }
 
     /// Lowers a single `Pat::Regex` arm inside a general match / `if let` via the compiled
-    /// single-arm [`CompiledMultiDfa`] / [`ReverseSuffixTrie`], branching to `fail` on mismatch.
+    /// single-arm [`CompiledMultiDfa`], branching to `fail` on mismatch.
     pub(super) fn test_regex_pat(
         &mut self,
         pat: PatId,
@@ -4063,20 +4062,18 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             .regex_text_at(first, len)
             .map_err(BuildError::Erasure)?;
         let arms = [RegexArm { pattern }];
-        let report = check_regex_match(&arms, true, RegexDfaLimits::SHIPPED, self.backing)
+        let report = check_regex_match(&arms, true, RegexDfaLimits::SHIPPED)
             .map_err(|error| BuildError::UnsupportedPat {
                 pat,
                 what: match error.kind {
                     RegexDfaErrorKind::Parse { .. } => "a regex pattern that failed to parse",
                     RegexDfaErrorKind::UnsupportedAnchor { .. } => "an unsupported regex anchor",
-                    RegexDfaErrorKind::TooManyArms { .. } => "too many regex arms",
-                    RegexDfaErrorKind::NfaStateBudgetExceeded { .. } => "a regex exceeding the NFA budget",
-                    RegexDfaErrorKind::DfaStateBudgetExceeded { .. } => "a regex exceeding the DFA budget",
-                    RegexDfaErrorKind::TooManyMinterms { .. } => "too many regex minterms",
-                    RegexDfaErrorKind::Alloc(_) => "allocation failure during regex compilation",
+                    RegexDfaErrorKind::TooManyArms => "too many regex arms",
+                    RegexDfaErrorKind::NfaStateBudgetExceeded => "a regex exceeding the NFA budget",
+                    RegexDfaErrorKind::DfaStateBudgetExceeded => "a regex exceeding the DFA budget",
                 },
             })?;
-        if report.arm_captures.as_slice().iter().any(|ac| !ac.bindings.is_empty()) {
+        if report.named_captures {
             return Err(BuildError::UnsupportedPat {
                 pat,
                 what: "named regex captures (`(?<name>...)`) are not yet lowered in AIR",
@@ -4090,7 +4087,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
 
     /// Attempts to lower an entire `Expr::Match` on `&str`/`str` whose arms are unguarded
     /// `Pat::Regex` patterns (plus an optional trailing wildcard/binding arm) into a single-pass
-    /// combined DFA or `ReverseSuffixTrie` dispatch plan. Returns `Ok(false)` to fall through to
+    /// combined byte-DFA dispatch plan. Returns `Ok(false)` to fall through to
     /// [`Self::lower_match`] for mixed/guarded/non-regex matches.
     fn try_lower_regex_match(
         &mut self,
@@ -4193,16 +4190,12 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             regex_arms.as_slice(),
             wildcard_arm.is_some(),
             RegexDfaLimits::SHIPPED,
-            self.backing,
         ) {
             Ok(report) => report,
-            Err(error) if matches!(error.kind, RegexDfaErrorKind::Alloc(_)) => {
-                return Err(self.unsupported(expr, "allocation failure during regex compilation"));
-            }
             // A combined DFA can exceed the budget even when each arm fits independently.
             Err(_) => return Ok(false),
         };
-        if report.arm_captures.as_slice().iter().any(|ac| !ac.bindings.is_empty()) {
+        if report.named_captures {
             return Ok(false);
         }
 
@@ -4284,9 +4277,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         Ok(true)
     }
 
-    fn emit_compiled_regex_dispatch<B: Allocator>(
+    fn emit_compiled_regex_dispatch(
         &mut self,
-        compiled: &CompiledMultiDfa<B>,
+        compiled: &CompiledMultiDfa,
         str_place: PlaceId,
         arm_blocks: &[Block],
         fallback: Block,
@@ -4294,491 +4287,114 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         span: Span,
         alloc: Alloc<'a>,
     ) -> Result<(), BuildError> {
-        if let Some(trie) = compiled.suffix_fast_path() {
-            self.emit_reverse_suffix_trie(trie, str_place, arm_blocks, fallback, expr, span, alloc)
-        } else {
-            self.emit_complete_dfa(
-                compiled.dfa(),
-                compiled.minterms(),
-                str_place,
-                arm_blocks,
-                fallback,
-                expr,
-                span,
-                alloc,
-            )
-        }
-    }
-
-    /// Emits a zero-loop, `O(max_suffix_len)` backwards byte-switch tree for pure
-    /// `re".*<literal>"` dispatch tables ([`ReverseSuffixTrie`]).
-    fn emit_reverse_suffix_trie<B: Allocator>(
-        &mut self,
-        trie: &ReverseSuffixTrie<B>,
-        str_place: PlaceId,
-        arm_blocks: &[Block],
-        fallback: Block,
-        expr: ExprId,
-        span: Span,
-        alloc: Alloc<'a>,
-    ) -> Result<(), BuildError> {
-        let n_nodes = trie.node_count();
-        if n_nodes == 0 {
-            return self.emit(StmtKind::Goto(fallback), span);
-        }
-        let len = self.pattern_len(str_place, expr, span, alloc)?;
-        let usize_ty = self.operand_type(len)?;
-        let byte_ty = self.new_type(PNode::Uint(UintTy::U8), alloc)?;
-        let idx_local = self.local(usize_ty, NonParamLocalKind::Temp(expr.0), true)?;
-
-        let mut node_blocks = super::scratch(CapVec::<Block>::with_capacity(n_nodes), alloc);
-        node_blocks.push(Block(0)); // root emits in current block
-        for _ in 1..n_nodes {
-            node_blocks.push(self.block(BlockKind::Normal)?);
-        }
-
-        let target_for = |best: u16| -> Result<Block, BuildError> {
-            if best == NO_ARM {
-                Ok(fallback)
-            } else {
-                arm_blocks.get(usize::from(best)).copied().ok_or(malformed("a regex suffix arm"))
-            }
-        };
-
-        let mut work = super::scratch(CapVec::<(usize, usize, u16)>::new(), alloc);
-        work.push((0usize, 0usize, trie.node_best_arm(0)));
-
-        while let Some((node_idx, depth, best_so_far)) = work.pop() {
-            if node_idx > 0 {
-                self.begin(*node_blocks.get(node_idx).ok_or(malformed("a regex suffix node"))?)?;
-            }
-            let default_target = target_for(best_so_far)?;
-            let edges = trie.node_edges(node_idx);
-            if edges.is_empty() {
-                self.emit(StmtKind::Goto(default_target), span)?;
-                continue;
-            }
-
-            let d_const = self.constant(usize_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(depth) })?;
-            let has_more = self.test_value(expr, BinOp::Gt, len, d_const, alloc)?;
-            self.test_switch(has_more, 0, default_target, span, alloc)?;
-
-            let next_depth = depth.checked_add(1).ok_or(malformed("regex suffix depth overflow"))?;
-            let offset = self.constant(usize_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(next_depth) })?;
-            self.assign(idx_local, Value::Binary { op: BinOp::Sub, lhs: len, rhs: offset }, span)?;
-            let proj = Proj::Index(self.place_row(idx_local)?.local);
-            let elem = self.project(str_place, proj, byte_ty)?;
-
-            let start = ix(self.air.0.cases.len())?;
-            for &edge in edges {
-                let next_idx = usize::try_from(edge.next).map_err(|_| malformed("a regex suffix index"))?;
-                let &target = node_blocks.get(next_idx).ok_or(malformed("a regex suffix edge"))?;
-                self.air.0.cases.push(SwitchCase { value: u128::from(edge.byte), target });
-                let child_best = best_so_far.min(trie.node_best_arm(next_idx));
-                work.push((next_idx, next_depth, child_best));
-            }
-            let cases = Range { start, end: ix(self.air.0.cases.len())? };
-            self.emit(
-                StmtKind::SwitchInt { on: Operand::Copy(elem), cases, otherwise: default_target },
-                span,
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Emits a single-pass UTF-8 state-machine loop for a complete minimal DFA ([`CompleteDfa`])
-    /// with O(states + classes) blocks and immediate early-exit on dead absorbing sink states.
-    fn emit_complete_dfa<B: Allocator>(
-        &mut self,
-        dfa: &CompleteDfa<B>,
-        minterms: &MintermTable<B>,
-        str_place: PlaceId,
-        arm_blocks: &[Block],
-        fallback: Block,
-        expr: ExprId,
-        span: Span,
-        alloc: Alloc<'a>,
-    ) -> Result<(), BuildError> {
-        let num_states = dfa.state_count();
-        let num_classes = dfa.class_count();
-        if num_states == 0 || num_classes == 0 {
-            return self.emit(StmtKind::Goto(fallback), span);
-        }
-        let initial = usize::try_from(dfa.start_state()).map_err(|_| malformed("a regex start index"))?;
-        if initial >= num_states {
-            return Err(malformed("a regex DFA start state"));
-        }
-        if dfa.is_dead_sink(initial) {
-            return self.emit(StmtKind::Goto(fallback), span);
-        }
-
         let len = self.pattern_len(str_place, expr, span, alloc)?;
         let usize_ty = self.operand_type(len)?;
         let byte_ty = self.new_type(PNode::Uint(UintTy::U8), alloc)?;
         let u32_ty = self.new_type(PNode::Uint(UintTy::U32), alloc)?;
-
         let idx = self.local(usize_ty, NonParamLocalKind::Temp(expr.0), true)?;
         let state = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), true)?;
-        let cls = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), true)?;
-
-        let zero_usize = self.constant(usize_ty, ConstKind::Scalar { bits: 0 })?;
-        let one_usize = self.constant(usize_ty, ConstKind::Scalar { bits: 1 })?;
-        let start_state = self.constant(u32_ty, ConstKind::Scalar { bits: u128::from(dfa.start_state()) })?;
-        self.assign(idx, Value::Use(zero_usize), span)?;
-        self.assign(state, Value::Use(start_state), span)?;
-
+        let cls = self.local(byte_ty, NonParamLocalKind::Temp(expr.0), true)?;
+        let zero = self.constant(usize_ty, ConstKind::Scalar { bits: 0 })?;
+        let one = self.constant(usize_ty, ConstKind::Scalar { bits: 1 })?;
+        let start = self.constant(u32_ty, ConstKind::Scalar { bits: u128::from(compiled.start) })?;
+        self.assign(idx, Value::Use(zero), span)?;
+        self.assign(state, Value::Use(start), span)?;
         let loop_head = self.block(BlockKind::Normal)?;
-        let non_ascii_block = self.block(BlockKind::Normal)?;
-        let transition_block = self.block(BlockKind::Normal)?;
-        let accept_dispatch = self.block(BlockKind::Normal)?;
-
+        let accept = self.block(BlockKind::Normal)?;
+        let transition = self.block(BlockKind::Normal)?;
         self.emit(StmtKind::Goto(loop_head), span)?;
 
-        // 1. Loop head: check `idx < len`, load `b0 = str[idx]`, split ASCII vs non-ASCII.
         self.begin(loop_head)?;
         let more = self.test_value(expr, BinOp::Lt, Operand::Copy(idx), len, alloc)?;
-        self.test_switch(more, 0, accept_dispatch, span, alloc)?;
+        self.test_switch(more, 0, accept, span, alloc)?;
+        let byte = self.project(str_place, Proj::Index(self.place_row(idx)?.local), byte_ty)?;
+        let byte_local = self.local(byte_ty, NonParamLocalKind::Temp(expr.0), false)?;
+        self.assign(byte_local, Value::Use(Operand::Copy(byte)), span)?;
+        self.assign(idx, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: one }, span)?;
 
-        let b0_proj = Proj::Index(self.place_row(idx)?.local);
-        let b0_place = self.project(str_place, b0_proj, byte_ty)?;
-        let b0_local = self.local(byte_ty, NonParamLocalKind::Temp(expr.0), false)?;
-        self.assign(b0_local, Value::Use(Operand::Copy(b0_place)), span)?;
-
-        let c_128 = self.constant(byte_ty, ConstKind::Scalar { bits: 128 })?;
-        let is_ascii = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_128, alloc)?;
-        self.test_switch(is_ascii, 0, non_ascii_block, span, alloc)?;
-
-        // 2. ASCII fast path: `idx += 1`, classify `b0` in 1 `SwitchInt`.
-        self.assign(
-            idx,
-            Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: one_usize },
-            span,
-        )?;
-        let ascii_table = minterms.ascii_classes();
-        let mut class_freq = super::scratch(CapVec::<u32>::with_capacity(num_classes), alloc);
-        for _ in 0..num_classes {
-            class_freq.push(0);
+        let mut class_blocks = super::scratch(CapVec::<Block>::new(), alloc);
+        let num_classes = compiled.states.first().map_or(0, |s| s.transitions.len());
+        for _ in 0..num_classes { class_blocks.push(self.block(BlockKind::Normal)?); }
+        let class_cases_start = ix(self.air.0.cases.len())?;
+        for (byte, &class) in compiled.classes.iter().enumerate() {
+            if class == compiled.classes[0] { continue; }
+            let target = *class_blocks.get(usize::from(class)).ok_or(malformed("a regex byte class"))?;
+            self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(byte), target });
         }
-        for &c in ascii_table {
-            let slot = class_freq.get_mut(usize::from(c)).ok_or(malformed("a regex ASCII class"))?;
-            *slot += 1;
-        }
-        let default_ascii_cls = class_freq
-            .iter()
-            .enumerate()
-            .max_by_key(|&(_, count)| *count)
-            .map_or(0usize, |(c, _)| c);
-
-        let mut set_cls_blocks = super::scratch(CapVec::<Option<Block>>::with_capacity(num_classes), alloc);
-        for _ in 0..num_classes {
-            set_cls_blocks.push(None);
-        }
-        let default_cls_blk = self.block(BlockKind::Normal)?;
-        *set_cls_blocks.get_mut(default_ascii_cls)
-            .ok_or(malformed("a default regex ASCII class"))? = Some(default_cls_blk);
-
-        let ascii_cases_start = ix(self.air.0.cases.len())?;
-        for (byte_val, &c) in ascii_table.iter().enumerate() {
-            let c_idx = usize::from(c);
-            if c_idx == default_ascii_cls {
-                continue;
-            }
-            let slot = set_cls_blocks.get_mut(c_idx).ok_or(malformed("a regex ASCII class block"))?;
-            let blk = match *slot {
-                Some(b) => b,
-                None => {
-                    let b = self.block(BlockKind::Normal)?;
-                    *slot = Some(b);
-                    b
-                }
-            };
-            self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(byte_val), target: blk });
-        }
-        let ascii_cases = Range { start: ascii_cases_start, end: ix(self.air.0.cases.len())? };
-        self.emit(
-            StmtKind::SwitchInt {
-                on: Operand::Copy(b0_local),
-                cases: ascii_cases,
-                otherwise: default_cls_blk,
-            },
-            span,
-        )?;
-
-        for (c_idx, blk) in set_cls_blocks.iter().enumerate() {
-            let Some(b) = *blk else { continue };
-            self.begin(b)?;
-            let c_const = self.constant(u32_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(c_idx) })?;
-            self.assign(cls, Value::Use(c_const), span)?;
-            self.emit(StmtKind::Goto(transition_block), span)?;
-        }
-
-        // 3. Non-ASCII UTF-8 path (`b0 >= 0x80`).
-        self.begin(non_ascii_block)?;
-        let c_e0 = self.constant(byte_ty, ConstKind::Scalar { bits: 0xE0 })?;
-        let c_f0 = self.constant(byte_ty, ConstKind::Scalar { bits: 0xF0 })?;
-        let two_usize = self.constant(usize_ty, ConstKind::Scalar { bits: 2 })?;
-        let three_usize = self.constant(usize_ty, ConstKind::Scalar { bits: 3 })?;
-        let four_usize = self.constant(usize_ty, ConstKind::Scalar { bits: 4 })?;
-
-        if let Some(uniform_cls) = minterms.non_ascii_uniform_class() {
-            let b3_or_4 = self.block(BlockKind::Normal)?;
-            let b4 = self.block(BlockKind::Normal)?;
-            let step_done = self.block(BlockKind::Normal)?;
-
-            let is_2 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_e0, alloc)?;
-            self.test_switch(is_2, 0, b3_or_4, span, alloc)?;
-            self.assign(
-                idx,
-                Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: two_usize },
-                span,
-            )?;
-            self.emit(StmtKind::Goto(step_done), span)?;
-
-            self.begin(b3_or_4)?;
-            let is_3 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_f0, alloc)?;
-            self.test_switch(is_3, 0, b4, span, alloc)?;
-            self.assign(
-                idx,
-                Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: three_usize },
-                span,
-            )?;
-            self.emit(StmtKind::Goto(step_done), span)?;
-
-            self.begin(b4)?;
-            self.assign(
-                idx,
-                Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: four_usize },
-                span,
-            )?;
-            self.emit(StmtKind::Goto(step_done), span)?;
-
-            self.begin(step_done)?;
-            let c_const = self.constant(u32_ty, ConstKind::Scalar { bits: u128::from(uniform_cls) })?;
-            self.assign(cls, Value::Use(c_const), span)?;
-            self.emit(StmtKind::Goto(transition_block), span)?;
-        } else {
-            // General Unicode non-ASCII scalar decoding -> dense scalar -> minterm range scan.
-            let cp = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), true)?;
-            let tmp_idx = self.local(usize_ty, NonParamLocalKind::Temp(expr.0), true)?;
-            let b0_u32 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(
-                b0_u32,
-                Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(b0_local), ty: u32_ty },
-                span,
-            )?;
-            let c_1f = self.constant(u32_ty, ConstKind::Scalar { bits: 0x1F })?;
-            let c_0f = self.constant(u32_ty, ConstKind::Scalar { bits: 0x0F })?;
-            let c_07 = self.constant(u32_ty, ConstKind::Scalar { bits: 0x07 })?;
-            let c_3f = self.constant(u32_ty, ConstKind::Scalar { bits: 0x3F })?;
-            let c_6 = self.constant(u32_ty, ConstKind::Scalar { bits: 6 })?;
-            let c_12 = self.constant(u32_ty, ConstKind::Scalar { bits: 12 })?;
-            let c_18 = self.constant(u32_ty, ConstKind::Scalar { bits: 18 })?;
-
-            let b3_or_4 = self.block(BlockKind::Normal)?;
-            let b4 = self.block(BlockKind::Normal)?;
-            let classify_cp = self.block(BlockKind::Normal)?;
-
-            // 2-byte UTF-8: ((b0 & 0x1F) << 6) | (b1 & 0x3F)
-            let is_2 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_e0, alloc)?;
-            self.test_switch(is_2, 0, b3_or_4, span, alloc)?;
-            let m0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(m0, Value::Binary { op: BinOp::BitAnd, lhs: Operand::Copy(b0_u32), rhs: c_1f }, span)?;
-            let s0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(s0, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(m0), rhs: c_6 }, span)?;
-            let c1 = self.load_utf8_cont(str_place, idx, tmp_idx, one_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
-            self.assign(cp, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(s0), rhs: Operand::Copy(c1) }, span)?;
-            self.assign(idx, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: two_usize }, span)?;
-            self.emit(StmtKind::Goto(classify_cp), span)?;
-
-            // 3-byte UTF-8: ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
-            self.begin(b3_or_4)?;
-            let is_3 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_f0, alloc)?;
-            self.test_switch(is_3, 0, b4, span, alloc)?;
-            let m0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(m0, Value::Binary { op: BinOp::BitAnd, lhs: Operand::Copy(b0_u32), rhs: c_0f }, span)?;
-            let s0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(s0, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(m0), rhs: c_12 }, span)?;
-            let c1 = self.load_utf8_cont(str_place, idx, tmp_idx, one_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
-            let s1 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(s1, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(c1), rhs: c_6 }, span)?;
-            let p01 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(p01, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(s0), rhs: Operand::Copy(s1) }, span)?;
-            let c2 = self.load_utf8_cont(str_place, idx, tmp_idx, two_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
-            self.assign(cp, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(p01), rhs: Operand::Copy(c2) }, span)?;
-            self.assign(idx, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: three_usize }, span)?;
-            self.emit(StmtKind::Goto(classify_cp), span)?;
-
-            // 4-byte UTF-8: ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)
-            self.begin(b4)?;
-            let m0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(m0, Value::Binary { op: BinOp::BitAnd, lhs: Operand::Copy(b0_u32), rhs: c_07 }, span)?;
-            let s0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(s0, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(m0), rhs: c_18 }, span)?;
-            let c1 = self.load_utf8_cont(str_place, idx, tmp_idx, one_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
-            let s1 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(s1, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(c1), rhs: c_12 }, span)?;
-            let p01 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(p01, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(s0), rhs: Operand::Copy(s1) }, span)?;
-            let c2 = self.load_utf8_cont(str_place, idx, tmp_idx, two_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
-            let s2 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(s2, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(c2), rhs: c_6 }, span)?;
-            let p012 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-            self.assign(p012, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(p01), rhs: Operand::Copy(s2) }, span)?;
-            let c3 = self.load_utf8_cont(str_place, idx, tmp_idx, three_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
-            self.assign(cp, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(p012), rhs: Operand::Copy(c3) }, span)?;
-            self.assign(idx, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: four_usize }, span)?;
-            self.emit(StmtKind::Goto(classify_cp), span)?;
-
-            // Convert `cp` to dense scalar space (`>= 0xE000` subtracts `0x800`), then match minterm.
-            self.begin(classify_cp)?;
-            let c_surr = self.constant(u32_ty, ConstKind::Scalar { bits: 0xD800 })?;
-            let c_surr_len = self.constant(u32_ty, ConstKind::Scalar { bits: 0x800 })?;
-            let after_adj = self.block(BlockKind::Normal)?;
-            let above_surr = self.test_value(expr, BinOp::Ge, Operand::Copy(cp), c_surr, alloc)?;
-            self.test_switch(above_surr, 0, after_adj, span, alloc)?;
-            self.assign(cp, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(cp), rhs: c_surr_len }, span)?;
-            self.emit(StmtKind::Goto(after_adj), span)?;
-            self.begin(after_adj)?;
-
-            let mut last_non_ascii_cls = 0usize;
-            for c_idx in 0..num_classes {
-                let Some((lo, hi)) = minterms.dense_range(c_idx) else { continue };
-                if hi < 128 {
-                    continue;
-                }
-                last_non_ascii_cls = c_idx;
-                let next_check = self.block(BlockKind::Normal)?;
-                let c_lo = self.constant(u32_ty, ConstKind::Scalar { bits: u128::from(lo) })?;
-                let c_hi = self.constant(u32_ty, ConstKind::Scalar { bits: u128::from(hi) })?;
-                let ge_lo = self.test_value(expr, BinOp::Ge, Operand::Copy(cp), c_lo, alloc)?;
-                self.test_switch(ge_lo, 0, next_check, span, alloc)?;
-                let le_hi = self.test_value(expr, BinOp::Le, Operand::Copy(cp), c_hi, alloc)?;
-                self.test_switch(le_hi, 0, next_check, span, alloc)?;
-                let c_const = self.constant(u32_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(c_idx) })?;
-                self.assign(cls, Value::Use(c_const), span)?;
-                self.emit(StmtKind::Goto(transition_block), span)?;
-                self.begin(next_check)?;
-            }
-            let c_const = self.constant(u32_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(last_non_ascii_cls) })?;
-            self.assign(cls, Value::Use(c_const), span)?;
-            self.emit(StmtKind::Goto(transition_block), span)?;
-        }
-
-        // 4. Shared `set_state` landing pads (dead sink states short-circuit directly to `fallback`).
-        let mut set_state_blocks = super::scratch(CapVec::<Block>::with_capacity(num_states), alloc);
-        let mut state_dispatch_blocks = super::scratch(CapVec::<Block>::with_capacity(num_states), alloc);
-        for s in 0..num_states {
-            if dfa.is_dead_sink(s) {
-                set_state_blocks.push(fallback);
-                state_dispatch_blocks.push(fallback);
-            } else {
-                set_state_blocks.push(self.block(BlockKind::Normal)?);
-                state_dispatch_blocks.push(self.block(BlockKind::Normal)?);
-            }
-        }
-        for (s, &block) in set_state_blocks.iter().enumerate() {
-            if dfa.is_dead_sink(s) {
-                continue;
-            }
+        let default_class = *class_blocks.get(usize::from(compiled.classes[0]))
+            .ok_or(malformed("a default regex byte class"))?;
+        self.emit(StmtKind::SwitchInt {
+            on: Operand::Copy(byte_local),
+            cases: Range { start: class_cases_start, end: ix(self.air.0.cases.len())? },
+            otherwise: default_class,
+        }, span)?;
+        for (class, &block) in class_blocks.iter().enumerate() {
             self.begin(block)?;
-            let s_const = self.constant(u32_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(s) })?;
-            self.assign(state, Value::Use(s_const), span)?;
+            let value = self.constant(byte_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(class) })?;
+            self.assign(cls, Value::Use(value), span)?;
+            self.emit(StmtKind::Goto(transition), span)?;
+        }
+
+        let mut next_blocks = super::scratch(CapVec::<Block>::new(), alloc);
+        let mut dispatch_blocks = super::scratch(CapVec::<Block>::new(), alloc);
+        for s in &compiled.states {
+            let block = if s.dead { fallback } else { self.block(BlockKind::Normal)? };
+            next_blocks.push(block);
+            dispatch_blocks.push(if s.dead { fallback } else { self.block(BlockKind::Normal)? });
+        }
+        for (index, s) in compiled.states.iter().enumerate() {
+            if s.dead { continue; }
+            let block = *next_blocks.get(index).ok_or(malformed("a regex next state"))?;
+            self.begin(block)?;
+            let value = self.constant(u32_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(index) })?;
+            self.assign(state, Value::Use(value), span)?;
             self.emit(StmtKind::Goto(loop_head), span)?;
         }
-
-        // 5. Transition dispatch on `(state, cls)`.
-        self.begin(transition_block)?;
-        let st_cases_start = ix(self.air.0.cases.len())?;
-        for (s, &target) in state_dispatch_blocks.iter().enumerate() {
-            self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(s), target });
+        self.begin(transition)?;
+        let state_cases_start = ix(self.air.0.cases.len())?;
+        for (index, &target) in dispatch_blocks.iter().enumerate() {
+            self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(index), target });
         }
-        let st_cases = Range { start: st_cases_start, end: ix(self.air.0.cases.len())? };
-        self.emit(
-            StmtKind::SwitchInt { on: Operand::Copy(state), cases: st_cases, otherwise: fallback },
-            span,
-        )?;
-
-        for (s, &block) in state_dispatch_blocks.iter().enumerate() {
-            if dfa.is_dead_sink(s) {
-                continue;
-            }
-            self.begin(block)?;
-            let transition = |class| dfa.transition(s, class).map_or(Ok(fallback), |t| {
-                let index = usize::try_from(t).map_err(|_| malformed("a regex transition index"))?;
-                set_state_blocks.get(index).copied()
-                    .ok_or(malformed("a regex DFA transition target"))
-            });
-            let default_next = transition(0)?;
-            let c_start = ix(self.air.0.cases.len())?;
-            for c in 1..num_classes {
-                let next_blk = transition(c)?;
-                if next_blk != default_next {
-                    self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(c), target: next_blk });
+        self.emit(StmtKind::SwitchInt {
+            on: Operand::Copy(state),
+            cases: Range { start: state_cases_start, end: ix(self.air.0.cases.len())? },
+            otherwise: fallback,
+        }, span)?;
+        for (index, s) in compiled.states.iter().enumerate() {
+            if s.dead { continue; }
+            self.begin(*dispatch_blocks.get(index).ok_or(malformed("a regex dispatch state"))?)?;
+            let default = *next_blocks.get(usize::try_from(*s.transitions.first()
+                .ok_or(malformed("an empty regex alphabet"))?).map_err(|_| malformed("a regex next index"))?)
+                .ok_or(malformed("a regex next state"))?;
+            let cases_start = ix(self.air.0.cases.len())?;
+            for (class, &next) in s.transitions.iter().enumerate().skip(1) {
+                let target = *next_blocks.get(usize::try_from(next).map_err(|_| malformed("a regex next index"))?)
+                    .ok_or(malformed("a regex next state"))?;
+                if target != default {
+                    self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(class), target });
                 }
             }
-            let c_cases = Range { start: c_start, end: ix(self.air.0.cases.len())? };
-            self.emit(
-                StmtKind::SwitchInt {
-                    on: Operand::Copy(cls),
-                    cases: c_cases,
-                    otherwise: default_next,
-                },
-                span,
-            )?;
+            self.emit(StmtKind::SwitchInt {
+                on: Operand::Copy(cls),
+                cases: Range { start: cases_start, end: ix(self.air.0.cases.len())? },
+                otherwise: default,
+            }, span)?;
         }
-
-        // 6. End-of-input accepting state dispatch -> winning arm block or `fallback`.
-        self.begin(accept_dispatch)?;
-        let acc_start = ix(self.air.0.cases.len())?;
-        for s in 0..num_states {
-            let arm = dfa.accept_arm(s);
-            if arm != NO_ARM {
-                let &target = arm_blocks.get(usize::from(arm)).ok_or(malformed("a regex DFA arm"))?;
-                self.air.0.cases.push(SwitchCase { value: u128::from(ix(s)?), target });
+        self.begin(accept)?;
+        let accept_start = ix(self.air.0.cases.len())?;
+        for (index, s) in compiled.states.iter().enumerate() {
+            if let Some(arm) = s.winning_arm {
+                let &target = arm_blocks.get(arm).ok_or(malformed("a regex winning arm"))?;
+                self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(index), target });
             }
         }
-        let acc_cases = Range { start: acc_start, end: ix(self.air.0.cases.len())? };
-        self.emit(
-            StmtKind::SwitchInt { on: Operand::Copy(state), cases: acc_cases, otherwise: fallback },
-            span,
-        )
+        self.emit(StmtKind::SwitchInt {
+            on: Operand::Copy(state),
+            cases: Range { start: accept_start, end: ix(self.air.0.cases.len())? },
+            otherwise: fallback,
+        }, span)
     }
 
-    /// Loads one UTF-8 continuation byte at `str_place[idx + off]` masked to its 6 payload bits.
-    fn load_utf8_cont(
-        &mut self,
-        str_place: PlaceId,
-        idx: PlaceId,
-        tmp_idx: PlaceId,
-        off: Operand,
-        byte_ty: AirTy,
-        u32_ty: AirTy,
-        mask_3f: Operand,
-        expr: ExprId,
-        span: Span,
-        alloc: Alloc<'a>,
-    ) -> Result<PlaceId, BuildError> {
-        self.assign(
-            tmp_idx,
-            Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: off },
-            span,
-        )?;
-        let proj = Proj::Index(self.place_row(tmp_idx)?.local);
-        let byte_p = self.project(str_place, proj, byte_ty)?;
-        let wide = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-        self.assign(
-            wide,
-            Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(byte_p), ty: u32_ty },
-            span,
-        )?;
-        let masked = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
-        self.assign(
-            masked,
-            Value::Binary { op: BinOp::BitAnd, lhs: Operand::Copy(wide), rhs: mask_3f },
-            span,
-        )?;
-        Ok(masked)
-    }
 }
 
 #[cfg(test)]

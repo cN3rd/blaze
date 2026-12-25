@@ -53,7 +53,7 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 | 1 | Cargo/rustc build path: syntax lowered by codemods; documented; rules updated | done |
 | 1.5 | Retire the blaze edition: port the twelve edition apps; convert the edition fixtures; refuse `blaze-*` manifests; delete `BlazeEdition`, its policies, checks and lints (22 rules) and the tests of them; drop the implicit bstd and bstd from the toolchain shelf (96 packs, 23 MiB → 30 packs, 8.8 MiB) | done, except the parser's blaze syntax extensions (`Extensions`, `using`/`with`, effects, …), which go next |
 | 2 | Allocator model: measure allocations per warm edit and peak memory per request; pilot; write an ADR | decided: [allocator-model.md](design/allocator-model.md); pilot on `blaze-enc-x64` landed |
-| 3 | Replace in-house crates with ecosystem crates, leaf-first (table below) | in progress: memchr, bitflags |
+| 3 | Replace in-house crates with ecosystem crates, leaf-first (table below) | in progress: URL and regex parsers bridged; other batteries remain |
 | 4 | `#[blaze::..]` attributes, case by case (table below); then drop `register_tool` | |
 | 5 | Allocator migration per the ADR, by codemod: drop `alloc` parameters, `cap::Vec` → `Vec`, `LinearGuard`/`DropWith` → `Drop` | |
 | 6 | Remaining nightly gates → stable (`portable_simd` → `core::arch`/`wide`, reflection → derives, `default_field_values` → `Default`, `#[thread_local]` → `thread_local!`, `core_float_math` → `libm`, …); switch the toolchain to stable | |
@@ -64,21 +64,28 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 | In-house | Replacement |
 |---|---|
 | blaze-hash, blaze-swiss, blaze-hashcons | `hashbrown`, `foldhash`; `indexmap` for ordered maps (fixed seeds for anything that keys the store) |
-| blaze-base64, blaze-hex, blaze-memchr, blaze-semver, blaze-url, blaze-bitflags, blaze-phf, blaze-leb128, blaze-text-size | `base64`, `hex`, `memchr`, `semver`, `url`, `bitflags`, `phf`, `leb128`, `text-size` |
+| blaze-base64, blaze-hex, blaze-url, blaze-bitflags, blaze-phf, blaze-leb128 | `base64`, `hex`, `url`, `bitflags`, `phf`, `leb128` |
 | blaze-rng | `rand`/`rand_chacha` |
 | blaze-unicode | `unicode-ident`, `unicode-width`, `unicode-segmentation` |
-| blaze-spin, blaze-lock, blaze-queue | `parking_lot`, `crossbeam` |
+| blaze-spin, blaze-lock | `parking_lot`, `spin` |
+| blaze-queue | `crossbeam-queue` (`ArrayQueue` and `SegQueue`; swapped) |
 | blaze-json, blaze-toml, blaze-cbor | `serde` + `serde_json`, `toml`, `ciborium` |
-| blaze-tar, blaze-deflate, blaze-bzip2, blaze-zstd | `tar`, `flate2`, `bzip2`, `zstd` |
-| blaze-regex, blaze-regex-dfa, blaze-glob | `regex`, `regex-automata`, `globset` |
+| blaze-tar, blaze-deflate, blaze-zstd | `tar`, `flate2`, `zstd` |
+| blaze-regex-dfa, blaze-glob | `regex-syntax` + `regex` (DFA's HIR and capture extraction), `globset` |
 | blaze-http, blaze-h1, blaze-h2, blaze-quic, blaze-tls | `hyper`/`h2`/`http`, `quinn`, `rustls` |
-| blaze-sha1, blaze-sha256, blaze-blake3, blaze-ed25519, blaze-pqc | `sha1`, `sha2`, `blake3`, `ed25519-dalek`, `ml-kem`/`ml-dsa` |
+| blaze-blake3, blaze-ed25519, blaze-pqc | `blake3`, `ed25519-dalek`, `ml-kem`/`ml-dsa` |
 | blaze-git, blaze-git-fetch | `gix` |
 | blaze-dwarf, blaze-unwind (parsing), blaze-coff, blaze-native-object, blaze-ar | `gimli`, `object` |
 | blaze-cli-spec, blaze-screen/vt, blaze-trace/meter, REPL line editing, blaze-mcp, blaze-sys | `clap`, `ratatui`/`crossterm`, `tracing`, `reedline`, `rmcp`, `rustix`/`libc` |
 
 Each swap keeps the in-house tests that still apply as differential tests, because edge cases
 differ.
+`blaze-text-size`, `blaze-sha1`, `blaze-sha256`, `blaze-bzip2`, `blaze-semver`, and `blaze-memchr` have moved to `text-size`, `sha1`, `sha2`, `bzip2`, `semver`, and `memchr` (with lexer-specific scanners now in `blaze-lex`).
+`blaze-url` uses `url` behind `blaze-core::url`'s strict validation and raw-target
+bridge; `blaze-regex-dfa` consumes `regex-syntax` HIR with ASCII shorthand classes.
+Two differences still prevent byte-preserving swaps: `blaze-base64` permits control-byte alphabets used by the JSON writer (`blaze-json` tests);
+`blaze-zstd` emits different frame bytes from libzstd, which are included in the
+`BLZFPK05` record trailer hash (`blaze-zstd` differential test, `blaze-pack/src/pack.rs`).
 
 Two rules decide a swap:
 
@@ -92,7 +99,7 @@ Two rules decide a swap:
 
 | Crate | Blaze checks it | Swap |
 |---|---|---|
-| `memchr` 2 | yes | done: `bstd::search` and callers; `blaze-memchr` keeps only the lexer scanners (newlines, JSON), which `memchr` lacks. `memchr` is about 2× faster on 64 KiB |
+| `memchr` 2 | yes | done: `bstd::search` and callers; lexer-specific structural scanners live in `blaze-lex`. `memchr` is about 2× faster on 64 KiB |
 | `bitflags` 2 | yes | done: `bstd::bitflags`; `blaze-bitflags` deleted |
 | `hex` 0.4 | yes | kept: callers use const decoding (`decode_array` in consts), the `Hex` `Display` wrapper (243 uses) and fixed-array encoding |
 | `text-size` 1 | yes | kept: 23 callers use the panic-free `checked_new`, `checked_at`, `checked_slice` |

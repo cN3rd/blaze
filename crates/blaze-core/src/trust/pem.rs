@@ -1,9 +1,10 @@
 //! Certificates out of PEM text (RFC 7468): each `CERTIFICATE` block, its base64 decoded with
-//! blaze-base64. A bundle's other blocks (a key, OpenSSL's `TRUSTED CERTIFICATE`) and text
+//! base64. A bundle's other blocks (a key, OpenSSL's `TRUSTED CERTIFICATE`) and text
 //! between blocks are passed over; a broken certificate block is an error that names its
 //! offset, never skipped.
 
 use core::{alloc::Allocator, fmt};
+use base64::Engine as _;
 
 use super::{MOST_DER, Over, Roots};
 
@@ -11,20 +12,20 @@ const BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
 const END: &[u8] = b"-----END CERTIFICATE-----";
 
 /// Why a PEM text was refused, at byte `at` of it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PemError {
     pub at: usize,
     pub why: PemWhy,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PemWhy {
     /// A `BEGIN CERTIFICATE` line with no `END CERTIFICATE` after it.
     Unterminated,
     /// A block whose base64 is past what [`MOST_DER`] bytes encode to.
     TooLong,
     /// The block's base64 is not canonical base64.
-    Base64(blaze_base64::DecodeError),
+    Base64(base64::DecodeSliceError),
     /// A bound of the roots passed.
     Over(Over),
 }
@@ -32,7 +33,7 @@ pub enum PemWhy {
 impl fmt::Display for PemError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "at byte {}: ", self.at)?;
-        match self.why {
+        match &self.why {
             PemWhy::Unterminated => f.write_str("a certificate with no END line"),
             PemWhy::TooLong => write!(f, "a certificate past {MOST_DER} bytes"),
             PemWhy::Base64(e) => write!(f, "{e}"),
@@ -74,8 +75,7 @@ pub fn certificates<A: Allocator, S: Allocator>(text: &[u8], out: &mut Roots<A>,
             }
             symbols.push(byte);
         }
-        let len = blaze_base64::STANDARD
-            .decode_into(&symbols, &mut der)
+        let len = base64::engine::general_purpose::STANDARD.decode_slice(&symbols, &mut der)
             .map_err(|e| PemError { at: begin, why: PemWhy::Base64(e) })?;
         let bytes = der.get(..len).ok_or(PemError { at: begin, why: PemWhy::TooLong })?;
         out.add(bytes).map_err(|over| PemError { at: begin, why: PemWhy::Over(over) })?;

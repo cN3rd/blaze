@@ -2961,7 +2961,7 @@ use super::{
         let home = Home::of(&cx, &io.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h"))).expect("the test home");
         let alloc = blaze_own::testing::heap().alloc();
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 31 }, alloc).expect("the store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, alloc).expect("the command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, alloc).expect("the command store");
         if texts {
             for krate in names.crates() {
                 let split = blaze_scope::expansion_records::write(krate, alloc).expect("the expansion records");
@@ -3326,7 +3326,7 @@ use super::{
         let err = io.need_err().expect("stderr");
         let home = Home::of(&cx, &io.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h"))).expect("test home");
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 71 }, alloc).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, alloc).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, alloc).expect("command store");
         store.put(&cx, k2021, &encoded_a).expect("put cached pack FileItems");
         let snapshot = store.commit_for_body_reads().expect("committed snapshot");
         let stored_bytes = snapshot.get_pack(k2021).expect("snapshot get").expect("present in snapshot");
@@ -3424,7 +3424,7 @@ use super::{
         let err = io.need_err().expect("stderr");
         let home = Home::of(&cx, &io.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h-pos"))).expect("test home");
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 72 }, alloc).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, alloc).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, alloc).expect("command store");
         let stale_old_bytes = encode_with_surface(stale_key, stale_surface);
         store.put(&cx, stale_key, &stale_old_bytes).expect("put stale record under old producer key");
         let snap_pos = store.commit_for_body_reads().expect("commit positive snapshot");
@@ -3447,7 +3447,7 @@ use super::{
         let err_neg = io_neg.need_err().expect("stderr");
         let home_neg = Home::of(&cx_neg, &io_neg.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h-neg"))).expect("test home");
         let lent_neg = home_neg.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 73 }, alloc).expect("store");
-        let mut store_neg = CommandStore::new(&cx_neg, &lent_neg, false, 0, None, io_neg.need_clock().expect("clock"), &err_neg, alloc).expect("command store");
+        let mut store_neg = CommandStore::new(&cx_neg, &lent_neg, false, 0, io_neg.need_clock().expect("clock"), &err_neg, alloc).expect("command store");
         let stale_cur_bytes = encode_with_surface(current_key, stale_surface);
         store_neg.put(&cx_neg, current_key, &stale_cur_bytes).expect("put stale record under current key");
         let snap_neg = store_neg.commit_for_body_reads().expect("commit negative snapshot");
@@ -3726,7 +3726,7 @@ use super::{
         let err = io.need_err().expect("stderr");
         let home = Home::of(&cx, &io.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h"))).expect("test home");
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 79 }, alloc).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, alloc).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, alloc).expect("command store");
 
         // Negative control: CAS holds a conflicting `FileItems` record with `stale_surface != real_surface`
         // under the current `pack_file_items_key`: must fail loudly with typed `FileItemsSurfaceConflict`
@@ -3752,7 +3752,7 @@ use super::{
         // empty so a matching caller still populates the cell cleanly.
         let home_cold = Home::of(&cx, &io.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h-cold"))).expect("test home cold");
         let lent_cold = home_cold.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 81 }, alloc).expect("store cold");
-        let mut store_cold = CommandStore::new(&cx, &lent_cold, false, 0, None, io.need_clock().expect("clock"), &err, alloc).expect("command store cold");
+        let mut store_cold = CommandStore::new(&cx, &lent_cold, false, 0, io.need_clock().expect("clock"), &err, alloc).expect("command store cold");
         let empty_snap = store_cold.commit_for_body_reads().expect("empty snapshot");
         let cold_records = ScopeRecords::new(&empty_snap, 4, heap);
         let uncached_mismatch = cold_records
@@ -3774,7 +3774,7 @@ use super::{
         // Positive control: a fresh store holds a matching `real_surface` record and serves it directly.
         let home2 = Home::of(&cx, &io.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h2"))).expect("test home 2");
         let lent2 = home2.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 80 }, alloc).expect("store 2");
-        let mut store2 = CommandStore::new(&cx, &lent2, false, 0, None, io.need_clock().expect("clock"), &err, alloc).expect("command store 2");
+        let mut store2 = CommandStore::new(&cx, &lent2, false, 0, io.need_clock().expect("clock"), &err, alloc).expect("command store 2");
         store2.put(&cx, cas_key, &make_record(real_surface)).expect("put fresh record");
         let fresh_snap = store2.commit_for_body_reads().expect("fresh snapshot");
         let fresh_records = ScopeRecords::new(&fresh_snap, 4, heap);
@@ -3827,7 +3827,7 @@ use super::{
         let err = io.need_err().expect("stderr");
         let home = Home::of(&cx, &io.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h-checkout"))).expect("home");
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 95 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, heap.alloc()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, heap.alloc()).expect("command store");
         let digest = ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes());
         let key = pack_file_items_key(0, Edition::E2021, digest).expect("pack key");
         for warm in [false, true] {
@@ -3913,7 +3913,7 @@ use super::{
         let err = io.need_err().expect("stderr");
         let home = Home::of(&cx, &io.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h-run"))).expect("home");
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 94 }, alloc).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, alloc).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, alloc).expect("command store");
         let empty = store.commit_for_body_reads().expect("empty snapshot");
         let launch = ContentId([44; 32]);
         let toolchain = blaze_toolchain::ToolchainId([46; 32]);
@@ -4206,7 +4206,7 @@ use super::{
         let lent = home
             .open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 91 }, alloc)
             .expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, alloc)
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, alloc)
             .expect("command store");
         let empty_snap = store.commit_for_body_reads().expect("empty committed snapshot");
 
@@ -4349,7 +4349,7 @@ use super::{
         let lent = home
             .open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 92 }, alloc)
             .expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, alloc)
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, alloc)
             .expect("command store");
         let empty_snap = store.commit_for_body_reads().expect("empty committed snapshot");
 
@@ -4628,7 +4628,7 @@ use super::{
         let err = io.need_err().expect("stderr");
         let home = Home::of(&cx, &io.need_fs().expect("files"), Some(crate::store::HomeRoot::UserHome("/h"))).expect("test home");
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 37 }, alloc).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, alloc).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, alloc).expect("command store");
 
         let make_unopened = |idx: usize, store: &mut CommandStore<'_, '_, _, _>| -> Unopened {
             let krate = keys[idx];

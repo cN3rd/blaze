@@ -692,7 +692,7 @@ fn set_git_revision_hash() {
     fn ripgrep_uses_the_host_git_answer_and_keyed_target_env() {
         assert!(blaze_hex::is_encoding(
             "d604018f5df02141ee44fe2a8e42aba55f3cd9833d0cfc4c1ac9c88321eecb48",
-            &blaze_sha256::digest(RIPGREP.as_bytes()),
+            &crate::sha256(RIPGREP.as_bytes()),
         ));
         for (os, abi, target) in [
             ("macos", "", "aarch64-apple-darwin"),

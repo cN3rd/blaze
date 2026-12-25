@@ -1390,7 +1390,7 @@ fn registry_selection_agrees_with_semver_on_prereleases_and_builds() {
         ">=1.2.4-alpha, <1.3.1", ">1.2, <=1.3", "=1.3", ">=2, <1", "^0.0.3", "^0.2",
         "^0.2.0-alpha", "~1.2.4", "~1.3", ">=0.2.0-alpha, <=0.2.0-alpha",
     ] {
-        let parsed = crate::must_ok(blaze_semver::VersionReq::parse_in(req, blaze_semver::Limits::CARGO, a()), "requirement");
+        let parsed = crate::must_ok(semver::VersionReq::parse(req), "requirement");
         let hits: Vs<_> = lock.package(LockId(0)).deps.iter().copied().filter(|id| parsed.matches(&lock.package(*id).version)).collect();
         let mut res = Resolution::new(&lock, &target, &target, &ask, Resolver::V2, a());
         crate::must_ok(res.member(LockId(0), pkg("app").member().dep(dep("foo").req(req)).facts()), "app");

@@ -66,7 +66,7 @@ use std::{
 
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_mem::Tag as MemTag;
-use blaze_own::{blaze_int::{Cast, idx}, cap};
+use blaze_own::{blaze_int::{Cast, idx}};
 use blaze_sys::{
     Errno, Fd, Path as SysPath,
     linux::{self, FileHandle},
@@ -76,7 +76,7 @@ use std::alloc::{Allocator, Global};
 
 use crate::{
     Done, FileName,
-    region_alloc::RegionAlloc,
+    region_alloc::RegionVec,
     utf8::push_lossy,
     watch::{Batch, Span, Strings, is_under, join, valid},
 };
@@ -200,8 +200,7 @@ const SEEN: usize = 1 << 16;
 struct Dirs<V> {
     /// The first entry of each hash.
     heads: Map<u64, u32, FixedState, Global>,
-    entries: cap::VecIdx<Entry<V>, usize>,
-    storage: RegionAlloc,
+    entries: RegionVec<Entry<V>>,
     /// The first entry let go, the rest through their `next`.
     free: u32,
     len: usize,
@@ -224,23 +223,16 @@ fn hash(key: &[u8]) -> u64 {
     hasher.finish()
 }
 
-impl<V> Drop for Dirs<V> {
-    fn drop(&mut self) {
-        self.storage.release(&mut self.entries);
-    }
-}
-
 impl<V: Copy> Dirs<V> {
     /// A table with room for `heads` hashes reserved, so it allocates nothing until it holds
     /// more.
     fn new(heads: usize) -> io::Result<Dirs<V>> {
-        let storage = RegionAlloc::for_array::<Entry<V>>(DIRS, MemTag::Io).map_err(io::Error::other)?;
+        let entries = RegionVec::for_array(DIRS, MemTag::Io).map_err(io::Error::other)?;
         let strings = Strings::new()?;
         Ok(Dirs {
             // alloc: setup, once per room, reused by every watch after.
             heads: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: Some(heads) }),
-            entries: cap::VecIdx::new(),
-            storage,
+            entries,
             free: NONE,
             len: 0,
             strings,
@@ -290,7 +282,7 @@ impl<V: Copy> Dirs<V> {
             self.squeeze();
         }
         if self.free == NONE {
-            self.storage.reserve(&mut self.entries, 1).map_err(io::Error::other)?;
+            self.entries.reserve(1).map_err(io::Error::other)?;
         }
         let span = self.strings.push(key, name.as_bytes())?;
         let hash = hash(key);
@@ -299,7 +291,7 @@ impl<V: Copy> Dirs<V> {
         let at = match self.free {
             NONE => {
                 let at = u32::try_from(self.entries.len()).map_err(io::Error::other)?;
-                self.storage.push(&mut self.entries, entry).map_err(io::Error::other)?;
+                self.entries.push(entry).map_err(io::Error::other)?;
                 at
             }
             at => {

@@ -269,7 +269,7 @@ pub(crate) fn explain(
     let erased = blaze_own::Erased::new(frame);
     let place = &opts.place;
     let opened = crate::store::open_for_command(cx, fs, host, rng, place.home_root(), place.max_store_bytes, root, place.checkout, phases.clock(), err, opts.heap)?;
-    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, None, phases.clock().clone(), err, erased.handle())?;
+    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), err, erased.handle())?;
     let answer_root = crate::engine_answer::root_name(place.checkout, frame);
     let mut text = blaze_own::String::new_in(frame);
     let status = match crate::engine_answer::load_pointer(cx, &mut store, &answer_root)? {
@@ -570,7 +570,7 @@ pub(crate) fn with_kept<R>(
     let erased = blaze_own::Erased::new(frame);
     let place = &opts.place;
     let opened = crate::store::open_for_command(cx, fs, host, rng, place.home_root(), place.max_store_bytes, root, place.checkout, phases.clock(), err, opts.heap)?;
-    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, None, phases.clock().clone(), err, erased.handle())?;
+    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), err, erased.handle())?;
     let answer_root = crate::engine_answer::root_name(place.checkout, frame);
     let got = match crate::engine_answer::load_pointer(cx, &mut store, &answer_root)? {
         Some(Ok(pointer)) => match crate::engine_answer::load_answer(cx, &mut store, pointer.root, opts.heap.shared())? {

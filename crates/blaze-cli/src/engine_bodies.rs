@@ -13809,7 +13809,7 @@ use super::{
         let lent = home
             .open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 93 }, alloc)
             .unwrap_or_else(|e| panic!("store: {e:?}"));
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().unwrap_or_else(|e| panic!("clock: {e:?}")), &err, alloc)
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().unwrap_or_else(|e| panic!("clock: {e:?}")), &err, alloc)
             .unwrap_or_else(|e| panic!("command store: {e:?}"));
         let empty_snap = store.commit_for_body_reads().unwrap_or_else(|e| panic!("empty snapshot: {e:?}"));
 
@@ -14038,7 +14038,7 @@ use super::{
             // Seed conflicting CAS entry for fixture 2 and commit baseline snapshot.
             nonce += 1;
             let lent0 = open_store(boot, nonce)?;
-            let mut store0 = CommandStore::new(&cx, &lent0, false, 0, None, io.need_clock().map_err(|_| "clock")?, &err, alloc)
+            let mut store0 = CommandStore::new(&cx, &lent0, false, 0, io.need_clock().map_err(|_| "clock")?, &err, alloc)
                 .map_err(|e| Broke::cli("store0", e))?;
             store0.put(&cx, fixtures[2].key, &conflict_record).map_err(|e| Broke::cli("put conflict seed", e))?;
             let snap0 = store0.commit_for_body_reads().map_err(|e| Broke::cli("commit0", e))?;
@@ -14265,7 +14265,7 @@ use super::{
             // Phase 3: fresh-open recovery oracle after crash/sync-fault.
             nonce += 1;
             let lent_rec = open_store(boot, nonce)?;
-            let mut store_rec = CommandStore::new(&cx, &lent_rec, false, 0, None, io.need_clock().map_err(|_| "clock rec")?, &err, alloc)
+            let mut store_rec = CommandStore::new(&cx, &lent_rec, false, 0, io.need_clock().map_err(|_| "clock rec")?, &err, alloc)
                 .map_err(|e| Broke::cli("store_rec", e))?;
             let snap_rec = store_rec.commit_for_body_reads().map_err(|e| Broke::cli("snap_rec", e))?;
 
@@ -14359,7 +14359,7 @@ use super::{
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 89 }, alloc).unwrap_or_else(|e| panic!("store: {e:?}"));
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().unwrap_or_else(|e| panic!("clock: {e:?}")), &err, alloc).unwrap_or_else(|e| panic!("command store: {e:?}"));
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().unwrap_or_else(|e| panic!("clock: {e:?}")), &err, alloc).unwrap_or_else(|e| panic!("command store: {e:?}"));
 
         let header = rec::Header {
             graph_out: ContentId([7; 32]),
@@ -14860,7 +14860,7 @@ use super::{
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 91 }, alloc).unwrap_or_else(|e| panic!("store: {e:?}"));
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().unwrap_or_else(|e| panic!("clock: {e:?}")), &err, alloc).unwrap_or_else(|e| panic!("command store: {e:?}"));
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().unwrap_or_else(|e| panic!("clock: {e:?}")), &err, alloc).unwrap_or_else(|e| panic!("command store: {e:?}"));
 
         let bytes = test_air_body(42, alloc);
         let body_name = Name::new(Kind::BodyCheck, ContentId([0x42; 32]));

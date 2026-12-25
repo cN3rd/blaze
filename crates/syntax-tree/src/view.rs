@@ -383,7 +383,7 @@ impl<'t, L: Language> Node<'t, L> {
     /// The node's text: one slice of the source its tree shares.
     #[inline]
     pub fn text(self) -> &'t str {
-        let Some(text) = self.text_range().checked_slice(self.tree.text()) else {
+        let Some(text) = crate::checked_text_slice(self.text_range(), self.tree.text()) else {
             panic!("a node must span a valid UTF-8 slice of its tree's source");
         };
         text

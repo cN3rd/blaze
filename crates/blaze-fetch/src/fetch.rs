@@ -42,7 +42,6 @@
 use blaze_own::cap::VecCompat;
 use core::net::{IpAddr, SocketAddr};
 
-use blaze_git_fetch::PktWhy;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, Box, FixedString, FixedVec, Inline, Int as _, String, Vec};
 use blaze_own::cap::{Vec as CapVec, VecDeque};
@@ -60,12 +59,6 @@ use crate::{Plant, planted};
 /// crates.io's static host for `.crate` files (its index's `dl`).
 pub const CRATES: &str = "https://static.crates.io/crates/";
 
-const ADVERTISE: [(&str, &str); 1] = [("Git-Protocol", "version=2")];
-const UPLOAD: [(&str, &str); 3] = [
-    ("Content-Type", "application/x-git-upload-pack-request"),
-    ("Accept", "application/x-git-upload-pack-result"),
-    ("Git-Protocol", "version=2"),
-];
 
 /// Every bound of a fetch (rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -190,6 +183,9 @@ impl CrateOrigin {
 
 /// What the machine asks its driver to do.
 pub enum Effect<'a> {
+    /// One commit of a git repository: fetch `commit` from `repo` with the `git` CLI and answer,
+    /// with [`Machine::answered`], the tar `git archive <commit>` writes (at most `most` bytes).
+    Git { ask: Ask, repo: String<Alloc<'a>>, commit: crate::Oid, most: u64, deadline_ns: u64 },
     /// Whether the store holds `key`: answer with [`Machine::looked`].
     Lookup { unit: u32, key: ContentId },
     /// An HTTP/HTTPS request: answer with [`Machine::answered`]. A body past `most` bytes is not
@@ -347,8 +343,6 @@ pub enum Why {
     /// The `.crate`'s SHA-256 is not the lock's.
     Mismatch { want: [u8; 32], got: [u8; 32] },
     Unpack(UnpackError),
-    /// git's advertisement is not protocol v2's.
-    Git(PktWhy),
     Store(StoreFailure),
 }
 
@@ -373,7 +367,6 @@ impl Show for Why {
                 out.str("its sha256 is ").hex_bytes(got).str(", not the lock's ").hex_bytes(want)
             }
             Why::Unpack(why) => out.show(why),
-            Why::Git(why) => out.str("git's advertisement is not protocol v2's: ").str(unpack::pkt_why(why)),
             Why::Store(StoreFailure::Io) => out.str("the store did not keep it: a write failed"),
             Why::Store(StoreFailure::Full) => out.str("the store did not keep it: the disk is full"),
         };
@@ -386,9 +379,8 @@ pub enum Outcome {
     Pending,
     /// The store held its record: nothing was asked.
     Present,
-    /// Fetched, checked and kept: `down` bytes downloaded, `files` and `bytes` in the record;
-    /// for a git commit, how its pack's base cache did.
-    Fetched { down: u64, files: u32, bytes: u64, cache: Option<blaze_git_fetch::CacheStats> },
+    /// Fetched, checked and kept: `down` bytes downloaded, `files` and `bytes` in the record.
+    Fetched { down: u64, files: u32, bytes: u64 },
     Failed(Why),
 }
 
@@ -407,7 +399,6 @@ impl Show for Failed<'_, '_, '_> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
     Crate,
-    Advert,
     GitFetch,
 }
 
@@ -1103,7 +1094,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     self.fail(unit, Why::Net { failure: NetFailure::Refused });
                     return;
                 }
-                state.phase = Phase::Ready(Step::Advert);
+                state.phase = Phase::Ready(Step::GitFetch);
                 { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit, alloc); }
             }
         }
@@ -1115,7 +1106,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         // An invalid id must never alias a real dependency, even for an empty plan.
         const INVALID: &Unit<'static, 'static> = &Unit::Git {
             repo: "",
-            commit: blaze_git_fetch::Oid([0; 20]),
+            commit: crate::Oid([0; 20]),
             packages: 0,
         };
         self.units.get(unit.widen_to::<usize>()).unwrap_or(INVALID)
@@ -1352,7 +1343,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     }
                     Phase::Ready(Step::Crate) | Phase::WaitingPeer => {}
                     Phase::Idle | Phase::Wanted | Phase::Looking | Phase::LocalQueued | Phase::Local
-                    | Phase::Adopting | Phase::Ready(Step::Advert | Step::GitFetch)
+                    | Phase::Adopting | Phase::Ready(Step::GitFetch)
                     | Phase::ReserveQueued | Phase::Reserving | Phase::PutQueued
                     | Phase::Storing(_) | Phase::Done => {
                         self.stale = self.stale.saturating_add(1);
@@ -1428,7 +1419,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         slot.held = 0;
         match kept {
             Ok(()) => {
-                self.finish(unit, Outcome::Fetched { down: state.down, files: made.files, bytes: made.bytes, cache: made.cache })
+                self.finish(unit, Outcome::Fetched { down: state.down, files: made.files, bytes: made.bytes })
             }
             Err(failure) => self.fail(unit, Why::Store(failure)),
         }
@@ -1473,7 +1464,6 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     fn most(&self, step: Step) -> u64 {
         match step {
             Step::Crate => self.limits.crate_most,
-            Step::Advert => self.limits.advert_most,
             Step::GitFetch => self.limits.git_most,
         }
     }
@@ -1521,7 +1511,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         let mut body = FixedVec::new();
         let mut authorization: Option<Box<AuthToken, Alloc<'a>>> = None;
         let (method, headers): (Method, &'static [(&'static str, &'static str)]) = match (self.units.get(idx), step) {
-            (Some(Unit::Crate { name, version, sha256, .. }), Step::Crate | Step::Advert | Step::GitFetch) => {
+            (Some(Unit::Crate { name, version, sha256, .. }), Step::Crate | Step::GitFetch) => {
                 if let Some(origin) = self.origin_for(idx) {
                     request::crate_url_in(origin.dl.as_str(), name, version.as_str(), sha256, &mut url)
                         .map_err(request_refused)?;
@@ -1544,33 +1534,22 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 }
                 (Method::Get, &[])
             }
-            (Some(Unit::Git { repo, commit, .. }), step) => {
-                let base = repo.trim_end_matches('/');
-                let suffix = match step {
-                    Step::Advert => "/info/refs?service=git-upload-pack",
-                    Step::Crate | Step::GitFetch => "/git-upload-pack",
-                };
-                if base.len() > request::MAX_URL_BYTES - suffix.len() {
-                    return Err(Why::Net { failure: NetFailure::Refused });
+            (Some(Unit::Git { repo, commit, .. }), _) => {
+                url.str(repo);
+                let deadline = now.saturating_add(self.limits.ask_ns);
+                self.hold(most);
+                let mut ask = Ask { unit, seq: 0 };
+                if let Some(state) = self.buffers.states.get_mut(idx) {
+                    state.most = most;
+                    state.seq += 1;
+                    state.token_sent = false;
+                    state.phase = Phase::Asked { step, seq: state.seq, deadline };
+                    ask = Ask { unit, seq: state.seq };
                 }
-                url.str(base).str(suffix);
-                match step {
-                    Step::Advert => (Method::Get, ADVERTISE.as_slice()),
-                    Step::Crate | Step::GitFetch => {
-                        // Protocol v2 sends ten packet lines including one SHA-1 want and depth 1.
-                        // The external encoder requires a legacy Vec. Keep that adapter on the stack.
-                        let scratch = Inline::<256>::new();
-                        let mut encoded = Vec::try_with_capacity_in(body.capacity(), &scratch)
-                            .map_err(|why| Why::Git(PktWhy::Alloc(blaze_own::AllocFailure::from(why))))?;
-                        blaze_git_fetch::fetch_request(*commit, 1, &mut encoded).map_err(Why::Git)?;
-                        if body.try_extend(encoded.as_slice().iter().copied()).is_err() {
-                            return Err(Why::Git(PktWhy::Length));
-                        }
-                        (Method::Post, UPLOAD.as_slice())
-                    }
-                }
+                self.buffers.asked.push(unit);
+                return Ok(Effect::Git { ask, repo: url, commit: *commit, most, deadline_ns: deadline });
             }
-            (None, Step::Crate | Step::Advert | Step::GitFetch) => (Method::Get, &[]),
+            (None, Step::Crate | Step::GitFetch) => (Method::Get, &[]),
         };
         let token_sent = authorization.is_some();
         let deadline = now.saturating_add(self.limits.ask_ns);
@@ -1602,7 +1581,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     fn take(&mut self, unit: u32, step: Step, bytes: &[u8]) {
         let Some(source) = self.units.get(unit.widen_to::<usize>()) else { return };
         match (source, step) {
-            (Unit::Crate { sha256, .. }, Step::Crate | Step::Advert | Step::GitFetch) => {
+            (Unit::Crate { sha256, .. }, Step::Crate | Step::GitFetch) => {
                 let verified = match unpack::VerifiedCrate::verify(bytes, *sha256) {
                     Ok(verified) => verified,
                     Err(got) => {
@@ -1613,15 +1592,6 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 self.cancel_peer_flight(unit);
                 self.unpack_verified_crate(unit, verified);
             }
-            (Unit::Git { .. }, Step::Advert) => match blaze_git_fetch::check_advertisement(bytes) {
-                Ok(()) => {
-                    let Some(state) = self.buffers.states.get_mut(unit.widen_to::<usize>()) else { return };
-                    state.most = 0;
-                    state.phase = Phase::Ready(Step::GitFetch);
-                    { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit, alloc); }
-                }
-                Err(why) => self.fail(unit, Why::Git(why)),
-            },
             (Unit::Git { .. }, Step::Crate | Step::GitFetch) => {
                 self.reserve(unit, bytes.len().widen_to::<u64>(), unpack::git_room(&self.limits.unpack))
             }
@@ -1668,7 +1638,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 unpack::crate_record_in(name, version, *sha256, body, &limits, out, self.buffers.alloc)
             }
             Unit::Git { commit, .. } => {
-                unpack::git_record_in(*commit, body, self.limits.git_most, &limits, out, self.buffers.alloc)
+                unpack::git_record_in(*commit, body, &limits, out, self.buffers.alloc)
             }
         };
         match made {
@@ -1713,7 +1683,7 @@ mod test_debug {
     #[test]
     fn local_and_put_completions_require_dispatch() {
         let archive = crate::tests::make_crate("demo", "1.0.0", b"pub fn demo() {}");
-        let units = [sample_unit(blaze_sha256::digest(archive.as_slice()))];
+        let units = [sample_unit(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(archive.as_slice())))];
         let limits = Limits { reserve_from: u64::MAX, ..Limits::REAL };
         let mut m = Machine::new(&units, limits, blaze_own::testing::heap().alloc());
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
@@ -1739,7 +1709,7 @@ mod test_debug {
     fn reservation_keeps_body_but_rejects_completion_until_dispatch() {
         let archive = crate::tests::make_crate("demo", "1.0.0", b"pub fn demo() {}");
         let body = archive.as_slice();
-        let units = [sample_unit(blaze_sha256::digest(body))];
+        let units = [sample_unit(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(body)))];
         let limits = Limits { reserve_from: 0, peer_race: false, ..Limits::REAL };
         let mut m = Machine::new(&units, limits, blaze_own::testing::heap().alloc());
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
@@ -1860,6 +1830,14 @@ mod test_debug {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
                 Effect::Lookup { unit, key } => f.debug_struct("Lookup").field("unit", unit).field("key", key).finish(),
+                Effect::Git { ask, repo, commit, most, deadline_ns } => f
+                    .debug_struct("Git")
+                    .field("ask", ask)
+                    .field("repo", &repo.as_str())
+                    .field("commit", commit)
+                    .field("most", most)
+                    .field("deadline_ns", deadline_ns)
+                    .finish(),
                 Effect::Http {
                     ask,
                     method,

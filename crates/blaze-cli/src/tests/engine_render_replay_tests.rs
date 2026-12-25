@@ -378,7 +378,7 @@ fn a_new_view_is_pinned_and_read_after_reopening_the_store() {
         let mut rng = io.need_rng().unwrap();
         let opened = crate::store::open_for_command(&cx, &fs, &host, &mut rng, Some(crate::store::HomeRoot::UserHome("/h")), None, &root, "ws", &clock, &err, heap).unwrap();
         let erased = blaze_own::Erased::new(frame);
-        let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, None, clock.clone(), &err, erased.handle()).unwrap();
+        let mut store = crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, clock.clone(), &err, erased.handle()).unwrap();
         let mut request = shown(view, frame);
         let slot = ViewSlot::load(&opened.lent, "engine.replay.fixture", false, &request, &tools(), frame).unwrap();
         let tally = if let Some(key) = lines_key {

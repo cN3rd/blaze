@@ -3686,12 +3686,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         vars.push(("TMPDIR", temp.as_str()));
         vars.extend_from_slice(self.place.vars);
         vars.extend_from_slice(bin_env_pairs.as_slice());
-        let effective_grants = self.grants_wire.or_else(|| {
-            self.place
-                .checkout
-                .contains(crate::remote_checkout::REMOTE_CHECKOUTS)
-                .then_some("1:")
-        });
+        let effective_grants = self.grants_wire;
         let command = self.env.iter().copied().filter(|(name, _)| {
             *name != "TMPDIR"
                 && *name != "__BLAZE_PROVIDER"

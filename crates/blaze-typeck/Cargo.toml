@@ -36,7 +36,8 @@ blaze-format-core.workspace = true
 blaze-machine = { workspace = true, optional = true }
 blaze-formal = { workspace = true, optional = true }
 blaze-lint-defs = { workspace = true, optional = true }
-blaze-regex-dfa = { workspace = true, optional = true }
+regex-automata = { workspace = true, optional = true }
+regex-syntax = { workspace = true, optional = true }
 edition.workspace = true
 
 [features]
@@ -50,7 +51,7 @@ contracts = ["dep:blaze-formal"]
 machine-check = ["dep:blaze-machine"]
 # Late typed lint dispatch (`check_with_typed_lints`, `ActiveLintMask`, `blaze-lint-defs`).
 typed-lints = ["dep:blaze-lint-defs"]
-regex = ["dep:blaze-regex-dfa"]
+regex = ["dep:regex-automata", "dep:regex-syntax"]
 # `fixture` (a hand-written world and body builder, on `std`, its allocator the test heap
 # `blaze_own::testing::heap()`) for `examples/cost.rs`; always on under `cfg(test)`.
 testing = ["blaze-own/testing"]

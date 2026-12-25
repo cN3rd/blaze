@@ -113,12 +113,12 @@ pub fn made<'a>(unit: &Unit<'_, '_>, outcome: &Outcome, alloc: Alloc<'a>) -> Opt
 }
 
 /// Only crate unpacking runs on bytes verified against the lock's digest under the tool's
-/// fixed limits. A git commit pins neither the advertisement nor the pack sent for it.
+/// fixed limits. A git commit's fetch is the `git` CLI's and may succeed on the next try.
 /// A mismatched or oversized response can change on the next request to the same URL.
 fn lasting(unit: &Unit<'_, '_>, why: &Why) -> bool {
     match why {
         Why::Unpack(error) => matches!(unit, Unit::Crate { .. }) && !error.is_alloc(),
-        Why::Mismatch { .. } | Why::Git(_) | Why::TooBig { .. } | Why::Status { .. } | Why::Net { .. } | Why::Store(_) => false,
+        Why::Mismatch { .. } | Why::TooBig { .. } | Why::Status { .. } | Why::Net { .. } | Why::Store(_) => false,
     }
 }
 
@@ -139,7 +139,7 @@ mod tests {
     use blaze_fetch::fetch::{NetFailure, Outcome, Why};
     use blaze_fetch::plan::Unit;
     use blaze_fetch::UnpackError;
-    use blaze_git_fetch::{Oid, PktWhy};
+    use blaze_fetch::Oid;
     use blaze_manifest::lock::LockId;
     use blaze_own::{AllocFailure, String};
     use blaze_text::Writes as _;
@@ -179,7 +179,7 @@ mod tests {
             Some(Made::Failed { message, .. }) => panic!("expected held, got {}", message.as_str()),
             None => panic!("expected held, still pending"),
         };
-        let fetched = Outcome::Fetched { down: 10, files: 2, bytes: 30, cache: None };
+        let fetched = Outcome::Fetched { down: 10, files: 2, bytes: 30 };
         assert_eq!(out(made(&units[0], &Outcome::Present, alloc)), out(made(&units[0], &fetched, alloc)));
         assert_ne!(out(made(&units[0], &Outcome::Present, alloc)), out(made(&units[1], &Outcome::Present, alloc)));
         assert!(made(&units[0], &Outcome::Pending, alloc).is_none());
@@ -201,9 +201,5 @@ mod tests {
         assert!(failed(Why::Unpack(UnpackError::AfterGzip { extra: 1 })));
         assert!(!failed(Why::Net { failure: NetFailure::Reset }));
         assert!(!failed(Why::Status { status: 503 }));
-
-        for why in [Why::Git(PktWhy::Truncated), Why::Unpack(UnpackError::NoCommit)] {
-            assert!(matches!(made(&units[2], &Outcome::Failed(why), alloc), Some(Made::Failed { lasting: false, .. })));
-        }
     }
 }

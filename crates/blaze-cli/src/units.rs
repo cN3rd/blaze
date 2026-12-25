@@ -635,7 +635,7 @@ pub fn lay_with_manifest<'f, 'l>(
             let (manifest, span) = place_of(&error);
             let at = span.map_or((0, 0), |span| (span.start, span.end));
             let emit = |made: &mut Made<'f>| match &error {
-                LayoutError::Expected { .. } | LayoutError::NoPackageName { .. } | LayoutError::NotARoot { .. }
+                LayoutError::Expected { .. } | LayoutError::Semver { .. } | LayoutError::NoPackageName { .. } | LayoutError::NotARoot { .. }
                 | LayoutError::Edition { .. } | LayoutError::NotInherited { .. } | LayoutError::OutsideAnchor { .. }
                 | LayoutError::Pattern { .. } | LayoutError::RecursiveGlob { .. } | LayoutError::NoTargetFile { .. }
                 | LayoutError::AmbiguousTarget { .. } | LayoutError::GitReferences { .. } | LayoutError::GitAndPath { .. }
@@ -903,17 +903,6 @@ fn emit_macro_files<'a>(
     let scoped_reach = reachable_for_selected_packages(units, lock, parts, frame);
     let member_in_scope = |idx: usize| scoped_reach.as_ref().map_or(true, |r| r.members.get(idx).copied().unwrap_or(false));
     let path_in_scope = |idx: usize| scoped_reach.as_ref().map_or(true, |r| r.paths.get(idx).copied().unwrap_or(false));
-
-    // The layout has resolved explicit and implicit build scripts and path
-    // proc macros. Their sandboxes and module digests need real checkout paths.
-    if let Some(tree) = crate::source_tree::active_source_tree() {
-        let mut selected = units.members.iter().enumerate()
-            .filter(|(idx, _)| member_in_scope(*idx))
-            .chain(units.path_packages.iter().enumerate().filter(|(idx, _)| path_in_scope(*idx)));
-        if selected.any(|(_, pkg)| pkg.build.is_some() || pkg.lib.iter().any(|lib| lib.proc_macro)) {
-            tree.prepare_native_inputs(cx, root, frame)?;
-        }
-    }
 
     let mut whole_dirs: blaze_own::BTreeSet<&'a str, &Frame> = blaze_own::BTreeSet::new_in(frame);
     let alloc = frame.arena().alloc();
@@ -1498,6 +1487,7 @@ fn closure_digests<'a, 'f>(
 fn place_of(error: &LayoutError<'_>) -> (Option<u32>, Option<Span>) {
     let span = match error {
         LayoutError::Expected { at, .. }
+        | LayoutError::Semver { at, .. }
         | LayoutError::NoPackageName { at }
         | LayoutError::NotARoot { at }
         | LayoutError::Edition { at, .. }

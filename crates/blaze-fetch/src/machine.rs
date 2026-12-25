@@ -281,7 +281,7 @@ impl<P: Planted<FetchMachinePlant>> Machine<()> for FetchUnitMachine<P> {
                 let bytes_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
                 // Local cache is untrusted: accept only if within `max_bytes` AND SHA-256 matches.
                 if bytes_len <= max_bytes
-                    && blaze_sha256::digest(bytes) == spec.expected_sha256
+                    && <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes)) == spec.expected_sha256
                 {
                     Turn::Ask {
                         request: FetchUnitReq::StorePut { key: spec.key, bytes_len },
@@ -320,7 +320,7 @@ impl<P: Planted<FetchMachinePlant>> Machine<()> for FetchUnitMachine<P> {
                     });
                 }
                 if !cfg!(test) || !plant.has(FetchMachinePlant::SkipSha256Check) {
-                    let actual = blaze_sha256::digest(bytes);
+                    let actual = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes));
                     if actual != spec.expected_sha256 {
                         return Turn::Fail(FetchUnitError::ChecksumMismatch {
                             expected: spec.expected_sha256,
@@ -503,7 +503,7 @@ mod tests {
             name: fixed_str::<64>("serde").expect("fits"),
             version: fixed_str::<32>("1.0.229").expect("fits"),
             url_hash: 0x1234_5678_9ABC_DEF0,
-            expected_sha256: blaze_sha256::digest(VALID_ARCHIVE),
+            expected_sha256: <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(VALID_ARCHIVE)),
             max_bytes: 1024,
             timeout_ns: 30_000_000_000,
         }
@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn fetch_unit_corrupt_https_refused_before_store_put_and_planted_control_caught() {
         let spec = sample_spec();
-        let corrupt_digest = blaze_sha256::digest(CORRUPT_HTTPS);
+        let corrupt_digest = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(CORRUPT_HTTPS));
 
         // Normal machine: refuses corrupt HTTPS payload with ChecksumMismatch BEFORE StorePut.
         let mut script: Script<FetchUnitReq, ScriptFetchAnswer> = Script::new();

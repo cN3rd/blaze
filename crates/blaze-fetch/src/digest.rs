@@ -14,6 +14,7 @@ use core::fmt;
 
 use blaze_own::FixedString;
 use blaze_text::Writes;
+use sha2::Digest as _;
 
 /// An algorithm a pin may be in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -250,8 +251,8 @@ pub struct Hashing {
 
 enum Other {
     None,
-    Sha256(blaze_sha256::Sha256),
-    Sha512(blaze_ed25519::sha512::Sha512),
+    Sha256(sha2::Sha256),
+    Sha512(sha2::Sha512),
 }
 
 /// What a [`Hashing`] came to.
@@ -275,8 +276,8 @@ impl Hashed {
 impl Hashing {
     pub fn new(algo: Algo) -> Hashing {
         let other = match algo {
-            Algo::Sha256 => Other::Sha256(blaze_sha256::Sha256::new()),
-            Algo::Sha512 => Other::Sha512(blaze_ed25519::sha512::Sha512::new()),
+            Algo::Sha256 => Other::Sha256(sha2::Sha256::default()),
+            Algo::Sha512 => Other::Sha512(sha2::Sha512::new()),
             Algo::Blake3 => Other::None,
         };
         Hashing { other, blake3: blaze_ids::b3::Hasher::new(), len: 0 }
@@ -305,8 +306,8 @@ impl Hashing {
         };
         let digest = match self.other {
             Other::None => short(Algo::Blake3, blake3.0),
-            Other::Sha256(it) => short(Algo::Sha256, it.finish()),
-            Other::Sha512(it) => Digest { algo: Algo::Sha512, bytes: it.finalize() },
+            Other::Sha256(it) => short(Algo::Sha256, sha2::Digest::finalize(it).into()),
+            Other::Sha512(it) => Digest { algo: Algo::Sha512, bytes: it.finalize().into() },
         };
         Hashed { digest, blake3, len: self.len }
     }

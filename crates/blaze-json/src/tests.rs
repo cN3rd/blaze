@@ -422,30 +422,6 @@ fn pretty_indent_tracks_each_level_past_shipped_depth() {
 }
 
 #[test]
-fn custom_base64_symbols_cannot_break_json_strings() {
-    use blaze_base64::{Alphabet, Engine, Padding};
-    const SPECIAL: Alphabet = Alphabet::new(b"\"\\\nDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-    const NUL: Alphabet = Alphabet::new(b"\0BCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-    // Symbols 0, 1, 2, 0 followed by a full chunk boundary and a padded tail.
-    let bytes = [0, 16, 128].into_iter().chain([0; 46]);
-    let value = V::Bytes(Vec::from_iter_in(bytes, heap()));
-    let options = |alphabet: &'static Alphabet| WriteOptions {
-        bytes: BytesAs::Base64(Engine::new(alphabet, Padding::Padded)),
-        ..WriteOptions::COMPACT
-    };
-    let text = ok(to_string_in(&value, options(&SPECIAL), heap()));
-    let mut decoded = String::from_str_in("\"\\\n", heap());
-    decoded.extend(repeat_n('"', 63));
-    decoded.push_str("==");
-    assert_eq!(read(text.as_str()), V::Text(decoded));
-    let text = ok(to_string_in(&value, options(&NUL), heap()));
-    let mut decoded = String::from_str_in("\0BC", heap());
-    decoded.extend(repeat_n('\0', 63));
-    decoded.push_str("==");
-    assert_eq!(read(text.as_str()), V::Text(decoded));
-}
-
-#[test]
 fn what_json_cannot_say_is_refused_by_path() {
     let bytes = V::Bytes(Vec::from_slice_in(b"hi", heap()));
     let items = V::array(heap()).item(&0u64).value(bytes).build();
@@ -461,7 +437,7 @@ fn what_json_cannot_say_is_refused_by_path() {
             panic!("typed writer accepted bytes without an encoding");
         }
     }
-    let base64 = WriteOptions { bytes: BytesAs::Base64(blaze_base64::STANDARD), ..WriteOptions::COMPACT };
+    let base64 = WriteOptions { bytes: BytesAs::Base64(&base64::engine::general_purpose::STANDARD), ..WriteOptions::COMPACT };
     assert_eq!(ok(to_string_in(&v, base64, heap())).as_str(), r#"{"a":[0,"aGk="]}"#);
     let nan = V::record(heap()).field("x y", &f64::NAN).build();
     let error = err(to_string_in(&nan, WriteOptions::COMPACT, heap()));

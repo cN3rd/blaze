@@ -10,24 +10,19 @@ affine dependence and bounds proofs	crates/blaze-lir	blaze_lir::polyhedral
 ar archive reading (BSD and GNU)	crates/blaze-ar	blaze_ar
 arena collections (no stored allocator)	crates/blaze-own	blaze_own::cap::Vec
 self-freeing capability hash maps and sets	crates/blaze-hash	blaze_hash::cap
-base64	crates/blaze-base64	blaze_base64::Engine
 blake3	crates/blaze-blake3	blaze_blake3::hash
 blaze home and checkout paths	crates/blaze-paths	blaze_paths
 borrow flow rows and builder	crates/blaze-flow	blaze_flow::flow
-bzip2 (decode)	crates/blaze-bzip2	blaze_bzip2::Decoder
 calling conventions and argument placement	crates/blaze-abi	blaze_abi
 cbor	crates/blaze-cbor	blaze_cbor
 cli parsing, man pages, and completions	crates/blaze-std	bstd::cli
 codemod (syntax-aware rust rewrites)	crates/blaze-codemod	blaze_codemod
 control-flow analysis and basic-block layout	crates/blaze-cfg-layout	blaze_cfg_layout
 cpu LIR optimization and verified rewrites	crates/blaze-lir	blaze_lir::simplify
-deflate, gzip, crc32, adler32	crates/blaze-deflate	blaze_deflate
 diff and patch	crates/blaze-std	bstd::diff
 dwarf 4 line tables	crates/blaze-dwarf	blaze_dwarf
 engine answer indirect store keys	crates/blaze-cli	crate::engine_answer_rows::verify_page_record
 fnv-1a	crates/blaze-hash	blaze_hash::fnv
-glob (cargo workspace.members)	crates/blaze-glob	blaze_glob::Pattern
-glob (path segments: gitignore, declared files)	crates/blaze-glob	blaze_glob::path::PathPattern
 gpu IR and compute graphs	crates/blaze-gpu-emit	blaze_gpu_emit::gpu
 hex	crates/blaze-hex	blaze_hex
 identical code folding and read-only data deduplication	crates/blaze-icf	blaze_icf
@@ -46,17 +41,13 @@ portable PGO profiles	crates/blaze-portable-pgo	blaze_portable_pgo
 query answer (have / absent / need)	crates/blaze-query	blaze_query::Answer
 radix sort	crates/blaze-radix	blaze_radix::Radix
 ragged rows (CSR)	crates/blaze-own	blaze_own::cap::Lists
-semver	crates/blaze-semver	blaze_semver::Version
-sha-1	crates/blaze-sha1	blaze_sha1
-sha-256	crates/blaze-sha256	blaze_sha256
-simd byte scanning	crates/blaze-std	bstd::simd
+simd byte scanning	crates/blaze-lex	blaze_lex::simd
 tar	crates/blaze-tar	blaze_tar
 text formatting (Show, Writes, debug)	crates/blaze-text	blaze_text
-text size and ranges	crates/blaze-text-size	blaze_text_size::TextRange
 toml	crates/blaze-toml	blaze_toml::Document
 typed bodies and AIR records	crates/blaze-air	blaze_air
 unicode tables	crates/blaze-unicode	blaze_unicode
-url	crates/blaze-url	blaze_url::Url
+url	crates/blaze-core	blaze_core::url::Url
 verified LIR lowering	crates/blaze-build	blaze_build::lower_lir
 x86-64 instruction encoding	crates/blaze-enc-x64	blaze_enc_x64::enc_x64
 zstd	crates/blaze-zstd	blaze_zstd

@@ -197,7 +197,7 @@ fn answer(given: &Given, sources: &Map, row: &Map, at: usize) -> Value {
         let Some(Value::Text(text)) = sources.get(digest) else {
             fail(SCRIPT, &format!("rows[{at}].files names {digest}, which `sources` lacks"))
         };
-        if hex(&blaze_sha256::digest(text.as_str().as_bytes())) != digest {
+        if hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(text.as_str().as_bytes()))) != digest {
             fail(SCRIPT, &format!("sources.{digest} is not the text of that sha256"));
         }
         if !guest.starts_with("$IN") || placeholder(guest).is_none() {

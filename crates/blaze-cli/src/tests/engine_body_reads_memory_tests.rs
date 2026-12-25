@@ -437,8 +437,8 @@ fn crate_archive(name: &str, source: &str) -> ([u8; 32], blaze_own::Vec<u8, blaz
     writer.entry(&format!("{name}-1.0.0/src/lib.rs"), Make::File { exec: false }, source.as_bytes(), &mut tar).expect("library");
     writer.finish(&mut tar).expect("tar trailer");
     let mut archive = blaze_own::Vec::new_in(alloc);
-    blaze_deflate::gzip(&tar, blaze_deflate::Level::Fast, alloc, &mut archive).expect("a .crate archive");
-    (blaze_sha256::digest(&archive), archive)
+    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(&tar)?; archive.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("a .crate archive");
+    (<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive)), archive)
 }
 
 /// Two registry dependencies, `dep` of `dep_source` and `pin` of [`BYTE`], both in cargo's cache

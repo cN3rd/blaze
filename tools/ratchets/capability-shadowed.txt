@@ -4,11 +4,9 @@
 # (`{"command": "write", "suite": "spelling"}`), checked in CI.
 # crate	sites
 blaze-algebra	9
-blaze-arrow-ipc	2
 blaze-borrow	4
 blaze-build	15
 blaze-build-script	2
-blaze-bzip2	2
 blaze-cad-field	1
 blaze-cad-out	1
 blaze-cas	7
@@ -31,7 +29,6 @@ blaze-lir	72
 blaze-manifest	1
 blaze-mcp	1
 blaze-own	7
-blaze-parquet	13
 blaze-record	1
 blaze-remote	2
 blaze-scope	2

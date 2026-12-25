@@ -243,7 +243,7 @@ pub(crate) fn source_run<'a>(
             data
         }
     };
-    let digest = blaze_sha256::digest(bytes);
+    let digest = <[u8; 32]>::from(crate::sha256(bytes));
     // Only version probes are admitted. Table::EMPTY still keys all pinned
     // version strings, without hashing unrelated try-compile answers.
     let inputs = KeyInputs {
@@ -478,7 +478,7 @@ impl ScriptRuntime {
             why: ScriptWhy::Load(format!("{}: {error}", program.display())),
         })?;
         reject_wasm_magic(package, &bytes)?;
-        let sha256 = blaze_sha256::digest(&bytes);
+        let sha256 = <[u8; 32]>::from(crate::sha256(&bytes));
         Ok(LoadedScript {
             program,
             sha256,
@@ -491,7 +491,7 @@ impl ScriptRuntime {
     pub fn load(&self, package: &str, bytes: &[u8]) -> Result<LoadedScript, ScriptError> {
         let failed = |why: String| ScriptError { package: package.to_owned(), why: ScriptWhy::Load(why) };
         reject_wasm_magic(package, bytes)?;
-        let sha256 = blaze_sha256::digest(bytes);
+        let sha256 = <[u8; 32]>::from(crate::sha256(bytes));
         let hex_digest = blaze_hex::Hex(&sha256);
         let key = sha256_hex(format!("{hex_digest}\n{}\n", self.code_id).as_bytes());
         let root = self.store.join("build-script/native");
@@ -529,7 +529,7 @@ impl ScriptRuntime {
             c_mode: script.c_mode,
             limits: script.limits,
             runner: RunnerKey::Native {
-                compiler: blaze_sha256::digest(self.code_id.as_bytes()),
+                compiler: <[u8; 32]>::from(crate::sha256(self.code_id.as_bytes())),
                 target: &script.host,
                 sysroot: "",
                 host_tools: &[],
@@ -909,7 +909,7 @@ pub(crate) fn direct_answer(
     let executable = 0u32;
     let mut input = file.take(before.len().saturating_add(1));
     let mut cell = blaze_ids::Hasher::new("blaze direct file");
-    let mut sha = blaze_sha256::Sha256::new();
+    let mut sha = crate::Sha256::new();
     cell.update(&executable.to_le_bytes());
     sha.update(b"blaze direct file\0");
     sha.update(&executable.to_le_bytes());
@@ -992,7 +992,7 @@ fn run_native_build_script_in<'a>(
     }
 
     let bin_bytes = crate::include_reads::read_artifact(&canon_bin).map_err(|e| format!("{}: {e}", canon_bin.display()))?;
-    if expected.map_or(false, |digest| *digest != blaze_sha256::digest(&bin_bytes)) {
+    if expected.map_or(false, |digest| *digest != <[u8; 32]>::from(crate::sha256(&bin_bytes))) {
         return Err(format!("{bin_str}: build script changed after load"));
     }
     let bin_digest = Digest(bstd::digest::blake3(&bin_bytes));

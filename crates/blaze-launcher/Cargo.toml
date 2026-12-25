@@ -23,9 +23,9 @@ blaze-cas.workspace = true
 blaze-hex.workspace = true
 blaze-ids.workspace = true
 blaze-keyed.workspace = true
+clap.workspace = true
 blaze-own = { workspace = true, features = ["std"] }
-blaze-remote = { workspace = true, default-features = false }
-blaze-sha256.workspace = true
+sha2.workspace = true
 
 # The launcher's own start is on `std`; a hosted program's host is bstd's (`Hosting` over the
 # process's world, run.md "Every program runs in the child"). The old reason for keeping bstd

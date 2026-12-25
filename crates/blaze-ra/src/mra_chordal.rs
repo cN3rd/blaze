@@ -1460,7 +1460,7 @@ pub mod testing {
 
     #[cfg(feature = "test-support")]
     pub fn allocate_passthrough(f: &mut MFunc<'static>, opts: MRaOpts<'static>) -> Result<MRaOut, FixtureError> {
-        let mut valid = Err("allocation bypassed observation");
+        let mut valid = Err("range oracle not run");
         let out = allocate_mfunc_with::<false>(f, opts, test_alloc(), |input, m, r, loc, linear| {
             valid = oracle(input, opts, m, r, loc, linear).and_then(|frame| {
                 if frame != 0 { return Err("unexpected passthrough spill"); }
@@ -2036,7 +2036,7 @@ pub mod testing {
     }
 
     #[cfg(feature = "test-support")]
-    pub fn sparse_chain(n: usize, alloc: Alloc<'_>, traffic: &core::cell::Cell<usize>) -> Result<usize, FixtureError> {
+    pub fn sparse_chain(n: usize, alloc: Alloc<'_>) -> Result<(), FixtureError> {
         if n < 3 { return Err(FixtureError::Violation("chain too short")); }
         let mut f = MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: true, ret_live_gprs: 1, alloc });
         let entry = f.new_block(false);
@@ -2050,7 +2050,6 @@ pub mod testing {
         finish(&mut f, entry, last, false);
         if f.ops.len() != n { return Err(FixtureError::Violation("wrong chain length")); }
         let opts = MRaOpts::default();
-        traffic.set(0);
         let mut valid = Err("allocation bypassed observation");
         let out = allocate_mfunc_with::<false>(&mut f, opts, alloc, |input, m, r, loc, linear| {
             valid = if m.len() != n - 2 || r.len() != m.len() {
@@ -2059,7 +2058,6 @@ pub mod testing {
                 oracle(input, opts, m, r, loc, linear)
             };
         }).map_err(FixtureError::Allocation)?;
-        let bytes = traffic.get();
         if valid.map_err(FixtureError::Violation)? != 0 { return Err(FixtureError::Violation("unexpected chain spill")); }
         check_rewrite(&f, &out, 0, None)?;
         if f.ops.len() != n || to_idx(out.stats.vregs_allocated) != n - 2 {
@@ -2070,7 +2068,7 @@ pub mod testing {
             return Err(FixtureError::Violation("expected a two-color chain"));
         }
         mverify(&f).map_err(FixtureError::Output)?;
-        Ok(bytes)
+        Ok(())
     }
 
     #[test]

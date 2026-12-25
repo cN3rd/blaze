@@ -599,7 +599,6 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                     &[crate::regex_dfa::RegexArm { pattern }],
                     true,
                     crate::regex_dfa::RegexDfaLimits::SHIPPED,
-                    self.alloc,
                 ) {
                     let says = match err.kind {
                         crate::regex_dfa::RegexDfaErrorKind::Parse { .. } => {
@@ -608,19 +607,15 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                         crate::regex_dfa::RegexDfaErrorKind::UnsupportedAnchor { .. } => {
                             "unsupported anchor in full-string `re\"...\"` pattern"
                         }
-                        crate::regex_dfa::RegexDfaErrorKind::NfaStateBudgetExceeded { .. } => {
+                        crate::regex_dfa::RegexDfaErrorKind::NfaStateBudgetExceeded => {
                             "`re\"...\"` pattern exceeded compile-time NFA state budget"
                         }
-                        crate::regex_dfa::RegexDfaErrorKind::DfaStateBudgetExceeded { .. } => {
+                        crate::regex_dfa::RegexDfaErrorKind::DfaStateBudgetExceeded => {
                             "`re\"...\"` pattern exceeded compile-time DFA state budget"
                         }
-                        crate::regex_dfa::RegexDfaErrorKind::TooManyMinterms { .. } => {
-                            "`re\"...\"` pattern exceeded compile-time character class budget"
-                        }
-                        crate::regex_dfa::RegexDfaErrorKind::TooManyArms { .. } => {
+                        crate::regex_dfa::RegexDfaErrorKind::TooManyArms => {
                             "`re\"...\"` match exceeded maximum arm count"
                         }
-                        crate::regex_dfa::RegexDfaErrorKind::Alloc(cause) => return Err(table_alloc(cause).into()),
                     };
                     self.diag(DiagCode::InvalidRegexPattern, at, About::Rule { rule: "pat.regex", says });
                 }

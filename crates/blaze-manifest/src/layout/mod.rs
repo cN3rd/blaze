@@ -334,6 +334,8 @@ pub enum LayoutError<'a> {
     Toml { manifest: Text<'a>, error: blaze_toml::Error },
     /// A value of the wrong kind.
     Expected { at: Span, key: &'static str, kind: &'static str },
+    /// A package version or requirement is invalid.
+    Semver { at: Span, key: &'static str, error: semver::Error },
     /// No manifest where one must be: the start's, a member's, a path dependency's in the
     /// workspace, or the root `package.workspace` names.
     NoManifest { path: Text<'a> },
@@ -350,7 +352,7 @@ pub enum LayoutError<'a> {
     /// target's `path`, `package.workspace`. (A path dependency there is [`Source::Outside`].)
     OutsideAnchor { at: Span },
     /// A `members` glob that is no pattern.
-    Pattern { at: Span, error: blaze_glob::PatternError },
+    Pattern { at: Span, error: glob::PatternError },
     /// A `**` in a `members` glob: not read here.
     RecursiveGlob { at: Span },
     /// The start is under the root and not one of its members.
@@ -381,6 +383,10 @@ impl fmt::Display for LayoutError<'_> {
             LayoutError::Expected { at: span, key, kind } => {
                 at(f, span)?;
                 write!(f, "`{key}` must be {kind}")
+            }
+            LayoutError::Semver { at: span, key, error } => {
+                at(f, span)?;
+                write!(f, "`{key}`: {error}")
             }
             LayoutError::NoManifest { path } => write!(f, "{}: no such manifest", path.as_str()),
             LayoutError::NoPackageName { at: span } => {
@@ -662,24 +668,11 @@ struct Found<'l, 'a> {
 struct LocalPackage<'l, 'a> {
     member: Option<usize>,
     name: &'l str,
-    version: Option<&'l (Text<'a>, blaze_semver::Version<Alloc<'a>>)>,
+    version: Option<&'l (Text<'a>, semver::Version)>,
 }
 
-fn invalid_version<'a>(at: Span, key: &'static str, error: blaze_semver::Error) -> LayoutError<'a> {
-    use blaze_semver::What;
-    let kind = match error.what {
-        What::End => "complete (the version ended early)",
-        What::LeadingZero => "free of leading zeros in version numbers",
-        What::Overflow => "within the 64-bit version number limit",
-        What::Unexpected(_) => "valid semver (unexpected character)",
-        What::EmptyIdentifier => "free of empty version identifiers",
-        What::TooManyComparators { .. } => "within the comparator count limit",
-        What::TooLong { .. } => "within the version text length limit",
-        What::WildcardNotAlone => "a single comparator when using `*`",
-        What::AfterWildcard => "free of numbers after a wildcard",
-        What::ExpectedComma(_) => "a comma-separated list of comparators",
-    };
-    LayoutError::Expected { at, key, kind }
+fn invalid_version<'a>(at: Span, key: &'static str, error: semver::Error) -> LayoutError<'a> {
+    LayoutError::Semver { at, key, error }
 }
 
 impl<'l, 'a> LocalPackage<'l, 'a> {
@@ -688,7 +681,7 @@ impl<'l, 'a> LocalPackage<'l, 'a> {
             return Err(LayoutError::Expected { at: dep.span, key: "package", kind: "the package at the dependency path" });
         }
         if let Some(req) = &dep.requirement {
-            let default = blaze_semver::Version::<Alloc<'a>>::new(0, 0, 0);
+            let default = semver::Version::new(0, 0, 0);
             if !req.matches(self.version.map_or(&default, |(_, version)| version)) {
                 return Err(LayoutError::Expected { at: dep.span, key: "version", kind: "satisfied by the package at the dependency path" });
             }
@@ -1177,11 +1170,11 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         let scratch = self.scratch;
         // Validate the whole path even when an earlier wildcard has no matches.
         let literal = join(root, glob, alloc).ok_or(LayoutError::OutsideAnchor { at: span })?;
-        let pattern = match blaze_glob::Pattern::new_in(glob, alloc) {
+        let pattern = match glob::Pattern::new(glob) {
             Ok(pattern) => pattern,
             Err(error) => return Err(LayoutError::Pattern { at: span, error }),
         };
-        if !pattern.has_metachars() {
+        if !glob.bytes().any(|b| matches!(b, b'*' | b'?' | b'[')) {
             out.push(&scratch, literal);
             return Ok(true);
         }
@@ -1211,12 +1204,12 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             if part == "**" {
                 return Err(LayoutError::RecursiveGlob { at: span });
             }
-            let component = match blaze_glob::Pattern::new_in(part, alloc) {
+            let component = match glob::Pattern::new(part) {
                 Ok(component) => component,
                 Err(error) => return Err(LayoutError::Pattern { at: span, error }),
             };
             for dir in dirs.iter() {
-                if !component.has_metachars() {
+                if !part.bytes().any(|b| matches!(b, b'*' | b'?' | b'[')) {
                     match join(dir, part, alloc) {
                         Some(joined) => next.push(&scratch, joined),
                         None => return Err(LayoutError::OutsideAnchor { at: span }),

@@ -55,7 +55,7 @@ one commit at depth 1 (blaze-git-fetch's sans-IO pieces, carried by the same HTT
 3. A `.crate`'s SHA-256 is compared with the lock's before a byte is inflated. A mismatch names
    the crate and both digests. A git pack's trailer SHA-1 and every object's id are computed
    from their bytes, and the tree is walked from the pinned commit, so every file is bound to it.
-4. Inflate (blaze-deflate) is bounded in output and in ratio before it writes; the tar reader
+4. Inflate (flate2 with a bounded `Read::take` boundary) is bounded in output and in ratio before it writes; the tar reader
    (blaze-tar) checks checksums, refuses absolute paths, `..`, devices, links out and sizes past
    its limits.
 5. Every entry lies under `name-version/` (stripped); a hard link is refused; a symbolic link is

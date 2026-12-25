@@ -1,8 +1,8 @@
 //! `blaze-causal`: canonical home for causal rebuild provenance ("why it rebuilt"),
-//! `O(E)` causal-forest attribution, DuckDB-queryable Parquet persistence (via `blaze-parquet`),
+//! `O(E)` causal-forest attribution, DuckDB-queryable Parquet persistence (via `parquet`),
 //! and LLM-first `blaze-tab` queries.
 //!
-//! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`, zero third-party
+//! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`, upstream Parquet and Arrow
 //! dependencies, explicit allocators (`blaze_own::Alloc` / `core::alloc::Allocator`).
 //!
 //! - [`model`]: canonical schema types ([`CauseKind`], [`StageKind`], [`TaskInput`], [`CausalRow`],
@@ -12,7 +12,7 @@
 //!   ([`CausalGraph::top_roots`], [`CausalGraph::stage_cutoffs`], [`CausalGraph::overbroad_cells`],
 //!   [`CausalGraph::shortest_path_to`], [`CausalGraph::impact_cone`]).
 //! - [`parquet`]: denormalized zero-join Parquet serialization ([`write_causal_parquet`],
-//!   [`read_causal_parquet`]) using `blaze-parquet` with `Compression::HOT`.
+//!   [`read_causal_parquet`]) using uncompressed Parquet pages.
 //! - [`tab`]: LLM-first compact `blaze-tab` formatters ([`render_top_roots_tab`],
 //!   [`render_wasted_tab`], [`render_path_tab`], [`render_summary_tab`]).
 
@@ -27,6 +27,8 @@
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
 #![feature(allocator_ext)]
+
+extern crate alloc;
 
 pub mod graph;
 pub mod model;

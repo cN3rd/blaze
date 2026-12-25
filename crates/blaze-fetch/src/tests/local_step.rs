@@ -52,7 +52,7 @@ fn archive_of(folder: &str, files: &[(std::string::String, std::vec::Vec<u8>)]) 
     }
     w.finish(&mut tar).expect("the tar's end");
     let mut gz = OwnVec::new_in(blaze_own::testing::heap().alloc());
-    blaze_deflate::gzip(tar.as_slice(), blaze_deflate::Level::Fast, blaze_own::testing::heap().alloc(), &mut gz).expect("gzip");
+    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz.as_slice().to_vec()
 }
 
@@ -70,7 +70,7 @@ fn draw(tape: &Tape, at: usize, limits: &unpack::Limits) -> Drawn {
     let archive = archive_of(&folder, &files);
     files[0].1.push(b'!');
     let tampered = archive_of(&folder, &files);
-    let sha256 = blaze_sha256::digest(&archive);
+    let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive));
     let (truth, _) = unpack::crate_record(&name, &version, sha256, &archive, limits, blaze_own::testing::heap().alloc()).expect("an honest crate's record");
     Drawn { name, version, archive, tampered, sha256, truth: truth.as_slice().to_vec() }
 }
@@ -106,6 +106,10 @@ impl FetchIo for CargoIo<'_> {
     fn put(&mut self, key: &ContentId, record: &[u8]) -> Result<(), StoreFailure> {
         self.store.insert(*key, record.to_vec());
         Ok(())
+    }
+
+    fn git(&mut self, _ask: Ask, _repo: &str, _commit: crate::Oid, _most: u64, _deadline_ns: u64) {
+        panic!("this test asks for no git commit");
     }
 
     fn send(&mut self, ask: Ask, method: Method, url: &str, _headers: &[(&str, &str)], _body: &[u8], _most: u64, _deadline_ns: u64) {

@@ -53,7 +53,6 @@ blaze-lint-defs	0	0	2	5
 blaze-lir	0	0	18	166
 blaze-math	0	0	0	1
 blaze-mem	20	1	0	7
-blaze-memchr	1	0	0	0
 blaze-new	27	1	0	45
 blaze-own	17	0	0	3
 blaze-pg	0	0	7	38
@@ -78,7 +77,6 @@ blaze-surface	2	0	0	1
 blaze-swiss	1	0	0	0
 blaze-sys	8	0	0	0
 blaze-text	1	0	0	0
-blaze-text-size	0	0	2	4
 blaze-toml	0	0	0	1
 blaze-trace	2	0	2	11
 blaze-ty	2	0	0	0

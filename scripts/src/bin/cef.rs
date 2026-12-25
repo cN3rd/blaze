@@ -251,20 +251,20 @@ fn sha1_hex(data: &[u8]) -> String {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(&blaze_sha256::digest(bytes)).to_string()
+    blaze_hex::Hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))).to_string()
 }
 
 fn hash_file_sha1_sha256(path: &Path) -> Result<(String, String), String> {
     let mut sha1 = Sha1::new();
-    let mut sha256 = blaze_sha256::Sha256::new();
+    let mut sha256 = sha2::Sha256::default();
     file_chunks::visit(path, |chunk| {
         sha1.update(chunk).map_err(|why| format!("hashing {}: {why}", path.display()))?;
-        sha256.update(chunk);
+        sha2::Digest::update(&mut sha256, chunk);
         Ok(())
     })?;
     Ok((
         blaze_hex::Hex(&sha1.finish().map_err(|why| format!("hashing {}: {why}", path.display()))?).to_string(),
-        blaze_hex::Hex(&sha256.finish()).to_string(),
+        blaze_hex::Hex(&<[u8; 32]>::from(sha2::Digest::finalize(sha256))).to_string(),
     ))
 }
 

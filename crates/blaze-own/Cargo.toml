@@ -1,6 +1,6 @@
 [package]
 name = "blaze-own"
-description = "blaze's own owning types in place of Rust's `alloc` crate: Vec, Box, Arc, Rc, VecDeque, a sorted map and set, a borrow-or-own Cow and a struct-of-arrays vector, each over `core::alloc::Allocator` with no default allocator (`new_in(alloc)` is the only constructor); `no_std`, no `alloc`; depends only on memchr, for byte search, and blaze-memchr's blaze-int"
+description = "blaze's own owning types in place of Rust's `alloc` crate: Vec, Box, Arc, Rc, VecDeque, a sorted map and set, a borrow-or-own Cow and a struct-of-arrays vector, each over `core::alloc::Allocator` with no default allocator (`new_in(alloc)` is the only constructor); `no_std`, no `alloc`; depends on memchr for byte search and blaze-int"
 publish = false
 
 version.workspace = true
@@ -18,9 +18,7 @@ repository.workspace = true
 [dependencies]
 # Shared core-only primitives (`FixedVec`, `Full`, `Brand`, `Planted`): zero dependencies.
 blaze-fixed.workspace = true
-# `Vec::contains` and `Vec::position` on bytes: NEON or SSE2, 64 bytes a step (`spec::Find`).
-# no_std, and itself depends only on blaze-int, which depends on nothing.
-blaze-memchr.workspace = true
+blaze-int.workspace = true
 memchr.workspace = true
 
 [features]

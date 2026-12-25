@@ -35,7 +35,7 @@ blaze-hex.workspace = true
 # By path, as blaze-code takes it: the workspace entry turns on its `serde` adapter.
 blaze-ids = { path = "../blaze-ids", default-features = false }
 # Independently verify the page hashes of a signed Mach-O image.
-blaze-sha256.workspace = true
+sha2.workspace = true
 # Bundle diagnostics use the native Show interface.
 blaze-text.workspace = true
 # LEB128 of `.eh_frame`, Mach-O's dyld opcodes and export trie, and wasm: the one home.

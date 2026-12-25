@@ -710,6 +710,10 @@ impl FetchIo for PrivateCrateIo<'_> {
         self.store.insert(*key, test_bytes(record));
         Ok(())
     }
+    fn git(&mut self, _ask: Ask, _repo: &str, _commit: crate::Oid, _most: u64, _deadline_ns: u64) {
+        panic!("this test asks for no git commit");
+    }
+
     fn send(
         &mut self,
         ask: Ask,
@@ -773,7 +777,7 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     let auth_required = tape.one_in(2, "auth_required");
 
     let archive = super::make_crate("exp-verdict", "0.4.0", b"pub fn verdict() -> u32 { 7 }\n");
-    let sha256 = blaze_sha256::digest(archive.as_slice());
+    let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(archive.as_slice()));
     let (truth, _) = unpack::crate_record("exp-verdict", "0.4.0", sha256, archive.as_slice(), &Limits::REAL.unpack, a)
         .map_err(|e| oracle(shown(&e).as_str()))?;
 

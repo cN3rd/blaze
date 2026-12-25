@@ -371,11 +371,8 @@ impl<'f> Sealed<'f> for crate::device::Clipboard { type Provider = Granted; }
 impl<'f> Sealed<'f> for crate::device::Notify { type Provider = Granted; }
 impl<'f> Sealed<'f> for crate::audio::AudioOut { type Provider = Granted; }
 impl<'f> Sealed<'f> for crate::audio::AudioIn { type Provider = Granted; }
-impl<'f> Sealed<'f> for crate::gpu::Gpu { type Provider = Granted; }
 impl<'f> Sealed<'f> for grant::Connect { type Provider = Granted; }
 impl<'f> Sealed<'f> for grant::Listen { type Provider = Granted; }
-#[cfg(feature = "requests")]
-impl<'f> Sealed<'f> for crate::requests::Http { type Provider = Granted; }
 
 impl<'f, G: Grant> Sealed<'f> for Maybe<G> { type Provider = Granted; }
 impl<'f, T: Alternatives> Sealed<'f> for OneOf<T> { type Provider = Granted; }

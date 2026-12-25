@@ -365,18 +365,6 @@ impl blaze_cli_source::toolchain::ToolchainEnsureEnv for FetchEnv<'_> {
         self.cargo_home
     }
 
-    fn cert_file(&self) -> Option<&str> {
-        self.cert_file
-    }
-
-    fn cert_dir(&self) -> Option<&str> {
-        self.cert_dir
-    }
-
-    fn heap(&self) -> &'static blaze_own::Heap {
-        self.heap
-    }
-
     fn clock(&self) -> &bstd::clock::Clock {
         &self.clock
     }
@@ -628,39 +616,17 @@ const STORE_PLACE: &str = "blaze's sources store";
 const CARGO_REGISTRY: &str = "registry";
 const CARGO_CACHE_IN_REGISTRY: &str = "cache";
 
-/// Cargo's bare git clones under its home (`local::CARGO_GIT_DB`), opened through the parent
-/// folder `git` so a cargo home without `git/db` is a miss named "absent", not an error.
-const CARGO_GIT: &str = "git";
-const CARGO_DB_IN_GIT: &str = "db";
-const CARGO_GIT_OBJECTS: &str = "objects";
-const CARGO_GIT_PACK: &str = "pack";
-/// Maximum byte length of a single `.idx` file read from cargo's `git/db` (rule 18).
-const MOST_GIT_IDX_BYTES: u64 = 64 << 20;
-/// Maximum cumulative `.idx` bytes retained across all packs of one repository (rule 18).
-const MOST_GIT_IDX_TOTAL_BYTES: u64 = 128 << 20;
-/// Maximum number of indexed packs retained for one repository (rule 18).
-const MOST_GIT_PACKS: usize = 1024;
-
-/// Cargo's local caches on this machine: `<cargo home>/registry/cache` for `.crate` archives
-/// (D78; fetch.md, "Where bytes come from", place 2) and `<cargo home>/git/db` for bare git
-/// repositories (fetch.md, piece 14). Each is looked at once a command, lazily on the first
-/// missing unit of its kind, through the effect layer's second tree (`Fs::home`), never `std::fs`.
-/// Every traversal and read inside `git/db` uses the no-symlink confined APIs (`entries_confined`,
-/// `read_all_confined`, `read_range_confined`). Nothing is believed of the place: only a
-/// `.crate`'s SHA-256 or a git object's verified SHA-1 reachable from the lock's pinned commit.
+/// Cargo's local crate cache on this machine: `<cargo home>/registry/cache` for `.crate` archives
+/// (D78; fetch.md, "Where bytes come from", place 2). It is looked at once a command, lazily on the
+/// first missing unit, through the effect layer's second tree (`Fs::home`), never `std::fs`.
+/// Nothing is believed of the place: only a `.crate`'s SHA-256.
 pub(crate) struct CargoCache {
     looked: Option<Looked>,
-    git: Option<LookedGit>,
-    /// Single-folder `.idx` cache (`(folder_index, odb)`): at most one candidate folder's
-    /// indexes are retained at any time, bounded independently by `MOST_GIT_PACKS` /
-    /// `MOST_GIT_IDX_TOTAL_BYTES` so unrelated or same-stem repositories never share a budget
-    /// or accumulate command-wide heap.
-    git_odb: Option<(usize, GitDbOdb)>,
 }
 
 impl CargoCache {
     pub(crate) fn new() -> CargoCache {
-        CargoCache { looked: None, git: None, git_odb: None }
+        CargoCache { looked: None }
     }
 }
 
@@ -676,57 +642,6 @@ enum Looked {
     Open { registry: Dir<ReadOnly>, folders: crate::guarded::Scratch<(blaze_own::String<Alloc<'static>>, usize)> },
 }
 
-/// Why a local cargo cache folder could not be searched (Copy so borrowing never calls `.clone()`).
-#[derive(Clone, Copy)]
-enum ClosedMiss {
-    Absent,
-    Unreadable,
-}
-
-impl ClosedMiss {
-    fn to_miss(self) -> Miss {
-        match self {
-            ClosedMiss::Absent => Miss::Absent,
-            ClosedMiss::Unreadable => Miss::Unreadable,
-        }
-    }
-}
-
-/// What looking at cargo's bare git db (`<cargo home>/git/db`) found.
-enum LookedGit {
-    Closed { shown: blaze_own::String<Alloc<'static>>, miss: ClosedMiss },
-    Open {
-        git: Dir<ReadOnly>,
-        shown: blaze_own::String<Alloc<'static>>,
-        folders: crate::guarded::Scratch<GitDbFolder>,
-    },
-}
-
-struct GitDbFolder {
-    /// `<cargo home>/git/db/<folder>` and byte offset where `<folder>` starts.
-    shown: blaze_own::String<Alloc<'static>>,
-    name_at: usize,
-}
-
-impl GitDbFolder {
-    fn name(&self) -> &str {
-        self.shown.as_str().get(self.name_at..).unwrap_or("")
-    }
-}
-
-struct GitPackEntry {
-    /// Relative path `db/<folder>/objects/pack/pack-<40hex>.pack` beneath `<cargo home>/git`.
-    pack_path: Path,
-    /// Raw `.idx` bytes (loaded once per matching repo via `read_all_confined`).
-    idx_bytes: crate::guarded::Scratch<u8>,
-    /// Verified `.pack` file byte length from `entries_confined`.
-    pack_len: u64,
-}
-
-enum GitDbOdb {
-    Unreadable,
-    Ready { packs: crate::guarded::Scratch<GitPackEntry> },
-}
 
 impl CargoCache {
     /// What the crate cache holds, looked at on the first crate miss of the command.
@@ -735,175 +650,6 @@ impl CargoCache {
             Some(looked) => &*looked,
             none => &*none.insert(Looked::open(cx, env)?),
         })
-    }
-}
-
-/// Loads confined `.idx` tables for a single bare repository folder under `<cargo home>/git/db`,
-/// applying `MOST_GIT_PACKS` and `MOST_GIT_IDX_TOTAL_BYTES` strictly to that folder.
-fn load_git_folder_odb(
-    cx: &Cx,
-    git: &Dir<ReadOnly>,
-    folder_name: &str,
-    global: Alloc<'static>,
-) -> Result<GitDbOdb, CliError> {
-    let db = Path::new(CARGO_DB_IN_GIT)?;
-    let objects = Path::new(CARGO_GIT_OBJECTS)?;
-    let pack = Path::new(CARGO_GIT_PACK)?;
-    let Ok(folder_path) = Path::new(folder_name) else {
-        return Ok(GitDbOdb::Unreadable);
-    };
-    let pack_dir = db.join(&folder_path).join(&objects).join(&pack);
-    match git.entries_confined(cx, &pack_dir) {
-        Ok(Some(entries)) => {
-            let mut packs = { let alloc = global; crate::guarded::Scratch::new(alloc) };
-            let mut folder_packs: usize = 0;
-            let mut folder_idx_bytes: u64 = 0;
-            let mut failed = false;
-            for i in 0..entries.len() {
-                let name = entries.name(i);
-                if local::git_pack_file(name) {
-                    if entries.kind(i) != bstd::fs::EntryKind::File {
-                        failed = true;
-                        break;
-                    }
-                    let Some(stem) = name.strip_suffix(".pack") else { continue };
-                    let idx_name_str = blaze_own::text::format(cx.frame(), core::format_args!("{stem}.idx"));
-                    if entries.find(idx_name_str.as_str()).is_none() {
-                        failed = true;
-                        break;
-                    }
-                    continue;
-                }
-                if !local::git_idx_file(name) {
-                    continue;
-                }
-                if entries.kind(i) != bstd::fs::EntryKind::File {
-                    failed = true;
-                    break;
-                }
-                if folder_packs >= MOST_GIT_PACKS {
-                    failed = true;
-                    break;
-                }
-                let idx_len = entries.len_of(i);
-                let next_idx_bytes = folder_idx_bytes.saturating_add(idx_len);
-                if idx_len > MOST_GIT_IDX_BYTES || next_idx_bytes > MOST_GIT_IDX_TOTAL_BYTES {
-                    failed = true;
-                    break;
-                }
-                let Some(stem) = name.strip_suffix(".idx") else { continue };
-                let pack_name_str = blaze_own::text::format(cx.frame(), core::format_args!("{stem}.pack"));
-                let Some(pack_i) = entries.find(pack_name_str.as_str()) else {
-                    failed = true;
-                    break;
-                };
-                if entries.kind(pack_i) != bstd::fs::EntryKind::File {
-                    failed = true;
-                    break;
-                }
-                let pack_len = entries.len_of(pack_i);
-                if pack_len < 32 {
-                    failed = true;
-                    break;
-                }
-                let (Ok(idx_leaf), Ok(pack_leaf)) = (Path::new(name), Path::new(pack_name_str.as_str())) else {
-                    failed = true;
-                    break;
-                };
-                let idx_path = pack_dir.join(&idx_leaf);
-                let pack_path = pack_dir.join(&pack_leaf);
-                let Ok(idx_usize) = usize::try_from(idx_len) else {
-                    failed = true;
-                    break;
-                };
-                let reserve = idx_usize.saturating_mul(2).max(1 << 16).saturating_add(1 << 16);
-                let scratch = Frame::with_reserve(reserve, bstd::mem::Tag::Other)
-                    .map_err(|_| CliError::Text { what: "the frame a cargo git pack .idx is read in could not be reserved" })?;
-                let mut raw = Bytes::new_in(&scratch, "a cargo git pack .idx, confined read");
-                match git.read_all_confined(cx, &idx_path, &mut raw) {
-                    Ok(_) => {}
-                    Err(error) if error.stopped().is_some() => return Err(CliError::Fs(error)),
-                    Err(_) => {
-                        failed = true;
-                        break;
-                    }
-                }
-                let actual_len = u64::try_from(raw.len()).unwrap_or(u64::MAX);
-                let actual_total = folder_idx_bytes.saturating_add(actual_len);
-                if actual_len > MOST_GIT_IDX_BYTES || actual_total > MOST_GIT_IDX_TOTAL_BYTES {
-                    failed = true;
-                    break;
-                }
-                let mut idx_bytes = { let alloc = global; crate::guarded::Scratch::new(alloc) };
-                { 
-                    idx_bytes
-                        .try_extend_from_slice(raw.as_slice())
-                        .map_err(|_| CliError::Text { what: "a cargo git pack .idx could not be allocated" })?;
-                }
-                folder_packs = folder_packs.saturating_add(1);
-                folder_idx_bytes = actual_total;
-                { 
-                    packs.push(GitPackEntry { pack_path, idx_bytes, pack_len });
-                }
-            }
-            if failed {
-                Ok(GitDbOdb::Unreadable)
-            } else {
-                Ok(GitDbOdb::Ready { packs })
-            }
-        }
-        // No `objects/pack` directory yet: loose objects under `objects/` may still hold the commit.
-        Ok(None) => Ok(GitDbOdb::Ready { packs: { let alloc = global; crate::guarded::Scratch::new(alloc) } }),
-        Err(error) if error.stopped().is_some() => Err(CliError::Fs(error)),
-        Err(_) => Ok(GitDbOdb::Unreadable),
-    }
-}
-
-impl LookedGit {
-    fn open(cx: &Cx, env: &FetchEnv<'_>) -> Result<LookedGit, CliError> {
-        let global = env.heap.alloc();
-        let mut shown = blaze_own::String::new_in(global);
-        let Some(home) = env.cargo_home else {
-            shown.str("cargo's git db (neither CARGO_HOME nor HOME is set)");
-            return Ok(LookedGit::Closed { shown, miss: ClosedMiss::Absent });
-        };
-        shown.str(home.trim_end_matches('/')).str("/").str(local::CARGO_GIT_DB);
-        let said = |shown: &mut blaze_own::String<Alloc<'static>>, error: &dyn core::fmt::Display| {
-            core::fmt::Write::write_fmt(shown, format_args!(" ({error})")).map_err(|_| CliError::Text { what: "a place's words could not be written" })
-        };
-        let git = match env.fs.home(cx, home, &Path::new(CARGO_GIT)?) {
-            Ok(git) => git.read_only(),
-            Err(error) => {
-                said(&mut shown, &error)?;
-                return Ok(LookedGit::Closed { shown, miss: ClosedMiss::Unreadable });
-            }
-        };
-        let entries = match git.entries_confined(cx, &Path::new(CARGO_DB_IN_GIT)?) {
-            Ok(Some(entries)) => entries,
-            Ok(None) => return Ok(LookedGit::Closed { shown, miss: ClosedMiss::Absent }),
-            Err(error) if error.stopped().is_some() => return Err(CliError::Fs(error)),
-            Err(error) => {
-                said(&mut shown, &error)?;
-                return Ok(LookedGit::Closed { shown, miss: ClosedMiss::Unreadable });
-            }
-        };
-        let mut folders = { let alloc = global; crate::guarded::Scratch::new(alloc) };
-        for (name, kind) in entries.iter() {
-            // Only real directories under `git/db`: symlinks are never traversed.
-            if kind != bstd::fs::EntryKind::Dir {
-                continue;
-            }
-            let mut place = blaze_own::String::new_in(global);
-            place.str(shown.as_str()).str("/");
-            let name_at = place.as_str().len();
-            place.str(name);
-            {  folders.push(GitDbFolder { shown: place, name_at }); }
-        }
-        if folders.is_empty() {
-            shown.str(" (no repository folder in it)");
-            return Ok(LookedGit::Closed { shown, miss: ClosedMiss::Absent });
-        }
-        Ok(LookedGit::Open { git, shown, folders })
     }
 }
 
@@ -955,9 +701,7 @@ impl Looked {
 /// The second place of fetch.md's order for `unit`, after the sources store lacked it:
 /// - for a registry crate, its archive in `<cargo home>/registry/cache`, adopted only when its
 ///   SHA-256 is the lock's (`local::adopt`, D78);
-/// - for a git commit, packfiles in matching `<cargo home>/git/db/<repo>-<16hex>/objects/pack`,
-///   adopted only when an object hashes to the lock's pinned commit SHA-1 (`local::adopt_git_pack`,
-///   fetch.md piece 14).
+/// - a git commit is fetched with the `git` CLI, never adopted.
 ///
 /// The record is written at the unit's key exactly as the network path's record is
 /// ([`write_record`]): the same bytes at the same key, so no reader can tell which place gave
@@ -973,7 +717,7 @@ fn adopt_local<'c>(
 ) -> Result<bool, CliError> {
     match unit {
         Unit::Crate { .. } => adopt_local_crate(cx, root, cargo, env, unit, tries),
-        Unit::Git { repo, .. } => adopt_local_git(cx, root, cargo, env, unit, repo, tries),
+        Unit::Git { .. } => Ok(false),
     }
 }
 
@@ -1039,215 +783,6 @@ fn adopt_local_crate<'c>(
     Ok(false)
 }
 
-/// Confined `GitObjectSource` backed by `<cargo home>/git/db/<folder>/objects`: reads loose
-/// objects via `Dir::read_all_confined` and packfile slices via `Dir::read_range_confined` so no
-/// symlink inside `CARGO_HOME` is ever followed and no unreachable pack bytes are ever read.
-struct CargoGitSource<'a> {
-    cx: &'a Cx,
-    git: &'a Dir<ReadOnly>,
-    objects_dir: Path,
-    packs: &'a [GitPackEntry],
-    /// Upper bound for a single loose object file, derived from `git_pack.most_object` plus
-    /// worst-case zlib framing overhead.
-    most_loose_bytes: u64,
-    /// Set when a confined loose or pack read fails due to OS I/O, symlink refusal, or truncation.
-    io_failed: bool,
-    /// Set when reading a loose object or pack range fails due to frame/heap allocation exhaustion.
-    alloc_failed: Option<&'static str>,
-}
-
-impl local::GitObjectSource<Alloc<'static>> for CargoGitSource<'_> {
-    fn read_loose(
-        &mut self,
-        oid: &local::GitOid,
-        out: &mut blaze_own::Vec<u8, Alloc<'static>>,
-    ) -> Result<bool, local::GitStoreWhy> {
-        out.clear();
-        let hex = oid.hex();
-        let (Ok(dir_str), Ok(file_str)) = (core::str::from_utf8(&hex[..2]), core::str::from_utf8(&hex[2..])) else {
-            return Err(local::GitStoreWhy::LooseHeader);
-        };
-        let (Ok(dir_part), Ok(file_part)) = (Path::new(dir_str), Path::new(file_str)) else {
-            return Err(local::GitStoreWhy::LooseHeader);
-        };
-        let path = self.objects_dir.join(&dir_part).join(&file_part);
-        let Ok(reserve) = usize::try_from(self.most_loose_bytes) else {
-            self.alloc_failed = Some("a cargo git loose object exceeds addressable memory");
-            return Err(local::GitStoreWhy::LooseHeader);
-        };
-        let Ok(scratch) = Frame::with_reserve(reserve.saturating_add(1 << 16), bstd::mem::Tag::Other) else {
-            self.alloc_failed = Some("the frame a cargo git loose object is read in could not be reserved");
-            return Err(local::GitStoreWhy::LooseHeader);
-        };
-        let mut bytes = Bytes::new_in(&scratch, "a cargo git loose object, confined read");
-        match self.git.read_all_confined(self.cx, &path, &mut bytes) {
-            Ok(_) => {
-                if out.try_extend_from_slice(bytes.as_slice()).is_err() {
-                    self.alloc_failed = Some("a cargo git loose object could not be allocated");
-                    return Err(local::GitStoreWhy::LooseHeader);
-                }
-                Ok(true)
-            }
-            Err(error) if error.kind == FsKind::NotFound => Ok(false),
-            Err(error) if matches!(error.stopped(), Some(bstd::Stopped::OutOfMemory { .. })) => {
-                self.alloc_failed = Some("a cargo git loose object exceeded its read frame");
-                Err(local::GitStoreWhy::LooseHeader)
-            }
-            Err(_) => {
-                self.io_failed = true;
-                Err(local::GitStoreWhy::LooseHeader)
-            }
-        }
-    }
-
-    fn read_pack_range(
-        &mut self,
-        pack_idx: usize,
-        offset: u64,
-        len: u64,
-        out: &mut blaze_own::Vec<u8, Alloc<'static>>,
-    ) -> Result<bool, local::GitStoreWhy> {
-        out.clear();
-        let Some(pack) = self.packs.get(pack_idx) else {
-            self.io_failed = true;
-            return Err(local::GitStoreWhy::IdxShort);
-        };
-        let Ok(len_usize) = usize::try_from(len) else {
-            self.alloc_failed = Some("a cargo git pack range exceeds addressable memory");
-            return Err(local::GitStoreWhy::IdxShort);
-        };
-        let reserve = len_usize.saturating_mul(2).max(1 << 16).saturating_add(1 << 16);
-        let Ok(scratch) = Frame::with_reserve(reserve, bstd::mem::Tag::Other) else {
-            self.alloc_failed = Some("the frame a cargo git pack range is read in could not be reserved");
-            return Err(local::GitStoreWhy::IdxShort);
-        };
-        let mut bytes = Bytes::new_in(&scratch, "a cargo git pack range, confined read");
-        match self.git.read_range_confined(self.cx, &pack.pack_path, offset, len_usize, &mut bytes) {
-            Ok(read) if read == len_usize => {
-                if out.try_extend_from_slice(bytes.as_slice()).is_err() {
-                    self.alloc_failed = Some("a cargo git pack range could not be allocated");
-                    return Err(local::GitStoreWhy::IdxShort);
-                }
-                Ok(true)
-            }
-            Err(error) if error.stopped().is_some() => {
-                self.alloc_failed = Some("a cargo git pack range read stopped");
-                Err(local::GitStoreWhy::IdxShort)
-            }
-            Ok(_) | Err(_) => {
-                self.io_failed = true;
-                Err(local::GitStoreWhy::IdxShort)
-            }
-        }
-    }
-}
-
-fn adopt_local_git<'c>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
-    cargo: &'c mut CargoCache,
-    env: &FetchEnv<'_>,
-    unit: &Unit<'_, '_>,
-    repo: &str,
-    tries: &mut blaze_own::cap::Vec<Try<'c>>,
-) -> Result<bool, CliError> {
-    if cargo.git.is_none() {
-        cargo.git = Some(LookedGit::open(cx, env)?);
-    }
-    let Some(looked) = cargo.git.as_ref() else {
-        return Ok(false);
-    };
-    let (git, db_shown, folders) = match looked {
-        LookedGit::Closed { shown, miss } => {
-            {  tries.push(Try { place: shown.as_str(), miss: miss.to_miss() }) };
-            return Ok(false);
-        }
-        LookedGit::Open { git, shown, folders } => (git, shown, folders),
-    };
-    let cached_odb = &mut cargo.git_odb;
-    let db = Path::new(CARGO_DB_IN_GIT)?;
-    let objects = Path::new(CARGO_GIT_OBJECTS)?;
-    let mut matched = false;
-    for (folder_idx, folder) in folders.iter().enumerate() {
-        let folder_name = folder.name();
-        if !local::git_db_folder(repo, folder_name) {
-            continue;
-        }
-        matched = true;
-        let place = folder.shown.as_str();
-        if !matches!(cached_odb, Some((idx, _)) if *idx == folder_idx) {
-            // Release any previously cached folder's indexes before loading this candidate so
-            // peak retained `.idx` memory is always bounded to one folder's cap and candidate
-            // folders never share a budget.
-            *cached_odb = None;
-            let loaded = load_git_folder_odb(cx, git, folder_name, env.heap.alloc())?;
-            *cached_odb = Some((folder_idx, loaded));
-        }
-        let packs = match cached_odb.as_ref() {
-            Some((_, GitDbOdb::Ready { packs })) => packs.as_slice(),
-            Some((_, GitDbOdb::Unreadable)) | None => {
-                {  tries.push(Try { place, miss: Miss::Unreadable }) };
-                continue;
-            }
-        };
-        let Ok(folder_path) = Path::new(folder_name) else {
-            {  tries.push(Try { place, miss: Miss::Unreadable }) };
-            continue;
-        };
-        let objects_dir = db.join(&folder_path).join(&objects);
-        let alloc = env.heap.alloc();
-        let tables = {
-            let mut tables = crate::guarded::Scratch::new(alloc);
-            for entry in packs.iter() {
-                tables.push((entry.idx_bytes.as_slice(), entry.pack_len));
-            }
-            tables
-        };
-        let unpack_limits = if cx.is_simulated() {
-            // Simulated `MappingWrite` backs reservations with a heap buffer, so bound simulation
-            // reservations while keeping the exact same `Dir::reserve` + `pack::Fixed` path.
-            let mut sim = blaze_fetch::fetch::Limits::REAL.unpack;
-            sim.pack.most_files = 1024;
-            sim.pack.most_bytes = 2 << 20;
-            sim.pack.most_path = 512;
-            sim
-        } else {
-            blaze_fetch::fetch::Limits::REAL.unpack
-        };
-        let most_obj = unpack_limits.git_pack.most_object;
-        let most_loose_bytes = most_obj.saturating_add(most_obj / 64).saturating_add(4096);
-        let target = record_path(&unit.key())?;
-        let room = blaze_fetch::unpack::git_room(&unpack_limits);
-        let mut source = CargoGitSource { cx, git, objects_dir, packs, most_loose_bytes, io_failed: false, alloc_failed: None };
-        match root.reserve(cx, &target, room, |buf| {
-            local::adopt_git_db_in(
-                unit,
-                tables.as_slice(),
-                &mut source,
-                &unpack_limits,
-                blaze_fetch::pack::Fixed::new(buf),
-                env.heap.alloc(),
-            )
-            .map(|(fixed, _)| fixed.written())
-        })? {
-            Ok(()) => return Ok(true),
-            Err(_) if source.alloc_failed.is_some() => {
-                if let Some(what) = source.alloc_failed {
-                    return Err(CliError::Text { what });
-                }
-            }
-            Err(refused) if refused.is_alloc() => {
-                return Err(CliError::Text { what: "a cargo git record could not be allocated" });
-            }
-            Err(_) if source.io_failed => {  tries.push(Try { place, miss: Miss::Unreadable }) },
-            Err(refused) => {  tries.push(Try { place, miss: Miss::Refused(refused) }) },
-        }
-    }
-    if !matched {
-        {  tries.push(Try { place: db_shown.as_str(), miss: Miss::Absent }) };
-    }
-    Ok(false)
-}
 
 /// Explicit `bstd::env::Env` adapter for [`blaze_fetch::auth::EnvLookup`] (rule 75: zero ambient
 /// `std::env::var`).
@@ -1572,16 +1107,12 @@ thread_local! {
     pub(crate) static NETWORK: core::cell::Cell<bool> = const { core::cell::Cell::new(true) };
 }
 
-#[cfg(feature = "fetch")]
-pub(crate) use net::http_failure;
 
 #[cfg(feature = "fetch")]
 mod net {
-    //! The machine and its IO: blaze-http's driver thread for HTTPS + optional parallel LAN peer
-    //! HTTP/UDP race, the records' files, the command's clock.
+    //! The machine and its IO: HTTPS requests and git fetches on their own threads (`ureq`, the
+    //! `git` CLI), their answers over one channel; the records' files; the command's clock.
 
-    use blaze_own::cap::VecInCompat;
-use core::net::{Ipv4Addr, SocketAddr};
     use std::collections::HashMap;
     use std::{process, time::Duration};
 
@@ -1590,19 +1121,17 @@ use core::net::{Ipv4Addr, SocketAddr};
     use blaze_drive::fetch_task;
     use blaze_drive::{Kind as TaskKind, Name};
     use blaze_fetch::fetch::{Ask, Outcome};
-    use blaze_fetch::peer::{HAVE_MAX_BYTES, MULTICAST_GROUP, decode_has, encode_have};
     use blaze_fetch::plan::Unit;
     use blaze_fetch::{FetchIo, Limits, Machine, Method, NetFailure, Reply, Reserved, StoreFailure, Woke};
-    use blaze_http::driver::{FetchEvent, Fetched, Handle, PeerDriver, ProbeStopped, SpawnError, UdpBindWhy};
-    use blaze_http::{ConfigOpts, Kind, Proxies, Request, Step, mailbox};
+    use std::sync::mpsc;
     use blaze_ids::ContentId;
-    use blaze_own::{Alloc, SharedAlloc};
+    use blaze_own::Alloc;
     use bstd::cx::Cx;
     use bstd::fs::{Dir, FsKind, ReadWrite};
 
     use blaze_fetch::local::{Miss, Tried, Try};
 
-    use super::{CargoCache, FetchEnv, LanPeerConfig, STORE_PLACE, SOURCES, adopt_local, held_record, record_path, write_record};
+    use super::{CargoCache, FetchEnv, STORE_PLACE, adopt_local, held_record, record_path, write_record};
     use crate::CliError;
 
     const USER_AGENT: &str = concat!("blaze/", env!("CARGO_PKG_VERSION"));
@@ -1630,22 +1159,17 @@ use core::net::{Ipv4Addr, SocketAddr};
         }
     }
 
-    /// Why HTTPS is not set up: each names what.
+    /// Why no request can be made: only a test turns the network off (`NETWORK`).
     #[derive(Clone, Debug)] // clone: an error's words, once a unit that needed them
+    #[cfg_attr(not(test), expect(dead_code, reason = "only tests turn the network off"))]
     pub(super) enum Untrusted {
-        /// The machine's trust anchors could not be read or made into rustls's roots
-        /// (`blaze_http::roots::system`): its words name every place looked. Not lasting: the
-        /// machine's store or the environment may change before the next command.
-        Tls(std::string::String),
-        /// blaze-http's driver thread did not start.
-        Driver(std::string::String),
+        NoNetwork,
     }
 
     impl core::fmt::Display for Untrusted {
         fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
             match self {
-                Untrusted::Tls(why) => write!(f, "HTTPS could not be set up: {why}"),
-                Untrusted::Driver(why) => write!(f, "blaze-http's driver thread did not start: {why}"),
+                Untrusted::NoNetwork => f.write_str("no network in this test (fetch.rs `NETWORK`)"),
             }
         }
     }
@@ -1655,21 +1179,12 @@ use core::net::{Ipv4Addr, SocketAddr};
     /// after it, [`Net::peer_off`]). The race is an optimisation beside the registry, which
     /// stays the source of every unit, so going on without it is the design, never a fallback
     /// to a second way of getting the same unit (blaze-cli take.rs `PeerUse`, the same rule).
-    #[derive(Clone, Debug)] // clone: an error, kept once and read by each unit's words
-    pub(super) enum PeerOff {
-        /// The probe socket could not be bound at `at`: the driver was started again once with
-        /// no probe socket (`udp_bind: None`).
-        Bind { at: SocketAddr, why: UdpBindWhy },
-        /// The probe socket failed later, as blaze-http's driver told once.
-        Stopped(ProbeStopped),
-    }
+    #[derive(Clone, Debug)]
+    pub(super) enum PeerOff {}
 
     impl core::fmt::Display for PeerOff {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            match self {
-                PeerOff::Bind { at, why } => write!(f, "LAN peer: off (its probe socket could not be bound at {at}: {why}; fetched from the registry alone)"),
-                PeerOff::Stopped(why) => write!(f, "LAN peer: off ({why}; fetched from the registry alone from then on)"),
-            }
+        fn fmt(&self, _: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            match *self {}
         }
     }
 
@@ -1677,15 +1192,6 @@ use core::net::{Ipv4Addr, SocketAddr};
     pub(super) struct Net<'f> {
         machine: Machine<'f, 'f, 'static>,
         io: Io,
-    }
-
-    #[cfg(test)]
-    impl super::Lockfile<'_> {
-        /// A registry failure alone cannot prove the peer was exercised.
-        pub(crate) fn peer_result(&self, ip: core::net::IpAddr) -> Option<(u64, bool)> {
-            let machine = &self.net.as_ref()?.machine;
-            Some((machine.peer_wins(), machine.is_peer_banned(ip)))
-        }
     }
 
     impl<'f> Net<'f> {
@@ -1702,7 +1208,7 @@ use core::net::{Ipv4Addr, SocketAddr};
             limits.peer_race = lan.enabled;
             let alloc = env.heap.alloc();
             let machine = Machine::wanting(units, limits, alloc);
-            let (to, answers) = blaze_core::chan::unbounded::<FetchEvent>();
+            let (to, answers) = mpsc::channel::<FetchEvent>();
             // The sources store beneath the home (`sources_native`). Empty with no home: then
             // every reservation fails as the store's, though `run` has stopped the command
             // first (`sources_dir` refuses no home).
@@ -1718,17 +1224,14 @@ use core::net::{Ipv4Addr, SocketAddr};
                 machine,
                 io: Io {
                     clock: env.clock.clone(),
-                    client: None,
-                    to: Some(to),
+                    agent: None,
+                    untrusted: None,
+                    to,
                     answers,
-                    lan,
-                    heap: env.heap,
                     last: None,
                     kept: HashMap::new(),
                     disk: None,
                     sources,
-                    cert_file: env.cert_file.map(std::ffi::OsString::from),
-                    cert_dir: env.cert_dir.map(std::ffi::OsString::from),
                     tried: HashMap::new(),
                     peer_off: None,
                 },
@@ -1780,7 +1283,7 @@ use core::net::{Ipv4Addr, SocketAddr};
                 if !matches!(self.machine.outcome(at), Outcome::Pending) {
                     return Ok(Ok(self.machine.outcome(at).clone()));
                 }
-                if let Some(Err(untrusted)) = &scope.io.client {
+                if let Some(untrusted) = &scope.io.untrusted {
                     return Ok(Err(untrusted.clone()));
                 }
                 budget.check(&self.machine, at, env.heap)?;
@@ -1858,71 +1361,51 @@ use core::net::{Ipv4Addr, SocketAddr};
         }
     }
 
+    /// One finished request or git fetch, sent by the thread that ran it.
+    enum FetchEvent {
+        Answered { key: u64, status: u16, body: std::vec::Vec<u8> },
+        Failed { key: u64, failure: NetFailure },
+    }
+
     /// The parts of the IO that outlive a task.
     struct Io {
         clock: bstd::clock::Clock,
         /// Made at the first request, never when every unit's record stands.
-        client: Option<Result<Handle, Untrusted>>,
-        to: Option<blaze_core::chan::Sender<FetchEvent>>,
-        answers: blaze_core::chan::Receiver<FetchEvent>,
-        lan: LanPeerConfig,
-        heap: &'static blaze_own::Heap,
-        /// The answer the last wait gave: its unit and body, in the client's allocator (the
-        /// driver's thread made it).
-        last: Option<(u32, blaze_own::Vec<u8, SharedAlloc<'static>>)>,
+        agent: Option<ureq::Agent>,
+        /// Why no request can be made, once that is known.
+        untrusted: Option<Untrusted>,
+        to: mpsc::Sender<FetchEvent>,
+        answers: mpsc::Receiver<FetchEvent>,
+        /// The answer the last wait gave: its unit and body.
+        last: Option<(u32, std::vec::Vec<u8>)>,
         /// Answers kept for a reservation, by unit, until it is made.
-        kept: HashMap<u32, blaze_own::Vec<u8, SharedAlloc<'static>>>,
+        kept: HashMap<u32, std::vec::Vec<u8>>,
         /// The records' driver for reservations, made at the first.
         disk: Option<blaze_core::Native>,
         /// The sources store's folder as the machine names it (`<home>/.blaze/sources`).
         sources: std::string::String,
-        /// `SSL_CERT_FILE` and `SSL_CERT_DIR` as the command was given them (rule 75).
-        cert_file: Option<std::ffi::OsString>,
-        cert_dir: Option<std::ffi::OsString>,
         /// For each unit whose `lookup` found it on no place of this machine: the places tried
         /// and what each gave, in words, for its finding if the network does not give it either.
         tried: HashMap<u32, blaze_own::String<Alloc<'static>>>,
-        /// Why the LAN peer race is off, once it was turned off ([`PeerOff`]).
+        /// Why the LAN peer race is off (it has no driver until it is reimplemented).
         peer_off: Option<PeerOff>,
     }
 
     impl Io {
-        fn ensure_client(&mut self, cx: &Cx) -> Option<&Handle> {
-            if self.client.is_none() {
-                let to = self.to.take();
-                let made = match to {
-                    Some(events) => client(
-                        blaze_http::roots::Places { cert_file: self.cert_file.as_deref(), cert_dir: self.cert_dir.as_deref() },
-                        self.lan,
-                        events,
-                        self.heap,
-                    ),
-                    None => Err(Untrusted::Driver("fetch event sender already taken".into())),
-                };
-                let made = match made {
-                    Ok((handle, Some(off))) => {
-                        self.peer_turned_off(cx, off);
-                        Ok(handle)
-                    }
-                    Ok((handle, None)) => Ok(handle),
-                    Err(untrusted) => Err(untrusted),
-                };
-                self.client = Some(made);
+        fn agent(&mut self) -> Option<ureq::Agent> {
+            if self.agent.is_none() && self.untrusted.is_none() {
+                #[cfg(test)]
+                if !super::NETWORK.get() {
+                    self.untrusted = Some(Untrusted::NoNetwork);
+                    return None;
+                }
+                self.agent = Some(ureq::Agent::config_builder().https_only(true).user_agent(USER_AGENT).build().into());
             }
-            self.client.as_ref().and_then(|res| res.as_ref().ok())
+            self.agent.clone()
         }
 
-        /// Turns the LAN peer race off for the rest of the command, once, saying so: the span's
-        /// event now, and `off` kept for the words of every unit that fails after it.
-        fn peer_turned_off(&mut self, cx: &Cx, off: PeerOff) {
-            self.lan.enabled = false;
-            if self.peer_off.is_none() {
-                cx.event(match off {
-                    PeerOff::Bind { .. } => "fetch: LAN peer off: its probe socket could not be bound (registry alone)",
-                    PeerOff::Stopped(_) => "fetch: LAN peer off: its probe socket failed (registry alone from then on)",
-                });
-                self.peer_off = Some(off);
-            }
+        fn failed(&self, ask: Ask, failure: NetFailure) {
+            let _ = self.to.send(FetchEvent::Failed { key: key_of(ask), failure });
         }
     }
 
@@ -2029,95 +1512,54 @@ use core::net::{Ipv4Addr, SocketAddr};
                 return;
             }
             let within = Duration::from_nanos(deadline_ns.saturating_sub(self.now()));
-            // The request's text in the client's allocator: the driver's thread owns it.
-            let alloc = self.io.heap.shared();
-            let Some(handle) = self.io.ensure_client(self.cx) else { return };
-            let mut fields = blaze_own::Vec::new_in(alloc);
-            for (name, value) in headers {
-                fields.push((blaze_own::String::from_str_in(name, alloc), blaze_own::String::from_str_in(value, alloc)));
-            }
-            let request = Request {
-                method: match method {
-                    Method::Get => blaze_http::Method::Get,
-                    Method::Post => blaze_http::Method::Post,
-                },
-                url: blaze_own::String::from_str_in(url, alloc),
-                headers: fields,
-                body: blaze_own::Vec::from_slice_in(body, alloc),
-                gzip: false,
-                most,
-                https_only: true,
-                range: None,
-            };
-            handle.fetch_for_race(request, within, key_of(ask), false);
+            let Some(agent) = self.io.agent() else { return };
+            let url = url.to_owned();
+            let headers: std::vec::Vec<(std::string::String, std::string::String)> =
+                headers.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+            let body = body.to_vec();
+            let (to, key) = (self.io.to.clone(), key_of(ask));
+            std::thread::spawn(move || {
+                let event = match http_answer(&agent, method, &url, &headers, &body, most, within) {
+                    Ok((status, body)) => FetchEvent::Answered { key, status, body },
+                    Err(failure) => FetchEvent::Failed { key, failure },
+                };
+                let _ = to.send(event);
+            });
         }
 
-        fn peer_probe(&mut self, nonce: u64, hashes: &[[u8; 32]]) {
-            if !self.io.lan.enabled {
-                return;
-            }
-            if self.io.ensure_client(self.cx).is_none() {
-                return;
-            }
-            // Read after the client is made: its start may have turned the race off
-            // ([`PeerOff::Bind`]).
-            let lan = self.io.lan;
-            if !lan.enabled {
-                return;
-            }
-            let Some(Ok(handle)) = self.io.client.as_ref() else { return };
-            let mut wire = [0u8; HAVE_MAX_BYTES];
-            let Some(len) = encode_have(nonce, hashes, &mut wire) else { return };
-            let Some(payload) = wire.get(..len) else { return };
-            if let Some(target) = lan.unicast_target {
-                handle.send_udp(&[target], payload);
-            } else {
-                let targets = [
-                    SocketAddr::from((MULTICAST_GROUP, lan.udp_port)),
-                    SocketAddr::from((Ipv4Addr::BROADCAST, lan.udp_port)),
-                ];
-                handle.send_udp(&targets, payload);
-            }
-        }
-
-        fn send_peer(&mut self, ask: Ask, url: &str, most: u64, deadline_ns: u64) {
-            if !self.io.lan.enabled {
-                return;
-            }
-            let within = Duration::from_nanos(deadline_ns.saturating_sub(self.now()));
-            if self.io.ensure_client(self.cx).is_none() || !self.io.lan.enabled {
-                // No client, or its start turned the race off ([`PeerOff::Bind`]).
-                return;
-            }
-            let Some(Ok(handle)) = self.io.client.as_ref() else { return };
-            let alloc = self.io.heap.shared();
-            let request = Request {
-                method: blaze_http::Method::Get,
-                url: blaze_own::String::from_str_in(url, alloc),
-                headers: blaze_own::Vec::new_in(alloc),
-                body: blaze_own::Vec::new_in(alloc),
-                gzip: false,
-                most,
-                https_only: false,
-                range: None,
-            };
-            handle.fetch_for_race(request, within, key_of(ask), true);
+        fn git(&mut self, ask: Ask, repo: &str, commit: blaze_fetch::Oid, most: u64, _deadline_ns: u64) {
             #[cfg(test)]
-            if let Some((registry, started)) = &mut self.refused_registry {
-                assert_eq!(registry.unit, ask.unit);
-                *started = true;
+            if !super::NETWORK.get() {
+                self.io.failed(ask, NetFailure::Refused);
+                return;
             }
+            if self.io.sources.is_empty() {
+                self.io.failed(ask, NetFailure::Refused);
+                return;
+            }
+            let digest = <sha2::Sha256 as sha2::Digest>::digest(repo.as_bytes());
+            let name: std::string::String = digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect();
+            let cache = std::path::Path::new(&self.io.sources).join("git").join(name);
+            let commit = commit.to_string();
+            let (repo, to, key) = (repo.to_owned(), self.io.to.clone(), key_of(ask));
+            std::thread::spawn(move || {
+                let event = match git_tar(&cache, &repo, &commit, most) {
+                    Ok(body) => FetchEvent::Answered { key, status: 200, body },
+                    Err(failure) => FetchEvent::Failed { key, failure },
+                };
+                let _ = to.send(event);
+            });
         }
 
-        fn cancel(&mut self, ask: Ask) {
-            if let Some(Ok(handle)) = self.io.client.as_ref() {
-                handle.cancel_fetch(key_of(ask));
-            }
-        }
+        fn peer_probe(&mut self, _nonce: u64, _hashes: &[[u8; 32]]) {}
+
+        fn send_peer(&mut self, _ask: Ask, _url: &str, _most: u64, _deadline_ns: u64) {}
+
+        fn cancel(&mut self, _ask: Ask) {}
 
         fn wait(&mut self, until_ns: Option<u64>) -> Woke<'_> {
             self.io.last = None;
-            if matches!(self.io.client, Some(Err(_))) {
+            if self.io.untrusted.is_some() {
                 return Woke::Other;
             }
             let wait = Duration::from_nanos(until_ns.map_or(STEP_MOST_NS, |at| at.saturating_sub(self.now())));
@@ -2130,33 +1572,15 @@ use core::net::{Ipv4Addr, SocketAddr};
                 Some((_, false)) => wait.min(Duration::from_secs(5)),
                 None => wait,
             };
-            match mailbox::answer("a dependency's HTTPS answer", &self.io.answers, wait) {
-                Ok(Some(FetchEvent::Http { key, fetched })) => {
-                    use bstd::safety::IntNarrowExt;
-                    let ask = Ask { unit: (key >> 32).trunc_u32(), seq: key.trunc_u32() };
-                    let reply = match fetched {
-                        Fetched::Answered { status, body, .. } => {
-                            let (_, body) = self.io.last.insert((ask.unit, body));
-                            Reply::Body { status, bytes: body.as_slice() }
-                        }
-                        Fetched::Failed(error) => Reply::Failed(http_failure(&error.kind)),
-                        Fetched::TimedOut => Reply::Failed(NetFailure::Timeout),
-                    };
-                    Woke::Answer { ask, reply }
+            match self.io.answers.recv_timeout(wait) {
+                Ok(FetchEvent::Answered { key, status, body }) => {
+                    let ask = ask_of(key);
+                    let (_, body) = self.io.last.insert((ask.unit, body));
+                    Woke::Answer { ask, reply: Reply::Body { status, bytes: body.as_slice() } }
                 }
-                Ok(Some(FetchEvent::Datagram { from, bytes })) => match decode_has(&bytes) {
-                    Some(has) => Woke::PeerReply { peer: from, has },
-                    None => Woke::Other,
-                },
-                // Told once by the driver: the race is off from now on, and said so.
-                Ok(Some(FetchEvent::ProbeStopped { why })) => {
-                    let cx = self.cx;
-                    self.io.peer_turned_off(cx, PeerOff::Stopped(why));
-                    Woke::Other
-                }
-                // The channel's sender is held here or by the driver thread.
-                Ok(None) => Woke::Other,
-                Err(_due) => {
+                Ok(FetchEvent::Failed { key, failure }) => Woke::Answer { ask: ask_of(key), reply: Reply::Failed(failure) },
+                Err(mpsc::RecvTimeoutError::Disconnected) => Woke::Other,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
                     #[cfg(test)]
                     if let Some((ask, _)) = self.refused_registry.take() {
                         return Woke::Answer { ask, reply: Reply::Failed(NetFailure::Refused) };
@@ -2249,94 +1673,118 @@ use core::net::{Ipv4Addr, SocketAddr};
         }
     }
 
-    /// The HTTPS + optional LAN peer client, made at the first request (never at start, and never
-    /// when every unit's record stands): reads the machine's roots once and shares the single
-    /// `blaze_http::driver::Handle` driver thread with the non-blocking UDP probe socket. A probe
-    /// socket that cannot be bound turns the LAN race off ([`PeerOff::Bind`], given back for the
-    /// caller to say): the driver is started again exactly once, with no probe socket.
-    fn client(
-        places: blaze_http::roots::Places<'_>,
-        lan: LanPeerConfig,
-        events: blaze_core::chan::Sender<FetchEvent>,
-        heap: &'static blaze_own::Heap,
-    ) -> Result<(Handle, Option<PeerOff>), Untrusted> {
-        #[cfg(test)]
-        if !super::NETWORK.get() {
-            return Err(Untrusted::Driver(std::string::String::from("no network in this test (fetch.rs `NETWORK`)")));
-        }
-        fn tls_err(setup: impl core::fmt::Display) -> Untrusted {
-            Untrusted::Tls(setup.to_string())
-        }
-        fn driver_err(error: SpawnError) -> Untrusted {
-            Untrusted::Driver(error.to_string())
-        }
-        // Everything the clients keep and hand out, and the roots as read, on the process's
-        // heap (`FetchEnv::heap`): the clients move to the driver's thread.
-        let alloc: SharedAlloc<'static> = heap.shared();
-        let tls = blaze_http::roots::system(places, heap.alloc()).map_err(tls_err)?;
-        // LAN peer client: empty root store (plain HTTP only), 0 redirects (SSRF protection),
-        // no HTTP/SOCKS proxies, shorter stall timeout.
-        let peer_tls = blaze_http::roots::with_roots(blaze_http::roots::empty_roots()).map_err(tls_err)?;
-        // The two clients and the thread, made again only for the one start with no probe
-        // socket below.
-        let spawn = |udp_bind: Option<SocketAddr>, events: blaze_core::chan::Sender<FetchEvent>| {
-            let wan_cfg = blaze_http::Config::new(ConfigOpts {
-                tls: tls.clone(), // clone: a refcount on rustls's config, one per client
-                user_agent: USER_AGENT,
-                timeout: Duration::from_secs(60),
-                alloc,
-            });
-            let mut peer_cfg = blaze_http::Config::new(ConfigOpts {
-                tls: peer_tls.clone(), // clone: a refcount on rustls's config, one per client
-                user_agent: USER_AGENT,
-                timeout: Duration::from_secs(15),
-                alloc,
-            });
-            peer_cfg.redirects = 0;
-            peer_cfg.proxies = Proxies::none(alloc);
-            Handle::spawn_with_peer(
-                blaze_http::Client::new(wan_cfg),
-                bstd::int::idx(Limits::REAL.in_flight_most),
-                PeerDriver { client: blaze_http::Client::new(peer_cfg), udp_bind, events },
-            )
+    /// One request over `agent`: its status and whole body (at most `most` bytes), within `within`.
+    fn http_answer(
+        agent: &ureq::Agent,
+        method: Method,
+        url: &str,
+        headers: &[(std::string::String, std::string::String)],
+        body: &[u8],
+        most: u64,
+        within: Duration,
+    ) -> Result<(u16, std::vec::Vec<u8>), NetFailure> {
+        use std::io::Read as _;
+        let answer = match method {
+            Method::Get => {
+                let mut request = agent.get(url).config().timeout_global(Some(within)).http_status_as_error(false).build();
+                for (name, value) in headers {
+                    request = request.header(name.as_str(), value.as_str());
+                }
+                request.call()
+            }
+            Method::Post => {
+                let mut request = agent.post(url).config().timeout_global(Some(within)).http_status_as_error(false).build();
+                for (name, value) in headers {
+                    request = request.header(name.as_str(), value.as_str());
+                }
+                request.send(body)
+            }
         };
-        let udp_bind = if lan.enabled {
-            let bind_ip = match lan.unicast_target {
-                Some(SocketAddr::V4(v4)) if v4.ip().is_loopback() => Ipv4Addr::LOCALHOST,
-                Some(SocketAddr::V4(_) | SocketAddr::V6(_)) | None => Ipv4Addr::UNSPECIFIED,
-            };
-            Some(SocketAddr::from((bind_ip, 0)))
-        } else {
-            None
-        };
-        // clone: the channel's second sender, for the one start again with no probe socket.
-        match spawn(udp_bind, events.clone()) {
-            Ok(handle) => Ok((handle, None)),
-            Err(SpawnError::UdpBind { at, why }) => match spawn(None, events) {
-                Ok(handle) => Ok((handle, Some(PeerOff::Bind { at, why }))),
-                Err(error) => Err(driver_err(error)),
-            },
-            Err(error) => Err(driver_err(error)),
+        let mut answer = answer.map_err(|error| ureq_failure(&error))?;
+        let status = answer.status().as_u16();
+        let mut bytes = std::vec::Vec::new();
+        answer.body_mut().with_config().limit(most).reader().read_to_end(&mut bytes).map_err(|error| {
+            match error.get_ref().and_then(|inner| inner.downcast_ref::<ureq::Error>()) {
+                Some(inner) => ureq_failure(inner),
+                None => NetFailure::Reset,
+            }
+        })?;
+        Ok((status, bytes))
+    }
+
+    /// What a `ureq` error is to the machine: only no connection, a broken one and no answer in
+    /// time are transient.
+    fn ureq_failure(error: &ureq::Error) -> NetFailure {
+        match error {
+            ureq::Error::Timeout(_) => NetFailure::Timeout,
+            ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => NetFailure::Connect,
+            ureq::Error::BodyExceedsLimit(_) => NetFailure::TooBig { said: None },
+            ureq::Error::Io(_) => NetFailure::Reset,
+            _ => NetFailure::Refused,
         }
+    }
+
+    /// The tar of `commit` of `repo` (`git archive`), fetched into the bare repository `cache`
+    /// with the `git` CLI (depth 1, once: a commit already there is not fetched again). Its
+    /// objects' ids are git's to check.
+    fn git_tar(cache: &std::path::Path, repo: &str, commit: &str, most: u64) -> Result<std::vec::Vec<u8>, NetFailure> {
+        use std::io::Read as _;
+        use std::process::{Command, Stdio};
+        let quiet = |command: &mut Command| -> std::io::Result<std::process::ExitStatus> {
+            command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
+        };
+        if !cache.join("HEAD").exists() {
+            std::fs::create_dir_all(cache).map_err(|_| NetFailure::Refused)?;
+            let made = quiet(Command::new("git").args(["init", "--bare", "-q"]).arg(cache)).map_err(|_| NetFailure::Refused)?;
+            if !made.success() {
+                return Err(NetFailure::Refused);
+            }
+        }
+        let wanted = format!("{commit}^{{commit}}");
+        let held = quiet(Command::new("git").arg("--git-dir").arg(cache).args(["cat-file", "-e", wanted.as_str()])).map_err(|_| NetFailure::Refused)?;
+        if !held.success() {
+            let fetched = quiet(Command::new("git").arg("--git-dir").arg(cache).args(["fetch", "--depth", "1", "--no-tags", "-q", repo, commit]))
+                .map_err(|_| NetFailure::Refused)?;
+            if !fetched.success() {
+                return Err(NetFailure::Connect);
+            }
+        }
+        // `--git-dir` names the bare cache explicitly (`safe.bareRepository=explicit` refuses `-C`).
+        let mut child = Command::new("git")
+            .arg("--git-dir")
+            .arg(cache)
+            .args(["archive", "--format=tar", commit])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| NetFailure::Refused)?;
+        let mut out = std::vec::Vec::new();
+        let read = match child.stdout.take() {
+            Some(stdout) => stdout.take(most.saturating_add(1)).read_to_end(&mut out).is_ok(),
+            None => false,
+        };
+        let over = u64::try_from(out.len()).unwrap_or(u64::MAX) > most;
+        if over {
+            let _ = child.kill();
+        }
+        let status = child.wait().map_err(|_| NetFailure::Refused)?;
+        if over {
+            return Err(NetFailure::TooBig { said: None });
+        }
+        if !read || !status.success() {
+            return Err(NetFailure::Refused);
+        }
+        Ok(out)
+    }
+
+    fn ask_of(key: u64) -> Ask {
+        use bstd::safety::IntNarrowExt;
+        Ask { unit: (key >> 32).trunc_u32(), seq: key.trunc_u32() }
     }
 
     fn key_of(ask: Ask) -> u64 {
         u64::from(ask.unit) << 32 | u64::from(ask.seq)
-    }
-
-    /// What a blaze-http error is to the machine: only no connection, a broken one and no
-    /// answer in time are transient.
-    pub(crate) fn http_failure(kind: &Kind<'_>) -> NetFailure {
-        match kind {
-            Kind::Io { step: Step::Connect | Step::Proxy, .. } => NetFailure::Connect,
-            Kind::Io { step: Step::Tls, .. } => NetFailure::Refused,
-            Kind::Io { step: Step::Send | Step::Head | Step::Body, .. } => NetFailure::Reset,
-            Kind::NoAnswer { .. } | Kind::Stalled { .. } => NetFailure::Timeout,
-            Kind::TooBig { said, .. } => NetFailure::TooBig { said: *said },
-            Kind::Url(_) | Kind::Header(_) | Kind::NotHttps | Kind::Downgraded { .. }
-            | Kind::Redirects { .. } | Kind::RedirectsNowhere { .. } | Kind::Gzip(_)
-            | Kind::InUse => NetFailure::Refused,
-        }
     }
 
     /// One effect of a reservation run to its completion on the records' driver; `None` when

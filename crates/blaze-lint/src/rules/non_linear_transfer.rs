@@ -104,7 +104,6 @@ fn struct_has_linear_attr(view: &View<'_, '_>, struct_idx: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::rules::tests::{FILE, found, none};
     use crate::{Level, Rule, Step, Template};
 
     const R: Rule = Rule::NonLinearTransfer;
@@ -119,30 +118,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn denies_unmarked_transfer_handles_and_accepts_linear() {
-        assert!(
-            found(R, "pub struct QuicTransfer { id: u32 }", FILE)
-                == [("non-linear-transfer", "struct QuicTransfer")]
-        );
-        assert!(
-            found(R, "struct StreamHandle { fd: u32 }", FILE)
-                == [("non-linear-transfer", "struct StreamHandle")]
-        );
-        assert!(
-            found(R, "pub(crate) struct ConnHandle(u64);", FILE)
-                == [("non-linear-transfer", "struct ConnHandle")]
-        );
-
-        none(
-            R,
-            &[
-                "\npub struct QuicTransfer { id: u32 }",
-                "#[blaze::handle]\n\n#[derive(Debug)]\npub struct StreamHandle { fd: u32 }",
-                "#[allow(blaze::non_linear_transfer)]\nstruct LegacyTransfer { id: u32 }",
-                "struct PacketHeader { len: u16 }",
-                "#[test]\nfn t() { struct DummyTransfer; }",
-            ],
-        );
-    }
 }

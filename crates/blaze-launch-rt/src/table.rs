@@ -32,7 +32,7 @@ use std::sync::{Arc, OnceLock};
 use blaze_launch::{Frame, FrameKind, Slot, Thread};
 use blaze_own::SharedAlloc;
 use blaze_own::blaze_int::Cast;
-use blaze_queue::SegQueue;
+use crossbeam_queue::SegQueue;
 
 use blaze_core::wait::{Clock, Deadline, Monotonic, Waited};
 

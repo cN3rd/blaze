@@ -269,7 +269,7 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone> Loc
                 }
                 joined.push_str(line.as_str());
             }
-            blaze_sha256::digest(joined.as_bytes())
+            <[u8; 32]>::from(crate::sha256(joined.as_bytes()))
         };
         Ok(Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc)))
     }
@@ -300,7 +300,7 @@ fn display_eq(value: &impl core::fmt::Display, expected: &str) -> bool {
 /// byte order of `path` as `path || 0u8 || le64(bytes.len()) || bytes` without
 /// concatenating file contents into a buffer.
 pub struct FilesHasher {
-    hasher: blaze_sha256::Sha256,
+    hasher: crate::Sha256,
 }
 
 impl Default for FilesHasher {
@@ -310,8 +310,8 @@ impl Default for FilesHasher {
 }
 
 impl FilesHasher {
-    pub const fn new() -> Self {
-        Self { hasher: blaze_sha256::Sha256::new() }
+    pub fn new() -> Self {
+        Self { hasher: crate::Sha256::new() }
     }
 
     /// Starts streaming one regular file entry with its raw `/`-separated relative path bytes and
@@ -504,7 +504,7 @@ pub fn package_files<'a>(dir: &Path, alloc: Alloc<'a>) -> Result<GuardedVec<'a, 
 
 /// The SHA-256 of `bytes`, as hex.
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    blaze_hex::Hex(&blaze_sha256::digest(bytes)).to_string()
+    blaze_hex::Hex(&<[u8; 32]>::from(crate::sha256(bytes))).to_string()
 }
 
 /// Current proc-macro module identity header (`blaze proc-macro module native 1`): host-arch
@@ -800,7 +800,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             joined.push_str(row);
             previous = Some(row);
         }
-        blaze_sha256::digest(joined.as_bytes())
+        <[u8; 32]>::from(crate::sha256(joined.as_bytes()))
     };
     Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc))
 }

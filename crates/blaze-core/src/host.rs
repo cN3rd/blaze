@@ -162,7 +162,7 @@ mod unix {
 
     use blaze_hash::{FixedState, Map, MapOpts};
     use crate::chan::{Receiver, Sender};
-    use blaze_queue::SegQueue;
+    use crossbeam_queue::SegQueue;
 
     use crate::{
         Completion, Dgram, Done, Effect, IoError, RECV_MOST, Stream, Tag,

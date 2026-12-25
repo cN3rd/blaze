@@ -26,9 +26,33 @@ use core::ops::Range;
 
 use blaze_lex::Cpu;
 use blaze_lex::lexer::{FrontmatterAllowed, TokenKind, tokenize};
+use blaze_data::{Cursor, FromValue, ShapeError, ToValue, Value};
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, String, Vec};
-use blaze_semver::{Version, VersionReq};
+use semver::{Version, VersionReq};
+use sha2::Digest as _;
+
+struct Requirement(VersionReq);
+
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Requirement {
+    fn from_value(cursor: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
+        VersionReq::parse(cursor.text()?)
+            .map(Requirement)
+            .map_err(|error| cursor.invalid("version requirement", &error))
+    }
+}
+
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Requirement {
+    fn to_value(&self, alloc: A) -> Value<A> {
+        Value::Text(blaze_own::format_in!(alloc, "{}", self.0))
+    }
+}
+
+impl fmt::Display for Requirement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
 
 /// The table as checked in.
 pub const TABLE: &str = include_str!("../corrections.json");
@@ -38,7 +62,7 @@ pub struct Row<A: Allocator> {
     /// The crate's name, as its lock entry spells it.
     pub name: String<A>,
     /// The versions it applies to; each one it applies to must match in every file listed.
-    pub versions: VersionReq<A>,
+    versions: Requirement,
     /// The files corrected, relative to the crate's root.
     pub files: Vec<String<A>, A>,
     /// The predicate to find, as Rust tokens.
@@ -236,29 +260,33 @@ impl Sig {
 
 impl<A: Allocator + Clone> Row<A> {
     /// Whether the row names this crate version.
-    pub fn applies<B: Allocator>(&self, name: &str, version: &Version<B>) -> bool {
-        self.name.as_str() == name && self.versions.matches(version)
+    pub fn applies(&self, name: &str, version: &Version) -> bool {
+        self.name.as_str() == name && self.versions.0.matches(version)
     }
 
     /// The row's digest: SHA-256 over every field, each tagged and ended by a byte UTF-8 never
     /// holds, so no two rows share one. A derived source is keyed by its source's digest and
     /// this.
     pub fn digest(&self) -> [u8; 32] {
-        struct Feed<'h>(&'h mut blaze_sha256::Sha256);
+        struct Feed<'h>(&'h mut sha2::Sha256);
         impl fmt::Write for Feed<'_> {
             fn write_str(&mut self, s: &str) -> fmt::Result {
                 self.0.update(s.as_bytes());
                 Ok(())
             }
         }
-        let mut hasher = blaze_sha256::Sha256::new();
-        let field = |tag: &str, text: &str, h: &mut blaze_sha256::Sha256| {
-            h.update(tag.as_bytes()).update(&[0xfe]).update(text.as_bytes()).update(&[0xff]);
+        let mut hasher = sha2::Sha256::default();
+        let field = |tag: &str, text: &str, h: &mut sha2::Sha256| {
+            h.update(tag.as_bytes());
+            h.update(&[0xfe]);
+            h.update(text.as_bytes());
+            h.update(&[0xff]);
         };
         // v2 matches whole predicate arguments. Derived text from v1 may differ for the same row.
         field("source-correction-v2", "", &mut hasher);
         field("name", &self.name, &mut hasher);
-        hasher.update(b"versions").update(&[0xfe]);
+        hasher.update(b"versions");
+        hasher.update(&[0xfe]);
         // Writing into a hasher cannot fail.
         blaze_own::format_into!(&mut Feed(&mut hasher), "{}", self.versions);
         hasher.update(&[0xff]);
@@ -277,7 +305,7 @@ impl<A: Allocator + Clone> Row<A> {
             field("digest-file", &pin.file, &mut hasher);
             field("digest-sha256", &pin.sha256, &mut hasher);
         }
-        hasher.finish()
+        sha2::Digest::finalize(hasher).into()
     }
 
     /// Checks the row's shape: files listed, `find` and `replace` balanced token trees.
@@ -423,9 +451,9 @@ impl<A: Allocator + Clone> Row<A> {
             let file = file.as_str();
             let bytes = files(file).ok_or(Refused::MissingFile { name, version, file, decision })?;
             if !self.digests.is_empty() {
-                let mut hasher = blaze_sha256::Sha256::new();
+                let mut hasher = sha2::Sha256::default();
                 hasher.update(bytes);
-                let found = hasher.finish();
+                let found: [u8; 32] = sha2::Digest::finalize(hasher).into();
                 let pinned = self.digests.iter().any(|pin| {
                     pin.version.as_str() == version && pin.file.as_str() == file && blaze_hex::is_encoding(&pin.sha256, &found)
                 });
@@ -463,7 +491,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
 
     /// The row naming this crate version, if any (the table holds at most one per crate
     /// version: [`Table::read`]'s caller keeps that by review of a small file).
-    pub fn find<B: Allocator>(&self, name: &str, version: &Version<B>) -> Option<&Row<A>> {
+    pub fn find(&self, name: &str, version: &Version) -> Option<&Row<A>> {
         self.rows.iter().find(|row| row.files.is_empty() || row.applies(name, version))
     }
 
@@ -476,8 +504,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
         if !self.rows.iter().any(|row| row.name.as_str() == name) {
             return None;
         }
-        let version: Version<A> =
-            Version::parse_in(version, blaze_semver::Limits::CARGO, self.rows.allocator().clone()).ok()?;
+        let version: Version =
+            Version::parse(version).ok()?;
         self.find(name, &version)
     }
 
@@ -507,7 +535,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
                 let mut rows = Vec::new_in(alloc.clone());
                 rows.push(Row {
                     name: String::from_str_in("invalid correction table", alloc.clone()),
-                    versions: VersionReq::star_in(alloc.clone()),
+                    versions: Requirement(VersionReq::STAR),
                     files: Vec::new_in(alloc.clone()),
                     find: String::new_in(alloc.clone()),
                     replace: String::new_in(alloc.clone()),

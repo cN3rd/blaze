@@ -621,7 +621,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                 previous = Some(text);
             }
         }
-        Ok(Some(blaze_sha256::digest(joined.as_bytes())))
+        Ok(Some(<[u8; 32]>::from(crate::sha256(joined.as_bytes()))))
     }
 }
 

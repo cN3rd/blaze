@@ -1,4 +1,5 @@
 //! Compiler identity and deterministic selection of the next regression wave.
+use sha2::Digest as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read as _,
@@ -28,7 +29,7 @@ pub(crate) fn compute_blaze_binary_digest(blaze_bin: &str) -> Result<String, Str
     };
     let mut file = std::fs::File::open(&executable)
         .map_err(|e| format!("open {} for SHA-256: {e}", executable.display()))?;
-    let mut hasher = blaze_sha256::Sha256::new();
+    let mut hasher = sha2::Sha256::default();
     let mut buffer = [0u8; 16 * 1024];
     loop {
         let count = file.read(&mut buffer)
@@ -38,7 +39,7 @@ pub(crate) fn compute_blaze_binary_digest(blaze_bin: &str) -> Result<String, Str
         }
         hasher.update(buffer.get(..count).ok_or("invalid executable read length")?);
     }
-    Ok(blaze_hex::Hex(&hasher.finish()).to_string())
+    Ok(blaze_hex::Hex(&<[u8; 32]>::from(sha2::Digest::finalize(hasher))).to_string())
 }
 
 #[must_use]

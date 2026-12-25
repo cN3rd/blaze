@@ -1252,7 +1252,7 @@ pub(crate) fn native_outputs_in<'a>(
     let module = std::fs::canonicalize(&module).map_err(|e| NativeUnitError::Read { path: module.display().to_string(), why: e.to_string() })?;
     let module = module.to_str().ok_or_else(|| NativeUnitError::Read { path: module.display().to_string(), why: "not UTF-8".to_owned() })?.to_owned();
     let program = format!("{module}/script.bin");
-    let module_digest = read_file(native.fs_root, &module, "script.bin", blaze_sha256::digest)?;
+    let module_digest = read_file(native.fs_root, &module, "script.bin", crate::sha256)?;
     if setting.producer.is_some() {
         let matches = read_file(native.fs_root, &module, "bin-sha256", |bytes| {
             core::str::from_utf8(bytes).map(|sha| blaze_hex::is_encoding(sha.trim(), &module_digest))
@@ -1291,7 +1291,7 @@ pub(crate) fn native_outputs_in<'a>(
             return Err(NativeUnitError::ToolNotReal { package: pkg(), tool: tool.name.to_owned(), path: program.to_owned(), real: real.display().to_string() });
         }
         let (dir, file) = program.rsplit_once('/').unwrap_or(("/", program));
-        let digest = read_file(native.fs_root, if dir.is_empty() { "/" } else { dir }, file, blaze_sha256::digest)?;
+        let digest = read_file(native.fs_root, if dir.is_empty() { "/" } else { dir }, file, crate::sha256)?;
         tool_keys.push(HostToolKey::of(tool, name.as_str(), digest));
     }
 
@@ -1354,7 +1354,7 @@ pub(crate) fn native_outputs_in<'a>(
     execution.id(&answers);
     let c_mode = match tier {
         BuildScriptExecTier::InProcVerifiedSafe => {
-            let digest = read_file(native.fs_root, &module, crate::comptime_script::INPROC_SCRIPT_LIB_FILE, blaze_sha256::digest)?;
+            let digest = read_file(native.fs_root, &module, crate::comptime_script::INPROC_SCRIPT_LIB_FILE, crate::sha256)?;
             execution.part(b"inproc").part(&digest);
             setting.c_mode
         }

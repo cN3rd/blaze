@@ -108,5 +108,5 @@ pub(crate) fn prepare<'f>(
         None => blaze_own::text::format(frame, core::format_args!(".blaze/{}", rel_ws.as_str())),
     };
     let at = crate::work::held_str(abs_at.as_str(), frame);
-    Ok(Located { root: ws_dir, at, member: "", manifest: None, source_tree: None })
+    Ok(Located { root: ws_dir, at, member: "", manifest: None })
 }

@@ -1,88 +1,9 @@
 [workspace]
 members = [
-    "../crates/bgit",
-    "../crates/blaze-cad",
-    "../crates/blaze-cad-cloth",
-    "../crates/blaze-cad-field",
-    "../crates/blaze-cad-mesh",
-    "../crates/blaze-cad-out",
-    "../crates/blaze-cad-picture",
-    "../crates/blaze-cad-poly",
-    "../crates/blaze-cad-print",
     "../crates/blaze-ctx",
-    "../crates/blaze-diag-parse",
-    "../crates/blaze-dust",
-    "../crates/blaze-ecs-wasm",
-    "../crates/blaze-fmt",
-    "../crates/blaze-git-meta",
-    "../crates/blaze-html",
-    "../crates/blaze-pbr",
-    "../crates/blaze-pg",
-    "../crates/blaze-preview",
-    "../crates/blaze-sh",
-    "../crates/blaze-shell",
-    "../crates/blaze-shell-config",
-    "../crates/blaze-site",
-    "../crates/blaze-sniff",
-    "../crates/blaze-sqlite",
-    "../crates/blaze-ssh",
-    "../crates/blaze-sysmon",
-    "../crates/blaze-term-api",
-    "../crates/blaze-tiling",
-    "../crates/blaze-ui",
-    "../crates/blaze-vim",
-    "../crates/blaze-vt",
-    "../crates/gpu",
-    "../crates/gpu-macros",
-    "../crates/harness/harness",
-    "../crates/harness/harness-browser",
-    "../crates/harness/harness-chat",
-    "../crates/harness/harness-chat-library",
-    "../crates/harness/harness-ghostty-config",
-    "../crates/harness/harness-learn",
-    "../crates/harness/harness-mach",
-    "../crates/harness/harness-native",
-    "../crates/harness/harness-native-api",
-    "../crates/harness/harness-native-blaze",
-    "../crates/harness/harness-native-ecs",
-    "../crates/harness/harness-native-flecs",
-    "../crates/harness/harness-native-flecs-derive",
-    "../crates/harness/harness-native-kip",
-    "../crates/harness/harness-native-model",
-    "../crates/harness/harness-native-render",
-    "../crates/harness/harness-native-scroll-physics",
-    "../crates/harness/harness-native-shaders",
-    "../crates/harness/harness-native-ui-browser-api",
-    "../crates/harness/harness-native-ui-draw",
-    "../crates/harness/harness-native-ui-draw-api",
-    "../crates/harness/harness-native-ui-inline",
-    "../crates/harness/harness-native-ui-input",
-    "../crates/harness/harness-native-ui-input-api",
-    "../crates/harness/harness-native-ui-layout",
-    "../crates/harness/harness-native-ui-layout-api",
-    "../crates/harness/harness-native-ui-look-api",
-    "../crates/harness/harness-native-ui-motion",
-    "../crates/harness/harness-native-ui-motion-api",
-    "../crates/harness/harness-native-ui-node-api",
-    "../crates/harness/harness-native-ui-prims",
-    "../crates/harness/harness-native-ui-spring-api",
-    "../crates/harness/harness-native-ui-state-api",
-    "../crates/harness/harness-native-ui-text-api",
-    "../crates/harness/harness-native-ui-timeline",
-    "../crates/harness/harness-native-ui-timeline-api",
-    "../crates/harness/harness-native-ui-view",
-    "../crates/harness/harness-proto",
-    "../crates/harness/harness-video",
-    "../crates/harness/harness-vt",
     "../crates/intern",
     "../crates/syntax",
     "../crates/syntax-tree",
-    "../tools/astlog/cli",
-    "../tools/astlog/core",
-    "../tools/astlog/edit-applier",
-    "../tools/astlog/engine",
-    "../tools/astlog/error-chain",
-    "../tools/astlog/langs",
 ]
 resolver = "2"
 
@@ -92,39 +13,7 @@ version = "0.20261105.4"
 lock = "required"
 std = "bstd"
 std-allow-rust = [
-    "astlog",
-    "astlog-core",
-    "astlog-engine",
-    "bgit",
     "blaze-ctx",
-    "blaze-fmt",
-    "blaze-pg",
-    "blaze-shell",
-    "blaze-sqlite",
-    "edit-applier",
-    "error-chain",
-    "gpu",
-    "harness",
-    "harness-browser",
-    "harness-chat-library",
-    "harness-ghostty-config",
-    "harness-native",
-    "harness-native-api",
-    "harness-native-blaze",
-    "harness-native-ecs",
-    "harness-native-flecs",
-    "harness-native-kip",
-    "harness-native-model",
-    "harness-native-render",
-    "harness-native-shaders",
-    "harness-native-ui-draw",
-    "harness-native-ui-inline",
-    "harness-native-ui-input",
-    "harness-native-ui-layout",
-    "harness-native-ui-motion",
-    "harness-native-ui-node-api",
-    "harness-native-ui-view",
-    "harness-video",
     "intern",
     "syntax",
     "syntax-tree",
@@ -132,11 +21,6 @@ std-allow-rust = [
 
 # Native pins must be local to this workspace (D232). The CEF tree digest is
 # still PENDING, so the native input cannot be mounted yet.
-[workspace.metadata.blaze.native.cef]
-pin = "pins/cef.json"
-env = "CEF_PATH"
-packages = ["cef-dll-sys"]
-
 [workspace.package]
 version = "0.0.0"
 rust-version = "1.101"
@@ -153,7 +37,6 @@ debug = 1
 [profile.dev.package]
 syntax-tree.opt-level = 3
 blaze-hash.opt-level = 3
-blaze-text-size.opt-level = 3
 blaze-blake3.opt-level = 3
 blaze-script.opt-level = 3
 blaze-lex.opt-level = 3
@@ -162,12 +45,7 @@ rustc_lexer.opt-level = 3
 blaze-fixed.opt-level = 2
 blaze-own.opt-level = 2
 blaze-ids.opt-level = 2
-blaze-ed25519.opt-level = 2
-blaze-pqc.opt-level = 2
-blaze-bzip2.opt-level = 2
-blaze-deflate.opt-level = 2
 blaze-zstd.opt-level = 2
-blaze-memchr.opt-level = 2
 blaze-format.opt-level = 2
 blaze-mem.opt-level = 2
 blaze-std.opt-level = 2
@@ -248,147 +126,52 @@ debug = false
 incremental = false
 
 [patch.'crates-io']
-cef-dll-sys = { path = "../crates/harness/vendor/cef-dll-sys" }
 
 [workspace.dependencies]
-ast-merge-langs = { path = "../tools/astlog/langs" }
-astlog = { path = "../tools/astlog/cli" }
-astlog-core = { path = "../tools/astlog/core" }
-astlog-engine = { path = "../tools/astlog/engine" }
-bgit = { path = "../crates/bgit" }
 blaze-alloc-count = { path = "../crates/blaze-alloc-count" }
-blaze-base64 = { path = "../crates/blaze-base64" }
 blaze-blake3 = { path = "../crates/blaze-blake3" }
 blaze-bytes = { path = "../crates/blaze-bytes" }
-blaze-cad = { path = "../crates/blaze-cad" }
-blaze-cad-cloth = { path = "../crates/blaze-cad-cloth" }
-blaze-cad-field = { path = "../crates/blaze-cad-field" }
-blaze-cad-mesh = { path = "../crates/blaze-cad-mesh" }
-blaze-cad-out = { path = "../crates/blaze-cad-out" }
-blaze-cad-picture = { path = "../crates/blaze-cad-picture" }
-blaze-cad-poly = { path = "../crates/blaze-cad-poly" }
-blaze-cad-print = { path = "../crates/blaze-cad-print" }
 blaze-cbor = { path = "../crates/blaze-cbor" }
 blaze-check = { path = "../crates/blaze-check" }
 blaze-cli-spec = { path = "../crates/blaze-cli-spec" }
 blaze-core = { path = "../crates/blaze-core" }
 blaze-ctx = { path = "../crates/blaze-ctx" }
 blaze-data = { path = "../crates/blaze-data" }
-blaze-deflate = { path = "../crates/blaze-deflate" }
-blaze-diag-parse = { path = "../crates/blaze-diag-parse" }
-blaze-dust = { path = "../crates/blaze-dust" }
-blaze-ecs = { path = "../crates/blaze-ecs" }
-blaze-ecs-explorer = { path = "../crates/blaze-ecs-explorer" }
-blaze-ecs-wasm = { path = "../crates/blaze-ecs-wasm" }
-blaze-fmt = { path = "../crates/blaze-fmt" }
-blaze-git = { path = "../crates/blaze-git" }
-blaze-git-fetch = { path = "../crates/blaze-git-fetch", features = ["fetch"] }
-blaze-git-meta = { path = "../crates/blaze-git-meta" }
-blaze-glob = { path = "../crates/blaze-glob" }
-blaze-gpu-emit = { path = "../crates/blaze-gpu-emit", default-features = false }
-blaze-h2 = { path = "../crates/blaze-h2" }
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+crc32fast = "1.5.6"
+adler2 = { version = "2.0.1", default-features = false }
+glob = "0.3.4"
+globset = "0.4.22"
 blaze-hash = { path = "../crates/blaze-hash", features = ["shared"] }
 blaze-hex = { path = "../crates/blaze-hex" }
-blaze-html = { path = "../crates/blaze-html" }
-blaze-hw-probe = { path = "../crates/blaze-hw-probe" }
 blaze-ids = { path = "../crates/blaze-ids" }
 blaze-int = { path = "../crates/blaze-int" }
 blaze-json = { path = "../crates/blaze-json" }
 blaze-lex = { path = "../crates/blaze-lex" }
 blaze-machine = { path = "../crates/blaze-machine" }
 blaze-manifest = { path = "../crates/blaze-manifest" }
-blaze-math = { path = "../crates/blaze-math" }
 blaze-mem = { path = "../crates/blaze-mem" }
 blaze-own = { path = "../crates/blaze-own" }
 blaze-paths = { path = "../crates/blaze-paths" }
-blaze-pbr = { path = "../crates/blaze-pbr" }
-blaze-pg = { path = "../crates/blaze-pg" }
-blaze-pqc = { path = "../crates/blaze-pqc" }
 blaze-phf = { path = "../crates/blaze-phf", version = "0.0.0" }
-blaze-preview = { path = "../crates/blaze-preview" }
-blaze-regex = { path = "../crates/blaze-regex" }
 blaze-script = { path = "../crates/blaze-script" }
-blaze-semver = { path = "../crates/blaze-semver" }
-blaze-sh = { path = "../crates/blaze-sh" }
-blaze-sha1 = { path = "../crates/blaze-sha1" }
-blaze-sha256 = { path = "../crates/blaze-sha256" }
-blaze-shell = { path = "../crates/blaze-shell" }
-blaze-shell-config = { path = "../crates/blaze-shell-config" }
-blaze-silicon = { path = "../crates/blaze-silicon" }
 blaze-sim = { path = "../crates/blaze-sim" }
-blaze-site = { path = "../crates/blaze-site" }
-blaze-sniff = { path = "../crates/blaze-sniff" }
 blaze-spin = { path = "../crates/blaze-spin" }
-blaze-sql = { path = "../crates/blaze-sql" }
-blaze-sqlite = { path = "../crates/blaze-sqlite" }
-blaze-ssh = { path = "../crates/blaze-ssh" }
 blaze-std = { path = "../crates/blaze-std" }
 blaze-sys = { path = "../crates/blaze-sys" }
-blaze-sysmon = { path = "../crates/blaze-sysmon" }
 blaze-tab = { path = "../crates/blaze-tab" }
-blaze-term-api = { path = "../crates/blaze-term-api" }
 blaze-text = { path = "../crates/blaze-text" }
-blaze-text-size = { path = "../crates/blaze-text-size" }
-blaze-tiling = { path = "../crates/blaze-tiling" }
-blaze-tls = { path = "../crates/blaze-tls" }
 blaze-toml = { path = "../crates/blaze-toml" }
 blaze-trace = { path = "../crates/blaze-trace" }
-blaze-ui = { path = "../crates/blaze-ui" }
 blaze-unicode = { path = "../crates/blaze-unicode" }
-blaze-units = { path = "../crates/blaze-units" }
-blaze-vim = { path = "../crates/blaze-vim" }
-blaze-vt = { path = "../crates/blaze-vt" }
+base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 block2 = "0.6.2"
 bytemuck = { version = "1.25.2", features = ["derive"] }
-cef = { version = "=156.3.0", default-features = false }
+bzip2 = "0.6.1"
 crossterm = "0.29.0"
 dispatch2 = "0.3.1"
-edit-applier = { path = "../tools/astlog/edit-applier" }
 edition = { path = "../crates/edition", version = "0.0.0" }
-error-chain = { path = "../tools/astlog/error-chain" }
-gpu = { path = "../crates/gpu" }
-gpu-macros = { path = "../crates/gpu-macros" }
 harfrust = "=0.14.0"
-harness = { path = "../crates/harness/harness" }
-harness-browser = { path = "../crates/harness/harness-browser" }
-harness-chat = { path = "../crates/harness/harness-chat" }
-harness-chat-library = { path = "../crates/harness/harness-chat-library" }
-harness-ghostty-config = { path = "../crates/harness/harness-ghostty-config" }
-harness-learn = { path = "../crates/harness/harness-learn" }
-harness-mach = { path = "../crates/harness/harness-mach" }
-harness-native = { path = "../crates/harness/harness-native" }
-harness-native-api = { path = "../crates/harness/harness-native-api" }
-harness-native-blaze = { path = "../crates/harness/harness-native-blaze" }
-harness-native-ecs = { path = "../crates/harness/harness-native-ecs" }
-harness-native-flecs = { path = "../crates/harness/harness-native-flecs" }
-harness-native-flecs-derive = { path = "../crates/harness/harness-native-flecs-derive" }
-harness-native-kip = { path = "../crates/harness/harness-native-kip" }
-harness-native-model = { path = "../crates/harness/harness-native-model" }
-harness-native-render = { path = "../crates/harness/harness-native-render" }
-harness-native-scroll-physics = { path = "../crates/harness/harness-native-scroll-physics" }
-harness-native-shaders = { path = "../crates/harness/harness-native-shaders" }
-harness-native-ui-browser-api = { path = "../crates/harness/harness-native-ui-browser-api" }
-harness-native-ui-draw = { path = "../crates/harness/harness-native-ui-draw" }
-harness-native-ui-draw-api = { path = "../crates/harness/harness-native-ui-draw-api" }
-harness-native-ui-inline = { path = "../crates/harness/harness-native-ui-inline" }
-harness-native-ui-input = { path = "../crates/harness/harness-native-ui-input" }
-harness-native-ui-input-api = { path = "../crates/harness/harness-native-ui-input-api" }
-harness-native-ui-layout = { path = "../crates/harness/harness-native-ui-layout" }
-harness-native-ui-layout-api = { path = "../crates/harness/harness-native-ui-layout-api" }
-harness-native-ui-look-api = { path = "../crates/harness/harness-native-ui-look-api" }
-harness-native-ui-motion = { path = "../crates/harness/harness-native-ui-motion" }
-harness-native-ui-motion-api = { path = "../crates/harness/harness-native-ui-motion-api" }
-harness-native-ui-node-api = { path = "../crates/harness/harness-native-ui-node-api" }
-harness-native-ui-prims = { path = "../crates/harness/harness-native-ui-prims" }
-harness-native-ui-spring-api = { path = "../crates/harness/harness-native-ui-spring-api" }
-harness-native-ui-state-api = { path = "../crates/harness/harness-native-ui-state-api" }
-harness-native-ui-text-api = { path = "../crates/harness/harness-native-ui-text-api" }
-harness-native-ui-timeline = { path = "../crates/harness/harness-native-ui-timeline" }
-harness-native-ui-timeline-api = { path = "../crates/harness/harness-native-ui-timeline-api" }
-harness-native-ui-view = { path = "../crates/harness/harness-native-ui-view" }
-harness-proto = { path = "../crates/harness/harness-proto" }
-harness-video = { path = "../crates/harness/harness-video" }
-harness-vt = { path = "../crates/harness/harness-vt" }
 hyperion-abi = { path = "../crates/harness/vendor/hyperion-abi" }
 hyperion-api-layouts = { path = "../crates/harness/vendor/hyperion-api-layouts" }
 hyperion-layout = { path = "../crates/harness/vendor/hyperion-layout", package = "hyperion-abi-layout" }
@@ -416,7 +199,7 @@ objc2-metal = "0.3.2"
 objc2-quartz-core = "0.3.2"
 objc2-ui-kit = "0.3"
 objc2-video-toolbox = { version = "0.3.2", default-features = false, features = ["std", "objc2", "VTBase", "VTErrors", "VTSession", "VTCompressionSession", "VTCompressionProperties", "objc2-core-media", "objc2-core-video"] }
-parquet = { version = "60.1.0", default-features = false }
+parquet = { version = "60.2.0", default-features = false }
 parser = { path = "../crates/parser", version = "0.0.0", features = ["trace"] }
 png = "0.17.16"
 portable-pty = "0.9.0"
@@ -432,10 +215,14 @@ read-fonts = "=0.45.0"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 rustc_apfloat = "0.2.3"
 rustc_lexer = { path = "../crates/rustc_lexer" }
+semver = "1.0.27"
+sha1 = { version = "0.10.6", default-features = false }
+sha2 = { version = "0.10.9", default-features = false }
 syn = "2.0.117"
 syntax = { path = "../crates/syntax", version = "0.0.0" }
 syntax-tree = { path = "../crates/syntax-tree", version = "0.0.0" }
 test-utils = { path = "../crates/test-utils", version = "0.0.0" }
+text-size = "1.1"
 tiktoken-rs = "0.12.1"
 tokio = "1.54.1"
 tree-sitter = "0.26.13"

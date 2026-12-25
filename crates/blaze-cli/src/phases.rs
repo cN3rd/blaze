@@ -87,8 +87,6 @@ pub struct Phases {
     /// The cleanup line's part known before the commit after the answer (store/roots.rs
     /// `CleanupLine::before_commit`), for a profile written before that commit (main.rs).
     pub(crate) cleanup: Option<crate::store::roots::BeforeCommit>,
-    /// The published set named by `--origin`, taken before the first phase (store/take.rs).
-    pub(crate) published: Option<crate::store::take::Taken>,
     /// Which stored answer the check started from, why its own was not, and the recoveries
     /// after a record of it went missing (engine_check.rs `BaseLine`).
     pub(crate) base: Option<crate::engine_check::BaseLine>,
@@ -209,7 +207,6 @@ impl Phases {
             export: None,
             top_compile: None,
             cleanup: None,
-            published: None,
             base: None,
             multi_target: None,
             held: Held { phase_at: 0, kind_at: 0, kind_since: None, phases: [0; MOST], kinds: [("", 0, 0, 0); MOST_KINDS], len: 0, seen: (0, 0) },
@@ -243,7 +240,6 @@ impl Phases {
         self.export = None;
         self.top_compile = None;
         self.cleanup = None;
-        self.published = None;
         self.base = None;
         self.multi_target = None;
         self.held = Held { phase_at: 0, kind_at: 0, kind_since: None, phases: [0; MOST], kinds: [("", 0, 0, 0); MOST_KINDS], len: 0, seen: (0, 0) };
@@ -512,9 +508,6 @@ impl fmt::Display for SwarmStats {
         for (name, count) in [
             ("single_flight_waited", flight.single_flight_waited),
             ("single_flight_saved_compiles", flight.single_flight_saved_compiles),
-            ("git_replay_hits", crate::git_replay::replay_hits()),
-            ("git_replay_misses", crate::git_replay::replay_misses()),
-            ("git_replay_bypasses", crate::git_replay::replay_bypasses()),
             ("native_cc_cache_hits", cc.hits),
             ("native_cc_cache_misses", cc.misses),
             ("native_cc_cache_bypasses", cc.bypasses),
@@ -715,9 +708,6 @@ impl fmt::Display for Phases {
         }
         if let Some(cleanup) = self.cleanup {
             writeln!(f, "{cleanup}")?;
-        }
-        if let Some(taken) = self.published {
-            writeln!(f, "{taken}")?;
         }
         if let Some(base) = &self.base {
             writeln!(f, "{base}")?;

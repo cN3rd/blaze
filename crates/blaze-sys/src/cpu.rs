@@ -1,4 +1,4 @@
-//! The CPU's features, as one value: what the hashes (blaze-sha256, blaze-blake3), CRC-32C
+//! The CPU's features, as one value: what the hashes (`sha2`, blaze-blake3), CRC-32C
 //! (blaze-ids) and any other kernel of the bottom dispatch on. Found by [`CpuFeatures::detect`]
 //! once, by a driver at its entry, and passed down to what dispatches: there is no static cache
 //! here, and nothing reads the machine but that one call (rule 75: nothing ambient). On `core`

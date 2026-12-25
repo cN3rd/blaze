@@ -45,7 +45,7 @@ fn make_verified<'a>(
     arena: Arena<'a>,
 ) -> VerifiedArtifact<'a> {
     let b3 = ArtifactBlake3::from_bytes(blaze_blake3::hash(payload));
-    let sha = ArtifactSha256::from_bytes(blaze_sha256::digest(payload));
+    let sha = ArtifactSha256::from_bytes(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(payload)));
     let slsa = SlsaAttestationDigest::from_bytes(blaze_blake3::derive_key(
         "test-slsa-oidc",
         payload,
@@ -617,7 +617,7 @@ fn update_planner_verifies_sha256_blake3_slsa_and_refuses_tampering() {
         exact_version: "0.20261204.0",
         target: HostPlatform::DarwinAarch64,
         expected_blake3: ArtifactBlake3::from_bytes(blaze_blake3::hash(good_bytes)),
-        expected_sha256: ArtifactSha256::from_bytes(blaze_sha256::digest(good_bytes)),
+        expected_sha256: ArtifactSha256::from_bytes(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(good_bytes))),
         slsa_attestation_digest: SlsaAttestationDigest::from_bytes(blaze_blake3::hash(b"slsa")),
         cap_manifest_digest: CapProfile::Workspace.default_manifest_digest(),
     };

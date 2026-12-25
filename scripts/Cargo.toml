@@ -37,7 +37,7 @@ blaze-sim.workspace = true
 # `lint_ratchet` & `dups`: unified per-crate ratchets and duplicate/vocab scanning over `blaze-lint`.
 blaze-lint.workspace = true
 # The workspace's one SHA-256, with no dependencies: `smoke` names the binary it ran by its hash.
-blaze-sha256.workspace = true
+sha2.workspace = true
 # FNV-1a's one home: `lint_table`'s digest of its written file.
 blaze-hash.workspace = true
 blaze-zir.workspace = true

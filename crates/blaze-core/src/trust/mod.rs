@@ -9,7 +9,7 @@
 //!   proxy's) is kept. The user's decision wins over the admin's.
 //! - **Linux** ([`linux`]): `SSL_CERT_FILE`, then the directories of `SSL_CERT_DIR`, as the
 //!   driver's environment gives them (rule 75). When neither is set, the distributions' standard
-//!   bundles, then `/etc/ssl/certs`. Each is PEM, decoded with blaze-base64 ([`pem`]).
+//!   bundles, then `/etc/ssl/certs`. Each is PEM, decoded with base64 ([`pem`]).
 //! - **Windows** ([`windows`]): CryptoAPI (`crypt32.dll`), opening the current user's merged
 //!   `"ROOT"` system store read-only (`CertOpenStore(CERT_STORE_PROV_SYSTEM_W)`) and enumerating
 //!   valid, non-expired X.509 DER roots (`CertEnumCertificatesInStore` + `CertVerifyTimeValidity`).

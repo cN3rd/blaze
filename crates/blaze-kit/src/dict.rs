@@ -1,6 +1,6 @@
 //! [`Dict<C, K, A>`]: a dictionary column builder: each row's value is given a dense code `C` (a
 //! typed 32-bit id) in order of first sight, the distinct values kept once in code order. What
-//! a dictionary page and its keys are made from (blaze-parquet writes them; blaze-columns'
+//! a dictionary page and its keys are made from (Parquet writes them; blaze-columns'
 //! `Column::dict` takes the keys and values), and what an interner of names is.
 //!
 //! The lookup is the crate's own open-addressing table of `(hash, code)` slots, linear probing,

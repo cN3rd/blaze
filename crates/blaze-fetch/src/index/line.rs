@@ -3,8 +3,7 @@
 //! `features2`, `yanked`, `links`, `rust_version`, `pubtime`, `v`; each dependency `name`,
 //! `req`, `features`, `optional`, `default_features`, `target`, `kind`, `registry`, `package`,
 //! `public`, `artifact`), read with blaze-json's [`Reader`] (no tree is built) and versions and
-//! requirements with blaze-semver at cargo's limits (`Limits::CARGO`, the parser cargo's
-//! `Dependency` uses).
+//! requirements with semver's Cargo-compatible parser (the same one `Dependency` uses).
 //!
 //! What cargo does with a line is kept, and nothing is let pass in silence:
 //!
@@ -292,7 +291,7 @@ pub fn parse_in<'a>(
     }
     let most_lines = limits.most_lines.min(IndexLimits::REAL.most_lines);
     let mut table = Table::new_in(alloc);
-    let mut parsed = CapVec::<(blaze_semver::Version<Alloc<'a>>, u32, &[u8])>::new();
+    let mut parsed = CapVec::<(semver::Version, u32, &[u8])>::new();
     let mut scratch = String::new_in(alloc);
     let mut no = 0u32;
     // A final newline adds no row. Exclude its empty suffix so the one-based
@@ -394,7 +393,7 @@ impl<'a> Line<'_, '_, 'a> {
     }
 
     /// The line read into one row; its version, parsed, for the file's order.
-    fn read(mut self, name: &str, line: &[u8]) -> Result<blaze_semver::Version<Alloc<'a>>, IndexRefused> {
+    fn read(mut self, name: &str, line: &[u8]) -> Result<semver::Version, IndexRefused> {
         let mut reader = Reader::new_in(line, LINE_LIMITS, self.alloc).map_err(|error| json(self.no, error))?;
         if !matches!(self.next(&mut reader)?, Event::StartMap) {
             return Err(self.refused(Field::Json, Bad::NotAnObject));
@@ -496,7 +495,7 @@ impl<'a> Line<'_, '_, 'a> {
             return Err(self.refused(Field::Name, Bad::OtherCrate));
         }
         // NotAVersion retains the line and field. The public Bad variant has no semver payload.
-        let version = blaze_semver::Version::parse_in(self.table.str(row.vers), blaze_semver::Limits::CARGO, self.alloc)
+        let version = semver::Version::parse(self.table.str(row.vers))
             .map_err(|_invalid_version| self.refused(Field::Vers, Bad::NotAVersion))?;
         if seen & Field::Deps.bit() == 0 {
             invalid.get_or_insert(Field::Deps);
@@ -580,7 +579,7 @@ impl<'a> Line<'_, '_, 'a> {
                 (Field::DepReq, Event::Text(text)) => {
                     dep.req = self.table.text(&text).map_err(|bad| self.refused(field, bad))?;
                     let req = self.table.str(dep.req);
-                    if blaze_semver::VersionReq::parse_in(req, blaze_semver::Limits::CARGO, self.alloc).is_err() {
+                    if semver::VersionReq::parse(req).is_err() {
                         invalid.get_or_insert(Field::DepReq);
                         whole = false;
                     }

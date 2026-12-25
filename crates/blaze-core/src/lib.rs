@@ -47,6 +47,11 @@ pub mod atomic;
 pub mod boot;
 pub mod busy;
 pub mod chan;
+extern crate alloc;
+pub mod host_port;
+pub mod url;
+#[cfg(test)]
+mod url_tests;
 
 /// Implementation source bytes of linked process spawning, confinement entry, and the async
 /// read/wait driver stack reached by hermetic verification, hashed into content-addressed runner

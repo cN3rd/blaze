@@ -13,20 +13,22 @@
 //! out. The download is the driver's (an `Effect::Http` of [`url_in`], bounded by the pin's
 //! size).
 //!
-//! Formats, by the archive name's suffix: `.tar`, `.tar.gz`/`.tgz` (blaze-deflate, inflated a
-//! piece at a time), `.tar.bz2` (blaze-bzip2, decoded a piece at a time in one block's memory)
+//! Formats, by the archive name's suffix: `.tar`, `.tar.gz`/`.tgz` (flate2, inflated a
+//! piece at a time), `.tar.bz2` (bzip2, decoded in bounded pieces)
 //! and `.tar.zst` (blaze-zstd). `.tar.xz` is refused naming the decoder the tree does not have
 //! yet (native-inputs.md, "Open").
 
 #![blaze::sans_io]
 
-use blaze_deflate::Limits as Inflate;
+use crate::unpack::Inflate;
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::native::{Archive, TreePin};
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith, Int as _, LinearGuard, String};
+use blaze_own::{Alloc, AllocFailure, DropWith, Int as _, String};
 use blaze_tar::Reader;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
+use alloc::string::ToString as _;
+use std::io::{Cursor, Read as _};
 
 use crate::pack::{self, Builder, PackRefused, PackView, Sink};
 use crate::unpack::{self, Made, PIECE, UnpackError};
@@ -73,7 +75,7 @@ impl Format {
             () if name.ends_with(".tar.zst") => Ok(Format::TarZst),
             () if name.ends_with(".tar") => Ok(Format::Tar),
             () if name.ends_with(".tar.bz2") => Ok(Format::TarBz2),
-            () if name.ends_with(".tar.xz") => Err(NativeError::NoDecoder { format: "xz", piece: "an xz/LZMA2 decoder crate (blaze-xz) beside blaze-deflate" }),
+            () if name.ends_with(".tar.xz") => Err(NativeError::NoDecoder { format: "xz", piece: "an xz/LZMA2 decoder beside flate2" }),
             () => Err(NativeError::UnknownFormat),
         }
     }
@@ -96,7 +98,7 @@ pub enum NativeError {
     After { extra: u64 },
     Zstd(blaze_zstd::ZstdError),
     /// The bzip2 streams refused (bytes after the last stream among the causes).
-    Bzip2(blaze_bzip2::Bzip2Error),
+    Bzip2(alloc::string::String),
     Unpack(UnpackError),
     /// The tree unpacked is not the one pinned.
     Tree { pinned: [u8; 32], got: [u8; 32] },
@@ -127,7 +129,7 @@ impl Show for NativeError {
             NativeError::UnknownFormat => _ = out.str("the archive's name ends in none of .tar, .tar.gz, .tgz, .tar.zst, .tar.bz2, .tar.xz"),
             NativeError::After { extra } => _ = out.int(*extra).str(" bytes after the archive's compressed stream"),
             NativeError::Zstd(e) => _ = out.str("zstd: ").put_display(e),
-            NativeError::Bzip2(e) => _ = out.show(e),
+            NativeError::Bzip2(e) => _ = out.str(e.as_str()),
             NativeError::Unpack(e) => _ = out.show(e),
             NativeError::Tree { pinned, got } => {
                 out.str("the unpacked tree's digest is ");
@@ -219,7 +221,7 @@ fn check_size(bytes: &[u8], pinned: u64) -> Result<(), NativeError> {
 pub fn verify<'b>(bytes: &'b [u8], archive: &Archive<'_>, limits: &Limits) -> Result<Verified<'b>, NativeError> {
     admit(archive, limits)?;
     check_size(bytes, archive.size)?;
-    let sha256 = blaze_sha256::digest(bytes);
+    let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes));
     if sha256 != archive.sha256 {
         return Err(NativeError::Digest { pinned: archive.sha256, got: sha256 });
     }
@@ -261,59 +263,48 @@ pub fn record_in<'a, S: Sink>(
         Format::Tar => into.take(bytes).map_err(NativeError::Unpack)?,
         Format::TarGz => {
             let inflate = Inflate { most_out: most_unpacked, most_ratio, most_header: 4096 };
-            unpack::gzip_member(bytes, inflate, alloc, |piece| into.take(piece), |why| why).map_err(|why| match why {
+            unpack::gzip_member(bytes, inflate, |piece| into.take(piece), |why| why).map_err(|why| match why {
                 UnpackError::AfterGzip { extra } => NativeError::After { extra },
                 UnpackError::Gzip(_)
                 | UnpackError::Tar(_)
                 | UnpackError::Outside { .. }
                 | UnpackError::HardLink { .. }
                 | UnpackError::Pack(_)
-                | UnpackError::GitAnswer(_)
-                | UnpackError::GitPack(_)
-                | UnpackError::GitStore(_)
-                | UnpackError::GitTree(_)
-                | UnpackError::NoCommit
                 | UnpackError::Alloc(_) => NativeError::Unpack(why),
             })?;
         }
         Format::TarBz2 => {
-            // A piece at a time: the decoder holds one block (at most 3.6 MB at level 9), the
-            // piece is the tar reader's next bytes. Bytes after the last stream are refused by
-            // the decoder (no `BZh` where a next stream would start).
-            let limits = blaze_bzip2::Limits { most_level: 9, most_out: most_unpacked };
-            let mut bzip2 = blaze_bzip2::Decoder::new(blaze_bzip2::DecoderOpts { alloc, limits });
-            let mut piece = { blaze_own::cap::try_from_elem(0u8, PIECE) }.map_err(NativeError::Alloc)?;
-            let mut fed_at = 0usize;
-            // Bounded: a pass that stops for room wrote a whole piece, counted against
-            // `most_unpacked`; any other pass took the rest of the input.
+            let mut bzip2 = bzip2::bufread::MultiBzDecoder::new(Cursor::new(bytes));
+            let mut piece = [0u8; PIECE];
+            let mut produced = 0u64;
             loop {
-                let step = bzip2.step(bytes.get(fed_at..).unwrap_or(&[]), piece.as_mut_slice()).map_err(NativeError::Bzip2)?;
-                fed_at += step.consumed;
-                if let Err(err) = into.take(piece.get(..step.produced).unwrap_or(&[])) {
-                    // `blaze_bzip2` verifies a block's CRC only once the block's last byte leaves
-                    // `State::Output`. If `into.take` rejected bytes from an in-progress block,
-                    // drain that single block (with zero new input) so a corrupt bzip2 block
-                    // surfaces as `NativeError::Bzip2` rather than a downstream tar error.
-                    match step.status {
-                        blaze_bzip2::Status::OutputFull => loop {
-                            let drain = bzip2.step(&[], piece.as_mut_slice()).map_err(NativeError::Bzip2)?;
-                            if drain.status != blaze_bzip2::Status::OutputFull {
-                                break;
-                            }
-                        },
-                        blaze_bzip2::Status::NeedsInput => {
-                            bzip2.finish().map_err(NativeError::Bzip2)?;
-                        }
-                        blaze_bzip2::Status::Done => {}
-                    }
-                    return Err(NativeError::Unpack(err));
+                let n = bzip2.read(&mut piece).map_err(|error| NativeError::Bzip2(error.to_string()))?;
+                if n == 0 {
+                    break;
                 }
-                match step.status {
-                    blaze_bzip2::Status::OutputFull => {}
-                    blaze_bzip2::Status::NeedsInput | blaze_bzip2::Status::Done => break,
+                produced = produced.checked_add(u64::try_from(n).unwrap_or(u64::MAX))
+                    .ok_or_else(|| NativeError::Bzip2("bzip2 decoded length overflow".to_string()))?;
+                if produced > most_unpacked {
+                    return Err(NativeError::Bzip2("bzip2 decoded output exceeds archive limit".to_string()));
+                }
+                if let Err(error) = into.take(&piece[..n]) {
+                    loop {
+                        let n = bzip2.read(&mut piece).map_err(|why| NativeError::Bzip2(why.to_string()))?;
+                        if n == 0 {
+                            break;
+                        }
+                        produced = produced.checked_add(u64::try_from(n).unwrap_or(u64::MAX))
+                            .ok_or_else(|| NativeError::Bzip2("bzip2 decoded length overflow".to_string()))?;
+                        if produced > most_unpacked {
+                            return Err(NativeError::Bzip2("bzip2 decoded output exceeds archive limit".to_string()));
+                        }
+                    }
+                    return Err(NativeError::Unpack(error));
                 }
             }
-            bzip2.finish().map_err(NativeError::Bzip2)?;
+            if bzip2.into_inner().position() != u64::try_from(bytes.len()).unwrap_or(u64::MAX) {
+                return Err(NativeError::Bzip2("bytes after the last bzip2 stream".to_string()));
+            }
         }
         Format::TarZst => {
             // Whole, under the bound: a streaming zstd reader is the "Open" piece of the spec

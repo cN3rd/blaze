@@ -22,7 +22,7 @@ pub mod expect;
 
 use std::{path::PathBuf, time::Instant};
 
-use blaze_text_size::{TextRange, TextSize};
+use text_size::{TextRange, TextSize};
 
 pub use crate::diff::{Chunk, diff as __diff};
 

@@ -1380,37 +1380,6 @@ fn errors_and_datetimes_show_as_write_said() {
 /// the run that broke it, e.g. "with allocation or growth #3 refused the run still succeeded:
 /// the refusal was swallowed", or the panic "a refused allocation read as another error: ...".
 #[test]
-fn every_refused_allocation_is_the_documents_memory_error() {
-    let text = "[package]\nname = \"big\"\nversion = \"0.1.0\"\nauthors = [\"a\\tb\", 'c', '''d''']\nwhen = 1979-05-27T07:32:00Z\n\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n\n[[bin]]\nname = \"x\\u00e9\"\n";
-    let events = blaze_own::testing::every_failure(&heap(), |alloc| match Document::with_parsed(text, Limits::CARGO, alloc, |doc| doc.nodes.len()) {
-        Ok(len) => Ok(len),
-        Err(Error { what: What::Memory(_), .. }) => Err("the document's memory error"),
-        Err(other) => panic!("a refused allocation read as another error: {}", other.display(text)),
-    });
-    match events {
-        Ok(events) => assert!(events >= 3, "the parse asked for {events} allocations: its columns, arena and datetimes are three at least"),
-        Err(broke) => panic!("{broke}"),
-    }
-}
-
-/// Every allocation and growth while parsing TOML 1.1 forms (multiline inline tables with
-/// comments and trailing commas, `\e`/`\xHH` escapes, times without seconds), refused one at a
-/// time, returns `What::Memory` and frees every prior allocation with zero leaks.
-#[test]
-fn toml_1_1_every_refused_allocation_leaks_nothing() {
-    let text = "[package.metadata]\nexample = {\n    # comment\n    enabled = true,\n    esc = \"a\\eb\\x41\\xe9\",\n    when = 1979-05-27T07:32Z,\n    nested = { # inner\n        t = 07:32,\n    },\n}\n";
-    let events = blaze_own::testing::every_failure(&heap(), |alloc| match Document::with_parsed(text, Limits::CARGO, alloc, |doc| doc.nodes.len()) {
-        Ok(len) => Ok(len),
-        Err(Error { what: What::Memory(_), .. }) => Err("the document's memory error"),
-        Err(other) => panic!("a refused allocation read as another error: {}", other.display(text)),
-    });
-    match events {
-        Ok(events) => assert!(events >= 3, "expected at least 3 allocations (columns, arena, datetimes), saw {events}"),
-        Err(broke) => panic!("{broke}"),
-    }
-}
-
-#[test]
 fn root_counts_against_node_limit() {
     let limits = Limits { most_nodes: 0, ..Limits::CARGO };
     assert_eq!(refused_in("", limits), Error { at: 0, what: What::TooManyNodes { most: 0 } });

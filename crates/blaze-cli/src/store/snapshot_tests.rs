@@ -44,7 +44,7 @@ fn a_snapshot_after_a_phase_commit_reads_its_records_from_eight_threads() {
     let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 31 }, heap.alloc()).expect("the store opens");
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
-    let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("the command's store");
+    let mut store = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("the command's store");
     for n in 0..RECORDS {
         store.put(&cx, key(n), &value(n)).expect("a put");
     }

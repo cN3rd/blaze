@@ -507,7 +507,7 @@ fn reset_sentinel_avoids_stale_checkpoint_read_and_heals_on_certificate() {
     let clock = io.need_clock().expect("clock");
     let err = io.need_err().expect("stderr");
     let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 41 }, heap.alloc()).expect("store");
-    let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock, &err, erased.handle()).expect("command store");
+    let mut store = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("command store");
 
     let sim = |journal, next| Cursor::Sim { journal, next };
     let helper = |instance: u64, seq: u64| crate::journal_wire::since::Place { instance, seq }.encode();

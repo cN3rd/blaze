@@ -312,7 +312,7 @@ impl DepViews {
                         let bytes = crate::include_reads::open_resolved(&area_root.path().join(hex))
                             .and_then(|(file, meta)| crate::sandbox::read_input(file, &meta))
                             .map_err(|err| read_err(&err, show_area))?;
-                        if blaze_sha256::digest(&bytes) != *digest {
+                        if <[u8; 32]>::from(crate::sha256(&bytes)) != *digest {
                             return Err(read_err(&"SHA-256 mismatch", show_area));
                         }
                         return Ok(Some(Node::File(Cow::Owned(bytes))));
@@ -1154,7 +1154,7 @@ mod tests {
         std::fs::create_dir_all(&area).required("create file area");
 
         let obj_bytes = b"\x7fELF-fake-object";
-        let sha = blaze_sha256::digest(obj_bytes);
+        let sha = <[u8; 32]>::from(crate::sha256(obj_bytes));
         let hex = blaze_hex::Hex(&sha).to_string();
         std::fs::write(area.join(&hex), obj_bytes).required("write stored file");
 

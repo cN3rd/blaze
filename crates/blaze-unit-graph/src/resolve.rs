@@ -276,8 +276,8 @@ fn unique(ids: &[LockId]) -> CachedLock {
 /// In release order, and separately within one prerelease core, each comparator
 /// accepts an interval. Seek past all lower bounds, then check at most two hits
 /// with the semver library (including upper bounds and build metadata rules).
-fn required<'a>(lock: &Lock<'a>, ids: &[LockId], req: &blaze_semver::VersionReq<Alloc<'a>>) -> CachedLock {
-    use blaze_semver::Op;
+fn required<'a>(lock: &Lock<'a>, ids: &[LockId], req: &semver::VersionReq) -> CachedLock {
+    use semver::Op;
 
     let version = |id: &LockId| &lock.package(*id).version;
     let core = |id: &LockId| {
@@ -289,11 +289,12 @@ fn required<'a>(lock: &Lock<'a>, ids: &[LockId], req: &blaze_semver::VersionReq<
             let v = version(id);
             req.comparators.iter().any(|c| match c.op {
                 Op::Less | Op::LessEq => false,
-                Op::Greater | Op::GreaterEq => !c.matches_ignoring_pre_rule(v),
+                Op::Greater | Op::GreaterEq => !c.matches(v),
                 Op::Exact | Op::Wildcard | Op::Tilde | Op::Caret => {
                     let bound = (c.major, c.minor.unwrap_or(0), c.patch.unwrap_or(0));
                     core(id) < bound || (core(id) == bound && c.patch.is_some() && v.pre < c.pre)
                 }
+                _ => true,
             })
         });
         let mut hits = row.iter().skip(start).copied().take_while(|id| req.matches(version(id)));
@@ -329,11 +330,11 @@ fn select_child<'a>(lock: &Lock<'a>, parent: LockId, ids: &[LockId], source: &De
         return CachedLock::Missing;
     }
     let req = match source {
-        DepSource::Registry { req: Some(text) } => match blaze_semver::VersionReq::parse_in(text, blaze_semver::Limits::CARGO, alloc) {
+        DepSource::Registry { req: Some(text) } => match semver::VersionReq::parse(text) {
             Ok(req) => Some(req),
             Err(_) => return CachedLock::InvalidRequirement,
         },
-        DepSource::Registry { req: None } => Some(blaze_semver::VersionReq::star_in(alloc)),
+        DepSource::Registry { req: None } => Some(semver::VersionReq::STAR),
         DepSource::Git { .. } | DepSource::Path | DepSource::OutsideAnchor { .. } => None,
     };
     let key = |id: &LockId| source_key(&lock.package(*id).source);

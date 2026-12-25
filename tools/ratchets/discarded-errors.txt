@@ -9,13 +9,11 @@ blaze-algebra	53
 blaze-alloc-count	8
 blaze-answer	4
 blaze-apple-sdk	2
-blaze-arrow-ipc	18
 blaze-audit	27
 blaze-borrow	67
 blaze-build	148
 blaze-build-script	97
 blaze-bytes	1
-blaze-bzip2	28
 blaze-c	2
 blaze-c-front	15
 blaze-cad	54
@@ -91,7 +89,6 @@ blaze-mem	82
 blaze-native	29
 blaze-new	5
 blaze-own	61
-blaze-parquet	5
 blaze-pins	3
 blaze-pqc	78
 blaze-preview	20

@@ -16,19 +16,19 @@ doctest = false
 [features]
 # CLI startup only verifies lockfiles and compares version pins.
 default = ["commands"]
-commands = ["dep:blaze-lex", "dep:blaze-sha256"]
+commands = ["dep:blaze-lex", "dep:sha2"]
 
 [dependencies]
 blaze-blake3.workspace = true
 blaze-hex.workspace = true
 blaze-lex = { workspace = true, optional = true }
 blaze-own.workspace = true
-blaze-sha256 = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 blaze-text.workspace = true
 
 [dev-dependencies]
 blaze-lex.workspace = true
-blaze-sha256.workspace = true
+sha2.workspace = true
 blaze-mem.workspace = true
 blaze-sim.workspace = true
 

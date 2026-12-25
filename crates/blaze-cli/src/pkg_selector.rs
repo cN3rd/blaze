@@ -511,7 +511,7 @@ fn expand_member_patterns(
     root: &Dir<ReadWrite>,
     tree: Option<&SourceTree>,
     raw_members: &[Text],
-    excludes: &[MemberPattern<'_>],
+    excludes: &[MemberPattern],
     indices: &mut Map<Text, usize>,
     alloc: Alloc<'static>,
 ) -> Result<Scratch<MemberDir>, CliError> {
@@ -519,7 +519,7 @@ fn expand_member_patterns(
     let mut member_dirs = Scratch::new(alloc);
     for raw in raw_members.iter() {
         let pattern = member_pattern(raw.as_str(), alloc)?;
-        let explicit = !pattern.parts.iter().any(Pattern::has_metachars);
+        let explicit = !pattern.parts.iter().any(|part| part.as_str().bytes().any(|b| matches!(b, b'*' | b'?' | b'[')));
         for dir in pattern.expand(cx, root, tree, alloc)? {
             if explicit || !is_excluded(dir.as_str()) {
                 add_member_dir(&mut member_dirs, indices, dir, explicit, alloc)?;
@@ -757,11 +757,11 @@ fn add_member_dir(
     Ok(())
 }
 
-struct MemberPattern<'a> {
-    parts: Scratch<Pattern<'a, Alloc<'static>>>,
+struct MemberPattern {
+    parts: Scratch<Pattern>,
 }
 
-fn member_pattern<'a>(raw: &'a str, alloc: Alloc<'static>) -> Result<MemberPattern<'a>, CliError> {
+fn member_pattern(raw: &str, alloc: Alloc<'static>) -> Result<MemberPattern, CliError> {
     let mut parts = Scratch::new(alloc);
     if raw.starts_with('/') || raw.as_bytes().get(1) == Some(&b':') || raw.contains(['\\', '\0']) {
         return Err(CliError::Usage("package selector: workspace member patterns must be checkout-relative"));
@@ -770,7 +770,7 @@ fn member_pattern<'a>(raw: &'a str, alloc: Alloc<'static>) -> Result<MemberPatte
         if matches!(part, ".." | "**") {
             return Err(CliError::Usage("package selector: workspace member patterns cannot contain .. or ** components"));
         }
-        parts.push(Pattern::new_in(part, alloc).map_err(|error| {
+        parts.push(Pattern::new(part).map_err(|error| {
             CliError::UsageText(crate::format_usage_text(&format_args!(
                 "package selector: invalid workspace member pattern {raw:?}: {error}"
             )))
@@ -779,7 +779,7 @@ fn member_pattern<'a>(raw: &'a str, alloc: Alloc<'static>) -> Result<MemberPatte
     Ok(MemberPattern { parts })
 }
 
-impl MemberPattern<'_> {
+impl MemberPattern {
     fn excludes(&self, dir: &str) -> bool {
         let mut names = dir.split('/');
         !self.parts.is_empty()
@@ -798,7 +798,7 @@ impl MemberPattern<'_> {
         for part in self.parts.iter() {
             let mut next = Vec::new();
             for dir in dirs {
-                if !part.has_metachars() {
+                if !part.as_str().bytes().any(|b| matches!(b, b'*' | b'?' | b'[')) {
                     next.push(join_dir(dir, part.as_str()));
                     continue;
                 }
@@ -1149,7 +1149,6 @@ pub(crate) fn expand_package_specs<'f>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_git_fetch::{Kind as GitKind, Oid, oid_of};
     use bstd::fs::{Content, Dir, FsKind, ReadWrite};
     use bstd::io::{Io, Limits, SimWorld};
     use bstd::path::Path;
@@ -1236,16 +1235,25 @@ blaze-core-pkg = { path = "../core" }
     /// and v2 `DIRC` index tracking all sample workspace manifests with matching `TREE` cache
     /// extension) inside `SimWorld` so subsequent untracked/modified files under a single crate
     /// resolve exclusively to that package.
+    /// A git object id: SHA-1 over `"<kind> <len>\0"` and the bytes.
+    fn oid_of(kind: &str, bytes: &[u8]) -> [u8; 20] {
+        use sha1::Digest as _;
+        let mut h = sha1::Sha1::new();
+        h.update(std::format!("{kind} {}\0", bytes.len()).as_bytes());
+        h.update(bytes);
+        h.finalize().into()
+    }
+
     fn init_minimal_git_repo(cx: &bstd::Cx, root: &Dir<ReadWrite>) {
-        let empty_tree = oid_of(GitKind::Tree, b"");
-        let tree_hex = empty_tree.hex();
-        let tree_hex_str = core::str::from_utf8(&tree_hex).expect("hex");
+        let empty_tree = oid_of("tree", b"");
+        let tree_hex = blaze_hex::Hex(&empty_tree).to_string();
+        let tree_hex_str = tree_hex.as_str();
         let commit_body = std::format!(
             "tree {tree_hex_str}\nauthor Test <t@example.com> 1700000000 +0000\ncommitter Test <t@example.com> 1700000000 +0000\n\ninit\n"
         );
-        let commit_oid = oid_of(GitKind::Commit, commit_body.as_bytes());
-        let commit_hex = commit_oid.hex();
-        let commit_hex_str = core::str::from_utf8(&commit_hex).expect("commit hex");
+        let commit_oid = oid_of("commit", commit_body.as_bytes());
+        let commit_hex = blaze_hex::Hex(&commit_oid).to_string();
+        let commit_hex_str = commit_hex.as_str();
 
         let mut loose_raw = std::format!("commit {}\0", commit_body.len()).into_bytes();
         loose_raw.extend_from_slice(commit_body.as_bytes());
@@ -1277,7 +1285,7 @@ blaze-core-pkg = { path = "../core" }
             for field in [0u32, 0, 0, 0, 0, (i as u32) + 1, 0o100644, 0, 0, tracked_bytes.len() as u32] {
                 idx.extend_from_slice(&field.to_be_bytes());
             }
-            idx.extend_from_slice(&oid_of(GitKind::Blob, tracked_bytes).0);
+            idx.extend_from_slice(&oid_of("blob", tracked_bytes));
             idx.extend_from_slice(&(tracked_path.len() as u16).to_be_bytes());
             idx.extend_from_slice(tracked_path.as_bytes());
             let entry_len = idx.len() - entry_start;
@@ -1286,11 +1294,11 @@ blaze-core-pkg = { path = "../core" }
         }
 
         let mut tree_ext = b"\x004 0\n".to_vec();
-        tree_ext.extend_from_slice(&empty_tree.0);
+        tree_ext.extend_from_slice(&empty_tree);
         idx.extend_from_slice(b"TREE");
         idx.extend_from_slice(&(tree_ext.len() as u32).to_be_bytes());
         idx.extend_from_slice(&tree_ext);
-        let sum = blaze_sha1::digest(&idx);
+        let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(&idx));
         idx.extend_from_slice(&sum);
         write_sim_file(cx, root, ".git/index", &idx);
     }

@@ -115,9 +115,6 @@ pub(crate) struct Located<'f> {
     /// Anchor-relative manifest path when `root` is an enclosing anchor above the workspace root
     /// (e.g. `Some("workspaces/w/Cargo.toml")`); `None` when `root` IS the workspace root.
     pub(crate) manifest: Option<&'f str>,
-    /// Optional pre-populated [`crate::source_tree::SourceTree`] (e.g. zero-unpack remote GitHub
-    /// PACK v2 decoded directly into an in-memory source tree).
-    pub(crate) source_tree: Option<std::sync::Arc<crate::source_tree::SourceTree>>,
 }
 
 /// The program chosen: its package, binary target name, the package's manifest, the binary's crate
@@ -860,12 +857,11 @@ fn finish_manifest_located<'f>(
                     at: plan.at,
                     member: plan.member,
                     manifest: Some(manifest_in(plan.root, frame)),
-                    source_tree: None,
                 });
             }
         }
     }
-    Ok(Located { root: anchor_dir, at, member, manifest: Some(manifest), source_tree: None })
+    Ok(Located { root: anchor_dir, at, member, manifest: Some(manifest) })
 }
 
 /// Builds a [`Located`] for workspace root `root` beneath `here` (`fs.root()`), with `member`
@@ -896,12 +892,11 @@ fn finish_located<'f>(
                 at: plan.at,
                 member: plan.member,
                 manifest: Some(manifest_in(plan.root, frame)),
-                source_tree: None,
             });
         }
     }
     if root.is_empty() {
-        return Ok(Located { root: here, at: "", member, manifest: None, source_tree: None });
+        return Ok(Located { root: here, at: "", member, manifest: None });
     }
     if workspace_reaches_parent(cx, &here, root, frame)? || target_roots_climb_out_of_root(cx, &here, root, frame)? {
         let anchor_member = if member.is_empty() {
@@ -909,10 +904,10 @@ fn finish_located<'f>(
         } else {
             join_rel_in(root, member, frame)
         };
-        return Ok(Located { root: here, at: "", member: anchor_member, manifest: Some(manifest_in(root, frame)), source_tree: None });
+        return Ok(Located { root: here, at: "", member: anchor_member, manifest: Some(manifest_in(root, frame)) });
     }
     let root_dir = fs.open_dir(cx, &Path::new(root)?)?;
-    Ok(Located { root: root_dir, at: root, member, manifest: None, source_tree: None })
+    Ok(Located { root: root_dir, at: root, member, manifest: None })
 }
 
 /// Opens a native `Dir<ReadWrite>` for the enclosing anchor at relative path `at` (`".."`, `"../.."`),

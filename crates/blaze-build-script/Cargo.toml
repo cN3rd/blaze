@@ -21,7 +21,6 @@ doctest = false
 default = []
 runner = [
     "dep:blaze-unit-graph",
-    "dep:blaze-git-fetch",
     "dep:blaze-spawn",
     "dep:blaze-surface",
     "dep:blaze-pins",
@@ -39,7 +38,6 @@ blaze-unit-graph = { workspace = true, optional = true }
 # names library takes it too).
 blaze-expand.workspace = true
 # `Oid`: the commit a fetched git source is (D54), and later the object store's reader.
-blaze-git-fetch = { workspace = true, optional = true }
 # `SpawnRequest`: a deferred C request made a request for the deterministic sandbox (`c_request`).
 blaze-spawn = { workspace = true, optional = true }
 # `lang_features`: what `#![feature(name)]` of a language feature is (probe_ask's decider).
@@ -50,6 +48,9 @@ blaze-pins = { workspace = true, optional = true }
 blaze-json = { workspace = true, optional = true }
 # Hex, its one home: probe subjects, pins, `OUT_DIR` names, refusals' digests.
 blaze-hex.workspace = true
+sha1.workspace = true
+flate2.workspace = true
+blaze-leb128.workspace = true
 
 [dev-dependencies]
 # Self dev-dep enables `runner` so `blaze test -p blaze-build-script` runs the full suite.
@@ -60,13 +61,11 @@ blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-mem.workspace = true
 blaze-sim.workspace = true
 # git_tests.rs: a hand-built delta's two sizes, LEB128 by its one home.
-blaze-leb128.workspace = true
 # The census reads the lock and every package's manifest, as blaze-unit-graph's example does.
 blaze-manifest = { workspace = true, default-features = false }
 # The census reads sources from the fetch store's records (`PackView`), never cargo's caches.
 blaze-fetch.workspace = true
 # git_tests.rs and its neighbours: the object ids and index trailers of the packs they build.
-blaze-sha1.workspace = true
 # git_tests.rs: a path's stable inode, 32-bit FNV-1a (its one home).
 blaze-hash.workspace = true
 # Tests: canonical `.blaze/` checkout and home paths (`blaze_paths`).

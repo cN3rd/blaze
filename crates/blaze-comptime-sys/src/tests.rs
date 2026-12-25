@@ -854,7 +854,13 @@ pub(crate) mod child_transport_tests {
             return;
         }
         install_res.unwrap();
-        let cleanup = ();
+        struct Cleanup;
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                child::clear_inproc().expect("clear in-process child layer");
+            }
+        }
+        let cleanup = Cleanup;
         std::thread::spawn(|| assert!(matches!(child::argv(), Err(ChildFault::NotInstalled)))).join().unwrap();
         assert!(child::argv().is_ok());
 

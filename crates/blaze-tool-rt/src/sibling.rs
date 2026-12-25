@@ -15,22 +15,10 @@ use crate::guarded::{Scratch, format_scratch};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiblingTool {
     Prove,
-    Repl,
-    Mcp,
-    Codemod,
-    Deploy,
-    Replay,
-    Size,
-    Inspect,
     Env,
     Home,
     Os,
     Update,
-    Prof,
-    Top,
-    Query,
-    Login,
-    Logout,
     Completions,
     Man,
     Complete,
@@ -47,30 +35,17 @@ struct ToolSpec {
 impl SiblingTool {
     pub const ALL: &'static [Self] = &[
         Self::Prove,
-        Self::Repl,
-        Self::Mcp,
-        Self::Codemod,
-        Self::Deploy,
-        Self::Replay,
-        Self::Size,
-        Self::Inspect,
         Self::Env,
         Self::Home,
         Self::Os,
         Self::Update,
-        Self::Prof,
-        Self::Top,
-        Self::Query,
-        Self::Login,
-        Self::Logout,
         Self::Completions,
         Self::Man,
         Self::Complete,
     ];
 
     pub fn from_subcommand(subcommand: &str) -> Option<Self> {
-        let command = if subcommand == "eval" { "repl" } else { subcommand };
-        Self::ALL.iter().copied().find(|tool| tool.subcommand() == command)
+        Self::ALL.iter().copied().find(|tool| tool.subcommand() == subcommand)
     }
 
     // Keep the static strings together for callers that need const access.
@@ -80,41 +55,6 @@ impl SiblingTool {
                 command: "prove", binary: "blaze-prove", package: "blaze-tool-prove",
                 build: "blaze build -p blaze-tool-prove",
                 fix: "Build the `blaze-prove` sibling binary for `blaze prove`",
-            },
-            Self::Repl => ToolSpec {
-                command: "repl", binary: "blaze-repl", package: "blaze-tool-repl",
-                build: "blaze build -p blaze-tool-repl",
-                fix: "Build the `blaze-repl` sibling binary for `blaze repl`",
-            },
-            Self::Mcp => ToolSpec {
-                command: "mcp", binary: "blaze-mcp", package: "blaze-tool-mcp",
-                build: "blaze build -p blaze-tool-mcp",
-                fix: "Build the `blaze-mcp` sibling binary for `blaze mcp`",
-            },
-            Self::Codemod => ToolSpec {
-                command: "codemod", binary: "blaze-codemod", package: "blaze-tool-codemod",
-                build: "blaze build -p blaze-tool-codemod",
-                fix: "Build the `blaze-codemod` sibling binary for `blaze codemod`",
-            },
-            Self::Deploy => ToolSpec {
-                command: "deploy", binary: "blaze-deploy", package: "blaze-tool-deploy",
-                build: "blaze build -p blaze-tool-deploy",
-                fix: "Build the `blaze-deploy` sibling binary for `blaze deploy`",
-            },
-            Self::Replay => ToolSpec {
-                command: "replay", binary: "blaze-replay", package: "blaze-tool-replay",
-                build: "blaze build -p blaze-tool-replay",
-                fix: "Build the `blaze-replay` sibling binary for `blaze replay`",
-            },
-            Self::Size => ToolSpec {
-                command: "size", binary: "blaze-size", package: "blaze-tool-size",
-                build: "blaze build -p blaze-tool-size",
-                fix: "Build the `blaze-size` sibling binary for `blaze size`",
-            },
-            Self::Inspect => ToolSpec {
-                command: "inspect", binary: "blaze-inspect", package: "blaze-tool-inspect",
-                build: "blaze build -p blaze-tool-inspect",
-                fix: "Build the `blaze-inspect` sibling binary for `blaze inspect`",
             },
             Self::Env => ToolSpec {
                 command: "env", binary: "blaze-env", package: "blaze-tool-env",
@@ -135,31 +75,6 @@ impl SiblingTool {
                 command: "update", binary: "blaze-update", package: "blaze-tool-env",
                 build: "blaze build -p blaze-tool-env --bin blaze-update",
                 fix: "Build the `blaze-update` sibling binary for `blaze update`",
-            },
-            Self::Prof => ToolSpec {
-                command: "prof", binary: "blaze-prof", package: "blaze-tool-prof",
-                build: "blaze build -p blaze-tool-prof",
-                fix: "Build the `blaze-prof` sibling binary for `blaze prof`",
-            },
-            Self::Top => ToolSpec {
-                command: "top", binary: "blaze-top", package: "blaze-tool-top",
-                build: "blaze build -p blaze-tool-top",
-                fix: "Build the `blaze-top` sibling binary for `blaze top`",
-            },
-            Self::Query => ToolSpec {
-                command: "query", binary: "blaze-query", package: "blaze-tool-query",
-                build: "blaze build -p blaze-tool-query --bin blaze-query",
-                fix: "Build the `blaze-query` sibling binary for `blaze query`",
-            },
-            Self::Login => ToolSpec {
-                command: "login", binary: "blaze-login", package: "blaze-tool-query",
-                build: "blaze build -p blaze-tool-query --bin blaze-login",
-                fix: "Build the `blaze-login` sibling binary for `blaze login`",
-            },
-            Self::Logout => ToolSpec {
-                command: "logout", binary: "blaze-logout", package: "blaze-tool-query",
-                build: "blaze build -p blaze-tool-query --bin blaze-logout",
-                fix: "Build the `blaze-logout` sibling binary for `blaze logout`",
             },
             Self::Completions => ToolSpec {
                 command: "completions", binary: "blaze-completions", package: "blaze-tool-shell",
@@ -521,23 +436,23 @@ mod tests {
     fn resolves_in_blaze_home_bin_when_missing_beside_exe() {
         let alloc = blaze_own::testing::heap().alloc();
         let Ok(resolved) = resolve_tool_with(
-            SiblingTool::Repl,
+            SiblingTool::Env,
             Some("/tmp/out/blaze"),
             Some("/custom/blaze-home"),
             Some("/Users/dev"),
             None,
             "",
-            |path| path == "/custom/blaze-home/bin/blaze-repl",
+            |path| path == "/custom/blaze-home/bin/blaze-env",
             alloc,
         ) else { panic!("should resolve in BLAZE_HOME/bin") };
-        assert!(resolved.as_str() == "/custom/blaze-home/bin/blaze-repl");
+        assert!(resolved.as_str() == "/custom/blaze-home/bin/blaze-env");
     }
 
     #[test]
     fn returns_typed_missing_tool_with_build_command_and_fix_box() {
         let alloc = blaze_own::testing::heap().alloc();
         let Err(err) = resolve_tool_with(
-            SiblingTool::Mcp,
+            SiblingTool::Prove,
             Some("/usr/local/bin/blaze"),
             None,
             Some("/Users/dev"),
@@ -547,17 +462,17 @@ mod tests {
             alloc,
         ) else { panic!("absent tool must return MissingTool") };
 
-        assert!(err.tool == SiblingTool::Mcp);
-        assert!(err.binary_name() == "blaze-mcp");
-        assert!(err.package_name() == "blaze-tool-mcp");
-        assert!(err.build_command() == "blaze build -p blaze-tool-mcp");
+        assert!(err.tool == SiblingTool::Prove);
+        assert!(err.binary_name() == "blaze-prove");
+        assert!(err.package_name() == "blaze-tool-prove");
+        assert!(err.build_command() == "blaze build -p blaze-tool-prove");
         assert!(err.searched.len() == 2);
-        assert!(err.searched.as_slice().first().is_some_and(|path| path.as_str() == "/usr/local/bin/blaze-mcp"));
-        assert!(err.searched.as_slice().get(1).is_some_and(|path| path.as_str() == "/Users/dev/.blaze/bin/blaze-mcp"));
+        assert!(err.searched.as_slice().first().is_some_and(|path| path.as_str() == "/usr/local/bin/blaze-prove"));
+        assert!(err.searched.as_slice().get(1).is_some_and(|path| path.as_str() == "/Users/dev/.blaze/bin/blaze-prove"));
 
         let rendered = render_missing_tool_fix_box(&err, Caps::LINES, alloc);
         assert!(
-            rendered.as_str().contains("blaze build -p blaze-tool-mcp"),
+            rendered.as_str().contains("blaze build -p blaze-tool-prove"),
             "FixBox must name exact build command:\n{}",
             rendered.as_str()
         );
@@ -646,7 +561,7 @@ mod tests {
     fn ordered_search_skips_empty_and_duplicate_path_entries() {
         let alloc = blaze_own::testing::heap().alloc();
         let Err(missing) = resolve_tool_with(
-            SiblingTool::Replay,
+            SiblingTool::Os,
             Some("/out/blaze"),
             Some("/custom"),
             Some("/ignored"),
@@ -656,10 +571,10 @@ mod tests {
             alloc,
         ) else { panic!("all candidates should be reported") };
         assert!(missing.searched.len() == 4);
-        assert!(missing.searched.as_slice().first().is_some_and(|path| path.as_str() == "/out/blaze-replay"));
-        assert!(missing.searched.as_slice().get(1).is_some_and(|path| path.as_str() == "/custom/bin/blaze-replay"));
-        assert!(missing.searched.as_slice().get(2).is_some_and(|path| path.as_str() == "/other/blaze-replay"));
-        assert!(missing.searched.as_slice().get(3).is_some_and(|path| path.as_str() == "/last/blaze-replay"));
+        assert!(missing.searched.as_slice().first().is_some_and(|path| path.as_str() == "/out/blaze-os"));
+        assert!(missing.searched.as_slice().get(1).is_some_and(|path| path.as_str() == "/custom/bin/blaze-os"));
+        assert!(missing.searched.as_slice().get(2).is_some_and(|path| path.as_str() == "/other/blaze-os"));
+        assert!(missing.searched.as_slice().get(3).is_some_and(|path| path.as_str() == "/last/blaze-os"));
         let message = format_scratch(alloc, format_args!("{missing}"));
         for path in missing.searched.as_slice() {
             assert!(message.as_str().contains(path.as_str()));
@@ -702,7 +617,6 @@ mod tests {
     #[test]
     fn all_registered_commands_round_trip_and_render_actionable_fixes() {
         let alloc = blaze_own::testing::heap().alloc();
-        assert!(SiblingTool::from_subcommand("eval") == Some(SiblingTool::Repl));
         assert!(SiblingTool::from_subcommand("unknown").is_none());
         for &tool in SiblingTool::ALL {
             assert!(SiblingTool::from_subcommand(tool.subcommand()) == Some(tool));

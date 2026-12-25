@@ -1123,12 +1123,12 @@ impl<'a> TokenStream<'a> {
             node_at = next;
         };
         let checkpoint = self.mark();
-        let mut pending = self;
+        let mut pending = StreamRollback { stream: self, checkpoint, committed: false };
         let mut parent = root;
         while let Some(mark) = marks.pop() {
-            parent = pending.context(CtxNode { parent, mark })?;
+            parent = pending.stream.context(CtxNode { parent, mark })?;
         }
-        let _ = pending;
+        pending.committed = true;
         Ok(parent)
     }
 
@@ -1140,10 +1140,10 @@ impl<'a> TokenStream<'a> {
     ) -> Result<(), StreamError> {
         let token = *from.tokens().get(at).ok_or(StreamError::TooLarge { table: Table::Tokens })?;
         let checkpoint = self.mark();
-        let mut pending = self;
-        let ctx = pending.import_ctx(from, token.ctx)?;
-        pending.push_whole(token.kind, from.whole_at(at), ctx)?;
-        let _ = pending;
+        let mut pending = StreamRollback { stream: self, checkpoint, committed: false };
+        let ctx = pending.stream.import_ctx(from, token.ctx)?;
+        pending.stream.push_whole(token.kind, from.whole_at(at), ctx)?;
+        pending.committed = true;
         Ok(())
     }
 
@@ -1302,6 +1302,20 @@ pub(crate) struct StreamMark {
     spelled: usize,
     text: usize,
     contexts: usize,
+}
+
+struct StreamRollback<'s, 'a> {
+    stream: &'s mut TokenStream<'a>,
+    checkpoint: StreamMark,
+    committed: bool,
+}
+
+impl Drop for StreamRollback<'_, '_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.stream.truncate(self.checkpoint);
+        }
+    }
 }
 
 /// An index of a table this crate keeps under `u32::MAX` entries ([`TokenStream::push`] refuses

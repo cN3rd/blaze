@@ -19,10 +19,11 @@ doctest = false
 # key and lookup (what a command that expands nothing asks).
 runtime = ["dep:blaze-unit-graph", "dep:blaze-format", "dep:blaze-id", "dep:blaze-base-tools", "dep:blaze-comptime", "dep:blaze-fact-shim"]
 # On-demand HTTPS fetch of the pinned clang toolchain archive (`clang_shelf.rs`).
-clang-fetch = ["dep:blaze-http"]
+clang-fetch = ["dep:ureq"]
 default = ["runtime", "clang-fetch"]
 
 [dependencies]
+ureq = { workspace = true, optional = true }
 # The expansion records' files through the effect layer (`record::OnDir`).
 blaze-std = { path = "../blaze-std", default-features = false }
 # `jobserver.rs`: its named lock (`blaze_core::lock`, taken with a bound where no `Cx` is
@@ -52,7 +53,7 @@ blaze-id = { workspace = true, optional = true }
 # The record with its reads: base key, read-lists, answers.
 blaze-record.workspace = true
 # The module record's key, as the bootstrap builder computes it.
-blaze-sha256.workspace = true
+sha2.workspace = true
 # Digests and keys as file names and text (records, the file area, shelf folders). Already below
 # blaze-std; no new crate is built.
 blaze-hex.workspace = true
@@ -84,7 +85,6 @@ blaze-sys.workspace = true
 # Canonical `.blaze/` home and checkout paths (`blaze_paths`).
 blaze-paths.workspace = true
 # `clang_shelf.rs`: on-demand HTTPS fetch of the pinned C toolchain archive, streamed (D69).
-blaze-http = { workspace = true, optional = true }
 
 [dev-dependencies]
 # `blaze_own::testing::heap()`: a test's root allocator (D102).

@@ -54,6 +54,9 @@ pub trait FetchIo {
     /// past `most` bytes is not read ([`crate::NetFailure::TooBig`]); an answer that has not come
     /// by `deadline_ns` may be dropped (the machine fails it at that time on its own).
     fn send(&mut self, ask: Ask, method: Method, url: &str, headers: &[(&str, &str)], body: &[u8], most: u64, deadline_ns: u64);
+    /// Fetches `commit` of `repo` with the `git` CLI and answers [`Machine::answered`] with the
+    /// tar `git archive <commit>` writes (at most `most` bytes), as `send` answers a request.
+    fn git(&mut self, ask: Ask, repo: &str, commit: crate::Oid, most: u64, deadline_ns: u64);
     /// The next answer, or [`Woke::Due`] once `until_ns` has passed (`None`: no time is due,
     /// so it waits for an answer or the caller alone, and should hold a bound of its own).
     fn wait(&mut self, until_ns: Option<u64>) -> Woke<'_>;
@@ -116,6 +119,9 @@ pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_, '_, '_>, io: &mut I, 
                     Reserved::Abandoned => {}
                     Reserved::Unkept(failure) => machine.stored(unit, Err(failure)),
                 }
+            }
+            Effect::Git { ask, repo, commit, most, deadline_ns } => {
+                io.git(ask, repo.as_str(), commit, most, deadline_ns);
             }
             Effect::Http { ask, method, url, headers, authorization, body, most, deadline_ns, https_only, .. } => {
                 if https_only {

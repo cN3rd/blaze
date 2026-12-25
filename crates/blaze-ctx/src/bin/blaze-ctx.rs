@@ -573,7 +573,7 @@ impl Run<'_> {
             let rel = Path::new(raw_path.as_str()).map_err(CtxError::AnchorPath)?;
             if self.is_file(&rel)? {
                 let bytes = self.read(frame, &rel)?;
-                let digest = blaze_sha256::digest(bytes.as_slice());
+                let digest = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes.as_slice()));
                 anchor_sha256.push((raw_path, digest));
             }
         }

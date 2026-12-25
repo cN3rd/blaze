@@ -1,10 +1,11 @@
 use std::alloc::Global;
+use base64::Engine as _;
 
 use super::{Roots, pem};
 
 /// `der` as a PEM certificate block, its base64 cut at 64 columns.
 fn block(der: &[u8]) -> String {
-    let text = blaze_base64::STANDARD.encode(der);
+    let text = base64::engine::general_purpose::STANDARD.encode(der);
     let mut out = String::from("-----BEGIN CERTIFICATE-----\n");
     for line in text.as_bytes().chunks(64) {
         out.push_str(crate::ok(core::str::from_utf8(line)));
@@ -43,7 +44,7 @@ fn a_broken_block_is_refused_where_it_starts() {
     let bad = format!("{good}-----BEGIN CERTIFICATE-----\nA*ID\n-----END CERTIFICATE-----\n");
     let err = pem::certificates(bad.as_bytes(), &mut roots, Global).unwrap_err();
     assert_eq!(err.at, good.len());
-    assert!(matches!(err.why, pem::PemWhy::Base64(_)), "{err:?}");
+    assert!(matches!(&err.why, pem::PemWhy::Base64(_)), "{err:?}");
 }
 
 /// This Mac's store gives roots, and it is read only when asked: the roots one call makes

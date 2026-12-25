@@ -185,19 +185,6 @@ pub(crate) fn run<'h>(
     .map_err(move |error| CliError::OwnProcess(blaze_own::Box::new_in(error, heap.alloc())))
 }
 
-/// Detects whether `root` is a remote GitHub checkout prepared by `remote_checkout.rs` (marked
-/// by [`crate::remote_checkout::COMPLETE_SENTINEL`]) so untrusted remote runs default fail-closed
-/// to `__BLAZE_GRANTS=1:` (deny-all) unless grants are explicitly passed.
-fn is_remote_checkout(cx: &Cx, root: &Dir<ReadWrite>) -> Result<bool, CliError> {
-    let sentinel = Path::new(crate::remote_checkout::COMPLETE_SENTINEL)?;
-    match root.stat(cx, &sentinel) {
-        Ok(Some(meta)) => Ok(!meta.dir),
-        Ok(None) => Ok(false),
-        Err(error) if matches!(error.kind, bstd::fs::FsKind::NotFound | bstd::fs::FsKind::NotADirectory) => Ok(false),
-        Err(error) => Err(CliError::Fs(error)),
-    }
-}
-
 /// Encodes the child process's `__BLAZE_GRANTS` wire string from parsed CLI `flags` via
 /// [`crate::host_grants::build_grant_spec`]:
 /// - Returns `Ok(Some(wire))` whenever any `--grants` policy or capability `--grant` shorthand was
@@ -227,9 +214,7 @@ pub(crate) fn encode_launch_grants_wire_for<'a>(
     launch: &Launch<'_>,
     alloc: blaze_own::Alloc<'a>,
 ) -> Result<Option<String>, CliError> {
-    // PACK-backed checkouts have no on-disk sentinel. Test keys and launches share this decision.
-    let remote = is_remote || is_remote_checkout(cx, root)?;
-    encode_launch_grants_wire_parts(launch.grants, launch.grants_specs, launch.raw_grants, remote, alloc)
+    encode_launch_grants_wire_parts(launch.grants, launch.grants_specs, launch.raw_grants, is_remote, alloc)
 }
 
 /// Builds the `__BLAZE_GRANTS` wire string from `Launch`'s grant slices and `is_remote_checkout`
@@ -335,7 +320,7 @@ pub fn dev_panic(cx: &Cx, root: &Dir<ReadWrite>, frame: &Frame) -> Result<blaze_
 
 #[cfg(test)]
 mod tests {
-    use super::{Path, encode_launch_grants_wire_parts, is_remote_checkout};
+    use super::encode_launch_grants_wire_parts;
 
     #[test]
     fn encode_grants_wire_fails_closed_on_remote_checkout_and_encodes_capabilities() {
@@ -372,18 +357,4 @@ mod tests {
         assert!(json_and_bare.as_str().contains("time"), "got: {}", json_and_bare.as_str());
     }
 
-    #[test]
-    fn is_remote_checkout_detects_complete_sentinel() {
-        use bstd::fs::{Content, Durable};
-        use bstd::io::{Io, Limits, SimWorld};
-
-        let io = Io::simulated(SimWorld::new(29, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let fs = io.need_fs().expect("fs");
-        let root = fs.root();
-        assert!(!is_remote_checkout(&cx, &root).expect("local dir"));
-        root.publish(&cx, &Path::new(crate::remote_checkout::COMPLETE_SENTINEL).expect("path"), Content::bytes(b""), Durable::No)
-            .expect("write sentinel");
-        assert!(is_remote_checkout(&cx, &root).expect("remote dir"));
-    }
 }

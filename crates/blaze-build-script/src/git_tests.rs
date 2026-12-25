@@ -6,7 +6,7 @@
 use crate::tests::Required;
 use std::collections::BTreeMap;
 
-use blaze_git_fetch::{DeltaWhy, Kind, Oid, PackWhy, oid_of, store::StoreWhy};
+use crate::git_store::{DeltaWhy, Kind, Oid, PackWhy, oid_of, store::StoreWhy};
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use crate::guarded::GuardedString;
@@ -218,7 +218,7 @@ impl Pack {
     }
     fn finish(mut self) -> (std::vec::Vec<u8>, [u8; 20]) {
         self.bytes[8..12].copy_from_slice(&self.count.to_be_bytes());
-        let sum = blaze_sha1::digest(&self.bytes);
+        let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(&self.bytes));
         self.bytes.extend_from_slice(&sum);
         (self.bytes, sum)
     }
@@ -250,7 +250,7 @@ fn idx(entries: &[(Oid, u64)], large: bool, pack_sum: [u8; 20]) -> std::vec::Vec
         }
     }
     out.extend_from_slice(&pack_sum);
-    let sum = blaze_sha1::digest(&out);
+    let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(&out));
     out.extend_from_slice(&sum);
     out
 }
@@ -626,7 +626,7 @@ fn hostile_an_offset_past_the_packs_end() {
     let small = 8 + 1024 + ids.len() * 24;
     bytes[small..small + 4].copy_from_slice(&0x8000_0005u32.to_be_bytes());
     let trailer = bytes.len() - 20;
-    let checksum = blaze_sha1::digest(&bytes[..trailer]);
+    let checksum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(&bytes[..trailer]));
     bytes[trailer..].copy_from_slice(&checksum);
     install(&mut mem, &pack, &bytes, sum);
     assert!(matches!(refused_why(read(&mut mem, &ids[0].0)), (StoreFile::Idx(_), StoreWhy::IdxOffset { .. })));
@@ -768,7 +768,7 @@ fn index(version: u32, entries: &[(&str, &[u8], i64)]) -> std::vec::Vec<u8> {
     out.extend_from_slice(b"TREE");
     out.extend_from_slice(&u32::try_from(tree.len()).required("Git fixture u32").to_be_bytes());
     out.extend(tree);
-    let sum = blaze_sha1::digest(&out);
+    let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(&out));
     out.extend_from_slice(&sum);
     out
 }
@@ -801,7 +801,7 @@ fn write_index(mem: &mut Mem, version: u32, entries: &[(&str, &[u8], i64)], at_t
         previous = path;
     }
     let end = bytes.len() - 20;
-    let sum = blaze_sha1::digest(&bytes[..end]);
+    let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(&bytes[..end]));
     bytes[end..].copy_from_slice(&sum);
     mem.put_at(".git/index", &bytes, at_time);
 }
@@ -902,7 +902,7 @@ fn gitlink_replacements_and_child_changes_cannot_answer_clean() {
     let mut bytes = index(2, &[("Dep", b"", 1000)]);
     bytes[36..40].copy_from_slice(&0o160000u32.to_be_bytes());
     let end = bytes.len() - 20;
-    let sum = blaze_sha1::digest(&bytes[..end]);
+    let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(&bytes[..end]));
     bytes[end..].copy_from_slice(&sum);
     mem.put(".git/index", &bytes);
     let alloc = Alloc::global();

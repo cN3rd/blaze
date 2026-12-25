@@ -2084,7 +2084,7 @@ mod renew_tests {
         let erased = blaze_own::Erased::new(cx.frame());
         let err = io.need_err().expect("stderr");
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 48 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock").clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock").clone(), &err, erased.handle()).expect("command store");
         let root = "engine-dependency-heads.race";
         let table = RequestTable::of(
             &mut store,
@@ -2132,7 +2132,7 @@ mod renew_tests {
         let clock = io.need_clock().expect("clock");
         let err = io.need_err().expect("stderr");
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 47 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, None, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
         let root = "engine-dependency-heads.test";
 
         // Seed 500 committed dependency head records under `root`.

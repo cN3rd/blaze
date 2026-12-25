@@ -857,7 +857,7 @@ impl<'a> ZirView<'a> {
         }
         let mut lines = self.line_starts.iter().copied();
         if lines.next() != Some(0) { return Err(bad("line table")); }
-        blaze_memchr::simd::try_for_each_newline(source.as_bytes(), |newline| {
+        blaze_lex::simd::try_for_each_newline(source.as_bytes(), |newline| {
             if lines.next().map(wide) != Some(newline + 1) { return Err(bad("line table")); }
             Ok(())
         })?;

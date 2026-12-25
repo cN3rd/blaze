@@ -280,7 +280,13 @@ fn the_wide_path_off_refuses_by_name() {
         ),
     ];
     let previous = WIDE_OFF.with(|off| off.replace(true));
-    let _restore = previous;
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            WIDE_OFF.with(|off| off.set(self.0));
+        }
+    }
+    let _restore = Restore(previous);
     for (op, func) in funcs.iter() {
         for lse in [true, false] {
             let got = emitted_for(func.view(), &[], isa(lse)).map(|_| ());

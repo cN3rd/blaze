@@ -893,20 +893,9 @@ fn parse_warm_toolchain_args<'a>(args: &'a bstd::args::Args) -> Result<WarmToolc
                 at += 1;
                 flags.power = crate::parse_power(raw)?;
             }
-            ("origin", None) => {
-                let raw = args.get(at).ok_or_else(|| CliError::Usage(WARM_TOOLCHAIN_USAGE))?;
-                at += 1;
-                flags.origin = Some(raw);
-            }
-            ("origin-key", None) => {
-                let raw = args.get(at).ok_or_else(|| CliError::Usage(WARM_TOOLCHAIN_USAGE))?;
-                at += 1;
-                flags.origin_key = Some(raw);
-            }
             (_, Some(_) | None) => return Err(CliError::Usage(WARM_TOOLCHAIN_USAGE)),
         }
     }
-    flags.validate_offline_origin()?;
     let target = flags.target_triple()?;
     Ok(WarmToolchainParsed::Run { flags, fresh, target })
 }
@@ -980,7 +969,7 @@ pub(crate) fn warm_toolchain(
         Some(root) => root.format_subpath(rel_ws, &request),
         None => blaze_own::text::format(&request, core::format_args!("{}/{rel_ws}", blaze_paths::ROOT)),
     };
-    let located = crate::run_package::Located { root: ws_dir, at: work::held_str(abs_at.as_str(), &request), member: "", manifest: None, source_tree: None };
+    let located = crate::run_package::Located { root: ws_dir, at: work::held_str(abs_at.as_str(), &request), member: "", manifest: None };
     edge_at(cx, fs, env, net, host, out, err, phases, heap, &flags, None, Some(located), &request, |edge, phases| {
         let Edge { cx, root, opts, mut shown, err, frame, lazy_sdk, unsafe_policy, .. } = edge;
         configure_warm_toolchain_shown(&mut shown);
@@ -991,17 +980,7 @@ pub(crate) fn warm_toolchain(
             cx, fs, host, rng, place.home_root(), place.max_store_bytes, root, place.checkout, phases.clock(), err, heap,
         )?;
         phases.mark_cx(cx, "store open", frame);
-        // A certified probe only renews the toolchain lease. Even --fresh must
-        // repair a broken index before the save unions it with newly made keys.
-        let rebuild = match crate::sysroot_stream::prepare_warm_toolchain(&opened.lent, toolchain, target, cx, err, heap) {
-            Ok(rebuild) => rebuild,
-            Err(error) => {
-                drop(opened.lent);
-                opened.home.release_session_lease(cx);
-                return Err(error);
-            }
-        };
-        check_opts.fresh = fresh || rebuild;
+        check_opts.fresh = fresh;
         let mut reused = Some(opened);
         let checked = match check_live(
             cx, fs, host, rng, Some(args), net, root, check_opts, unsafe_policy, &mut shown, phases, out, err,
@@ -1019,18 +998,7 @@ pub(crate) fn warm_toolchain(
         let Some(opened) = reused else {
             return Err(CliError::Text { what: "warm-toolchain check did not return its committed store" });
         };
-        let verified = if checked.status == Status::OK {
-            crate::sysroot_stream::verify_warm_toolchain(&opened.lent, toolchain, target, heap)
-        } else {
-            Ok(())
-        };
-        if let Err(cleanup) = crate::store::after_answer_printed(cx, opened.lent, &opened.home, false, phases.clock(), err) {
-            if let Err(error) = verified {
-                bstd::error::ignored(error, Ignore::AfterFailure);
-            }
-            return Err(cleanup);
-        }
-        verified?;
+        crate::store::after_answer_printed(cx, opened.lent, &opened.home, false, phases.clock(), err)?;
         crate::check_cancelled()?;
         let tc_hex = toolchain.hex();
         let line = format_warm_toolchain_line(
@@ -1570,20 +1538,6 @@ fn edge_at<'l, R>(
     then: impl for<'f> FnOnce(Edge<'f>, &mut Phases) -> Result<R, CliError>,
 ) -> Result<R, CliError> {
     let var = |name: &str| -> Result<Option<&str>, CliError> { crate::env_var(env, name) };
-    // The named origin, opened as `check-old` opens it (main.rs): a miss is read from it.
-    // Declared before `shown`: the request's options and what it prints share one lifetime
-    // (`checking` takes `&mut Shown<'f>`), so the origin must outlive the printer's state.
-    let origin = crate::store::NamedOrigin::of(cx, fs, net, flags.origin, flags.origin_key, heap)?;
-    // Overlap opted-in Remote CAS Ribbon and seed prefetch with workspace discovery.
-    crate::store::remote_cas_client::with_remote_cas_session(
-        cx,
-        fs,
-        env,
-        flags.remote_cache,
-        flags.offline || cx.is_simulated(),
-        frame,
-        heap,
-        |remote_cas| {
     // The open checkout's parts, each a phase (rule 17): its 22 ms on tempo (score-c1725wave42)
     // was one phase until 2026-11-20. Its floor is a few opens: one manifest read and the
     // pointer. `locate` reads one manifest where the start folder's has `[workspace]`, else the
@@ -1613,33 +1567,11 @@ fn edge_at<'l, R>(
         heap,
         frame,
     );
-    // Remote GitHub repo (`github:owner/repo[@rev]` / `https://github.com/owner/repo[@rev]`),
-    // single-file `.rs` script (`blaze run script.rs`, `blaze check script.rs`, `blaze test script.rs`),
+    // A single-file `.rs` script (`blaze run script.rs`, `blaze check script.rs`, `blaze test script.rs`),
     // or a directory/workspace checkout walking up to its workspace root (run_package.rs `locate`, R3).
     let (located, is_remote) = match located_override {
         Some(located) => (located, false),
         None => match flags.dir {
-            Some(raw) if why.is_none() && blaze_fetch::remote_spec::is_any_remote_spec(raw) => {
-                let located = crate::remote_checkout::prepare(
-                    cx,
-                    fs,
-                    user_home_dir,
-                    var("SSL_CERT_FILE")?,
-                    var("SSL_CERT_DIR")?,
-                    var(crate::remote_checkout::BLAZE_CRATES_INDEX_URL_VAR)?,
-                    crate::remote_checkout::GitRequest {
-                        commit: flags.github_commit,
-                        offline: flags.offline,
-                        refresh: flags.refresh_github,
-                        now: phases.clock().wall().as_ns(),
-                    },
-                    raw,
-                    err,
-                    heap,
-                    frame,
-                )?;
-                (located, true)
-            }
             Some(raw) if why.is_none() && crate::single_file::is_script_arg(raw) => {
                 (crate::single_file::prepare(cx, fs, home_root, raw, frame)?, false)
             }
@@ -1669,9 +1601,7 @@ fn edge_at<'l, R>(
     phases.mark_cx(cx, "open checkout: the workspace's root (run_package.rs `locate`: one manifest at a `[workspace]` root, else the layout whole)", frame);
     let (checkout_at, member): (&str, &str) = (located.at, located.member);
     let root = located.root;
-    let active_source_tree = located.source_tree.unwrap_or_else(|| {
-        std::sync::Arc::new(crate::source_tree::SourceTree::open_local(&root, heap))
-    });
+    let active_source_tree = std::sync::Arc::new(crate::source_tree::SourceTree::open_local(&root, heap));
     let _source_tree_guard = crate::source_tree::ActiveSourceTreeGuard::enter(Some(active_source_tree));
     let worker_lease = crate::acquire_swarm_workers(cx, fs, flags, host, env, home_root)?;
     let workers = worker_lease.workers;
@@ -1826,8 +1756,6 @@ fn edge_at<'l, R>(
         scope_reads: crate::engine_scope_reads::ScopeReadsAs::DEFAULT,
         unreadable: None,
         body_locals: blaze_ladder::front2::tables::seeds::BodyLocals::Lowered,
-        origin: origin.as_ref(),
-        remote_cas,
         names_oracle: flags.names_oracle,
         reflect_patches: flags.reflect_patches(),
         driver: flags.driver,
@@ -1840,8 +1768,6 @@ fn edge_at<'l, R>(
         root: &root, opts: &opts, shown, err, caps, view, shown_root: shown_root.as_str(), frame, place, lazy_sdk, tools, workers, producers: &producers, member, is_remote, unsafe_policy,
     };
     then(edge, phases)
-        },
-    )
 }
 
 /// The one `edge` for `check_command`, `engine_start`, `build`, and `ci_command`!
@@ -3876,7 +3802,7 @@ pub(crate) fn open_pinned_standing<R>(
     )?;
     phases.mark_cx(cx, "pinned_store_open", frame);
     let erased = blaze_own::Erased::new(frame);
-    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, None, phases.clock().clone(), err, erased.handle())?;
+    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), err, erased.handle())?;
     let request_mem = crate::engine_phase_mem::RequestMem::new()?;
     let alloc = request_mem.shared();
     let stood_root = match crate::engine_answer::open_root(cx, &mut store, blaze_drive::Key(cert), alloc)? {
@@ -5108,7 +5034,7 @@ fn check_and_open<R>(
             }
             let opened = reused_store.as_ref().ok_or_else(|| CliError::Text { what: "the command lost its open store" })?;
             let erased = blaze_own::Erased::new(frame);
-            let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, None, phases.clock().clone(), err, erased.handle())?;
+            let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), err, erased.handle())?;
             let request_mem = crate::engine_phase_mem::RequestMem::new()?;
             let alloc = request_mem.shared();
             let answer_root = if checked.used_whole_root {
@@ -5494,13 +5420,6 @@ pub(crate) struct Opts<'f> {
     /// What may ask the check for its status or stop it (engine_status.rs): the command's
     /// signals and `--status-every`; a test's plant; `Asking::NONE` in the other tests.
     pub(crate) status: crate::engine_status::Asking<'f>,
-    /// The named origin a miss is read from (`--origin <folder or http base> --origin-key
-    /// <hex>`, store.rs `NamedOrigin`), as `check-old` opens its store; `None`: the home alone.
-    pub(crate) origin: Option<&'f crate::store::NamedOrigin>,
-    /// Live streaming Remote CAS session (`--remote-cache` / `BLAZE_REMOTE_CACHE`), wiring boot
-    /// seed/Bloom prefetch, Bloom-filtered 1-RTT pull hydration, and green-build OIDC delta push
-    /// + branch seed emission.
-    pub(crate) remote_cas: Option<crate::store::remote_cas_client::RemoteCasRef<'f>>,
     /// `--names-oracle` (engine_names.rs `NamesOracle`, D158 step 1): every crate's names
     /// decided twice and compared, answered in full (as `fresh`) so every crate is entered; a
     /// disagreement fails the command. The command's default is `Off`.
@@ -6576,7 +6495,7 @@ fn checking<'f, 's: 'f>(
 ) -> Result<BoxedChecked, CliError> {
     #[cfg(test)]
     stack_probe::at("checking");
-    let &Opts { tools, producers, workers, toolchain, heap, place, fresh, heads_from, head_units, head_jobs, head_sources, frame, scope_reads, unreadable: planted_unreadable, body_locals, status: _, origin, remote_cas, names_oracle, reflect_patches, driver, ready_plant, scope: check_scope, skip_lints } = opts;
+    let &Opts { tools, producers, workers, toolchain, heap, place, fresh, heads_from, head_units, head_jobs, head_sources, frame, scope_reads, unreadable: planted_unreadable, body_locals, status: _, names_oracle, reflect_patches, driver, ready_plant, scope: check_scope, skip_lints } = opts;
     // The oracle compares every crate's names, so every crate is entered: no stored answer read.
     let fresh = fresh || recovery == StoredRecovery::Fresh || names_oracle.on();
     let erased = blaze_own::Erased::new(frame);
@@ -6589,13 +6508,7 @@ fn checking<'f, 's: 'f>(
             false,
         ),
     };
-    crate::store::take::before_first_phase(cx, args, fs, net, &mut opened, host, rng, toolchain, phases, err, heap)?;
-    if let Some(remote_cas) = remote_cas {
-        remote_cas.before_plan(cx, fs, &opened.lent, frame)?;
-        phases.mark_cx(cx, "remote CAS boot seed & bloom", frame);
-    }
-    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, origin, phases.clock().clone(), err, erased.handle())?;
-    store.set_remote_cas(remote_cas);
+    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), err, erased.handle())?;
     if !store_reused {
         phases.mark_cx(cx, "store open", frame);
     }
@@ -7114,7 +7027,7 @@ fn checking<'f, 's: 'f>(
                 let ignore = if adopted.is_some() { CheckoutIgnore::Ensure } else { CheckoutIgnore::AlreadyPresent };
                 return certificate_checked(
                     cx, root, stood, sweep_counts, &journal_counts, phases, heap, frame, used_whole, ignore,
-                    opened, reuse_store, teardown, remote_cas, err,
+                    opened, reuse_store, teardown, err,
                     #[cfg(test)]
                     (store_segments, store_mapped_all),
                 );
@@ -7202,7 +7115,7 @@ fn checking<'f, 's: 'f>(
                             drop(store);
                             return certificate_checked(
                                 cx, root, stood, whole_sweep_counts, &whole_journal_counts, phases, heap, frame,
-                                true, CheckoutIgnore::AlreadyPresent, opened, reuse_store, teardown, remote_cas, err,
+                                true, CheckoutIgnore::AlreadyPresent, opened, reuse_store, teardown, err,
                                 #[cfg(test)]
                                 (store_segments, store_mapped_all),
                             );
@@ -7694,7 +7607,6 @@ fn checking<'f, 's: 'f>(
         })?;
         match attempt {
             Ok(preflight) => {
-                prepare_standing_native_inputs(cx, root, &preflight.rows, frame)?;
                 // Decided: the ready driver runs. Only now is the store told the stored crate
                 // list's public and toolchain crates (where this request's puts are kept).
                 if let Some(world) = preflight.names.as_ref().and_then(|stage| stage.names.as_ref()) {
@@ -9419,11 +9331,6 @@ fn checking<'f, 's: 'f>(
         drop(store);
         #[cfg(not(test))]
         let store_mapped_all = false;
-        if status == Status::OK && tally.failures == 0 && shown.counts.failures == 0 {
-            if let Some(remote_cas) = remote_cas {
-                remote_cas.finish_green(cx, opened.home.dir(), &opened.lent, opened.lent.wall_ns() / 1_000_000)?;
-            }
-        }
         Ok(blaze_own::Box::new_in((finished.causes, report, request_gen, saved, stored_keys, (task_pages_read, header_pages_read, pages_read), (tally, status, oracle), accounts, (macro_modules, reflect_patch_stats), (heap_engine, heap_lines_made, heap_printed, heap_stored), driver_line, signatures_entered, audited, store_mapped_all), heap.alloc()))
     })?;
     // The whole cleanup line: this profile is written after the commit (store.rs).
@@ -10315,15 +10222,9 @@ fn certificate_checked(
     opened: crate::store::Opened,
     reuse_store: Option<&mut Option<crate::store::Opened>>,
     teardown: crate::store::StoreTeardown,
-    remote_cas: Option<crate::store::remote_cas_client::RemoteCasRef<'_>>,
     err: &Out,
     #[cfg(test)] (store_segments, store_mapped_all): ((u32, u32), bool),
 ) -> Result<BoxedChecked, CliError> {
-    if status == Status::OK && failures == 0 {
-        if let Some(remote_cas) = remote_cas {
-            remote_cas.finish_green(cx, opened.home.dir(), &opened.lent, opened.lent.wall_ns() / 1_000_000)?;
-        }
-    }
     let cleanup = finish_store_for_check(cx, opened, reuse_store, teardown, Some(renewals), phases.clock(), err)?;
     phases.mark_cx(cx, "store committed", frame);
     let tail = tally.tail.line(tally.listed, frame);
@@ -12987,16 +12888,6 @@ where
     let (cx, alloc, frame) = (rq.cx, rq.alloc, rq.frame);
     let env = rq.env;
     let clock = &env.clock;
-    if store.has_remote_cas()
-        && !entered.is_empty()
-        && matches!(phase.stage, Stage::Units | Stage::Outlines)
-    {
-        let mut prefetch_keys: GuardedVec<blaze_drive::Key> = GuardedVec::with_capacity_in(entered.len(), frame.arena().alloc());
-        for task in entered.iter() {
-            prefetch_keys.push(task.key);
-        }
-        crate::store::Store::prefetch(store, cx, prefetch_keys.as_slice())?;
-    }
     match (mixed, phase.stage) {
         (Some(first), _) => {
             let stage = rq.names.as_mut().ok_or(EngineCheckError::MissingEntry { task: first.planned.name, table: Table::NamesWorld, key: first.planned.name })?;
@@ -16375,24 +16266,6 @@ fn manifest_dir_for<'a>(manifest_dirs: &[&'a str], rel_root: &str) -> Option<&'a
     manifest_dirs.first().copied().filter(|dir| dir.is_empty())
 }
 
-/// The ready driver and standing graph both skip layout. A stored graph can
-/// outlive its physical inputs, so restore them from the verified PACK before
-/// dispatching jobs. MacroFile covers scripts, MacroFiles whole path packages.
-fn prepare_standing_native_inputs(
-    cx: &Cx, root: &Dir<ReadWrite>, rows: &Rows<'_>, frame: &Frame,
-) -> Result<(), CliError> {
-    if let Some(tree) = crate::source_tree::active_source_tree() {
-        if !tree.has_disk_backing()
-            && rows.rows.iter().any(|leaf| {
-                matches!(leaf.kind, sweep::LeafKind::MacroFile | sweep::LeafKind::MacroFiles) && !leaf.absent()
-            })
-        {
-            tree.prepare_native_inputs(cx, root, frame)?;
-        }
-    }
-    Ok(())
-}
-
 fn can_read_units(env: &FetchEnv<'_>, stored: &crate::engine_answer::Stored<'_>) -> bool {
     #[cfg(test)]
     if crate::engine_units::PLAN_PLANT.with(core::cell::Cell::get) != crate::engine_units::PlanPlant::Built {
@@ -16745,8 +16618,6 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
     let Some(discovered) = publish_standing_units(
         &cx, store, records, graph_row, view, sections.list, maker, stored.root.units.len(), env, frame,
     ) else { return Ok(None) };
-    // Include post-graph path dependencies, which are absent from standing_rows.
-    prepare_standing_native_inputs(&cx, root, &followed.now, frame)?;
     Ok(Some(StandingUnitsReadBack {
         discovered,
         rows: standing_rows,
@@ -18940,7 +18811,7 @@ mod ready_notes_tests {
         let erased = blaze_own::Erased::new(frame);
         let err = io.need_err().expect("stderr");
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 43 }, heap.alloc()).expect("store");
-        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, None, io.need_clock().expect("clock"), &err, erased.handle()).expect("command store");
+        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, erased.handle()).expect("command store");
 
         let units = Name::units();
         let id = ContentId::of("units", b"standing");
@@ -19224,8 +19095,6 @@ mod r4_tests {
             unreadable: None,
             body_locals: blaze_ladder::front2::tables::seeds::BodyLocals::Lowered,
             status: crate::engine_status::Asking::NONE,
-            origin: None,
-            remote_cas: None,
             names_oracle: crate::engine_names::NamesOracle::Off,
             reflect_patches: blaze_proc_macro::hook::ComptimePatch::On,
             driver,
@@ -20835,7 +20704,7 @@ mod scope_index_tests {
         }
 
         let archive = b"warm-toolchain-test-archive";
-        let sha_of = |b: &[u8]| std::format!("{}", blaze_hex::Hex(&blaze_sha256::digest(b)));
+        let sha_of = |b: &[u8]| std::format!("{}", blaze_hex::Hex(&<sha2::Sha256 as sha2::Digest>::digest(b)));
         let table = std::format!(
             r#"{{
   "version": "23.1.4",

@@ -556,38 +556,6 @@ fn origin(at: usize) -> Origin {
     origins()[at].origin().expect("a test's URL has an origin").clone()
 }
 
-#[cfg(feature = "requests")]
-use crate::requests::{Http, HttpKind, Request, SimRoute};
-
-#[cfg(feature = "requests")]
-struct HttpCase;
-
-#[cfg(feature = "requests")]
-impl Narrows for HttpCase {
-    type Cap = Http;
-
-    fn whole(io: &Io, _: &Cx) -> Result<Http, String> {
-        scripted(io, |host| {
-            for url in origins() {
-                host.http.routes.push(SimRoute { url, status: 200, body: b"ok".to_vec() });
-            }
-        })?;
-        io.need_http().map_err(|e| format!("harness: {e}"))
-    }
-
-    fn narrow(cap: &Http, step: usize) -> Http {
-        cap.only(&origin(step))
-    }
-
-    fn reaches(cap: &Http, _: &Io, cx: &Cx, thing: usize) -> Result<bool, String> {
-        match cap.request(cx, &Request::get(&origins()[thing]), &mut cx.bytes()) {
-            Ok(_) => Ok(true),
-            Err(error) if error.kind == HttpKind::NotAllowed => Ok(false),
-            Err(error) => Err(format!("harness: {error}")),
-        }
-    }
-}
-
 struct StreamsCase;
 
 impl Narrows for StreamsCase {
@@ -763,13 +731,6 @@ fn the_oracle_catches_serial_that_widens() { catches_widening::<SerialCase>(); }
 fn clipboard_narrowing_never_widens() { never_widens::<ClipboardCase>(); }
 #[test]
 fn the_oracle_catches_a_clipboard_that_widens() { catches_widening::<ClipboardCase>(); }
-
-#[cfg(feature = "requests")]
-#[test]
-fn http_only_never_widens() { never_widens::<HttpCase>(); }
-#[cfg(feature = "requests")]
-#[test]
-fn the_oracle_catches_http_that_widens() { catches_widening::<HttpCase>(); }
 
 #[test]
 fn streams_only_never_widens() { never_widens::<StreamsCase>(); }

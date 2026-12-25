@@ -18,9 +18,9 @@ use std::{ffi::CStr, mem, os::fd::OwnedFd};
 
 use blaze_mem::{Handle, MemError, Slab, Tag as MemTag};
 
-use blaze_own::{AllocFailure, LenIdx as _, cap};
+use blaze_own::{AllocFailure, LenIdx as _};
 
-use crate::{FileName, Tag, region_alloc::RegionAlloc};
+use crate::{FileName, Tag, region_alloc::RegionVec};
 
 /// What a request is, the `u8` tag its [`Hot::kind`] dispatches on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -264,27 +264,16 @@ pub(super) type Id = Handle<Hot>;
 /// they are until the request ends.
 pub(super) struct Ops {
     hot: Slab<Hot>,
-    bufs: cap::VecIdx<Vec<u8>, usize>,
-    buf_alloc: RegionAlloc,
-    cold: cap::VecIdx<Cold, usize>,
-    cold_alloc: RegionAlloc,
-}
-
-impl Drop for Ops {
-    fn drop(&mut self) {
-        self.buf_alloc.release(&mut self.bufs);
-        self.cold_alloc.release(&mut self.cold);
-    }
+    bufs: RegionVec<Vec<u8>>,
+    cold: RegionVec<Cold>,
 }
 
 impl Ops {
     pub(super) fn new(max: u32) -> Result<Ops, MemError> {
         Ok(Ops {
             hot: Slab::new(max, MemTag::Io)?,
-            buf_alloc: RegionAlloc::for_array::<Vec<u8>>(max.to_usize(), MemTag::Io)?,
-            cold_alloc: RegionAlloc::for_array::<Cold>(max.to_usize(), MemTag::Io)?,
-            bufs: cap::VecIdx::new(),
-            cold: cap::VecIdx::new(),
+            bufs: RegionVec::for_array(max.to_usize(), MemTag::Io)?,
+            cold: RegionVec::for_array(max.to_usize(), MemTag::Io)?,
         })
     }
 
@@ -296,8 +285,8 @@ impl Ops {
             *bytes = buf;
             *record = cold;
         } else {
-            self.buf_alloc.push_or_fail(&mut self.bufs, buf);
-            self.cold_alloc.push_or_fail(&mut self.cold, cold);
+            self.bufs.push_or_fail(buf);
+            self.cold.push_or_fail(cold);
         }
         id
     }
@@ -374,8 +363,7 @@ impl Ops {
 /// emptied as it is next used, so a driver whose writes come and go reuses its first pages.
 /// An arena never moves as it grows, so a name stays where the kernel was told it is.
 pub(super) struct Paths {
-    arenas: [cap::VecIdx<u8, usize>; 2],
-    allocs: [RegionAlloc; 2],
+    arenas: [RegionVec<u8>; 2],
     /// Requests holding names of each.
     live: [u32; 2],
     current: u8,
@@ -387,19 +375,10 @@ const NAMES: usize = 64 << 20;
 /// An arena's size past which the next names go into the other, once it is free.
 const TURN: usize = 1 << 20;
 
-impl Drop for Paths {
-    fn drop(&mut self) {
-        for (alloc, bytes) in self.allocs.iter().zip(&mut self.arenas) {
-            alloc.release(bytes);
-        }
-    }
-}
-
 /// A request may append bytes and roll back its own tail. Existing bytes can
 /// contain a statx result still being written by the kernel.
 pub(super) struct PathsArena<'a> {
-    bytes: &'a mut cap::VecIdx<u8, usize>,
-    alloc: &'a RegionAlloc,
+    bytes: &'a mut RegionVec<u8>,
     start: usize,
 }
 
@@ -409,7 +388,7 @@ impl PathsArena<'_> {
     }
 
     pub(super) fn extend(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
-        self.alloc.extend(self.bytes, bytes)
+        self.bytes.extend_from_slice(bytes)
     }
 
     pub(super) fn rollback(&mut self) {
@@ -420,11 +399,7 @@ impl PathsArena<'_> {
 impl Paths {
     pub(super) fn new() -> Result<Paths, MemError> {
         Ok(Paths {
-            allocs: [
-                RegionAlloc::for_array::<u8>(NAMES, MemTag::Io)?,
-                RegionAlloc::for_array::<u8>(NAMES, MemTag::Io)?,
-            ],
-            arenas: [cap::VecIdx::new(), cap::VecIdx::new()],
+            arenas: [RegionVec::for_array(NAMES, MemTag::Io)?, RegionVec::for_array(NAMES, MemTag::Io)?],
             live: [0; 2],
             current: 0,
         })
@@ -449,9 +424,8 @@ impl Paths {
     /// it (a request's `statx`) while other requests' names are read.
     pub(super) fn arena(&mut self, arena: u8) -> PathsArena<'_> {
         let [a, b] = &mut self.arenas;
-        let [first, second] = &self.allocs;
-        let (bytes, alloc) = if arena == 0 { (a, first) } else { (b, second) };
-        PathsArena { start: bytes.len(), bytes, alloc }
+        let bytes = if arena == 0 { a } else { b };
+        PathsArena { start: bytes.len(), bytes }
     }
 
     /// The address of byte `at` of `arena`, which is below its length.

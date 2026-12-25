@@ -50,7 +50,7 @@ Sizes are guesses: lines of Rust, not counting generated tables.
 | quinn-proto, rustls, ring, *rcgen* | quinn-proto, rustls in http; rustls in bgit; ring in remote, ed25519; rcgen in http | TLS, QUIC, signatures | hard: see below |
 | wasmtime | none | running wasm | done: replaced by direct native host proc macros and build scripts with zero-`unsafe` instrumented `std` (`blaze-comptime-sys`) plus OS confinement / micro-VM |
 | zstd | parquet, squeeze | compression | hard: see below |
-| miniz_oxide | deflate | inflate and deflate | write: blaze-deflate's own deflate |
+| miniz_oxide | deflate | inflate and deflate | read/write via flate2's pinned Rust backend |
 | base64 | pg | encoding | ours: blaze-base64 |
 | tar | tar | `.crate` files | write: a ustar reader in blaze-tar, about 300 |
 | annotate-snippets, diff | fmt | diagnostic rendering, text diffs | write: into blaze-report, about 400; one Myers diff, about 300 |

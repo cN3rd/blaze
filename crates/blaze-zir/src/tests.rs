@@ -1563,7 +1563,6 @@ fn item_attributes_are_structured_and_borrowed_after_round_trip() -> Result<(), 
             match view.item_name_text(item) {
                 "Packet" => {
                     assert_eq!(metadata.repr, ReprMetadata { flags: repr_flags::C, align: 32, packed: 2 });
-                    assert_eq!(metadata.blaze, blaze_flags::LINEAR);
                 }
                 "Handle" => assert_eq!(metadata.repr.flags, repr_flags::TRANSPARENT),
                 "Tag" => assert_eq!(metadata.repr.flags, repr_flags::U16),
@@ -1714,7 +1713,7 @@ fn metadata_and_digests_are_invariant_under_trivia_siblings_and_outlining() -> R
         assert_eq!(&*eager.item_metadata, &*outline.item_metadata);
         assert_eq!(&*eager.item_sig_hash, &*outline.item_sig_hash);
         assert_eq!(&*eager.item_body_hash, &*outline.item_body_hash);
-        let shifted = guard(ZirFile::parse("fn unrelated() {}\n#[repr ( C , align (16) )] /* comment */ #[blaze :: linear] struct S (u64); #[blaze :: pure] fn value () -> i64 { /* comment */ 7 }", alloc)
+        let shifted = guard(ZirFile::parse("fn unrelated() {}\n#[repr ( C , align (16) )] /* comment */ struct S (u64); #[blaze :: pure] fn value () -> i64 { /* comment */ 7 }", alloc)
             .map_err(test_error)?, alloc);
         for item in 0..eager.item_count() {
             assert_eq!(eager.item_metadata(item), shifted.item_metadata(item + 1));

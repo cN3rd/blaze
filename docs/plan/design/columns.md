@@ -28,10 +28,9 @@ safe zstd for cold and moving bytes is `crates/blaze-zstd` (decoder and encoder)
   the view with no second check; the 8-byte padding counted in the slice.
 - blaze-surface: `ItemRow`, `BindingRow` and friends become columns of a record (struct of
   arrays) instead of rows: each field one `enc` column; the string tables a `StrView`.
-- blaze-columns (the Parquet lane's files): `Values::Dict` and the dictionary page could take
-  `enc::ints` codes; nothing merges until Parquet wants it (its pages are Parquet's encodings).
-- blaze-parquet `levels.rs` keeps Parquet's RLE/bit-packed hybrid (a spec format, not read in
-  place); blaze-kit `codec.rs` keeps LEB128 and its delta (streams, not random access). The
+- blaze-columns: `Values::Dict` and the dictionary page could take
+  `enc::ints` codes; the upstream Parquet crate owns wire-page encodings.
+- blaze-kit `codec.rs` keeps LEB128 and its delta (streams, not random access). The
   bit-packing here is `enc::bits`; the varint and zigzag stay in blaze-kit.
 
 - The record format's warm tier (frame of reference in SIMD-BP128's interleaved blocks of 128),

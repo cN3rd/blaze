@@ -21,7 +21,7 @@ blaze-hex.workspace = true
 # The packages' facts (`layout::Member`) and the lock (`lock::Lock`), on blaze's own crates only.
 blaze-manifest = { workspace = true, default-features = false }
 # A registry dependency's requirement, matched against the lock's versions when two of one name are locked.
-blaze-semver = { path = "../blaze-semver", default-features = false }
+semver.workspace = true
 # `[target.'cfg(..)'.dependencies]`: the predicate parsed by the one cfg parser.
 blaze-cond.workspace = true
 # `PackageEdition`: a unit's edition as its manifest wrote it.
