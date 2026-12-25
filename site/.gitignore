@@ -1,7 +1,0 @@
-node_modules
-.wrangler
-dist/
-.gen/
-.dev.vars*
-/static/blaze_site.wasm
-/wrangler.ci.json

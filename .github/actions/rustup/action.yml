@@ -1,9 +1,0 @@
-name: rustup
-description: Require the hosted runner's rustup
-runs:
-  using: composite
-  steps:
-    - shell: bash
-      run: |
-        set -euo pipefail
-        command -v rustup

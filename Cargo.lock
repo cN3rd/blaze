@@ -1628,17 +1628,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-new"
-version = "0.0.0"
-dependencies = [
- "blaze-manifest",
- "blaze-own",
- "edition",
- "glob",
- "toml_edit",
-]
-
-[[package]]
 name = "blaze-own"
 version = "0.0.0"
 dependencies = [
@@ -2074,27 +2063,6 @@ dependencies = [
  "blaze-text",
  "blaze-tool-rt",
  "sha2",
-]
-
-[[package]]
-name = "blaze-tool-prove"
-version = "0.0.0"
-dependencies = [
- "blaze-blake3",
- "blaze-cert",
- "blaze-cli-spec",
- "blaze-fetch",
- "blaze-lir",
- "blaze-manifest",
- "blaze-mem",
- "blaze-own",
- "blaze-paths",
- "blaze-report",
- "blaze-std",
- "blaze-tool-rt",
- "blaze-verify",
- "parser",
- "toml",
 ]
 
 [[package]]
