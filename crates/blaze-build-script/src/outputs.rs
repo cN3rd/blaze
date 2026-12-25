@@ -1,9 +1,10 @@
 //! The outputs of one run, as one record: the instructions parsed into typed values and the files
 //! the script wrote into `OUT_DIR`.
 //!
-//! `rerun-if-changed` and `rerun-if-env-changed` are read and dropped: they are advice for a
-//! builder that cannot see what a script reads, and the sandbox records every real read (the
-//! record's read list). Everything else is kept in the order printed; the files sorted by name.
+//! `rerun-if-changed` and `rerun-if-env-changed` are consumed by the native
+//! runner to construct Cargo's build-script dependency set, rather than stored
+//! as compiler instructions. Everything else is kept in the order printed;
+//! the files are sorted by name.
 //!
 //! The bytes, every number little-endian, a string a `u32` length then UTF-8:
 //!

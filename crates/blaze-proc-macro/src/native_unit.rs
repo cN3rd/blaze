@@ -1643,31 +1643,11 @@ pub(crate) fn native_outputs_in<'a>(
         Err(run) => return Err(NativeUnitError::Run(run)),
     };
 
-    // Prefer a kernel-confined certified read set for workspace members: proves that the script
-    // produces byte-identical outputs when Seatbelt/Landlock grants ONLY the recorded paths,
-    // avoiding walking/hashing the entire workspace and preventing spurious incremental wakes.
+    // Cargo's rerun directives define the workspace read set. With no directives, Cargo
+    // watches the entire package. The script binary and its supplied environment are
+    // already part of `base`, including values of watched environment variables.
     let certified = match ws_root_dir.as_deref() {
-        Some(ws_real) => certify_member_reads_in(
-            CertifyInput {
-                tree: &tree,
-                ws_real,
-                pkg_real: &package_dir,
-                out_dir: &out_dir,
-                work: native.work,
-                key_hex: run_key.as_str(),
-                package_label: name,
-                run: &run,
-                laid_folders: &laid_folders,
-                shim: Some(shim),
-                pins,
-                host: setting.host,
-                table: &probe_table,
-                probes: setting.probes.as_ref(),
-                ran: &ran,
-                asked: &asked,
-            },
-            alloc,
-        ),
+        Some(ws_real) => cargo_member_reads(native.fs_root, &tree, ws_real, &package_dir, &out_dir, &ran.rerun_if_changed, !ran.rerun_if_env_changed.is_empty(), alloc),
         None => None,
     };
     let mut reads = std::vec::Vec::new();
@@ -1709,6 +1689,64 @@ enum RerunTarget {
     OutDir,
     WorkspaceRoot,
     Escape,
+}
+
+/// Materialize Cargo's declared dependency set as the same checked file/listing rows
+/// consumed by the script cache. An unrepresentable path falls back to the whole workspace.
+fn cargo_member_reads<'a>(
+    fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    tree: &Tree,
+    ws_real: &str,
+    pkg_real: &str,
+    out_dir: &str,
+    rerun_if_changed: &[GuardedString<'_>],
+    has_rerun_env: bool,
+    alloc: Alloc<'a>,
+) -> Option<GuardedVec<'a, (&'static str, GuardedString<'a>, Option<ContentId>)>> {
+    let pkg_rel = strip_dir_prefix(pkg_real, ws_real)?;
+    let mut paths = Scratch::new(alloc);
+    if rerun_if_changed.is_empty() && !has_rerun_env {
+        paths.push(CapString::from(pkg_rel));
+    } else {
+        for raw in rerun_if_changed {
+            match resolve_rerun_path(raw.as_str(), ws_real, pkg_rel, out_dir, alloc) {
+                RerunTarget::WorkspaceRel(rel) => paths.push(rel),
+                RerunTarget::WorkspaceRoot => paths.push(CapString::from("")),
+                RerunTarget::OutDir => {}
+                RerunTarget::Escape => return None,
+            }
+        }
+    }
+    let mut reads = GuardedVec::new(alloc);
+    for path in paths.iter() {
+        let rel = path.as_str();
+        match TreeRead::File.answer(tree, rel).ok()? {
+            Some(digest) if digest != NOT_A_FILE => {
+                reads.push(("file:", GuardedString::from_str(rel, alloc), Some(digest)));
+            }
+            None if !rel.is_empty() => {
+                reads.push(("file:", GuardedString::from_str(rel, alloc), None));
+            }
+            Some(_) | None => {
+                let full = if rel.is_empty() { pkg_real.to_owned() } else { format!("{ws_real}/{rel}") };
+                let root = subdir_for_abs(fs_root, &full).ok()?;
+                let (dirs, files) = walk_tree(&root, alloc).ok()?;
+                reads.push(("dir:", GuardedString::from_str(rel, alloc), TreeRead::Listing.answer(tree, rel).ok()?));
+                for (entries, prefix) in [(dirs.as_slice(), "dir:"), (files.as_slice(), "file:")] {
+                    for entry in entries {
+                        let name = join_rel(rel, entry.as_str(), alloc);
+                        if !tree.is_direct(name.as_str()) {
+                            return None;
+                        }
+                        reads.push((prefix, GuardedString::from_str(name.as_str(), alloc), answer_now(tree, &format!("{prefix}{name}")).ok()?));
+                    }
+                }
+            }
+        }
+    }
+    reads.sort_unstable_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.cmp(&b.1)));
+    reads.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    Some(reads)
 }
 
 fn strip_dir_prefix<'p>(path: &'p str, dir: &str) -> Option<&'p str> {
@@ -2300,6 +2338,30 @@ pub(crate) mod tests {
         assert!(matches!(resolved("../../../outside.txt"), super::RerunTarget::Escape));
         assert!(matches!(resolved("/etc/passwd"), super::RerunTarget::Escape));
         assert!(matches!(resolved(""), super::RerunTarget::Escape));
+    }
+
+    #[test]
+    fn cargo_rerun_directives_track_declared_files_and_absence() {
+        let alloc = blaze_own::testing::heap().alloc();
+        let root = std::env::current_dir().required("cwd");
+        let (_io, fs_root) = crate::record::native_fs_root_for_test(&root).required("fs root");
+        let tree = crate::script_sandbox::mem_tree(
+            [("pkg/build.rs", b"fn main() {}" as &[u8]), ("pkg/other.rs", b"unused"), ("other/secret", b"secret")],
+            "", None,
+        );
+        let changed = [
+            blaze_build_script::guarded::GuardedString::from_str("build.rs", alloc),
+            blaze_build_script::guarded::GuardedString::from_str("new.json", alloc),
+        ];
+        let reads = super::cargo_member_reads(&fs_root, &tree, "/workspace", "/workspace/pkg", "/out", &changed, false, alloc)
+            .required("Cargo directives");
+        assert!(reads.iter().any(|(kind, path, digest)| *kind == "file:" && path.as_str() == "pkg/build.rs" && digest.is_some()));
+        assert!(reads.iter().any(|(kind, path, digest)| *kind == "file:" && path.as_str() == "pkg/new.json" && digest.is_none()));
+        assert!(!reads.iter().any(|(_, path, _)| path.as_str().contains("other")));
+        assert!(super::cargo_member_reads(&fs_root, &tree, "/workspace", "/workspace/pkg", "/out", &[], true, alloc)
+            .required("environment-only directive").is_empty());
+        let escape = [blaze_build_script::guarded::GuardedString::from_str("../../../secret", alloc)];
+        assert!(super::cargo_member_reads(&fs_root, &tree, "/workspace", "/workspace/pkg", "/out", &escape, false, alloc).is_none());
     }
 
     #[test]

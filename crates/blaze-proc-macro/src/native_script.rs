@@ -118,6 +118,8 @@ pub struct NativeScriptRun<'a> {
     /// The raw `cargo:rerun-if-changed=` / `cargo::rerun-if-changed=` paths printed by the
     /// script (before path remapping), used only as candidate hints for confined certification.
     pub rerun_if_changed: GuardedVec<'a, GuardedString<'a>>,
+    /// Environment variables explicitly watched by Cargo's build-script contract.
+    pub rerun_if_env_changed: GuardedVec<'a, GuardedString<'a>>,
     /// The digest of the sysroot headers its compiles read, and how many.
     pub headers: ContentId,
     pub headers_read: usize,
@@ -2407,14 +2409,19 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     }
 
     let mut rerun_if_changed = GuardedVec::new(alloc);
+    let mut rerun_if_env_changed = GuardedVec::new(alloc);
     // Real host paths may shrink during remapping. Outputs::read applies
     // the configured line limit to the resulting record below.
     let raw_limits = OutputLimits { line: output_limits.output, ..output_limits };
     let lines = blaze_build_script::instr::lines(&ran.stdout, raw_limits)
         .map_err(|e| NativeScriptError::Output { program: program(), why: format!("{e:?}") })?;
     for (_, line) in lines {
-        if let blaze_build_script::instr::Line::Instr(_, blaze_build_script::instr::Instr::RerunIfChanged(path)) = line {
-            rerun_if_changed.push(GuardedString::from_str(path, alloc));
+        match line {
+            blaze_build_script::instr::Line::Instr(_, blaze_build_script::instr::Instr::RerunIfChanged(path)) =>
+                rerun_if_changed.push(GuardedString::from_str(path, alloc)),
+            blaze_build_script::instr::Line::Instr(_, blaze_build_script::instr::Instr::RerunIfEnvChanged(name)) =>
+                rerun_if_env_changed.push(GuardedString::from_str(name, alloc)),
+            _ => {}
         }
     }
 
@@ -2467,5 +2474,5 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let mut keyed = GuardedVec::with_capacity(headers.len(), alloc);
     keyed.extend_from_iter(headers.iter().map(|(p, d)| (p.as_str(), *d)));
     let digest = headers_digest(&mut keyed);
-    Ok(NativeScriptRun { outputs, rerun_if_changed, headers: digest, headers_read: headers.len(), other_reads, stderr: GuardedVec::from_slice(&ran.stderr, alloc), wall })
+    Ok(NativeScriptRun { outputs, rerun_if_changed, rerun_if_env_changed, headers: digest, headers_read: headers.len(), other_reads, stderr: GuardedVec::from_slice(&ran.stderr, alloc), wall })
 }
