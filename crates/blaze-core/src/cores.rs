@@ -18,13 +18,6 @@
 
 use core::{fmt, num::NonZero};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PowerSource {
-    Ac,
-    Battery,
-    Unknown,
-}
-
 /// The variable that sets the budget and the priority.
 pub const VAR: &str = "BLAZE_CORES";
 
@@ -89,7 +82,6 @@ pub enum QosPolicy {
 pub struct HostEnvironment {
     pub total_cores: NonZero<usize>,
     pub perf_cores: Option<NonZero<usize>>,
-    pub power_source: PowerSource,
     pub is_headless_or_ci: bool,
     pub is_macos: bool,
 }
@@ -124,11 +116,6 @@ impl Cores {
             }
             (PowerMode::Eco, _) => (eco_budget(), QosPolicy::Utility, Some(NICE)),
             (PowerMode::Auto, Setting::Exactly(n)) => (n, QosPolicy::Default, Some(NICE)),
-            (PowerMode::Auto, Setting::Default)
-                if env.is_macos && env.power_source == PowerSource::Battery =>
-            {
-                (eco_budget(), QosPolicy::Utility, Some(NICE))
-            }
             (PowerMode::Auto, Setting::Default) if env.is_headless_or_ci => {
                 (env.total_cores, QosPolicy::Full, None)
             }
@@ -288,54 +275,6 @@ fn performance_cores() -> Option<u32> {
     None
 }
 
-#[cfg(target_os = "linux")]
-fn power_source() -> PowerSource {
-    fn probe(path: &str) -> Option<Vec<u8>> {
-        use std::io::Read as _;
-        let mut bytes = Vec::new();
-        std::fs::File::open(path).ok()?.take(33).read_to_end(&mut bytes).ok()?;
-        if bytes.len() > 32 { return None }
-        let start = bytes.iter().position(|byte| !byte.is_ascii_whitespace()).unwrap_or(bytes.len());
-        let end = bytes.iter().rposition(|byte| !byte.is_ascii_whitespace()).map_or(start, |n| n + 1);
-        bytes.drain(end..);
-        bytes.drain(..start);
-        Some(bytes)
-    }
-    let mut offline = false;
-    for path in ["AC", "ACAD", "ADP0", "ADP1"] {
-        let name = format!("/sys/class/power_supply/{path}/online");
-        match probe(&name).as_deref() {
-            Some(b"1") => return PowerSource::Ac,
-            Some(b"0") => offline = true,
-            _ => {}
-        }
-    }
-    if offline { return PowerSource::Battery }
-    for path in ["BAT0", "BAT1"] {
-        let name = format!("/sys/class/power_supply/{path}/status");
-        match probe(&name).as_deref() {
-            Some(bytes) if bytes.starts_with(b"Discharging") => return PowerSource::Battery,
-            Some(b"Charging" | b"Full") => return PowerSource::Ac,
-            _ => {}
-        }
-    }
-    PowerSource::Unknown
-}
-
-#[cfg(target_os = "macos")]
-fn power_source() -> PowerSource {
-    match blaze_sys::power::power_source() {
-        blaze_sys::power::PowerSource::Ac => PowerSource::Ac,
-        blaze_sys::power::PowerSource::Battery => PowerSource::Battery,
-        blaze_sys::power::PowerSource::Unknown => PowerSource::Unknown,
-    }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn power_source() -> PowerSource {
-    PowerSource::Unknown
-}
-
 /// Reads the host facts used by the power policy.
 pub fn detect_host_environment(
     total_cores: NonZero<usize>,
@@ -345,11 +284,9 @@ pub fn detect_host_environment(
     let perf_cores = performance_cores()
         .and_then(|n| usize::try_from(n).ok())
         .and_then(NonZero::new);
-    let power_source = power_source();
     HostEnvironment {
         total_cores,
         perf_cores,
-        power_source,
         // A Mac desktop generally has neither X11 nor Wayland in its environment.
         is_headless_or_ci: is_ci || (cfg!(target_os = "linux") && !has_display),
         is_macos: cfg!(target_os = "macos"),
@@ -481,7 +418,7 @@ mod tests {
     use std::ffi::OsStr;
 
     use super::{
-        Cores, CoresError, HostEnvironment, NESTED, NICE, NonZero, PowerMode, PowerPlan, PowerSource,
+        Cores, CoresError, HostEnvironment, NESTED, NICE, NonZero, PowerMode, PowerPlan,
         QosPolicy, Setting, default_budget, of, parse, split,
     };
 
@@ -503,25 +440,20 @@ mod tests {
     #[test]
     fn power_plans_follow_host_and_core_overrides() {
         use PowerMode::{Auto, Eco, Max};
-        use PowerSource::{Ac, Battery, Unknown};
         use QosPolicy::{Default, Full, Utility};
 
         let all = crate::ok(parse(Some(OsStr::new("all"))));
         let exact = crate::ok(parse(Some(OsStr::new("40"))));
         let unset = crate::ok(parse(None));
-        for (macos, headless, source, perf_cores, auto, eco) in [
-            (true, false, Battery, Some(n(8)), (4, Utility, Some(NICE)), 4),
-            (true, true, Battery, Some(n(8)), (4, Utility, Some(NICE)), 4),
-            (true, false, Ac, Some(n(8)), (16, Default, Some(NICE)), 4),
-            (true, true, Ac, Some(n(8)), (18, Full, None), 4),
-            (false, true, Unknown, None, (18, Full, None), 9),
-            (false, false, Ac, None, (16, Default, Some(NICE)), 9),
-            (false, false, Battery, None, (16, Default, Some(NICE)), 9),
+        for (macos, headless, perf_cores, auto, eco) in [
+            (true, false, Some(n(8)), (16, Default, Some(NICE)), 4),
+            (true, true, Some(n(8)), (18, Full, None), 4),
+            (false, true, None, (18, Full, None), 9),
+            (false, false, None, (16, Default, Some(NICE)), 9),
         ] {
             let env = HostEnvironment {
                 total_cores: n(18),
                 perf_cores,
-                power_source: source,
                 is_headless_or_ci: headless,
                 is_macos: macos,
             };
@@ -551,7 +483,6 @@ mod tests {
             let env = HostEnvironment {
                 total_cores: n(total),
                 perf_cores: None,
-                power_source: PowerSource::Ac,
                 is_headless_or_ci: false,
                 is_macos: false,
             };

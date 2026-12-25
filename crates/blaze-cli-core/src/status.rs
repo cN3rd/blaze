@@ -334,7 +334,7 @@ pub struct DashboardSnapshot {
     pub viewer_url: FixedStr<URL_BYTES>,
     /// Optional top root-cause / stall hint (empty = omitted).
     pub top_root_cause: FixedStr<ROOT_CAUSE_BYTES>,
-    /// Live per-core CPU and per-worker-slot utilization telemetry (`CoreUtilization::EMPTY` = omitted).
+    /// Busy duty cycle of Blaze's worker slots (`CoreUtilization::EMPTY` = omitted).
     pub core_util: CoreUtilization,
 }
 
@@ -430,36 +430,15 @@ impl Default for DashboardSnapshot {
     }
 }
 
-/// Maximum logical cores represented in [`CoreUtilization`] (Rule 18 bound; 128-core servers).
-pub const MAX_CORES: usize = 128;
-
 /// Minimum utilization percentage (`5%`) for a core or worker slot to count as active.
 pub const CORE_ACTIVE_THRESHOLD_PCT: u8 = 5;
 
 /// Sliding-window depth (in samples) for [`WorkerDutyTracker`] (8 × ~200–250 ms ≈ 1.6–2.0 s).
 pub const WORKER_DUTY_WINDOW: u8 = 8;
 
-/// Provenance of the active per-core / per-worker utilization readings in [`CoreUtilization`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum CoreSampleSource {
-    /// No utilization samples have been recorded yet.
-    #[default]
-    None,
-    /// Real per-core OS CPU utilization deltas (`0..=100%` from `blaze-sys`).
-    OsCpu,
-    /// Blaze's own per-worker-slot sliding-window busy duty cycle (`0..=100%`).
-    WorkerSlots,
-}
-
-/// Fixed-capacity, zero-allocation snapshot of live per-core CPU and per-worker-slot utilization.
+/// Fixed-capacity, zero-allocation snapshot of Blaze's worker-slot busy duty cycle.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CoreUtilization {
-    /// Per-core OS CPU utilization (`0..=100` percent).
-    pub pct: [u8; MAX_CORES],
-    /// Number of valid entries in `pct` (`0..=MAX_CORES`).
-    pub count: u8,
-    /// Primary source displayed by the meter (`OsCpu` when available, else `WorkerSlots`).
-    pub source: CoreSampleSource,
     /// Blaze's own per-worker-slot sliding-window busy percentage (`0..=100`).
     pub worker_busy_pct: [u8; MAX_WORKERS],
     /// Number of valid worker slots in `worker_busy_pct` (`0..=MAX_WORKERS`).
@@ -469,19 +448,9 @@ pub struct CoreUtilization {
 impl CoreUtilization {
     /// Empty snapshot with no readings.
     pub const EMPTY: Self = Self {
-        pct: [0; MAX_CORES],
-        count: 0,
-        source: CoreSampleSource::None,
         worker_busy_pct: [0; MAX_WORKERS],
         worker_slot_count: 0,
     };
-
-    /// Builds a snapshot populated from OS per-core CPU utilization percentages (`0..=100`).
-    pub fn from_os_pct(samples: &[u8]) -> Self {
-        let mut out = Self::EMPTY;
-        out.set_os_pct(samples);
-        out
-    }
 
     /// Builds a snapshot populated from Blaze's per-worker-slot busy percentages (`0..=100`).
     pub fn from_worker_busy_pct(samples: &[u8]) -> Self {
@@ -490,36 +459,13 @@ impl CoreUtilization {
         out
     }
 
-    /// Replaces the OS per-core CPU percentages (clamping each value to `0..=100`).
-    pub fn set_os_pct(&mut self, samples: &[u8]) {
-        self.count = copy_percentages(&mut self.pct, samples);
-        if self.count > 0 {
-            self.source = CoreSampleSource::OsCpu;
-        } else if self.worker_slot_count > 0 {
-            self.source = CoreSampleSource::WorkerSlots;
-        } else {
-            self.source = CoreSampleSource::None;
-        }
-    }
-
     /// Replaces Blaze's per-worker-slot busy percentages (clamping each value to `0..=100`).
     pub fn set_worker_busy_pct(&mut self, samples: &[u8]) {
         self.worker_slot_count = copy_percentages(&mut self.worker_busy_pct, samples);
-        if self.count == 0 {
-            self.source = if self.worker_slot_count > 0 {
-                CoreSampleSource::WorkerSlots
-            } else {
-                CoreSampleSource::None
-            };
-        }
     }
 
-    /// Merges non-empty OS CPU and/or worker-slot readings from `other` into `self` without
-    /// discarding existing telemetry of the other kind.
+    /// Merges non-empty worker-slot readings from `other`.
     pub fn merge_from(&mut self, other: &Self) {
-        if other.count > 0 && other.source == CoreSampleSource::OsCpu {
-            self.set_os_pct(sample_prefix(&other.pct, other.count));
-        }
         if other.worker_slot_count > 0 {
             self.set_worker_busy_pct(sample_prefix(
                 &other.worker_busy_pct,
@@ -528,29 +474,19 @@ impl CoreUtilization {
         }
     }
 
-    /// Returns the primary utilization slice and its source: OS per-core CPU when available,
-    /// otherwise Blaze's per-worker-slot busy percentages.
-    pub fn active_slice(&self) -> (&[u8], CoreSampleSource) {
-        if self.source == CoreSampleSource::OsCpu && self.count > 0 {
-            (sample_prefix(&self.pct, self.count), CoreSampleSource::OsCpu)
-        } else if self.worker_slot_count > 0 {
-            (
-                sample_prefix(&self.worker_busy_pct, self.worker_slot_count),
-                CoreSampleSource::WorkerSlots,
-            )
-        } else {
-            (&[], CoreSampleSource::None)
-        }
+    /// Returns worker-slot busy percentages.
+    pub fn active_slice(&self) -> &[u8] {
+        sample_prefix(&self.worker_busy_pct, self.worker_slot_count)
     }
 
-    /// Whether no OS CPU or worker-slot samples are present.
+    /// Whether no worker-slot samples are present.
     pub fn is_empty(&self) -> bool {
-        self.active_slice().0.is_empty()
+        self.active_slice().is_empty()
     }
 
     /// Rounded mean utilization (`0..=100`) across the active slice.
     pub fn aggregate_pct(&self) -> u8 {
-        mean_pct(self.active_slice().0)
+        mean_pct(self.active_slice())
     }
 
     /// Rounded mean busy percentage across Blaze's own worker slots, if tracked.
@@ -561,12 +497,12 @@ impl CoreUtilization {
 
     /// Number of cores/slots in the active slice at or above [`CORE_ACTIVE_THRESHOLD_PCT`] (`5%`).
     pub fn active_count(&self) -> usize {
-        self.active_slice().0.iter().filter(|&&p| p >= CORE_ACTIVE_THRESHOLD_PCT).count()
+        self.active_slice().iter().filter(|&&p| p >= CORE_ACTIVE_THRESHOLD_PCT).count()
     }
 
     /// Peak utilization (`0..=100`) across the active slice.
     pub fn peak_pct(&self) -> u8 {
-        self.active_slice().0.iter().copied().max().unwrap_or(0).min(100)
+        self.active_slice().iter().copied().max().unwrap_or(0).min(100)
     }
 }
 
