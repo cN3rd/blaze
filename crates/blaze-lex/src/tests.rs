@@ -1,6 +1,6 @@
 //! The three paths against each other and against the references: `rustc_lexer::tokenize` for
 //! the lexer and the skipper (tokenize and count braces), `core::str::from_utf8` for UTF-8, and a
-//! byte predicate per class for the classifier. Over every `.rs` file of `library/` and
+//! byte predicate per class for the classifier. Over every `.rs` file of the pinned library and
 //! `crates/`, a hand-written corpus of every string and comment form at every offset around the
 //! 16-, 32- and 64-byte boundaries, and random text and token soups from `blaze_sim`; with a
 //! planted-bug control per oracle that must catch the plant (rule 53).
@@ -254,12 +254,15 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-/// Every `.rs` file under `library/` and `crates/`, sorted, with its bytes.
+/// Every `.rs` file under the patched pinned Rust library and `crates/`, sorted, with its bytes.
 fn tree_sources() -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
     let mut paths = Vec::new();
-    for dir in ["library", "crates"] {
-        rust_files(&root().join(dir), &mut paths)?;
-    }
+    let root = root();
+    let cache = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from)
+        .unwrap_or_else(|| root.join("target")).join("test-rust-src-cache");
+    let library = blaze_cli_source::toolchain::library::materialize(&root, &cache, true)?;
+    rust_files(&library, &mut paths)?;
+    rust_files(&root.join("crates"), &mut paths)?;
     paths.sort();
     paths.into_iter().map(|path| {
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;

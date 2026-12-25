@@ -1,5 +1,5 @@
 //! The library features of a small std-shaped crate under two targets' cfg, the forms that stop
-//! the walk, and the tree's own `library/` (what blaze's toolchain is cut from) for the macro
+//! the walk, and the patched pinned Rust library (what blaze's toolchain is cut from) for the macro
 //! side's `wasm32-wasip1` and the host.
 
 use std::println;
@@ -174,7 +174,7 @@ impl SourceTexts<'static> for Disk {
     }
 }
 
-/// The library blaze's toolchain is cut from (the tree's own `library/`, which the world's
+/// The library blaze's toolchain is cut from (the patched pinned Rust library, which the world's
 /// toolchain packs hold): its crates of `staged_api` that std reaches (core, alloc, std,
 /// std_detect, unwind, panic_unwind, panic_abort) for `wasm32-wasip1` and
 /// `aarch64-apple-darwin`, each read with no refusal; `wasi_ext` is declared for the first
@@ -183,7 +183,12 @@ impl SourceTexts<'static> for Disk {
 #[test]
 fn lib_features_of_the_pinned_library() {
     let alloc = blaze_own::testing::heap().alloc();
-    let library = StdString::leak(std::format!("{}/../../library", env!("CARGO_MANIFEST_DIR")));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cache = std::env::var_os("CARGO_TARGET_DIR").map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join("target")).join("test-rust-src-cache");
+    let library = blaze_cli_source::toolchain::library::materialize(&root, &cache, true)
+        .expect("materialize pinned Rust library");
+    let library = StdString::leak(library.to_string_lossy().into_owned());
     let mut shared: StdVec<(&'static str, Option<&'static str>)> = StdVec::new();
     shared.extend([("target_endian", Some("little")), ("panic", Some("unwind")), ("fmt_debug", Some("full")), ("target_has_atomic", None), ("target_has_atomic_load_store", None)]);
     for width in ["8", "16", "32", "64", "ptr"] {
@@ -213,12 +218,17 @@ fn lib_features_of_the_pinned_library() {
     }
 }
 
-/// The tree's own `library/` (core, alloc, std and the crates of `staged_api` std reaches)
+/// The patched pinned Rust library (core, alloc, std and the crates of `staged_api` std reaches)
 /// under the host's cfg lists the same by both searches. Prints the files.
 #[test]
 fn vector_scans_the_library_as_scalar() {
     let alloc = blaze_own::testing::heap().alloc();
-    let library = StdString::leak(std::format!("{}/../../library", env!("CARGO_MANIFEST_DIR")));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cache = std::env::var_os("CARGO_TARGET_DIR").map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join("target")).join("test-rust-src-cache");
+    let library = blaze_cli_source::toolchain::library::materialize(&root, &cache, true)
+        .expect("materialize pinned Rust library");
+    let library = StdString::leak(library.to_string_lossy().into_owned());
     let atoms: &[(&str, Option<&str>)] = &[("target_arch", Some("aarch64")), ("target_os", Some("macos")), ("target_family", Some("unix")), ("unix", None), ("target_pointer_width", Some("64")), ("target_endian", Some("little")), ("panic", Some("unwind"))];
     let cfg = Cfg::from_atoms(atoms, alloc);
     let mut by_scalar = LibFeatures::new(LibFeaturesOpts { alloc });

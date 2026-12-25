@@ -1398,6 +1398,21 @@ mod tests {
     /// threads.
     #[test]
     fn thread_exit_drains_local_magazine_back_to_space() {
+        const CASE: &str = "BLAZE_MEM_THREAD_EXIT_TEST_CHILD";
+        if std::env::var_os(CASE).as_deref() != Some(std::ffi::OsStr::new("1")) {
+            let output = std::process::Command::new(std::env::current_exe().expect("test binary path"))
+                .args(["--exact", "chunks::tests::thread_exit_drains_local_magazine_back_to_space", "--nocapture"])
+                .env(CASE, "1")
+                .output()
+                .expect("run global chunk-pool test in an isolated test process");
+            assert!(
+                output.status.success(),
+                "isolated chunk-pool test failed: {}\n{}",
+                std::string::String::from_utf8_lossy(&output.stdout),
+                std::string::String::from_utf8_lossy(&output.stderr),
+            );
+            return;
+        }
         let before_carved = carved_bytes();
         // Run 4 short-lived threads sequentially; each takes 4 chunks, gives them back into its
         // own TLS magazine, and exits without manually draining. Subsequent threads must reuse the
@@ -1411,9 +1426,10 @@ mod tests {
             });
         }
         let after_carved = carved_bytes();
-        // Even if other tests run concurrently, this thread loop itself needed at most 4 chunks
-        // total (not 16) once drained on exit; verify at least warm reuse occurred or no leak.
-        let _ = (before_carved, after_carved);
+        assert!(
+            after_carved.saturating_sub(before_carved) <= 4 * CHUNK,
+            "exiting threads must reuse their four chunks instead of carving sixteen"
+        );
         // Stronger single-space check: spawn a thread that puts 3 chunks in its TLS magazine and
         // exits; after join, the space's warm count must include them and `trim()` can purge them.
         crate::tests::run_on_thread(|| {

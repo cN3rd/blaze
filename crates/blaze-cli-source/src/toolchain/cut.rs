@@ -24,8 +24,7 @@ use blaze_toolchain::side::{SideTriple, TargetSide, cut_triples};
 use blaze_toolchain::{ToolchainId, ToolchainView};
 use blaze_unit_graph::{Ask, CfgAtom, Package, Pass, Resolution, Resolver, TargetDesc, UnitGraph, UnitKind as GraphKind};
 
-#[path = "library.rs"]
-mod library;
+use super::library;
 
 /// Recorded rustc answers path relative to a Blaze repository root.
 pub(super) const ANSWERS_PATH: &str = "pins/answers/rustc.json";

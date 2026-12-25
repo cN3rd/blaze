@@ -140,7 +140,7 @@ fn a_shelf_row_is_refused_unless_whole() {
     let duplicate = row(r#""path": "/bin/nm", "env": "NM", "env": "NM""#);
     assert!(matches!(
         host_tools(duplicate.as_str(), "t", alloc).err(),
-        Some(HostToolError::Invalid { target: "t", tool: "nm", field: "env", source: crate::toolchain::PinWhy::Duplicate { .. } })
+        Some(HostToolError::Invalid { target: "t", tool: "", field: "host_tools", source: crate::toolchain::PinWhy::Duplicate { .. } })
     ));
     let no_row = row(r#""shelf": "nm", "env": "NM""#);
     assert_eq!(host_tools(no_row.as_str(), "t", alloc).err(), refused("shelf"));

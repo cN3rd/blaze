@@ -10,6 +10,7 @@
 
 mod cut;
 mod ensure;
+pub mod library;
 
 use blaze_core::Mapping;
 use blaze_proc_macro::clang_shelf::ShelfMode;

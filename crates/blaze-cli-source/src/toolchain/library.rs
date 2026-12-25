@@ -306,7 +306,9 @@ fn download(_url: &str, _checksum: &str, _dest: &Path) -> Result<(), String> {
 }
 
 /// Resolve one verified pristine source and apply the tracked overlay into the source cache.
-pub(crate) fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf, String> {
+/// Tests of the pinned library use this same entry point as the cutter.
+#[allow(unreachable_pub, reason = "public from blaze-cli-source, but privately included by the release cutter")]
+pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf, String> {
     let nightly = pinned("nightly")?;
     let pin = pinned("rust-src")?;
     let (url, checksum) = pin.split_once(' ').ok_or_else(|| String::from("invalid rust-src pin"))?;

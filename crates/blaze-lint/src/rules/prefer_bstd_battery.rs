@@ -48,7 +48,7 @@ pub(crate) const RULE: Module = Module {
 
 const LINT_NAME: &str = "prefer_bstd_battery";
 
-// A bstd glob imports url, for example, but not serde_yaml (its replacement is yaml).
+// A bstd glob imports csv, for example, but not serde_yaml (its replacement is yaml).
 // The registry checks the bstd:: prefix and the 128-entry limit at compile time.
 const BSTD_GLOB: u128 = {
     let mut mask = 0u128;
@@ -1028,59 +1028,59 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
     #[test]
     fn absolute_pipe_targets_bypass_shadows_in_reflected_code() {
-        let src = "use bstd::toml; #[blaze::reflect] struct S; \
-            comptime fn f() -> type { x.match { _ => x |> toml::parse } |> ::r#toml::parse }";
-        assert_eq!(found(R, src, FILE), [("prefer-bstd-battery", "r#toml")]);
+        let src = "use bstd::csv; #[blaze::reflect] struct S; \
+            comptime fn f() -> type { x.match { _ => x |> csv::parse } |> ::r#csv::parse }";
+        assert_eq!(found(R, src, FILE), [("prefer-bstd-battery", "r#csv")]);
     }
 
     #[test]
     fn nested_roots_raw_names_and_aliases_agree_across_walks() {
-        let source = "use {{r#serde_yaml as url}, {toml::Table}}; fn f() { url::parse(); }";
+        let source = "use {{r#serde_yaml as url}, {csv::Table}}; fn f() { url::parse(); }";
         assert_eq!(found(R, source, FILE), [
             ("prefer-bstd-battery", "r#serde_yaml"),
-            ("prefer-bstd-battery", "toml"),
+            ("prefer-bstd-battery", "csv"),
         ]);
         assert_eq!(
             super::top_level_battery_bound(source),
-            super::top_level_battery_bound("use serde_yaml; use toml; mod url;"),
+            super::top_level_battery_bound("use serde_yaml; use csv; mod url;"),
         );
         assert_eq!(super::top_level_battery_bound("tokens!(use serde_yaml;); tokens![mod url;];"), 0);
         assert_eq!(
-            super::top_level_battery_bound("use local::{x as r#use, url, k#hex};"),
-            super::top_level_battery_bound("mod url; mod hex;"),
+            super::top_level_battery_bound("use local::{x as r#use, url, k#csv};"),
+            super::top_level_battery_bound("mod url; mod csv;"),
         );
-        let deep = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{toml::{self}}}}}}}}}}}}}}}}};";
-        assert_eq!(super::top_level_battery_bound(deep), super::top_level_battery_bound("mod toml;"));
-        let sibling = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{toml::{x::{y}, self}}}}}}}}}}}}}}}}};";
-        assert_eq!(super::top_level_battery_bound(sibling), super::top_level_battery_bound("mod toml;"));
+        let deep = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{csv::{self}}}}}}}}}}}}}}}}};";
+        assert_eq!(super::top_level_battery_bound(deep), super::top_level_battery_bound("mod csv;"));
+        let sibling = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{csv::{x::{y}, self}}}}}}}}}}}}}}}}};";
+        assert_eq!(super::top_level_battery_bound(sibling), super::top_level_battery_bound("mod csv;"));
     }
 
     #[test]
     fn anonymous_groups_preserve_the_owner_of_self_and_globs() {
         for (source, local) in [
-            ("use bstd::toml::{{self}, Table}; fn f() { toml::parse(); }", true),
-            ("use bstd::{{*}}; fn f() { toml::parse(); }", true),
-            ("use bstd::toml::{{self as u}}; fn f() { toml::parse(); }", false),
-            ("use bstd::{{json::{*}}}; fn f() { toml::parse(); }", false),
-            ("use bstd::other::bstd::*; fn f() { toml::parse(); }", false),
-            ("use bstd::other::bstd::{*}; fn f() { toml::parse(); }", false),
+            ("use bstd::csv::{{self}, Table}; fn f() { csv::parse(); }", true),
+            ("use bstd::{{*}}; fn f() { csv::parse(); }", true),
+            ("use bstd::csv::{{self as u}}; fn f() { csv::parse(); }", false),
+            ("use bstd::{{yaml::{*}}}; fn f() { csv::parse(); }", false),
+            ("use bstd::other::bstd::*; fn f() { csv::parse(); }", false),
+            ("use bstd::other::bstd::{*}; fn f() { csv::parse(); }", false),
         ] {
             assert_eq!(found(R, source, FILE).is_empty(), local, "{source}");
-            let toml = super::top_level_battery_bound("mod toml;");
-            assert_eq!(super::top_level_battery_bound(source) & toml != 0, local, "{source}");
+            let csv = super::top_level_battery_bound("mod csv;");
+            assert_eq!(super::top_level_battery_bound(source) & csv != 0, local, "{source}");
         }
     }
 
     #[test]
     fn deep_sibling_glob_restores_its_named_parent() {
-        let toml = super::top_level_battery_bound("mod toml;");
+        let csv = super::top_level_battery_bound("mod csv;");
         for (source, local) in [
-            ("use bstd::{{{{{{{{{{{{{{{{{{json, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", true),
-            ("use bstd::{{{{{{{{{{{{{{{{{{json::{Value}, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", true),
-            ("use bstd::yaml::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }", false),
+            ("use bstd::{{{{{{{{{{{{{{{{{{yaml, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", true),
+            ("use bstd::{{{{{{{{{{{{{{{{{{csv::{Value}, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", true),
+            ("use bstd::yaml::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", false),
         ] {
             assert_eq!(found(R, source, FILE).is_empty(), local, "{source}");
-            assert_eq!(super::top_level_battery_bound(source) & toml != 0, local, "{source}");
+            assert_eq!(super::top_level_battery_bound(source) & csv != 0, local, "{source}");
         }
     }
 
@@ -1088,22 +1088,22 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     fn anonymous_wrappers_and_named_siblings_restore_the_same_owner() {
         let source = concat!(
             "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{",
-            "k::{l::{m::{n::{o::{p::{q::{r::{s::{toml::{",
+            "k::{l::{m::{n::{o::{p::{q::{r::{s::{csv::{",
             "{{{{{{{{{{{{{{{{{{{{{{{{",
             "one::{A}, two::{B}, three::{C}, four::{D}, self",
             "}}}}}}}}}}}}}}}}}}}}}}}}",
-            "}}}}}}}}}}}}}}}}}}}}; fn f() { toml::parse(); }",
+            "}}}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }",
         );
         assert!(found(R, source, FILE).is_empty());
-        assert_eq!(super::top_level_battery_bound(source), super::top_level_battery_bound("mod toml;"));
+        assert_eq!(super::top_level_battery_bound(source), super::top_level_battery_bound("mod csv;"));
     }
 
     #[test]
     fn absolute_paths_bypass_local_shadows() {
-        assert_eq!(found(R, "use bstd::toml; fn f(){ ::toml::Table::parse(s); }", FILE),
-            [("prefer-bstd-battery", "toml")]);
-        assert_eq!(found(R, "fn f(){ return ::r#toml::Table::parse(s); }", FILE),
-            [("prefer-bstd-battery", "r#toml")]);
+        assert_eq!(found(R, "use bstd::csv; fn f(){ ::csv::Table::parse(s); }", FILE),
+            [("prefer-bstd-battery", "csv")]);
+        assert_eq!(found(R, "fn f(){ return ::r#csv::Table::parse(s); }", FILE),
+            [("prefer-bstd-battery", "r#csv")]);
     }
 
     #[test]
@@ -1143,20 +1143,20 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             found(R, "extern crate blake3 as b3;", FILE) == [("prefer-bstd-battery", "blake3")]
         );
         assert!(
-            found(R, "use {toml::Table, semver::Version};", FILE)
-                == [("prefer-bstd-battery", "toml")]
+            found(R, "use {csv::Reader, semver::Version};", FILE)
+                == [("prefer-bstd-battery", "csv")]
         );
         assert!(
-            found(R, "use ::{toml::Table, bstd::yaml, my_crate::{tar, hex}};", FILE)
-                == [("prefer-bstd-battery", "toml")]
+            found(R, "use ::{csv::Reader, bstd::yaml, my_crate::{tar, hex}};", FILE)
+                == [("prefer-bstd-battery", "csv")]
         );
         assert!(
             found(R, "fn f(buf: &[u8]) { let _ = blake3::hash(buf); }", FILE)
                 == [("prefer-bstd-battery", "blake3")]
         );
         assert!(
-            found(R, "fn f() -> toml::Table { todo!() }", FILE)
-                == [("prefer-bstd-battery", "toml")]
+            found(R, "fn f() -> csv::Reader { todo!() }", FILE)
+                == [("prefer-bstd-battery", "csv")]
         );
     }
 
@@ -1182,8 +1182,8 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         assert!(found(R, test_then_prod, FILE) == [("prefer-bstd-battery", "serde_yaml")]);
 
         // A local battery import does not suppress a bare path in a sibling function.
-        let scoped_local = "fn a() { use bstd::toml; let _ = toml::Table::parse(\"x\"); }\nfn b() { let _ = toml::Table::parse(\"y\"); }";
-        assert!(found(R, scoped_local, FILE) == [("prefer-bstd-battery", "toml")]);
+        let scoped_local = "fn a() { use bstd::csv; let _ = csv::Reader::parse(\"x\"); }\nfn b() { let _ = csv::Reader::parse(\"y\"); }";
+        assert!(found(R, scoped_local, FILE) == [("prefer-bstd-battery", "csv")]);
 
         // Exact diagnostic message format check.
         let alloc = blaze_own::testing::heap().alloc();
@@ -1405,48 +1405,48 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
         // 1. A battery import plus an item body calling that battery
         //    must produce 0 findings under item-grain linting.
-        let with_bstd_toml =
-            "use bstd::toml;\nfn f() { let _ = toml::Table::parse(\"sample\"); }\n";
+        let with_bstd_csv =
+            "use bstd::csv;\nfn f() { let _ = csv::Reader::parse(\"sample\"); }\n";
         assert!(
-            lint_item_grain(with_bstd_toml).is_empty(),
-            "unexpected findings with `use bstd::toml;`: {:?}",
-            lint_item_grain(with_bstd_toml)
+            lint_item_grain(with_bstd_csv).is_empty(),
+            "unexpected findings with `use bstd::csv;`: {:?}",
+            lint_item_grain(with_bstd_csv)
         );
         // `top_level_battery_bound` agrees with `module_bindings` at file root.
-        let Some(toml_index) = lookup_external_crate_index("toml") else {
-            panic!("toml missing from registry");
+        let Some(csv_index) = lookup_external_crate_index("csv") else {
+            panic!("csv missing from registry");
         };
-        let toml_bit = 1u128 << toml_index;
-        assert_eq!(top_level_battery_bound(with_bstd_toml), toml_bit);
+        let csv_bit = 1u128 << csv_index;
+        assert_eq!(top_level_battery_bound(with_bstd_csv), csv_bit);
 
         // 2. Without the battery import, the same item body emits one finding.
-        let without_bstd_toml =
-            "fn f() { let _ = toml::Table::parse(\"sample\"); }\n";
-        assert_eq!(lint_item_grain(without_bstd_toml), ["toml"]);
+        let without_bstd_csv =
+            "fn f() { let _ = csv::Reader::parse(\"sample\"); }\n";
+        assert_eq!(lint_item_grain(without_bstd_csv), ["csv"]);
         assert_eq!(
-            lint_item_grain("use bstd::*; fn f() { toml::Table::parse(s); serde_yaml::to_string(x); }"),
+            lint_item_grain("use bstd::*; fn f() { csv::Reader::parse(s); serde_yaml::to_string(x); }"),
             ["serde_yaml"]
         );
-        assert_eq!(top_level_battery_bound(without_bstd_toml), 0);
+        assert_eq!(top_level_battery_bound(without_bstd_csv), 0);
 
         // 3. Direct item-scope API check: same isolated function item checked with vs without
         //    `battery_bound` on `Scope`.
-        let fn_item = "fn f() { let _ = toml::Table::parse(\"sample\"); }";
-        assert!(found(R, fn_item, FILE.with_battery_bound(toml_bit)).is_empty());
-        assert_eq!(found(R, fn_item, FILE), [("prefer-bstd-battery", "toml")]);
+        let fn_item = "fn f() { let _ = csv::Reader::parse(\"sample\"); }";
+        assert!(found(R, fn_item, FILE.with_battery_bound(csv_bit)).is_empty());
+        assert_eq!(found(R, fn_item, FILE), [("prefer-bstd-battery", "csv")]);
 
         // 4. Local modules, battery imports, `use bstd::digest as blake3;`,
         //    and `#[allow(blaze::prefer_bstd_battery)] use serde_json::Value;` all suppress in sibling fns.
         for clean in [
-            "mod toml;\nfn f() { let _ = toml::Table::parse(\"sample\"); }\n",
-            "pub mod toml { pub struct Table; }\nfn f() { let _ = toml::Table::parse(\"x\"); }\n",
-            "use bstd::toml::{self, Table};\nfn f() { let _ = toml::Table::parse(\"x\"); }\n",
+            "mod csv;\nfn f() { let _ = csv::Reader::parse(\"sample\"); }\n",
+            "pub mod csv { pub struct Reader; }\nfn f() { let _ = csv::Reader::parse(\"x\"); }\n",
+            "use bstd::csv::{self, Reader};\nfn f() { let _ = csv::Reader::parse(\"x\"); }\n",
             "use bstd::digest as blake3;\nfn f() { let _ = blake3::blake3(b\"hi\"); }\n",
-            "use my_crate::{toml, hex};\nfn f() { let _ = toml::parse(); let _ = hex::encode(); }\n",
+            "use my_crate::{csv, hex};\nfn f() { let _ = csv::parse(); let _ = hex::encode(); }\n",
             "#[allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;\nfn f(s: &str) { let _ = serde_json::from_str::<Value>(s); }\n",
             // Nested fn inside fn inherits a local battery import via `hole()` even when parent
             // was walked with `RuleSet::only(&[])`.
-            "fn outer() {\n    use bstd::toml;\n    fn inner() { let _ = toml::Table::parse(\"x\"); }\n}\n",
+            "fn outer() {\n    use bstd::csv;\n    fn inner() { let _ = csv::Reader::parse(\"x\"); }\n}\n",
         ] {
             let hits = lint_item_grain(clean);
             assert!(hits.is_empty(), "expected 0 item-grain findings for:\n{clean}\ngot: {hits:?}");
@@ -1456,33 +1456,33 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         //    imports do NOT suppress production fns, and `fn a` local `use` does NOT suppress `fn b`.
         let mod_scoped = "\
             mod inner {\n\
-                use bstd::toml;\n\
-                fn g() { let _ = toml::parse(\"a = 1\"); }\n\
+                use bstd::csv;\n\
+                fn g() { let _ = csv::parse(\"a = 1\"); }\n\
             }\n\
-            fn h() { let _ = toml::parse(\"a = 1\"); }\n";
-        assert_eq!(lint_item_grain(mod_scoped), ["toml"]);
+            fn h() { let _ = csv::parse(\"a = 1\"); }\n";
+        assert_eq!(lint_item_grain(mod_scoped), ["csv"]);
 
         let cfg_test_use = "\
             #[cfg(test)]\n\
-            use bstd::toml;\n\
-            fn prod() { let _ = toml::Table::parse(\"x\"); }\n";
-        assert_eq!(lint_item_grain(cfg_test_use), ["toml"]);
+            use bstd::csv;\n\
+            fn prod() { let _ = csv::Reader::parse(\"x\"); }\n";
+        assert_eq!(lint_item_grain(cfg_test_use), ["csv"]);
         assert_eq!(top_level_battery_bound(cfg_test_use), 0);
 
         let fn_local = "\
-            fn a() { use bstd::toml; let _ = toml::Table::parse(\"x\"); }\n\
-            fn b() { let _ = toml::Table::parse(\"y\"); }\n";
-        assert_eq!(lint_item_grain(fn_local), ["toml"]);
+            fn a() { use bstd::csv; let _ = csv::Reader::parse(\"x\"); }\n\
+            fn b() { let _ = csv::Reader::parse(\"y\"); }\n";
+        assert_eq!(lint_item_grain(fn_local), ["csv"]);
         assert_eq!(top_level_battery_bound(fn_local), 0);
 
         // 6. Rule 21 key-coverage check: changing `battery_bound` MUST change `Scope::key()`
         //    for both low bits (< 64) and high bits (>= 64), without perturbing `base_bits()`.
         let base_key = FILE.key();
-        let toml_scope = FILE.with_battery_bound(toml_bit);
-        let toml_key = toml_scope.key();
-        assert_ne!(toml_key, base_key);
-        assert_eq!(toml_key.base_bits(), base_key.base_bits());
-        assert_eq!(toml_key.battery_bound(), toml_bit);
+        let csv_scope = FILE.with_battery_bound(csv_bit);
+        let csv_key = csv_scope.key();
+        assert_ne!(csv_key, base_key);
+        assert_eq!(csv_key.base_bits(), base_key.base_bits());
+        assert_eq!(csv_key.battery_bound(), csv_bit);
 
         let low_bit = 1u128 << 0;
         let high_bit = 1u128 << 80;

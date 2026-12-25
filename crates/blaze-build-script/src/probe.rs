@@ -202,8 +202,8 @@ pub fn target_features_list(target: &str) -> Option<&'static [&'static str]> {
     if !FEATURE_ONLY.contains(&target)
         && !blaze_pins::ARCHIVES.iter().any(|row| row.host == target || row.target == target)
         && ![crate::key::RUSTC_ANSWERS, crate::key::OWN_TARGET_ANSWERS].iter().any(|answers| {
-            crate::toolchain::object(answers, "targets", 0)
-                .and_then(|(rows, _)| crate::toolchain::object(rows, target, 0))
+            crate::toolchain::object(answers, "targets", 0).expect("valid pinned target answers")
+                .and_then(|(rows, _)| crate::toolchain::object(rows, target, 0).expect("valid pinned target answers"))
                 .is_some()
         })
     {

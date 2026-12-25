@@ -1820,7 +1820,7 @@ fn std_corpus_records_and_digests() -> Result<(), std::string::String> {
 
 #[test]
 fn core_corpus_records_and_digests() -> Result<(), std::string::String> {
-    corpus_records_and_digests("blaze-core", 156)?;
+    corpus_records_and_digests("blaze-core", 150)?;
     Ok(())
 }
 

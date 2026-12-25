@@ -22,6 +22,7 @@ blaze-trace = { workspace = true, optional = true }
 edition.workspace = true
 
 [dev-dependencies]
+blaze-cli-source = { workspace = true, default-features = false }
 blaze-ids.workspace = true
 # Self dev-dep enables `trace` so `blaze test -p parser` exercises the tracing spans too.
 parser.workspace = true

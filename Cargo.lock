@@ -1492,6 +1492,7 @@ name = "blaze-lex"
 version = "0.0.0"
 dependencies = [
  "blaze-blake3",
+ "blaze-cli-source",
  "blaze-int",
  "blaze-sim",
  "memchr",
@@ -1842,6 +1843,7 @@ name = "blaze-scope"
 version = "0.0.0"
 dependencies = [
  "blaze-build-script",
+ "blaze-cli-source",
  "blaze-columns",
  "blaze-expand",
  "blaze-format",
@@ -3186,6 +3188,7 @@ name = "parser"
 version = "0.0.0"
 dependencies = [
  "blaze-alloc-count",
+ "blaze-cli-source",
  "blaze-core",
  "blaze-hash",
  "blaze-ids",

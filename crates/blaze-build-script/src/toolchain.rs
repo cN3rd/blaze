@@ -140,11 +140,8 @@ fn pin_field<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t st
     Ok(Some((value, at)))
 }
 
-pub(crate) fn object<'t>(text: &'t str, key: &str, from: usize) -> Option<(&'t str, usize)> {
-    match pin_object(text, key, from) {
-        Ok(value) => value,
-        Err(_) => None,
-    }
+pub(crate) fn object<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t str, usize)>, PinWhy> {
+    pin_object(text, key, from)
 }
 
 fn pin_object<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t str, usize)>, PinWhy> {

@@ -254,7 +254,7 @@ fn a_kept_derive_whose_asked_cfg_atom_moved_is_expanded_again() {
 /// `Clone` and `Copy` calls (one item, one shaped input) then have one key and two expansions,
 /// which the set refuses to write (rule 21: two values under one key), naming the rule.
 #[test]
-#[should_panic(expected = "two expansions under one call key")]
+#[should_panic(expected = "TwoValues")]
 fn a_key_without_the_definition_is_caught() {
     let crates = crates(&[]);
     solve(&crates, &TEXTS, &Sets::new(true, Planted::KeyWithoutTheDefinition));

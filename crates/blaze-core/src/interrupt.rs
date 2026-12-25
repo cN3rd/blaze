@@ -1327,6 +1327,21 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn real_os_sigint_first_wake_child_cleanup_foreground_and_double_sigint_force_abort() {
+        const CASE: &str = "BLAZE_CORE_INTERRUPT_OS_TEST_CHILD";
+        if std::env::var_os(CASE).as_deref() != Some(std::ffi::OsStr::new("1")) {
+            let output = std::process::Command::new(ok(std::env::current_exe()))
+                .args(["--exact", "interrupt::tests::real_os_sigint_first_wake_child_cleanup_foreground_and_double_sigint_force_abort", "--nocapture"])
+                .env(CASE, "1")
+                .output()
+                .expect("run process-global interrupt test in an isolated test process");
+            assert!(
+                output.status.success(),
+                "isolated interrupt test failed: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+            return;
+        }
         use std::ffi::OsString;
         use std::path::PathBuf;
         use std::time::{Duration, Instant};

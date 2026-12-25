@@ -68,6 +68,7 @@ edition.workspace = true
 parking_lot.workspace = true
 
 [dev-dependencies]
+blaze-cli-source = { workspace = true, default-features = false }
 blaze-scope.workspace = true
 blaze-sim.workspace = true
 # tests/target_facts.rs: `cpus::features`, the pinned rustc's features of each CPU, which the

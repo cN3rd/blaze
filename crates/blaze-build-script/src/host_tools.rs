@@ -175,8 +175,12 @@ fn parse_tools<'t, 'a>(
     target: &'t str,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, HostTool<'t>>, HostToolError<'t>> {
-    let (rows, _) = object(text, "host_tools", 0).ok_or(HostToolError::NoRow { target })?;
-    let (row, _) = object(rows, target, 0).ok_or(HostToolError::NoRow { target })?;
+    let (rows, _) = object(text, "host_tools", 0)
+        .map_err(|source| HostToolError::Invalid { target, tool: "", field: "host_tools", source })?
+        .ok_or(HostToolError::NoRow { target })?;
+    let (row, _) = object(rows, target, 0)
+        .map_err(|source| HostToolError::Invalid { target, tool: "", field: "target", source })?
+        .ok_or(HostToolError::NoRow { target })?;
     let names = scalar(row, "names").ok_or(HostToolError::Malformed { target, tool: "", field: "names" })?;
     let mut out = GuardedVec::new(alloc);
     let mut last: Option<&str> = None;
@@ -193,7 +197,9 @@ fn parse_tools<'t, 'a>(
         }
         last = Some(name);
         let malformed = |field| HostToolError::Malformed { target, tool: name, field };
-        let (body, _) = object(row, name, 0).ok_or(malformed("object"))?;
+        let (body, _) = object(row, name, 0)
+            .map_err(|source| HostToolError::Invalid { target, tool: name, field: "object", source })?
+            .ok_or(malformed("object"))?;
         // nm-row: the machine's program by its real path, or a program of the shelf; never both.
         // shelf-pins: the shelf program is named by its pinned row, which gives its shelf path;
         // no row (or a row that is not a program under `bin/`), no grant.
@@ -353,7 +359,9 @@ pub fn missing_for_target<'t: 'h, 'h, 'a>(
     package: &str,
     alloc: Alloc<'a>,
 ) -> Result<Option<&'t str>, HostToolError<'h>> {
-    let (rows, _) = object(text, "host_tools", 0).ok_or(HostToolError::NoRow { target })?;
+    let (rows, _) = object(text, "host_tools", 0)
+        .map_err(|source| HostToolError::Invalid { target, tool: "", field: "host_tools", source })?
+        .ok_or(HostToolError::NoRow { target })?;
     let target_tools = { parse_tools(text, target, alloc) }?;
     let keys = { top_level_keys(rows, alloc) };
     for &other_target in keys.iter() {
@@ -441,11 +449,11 @@ mod tests {
     fn a_row_that_runs_out_dir_says_it_is_d112_interim() {
         let alloc = blaze_own::testing::heap().alloc();
         let mac = host_tools(PIN, "aarch64-apple-darwin", alloc).required("the macOS row");
-        let (rows, _) = crate::toolchain::object(PIN, "host_tools", 0).required("the table");
-        let (row, _) = crate::toolchain::object(rows, "aarch64-apple-darwin", 0).required("the macOS row");
+        let (rows, _) = crate::toolchain::object(PIN, "host_tools", 0).expect("valid pin").required("the table");
+        let (row, _) = crate::toolchain::object(rows, "aarch64-apple-darwin", 0).expect("valid pin").required("the macOS row");
         let mut said: std::vec::Vec<&str> = std::vec::Vec::new();
         for tool in mac.iter().filter(|t| t.runs_out_dir) {
-            let (body, _) = crate::toolchain::object(row, tool.name, 0).required("the tool's row");
+            let (body, _) = crate::toolchain::object(row, tool.name, 0).expect("valid pin").required("the tool's row");
             let interim = crate::toolchain::scalar(body, "interim").unwrap_or("");
             assert!(interim.starts_with("D112 interim:") && interim.contains("local"), "{}: a runs_out_dir row says it is D112's interim, records local", tool.name);
             said.push(tool.name);
